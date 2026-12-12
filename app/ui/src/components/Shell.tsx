@@ -6,6 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { hzpackPaths } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
 import { Palette } from "./Palette";
+import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 
 const TABS = [
   { to: "/", label: "Home" },
@@ -43,6 +44,16 @@ function useShortcuts() {
 
 export function Shell() {
   useShortcuts();
+  const [tour, setTour] = useState(false);
+  // first start: offer the tour once; Settings can replay it
+  useEffect(() => {
+    if (!globalThis.localStorage?.getItem(TOUR_KEY)) { const t = setTimeout(() => setTour(true), 700); return () => clearTimeout(t); }
+  }, []);
+  useEffect(() => {
+    const open = () => setTour(true);
+    window.addEventListener(TOUR_EVENT, open);
+    return () => window.removeEventListener(TOUR_EVENT, open);
+  }, []);
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const refresh = useApp((s) => s.refresh);
@@ -92,6 +103,7 @@ export function Shell() {
 
   return (
     <div className="shell">
+      {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
       <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
