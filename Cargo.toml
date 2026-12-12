@@ -16,6 +16,14 @@ semver = { version = "1", features = ["serde"] }
 sha2 = "0.10"
 rusqlite = { version = "0.37", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
 tempfile = "3"
 hex = "0.4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+regex = "1"
+url = "2"
+ed25519-dalek = "2"
+base64 = "0.22"
+winreg = "0.55"
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_Foundation"] }
+hz-kernel = { path = "app/crates/hz-kernel" }
+hz-pack = { path = "app/crates/hz-pack" }

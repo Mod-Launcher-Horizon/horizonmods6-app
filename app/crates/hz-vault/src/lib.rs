@@ -52,3 +52,16 @@ impl Vault {
         Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
     }
 }
+
+impl From<VaultError> for hz_kernel::AppError {
+    fn from(e: VaultError) -> Self {
+        use hz_kernel::ErrorCode as C;
+        let code = match &e {
+            VaultError::NotFound(_) => C::NotFound,
+            VaultError::Conflict(_) | VaultError::Invalid(_) | VaultError::Json(_) => C::Invalid,
+            VaultError::Sqlite(_) => C::Io,
+            VaultError::TooNew { .. } => C::Unsupported,
+        };
+        Self::new(code, e.to_string())
+    }
+}

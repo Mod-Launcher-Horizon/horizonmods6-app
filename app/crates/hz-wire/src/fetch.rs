@@ -1,4 +1,5 @@
 use crate::{HttpClient, Result, WireError};
+use hz_kernel::Progress;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -30,12 +31,6 @@ impl Default for Config {
     fn default() -> Self {
         Self { max_retries: 5, backoff_base: Duration::from_millis(500), backoff_cap: Duration::from_secs(30), bytes_per_sec: None }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Progress {
-    pub done: u64,
-    pub total: u64,
 }
 
 const RUN: u8 = 0;
