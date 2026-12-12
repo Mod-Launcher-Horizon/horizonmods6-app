@@ -122,6 +122,7 @@ export function Discover() {
         {error && (
           <div role="alert" className="note note-warn">{error} <button type="button" className="btn btn-s" onClick={() => setRetry((n) => n + 1)}>Try again</button></div>
         )}
+        {!data && !error && <div className="grid" aria-busy="true" aria-label="Loading mods">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skeleton" />)}</div>}
         {browsing && !error && data?.sections.map((s) => (
           <section key={s.id} aria-labelledby={`sec-${s.id}`}>
             <h2 id={`sec-${s.id}`}>{s.title}</h2>

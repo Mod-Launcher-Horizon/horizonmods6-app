@@ -143,7 +143,7 @@ export function Shell() {
           </aside>
         )}
         <div className="content">
-          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached results.</div>}
+          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached or sample mods.</div>}
           <main id="main" tabIndex={-1} className="main"><Outlet /></main>
         </div>
         <div id="panel-slot" className="panel-slot" />
