@@ -96,7 +96,8 @@ impl Backend {
             };
             let page = format!("<!doctype html><meta charset=utf-8><title>HorizonMods</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a1c;color:#e8e4ff;font:16px system-ui\"><main style=\"text-align:center;max-width:420px;padding:32px\"><h1>{title}</h1><p style=\"color:#b9b2e0\">{text}</p></main>");
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
-            if result.is_some() {
+            // a stray or forged request must not end the wait: only a finished sign-in does
+            if matches!(result, Some(Ok(_))) {
                 return;
             }
         }
