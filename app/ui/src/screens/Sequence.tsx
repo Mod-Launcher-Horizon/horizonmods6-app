@@ -1,0 +1,81 @@
+import { useState } from "react";
+import { Cover, Empty, Status } from "../components/ui";
+import { moveItem } from "../lib/sequence";
+import { useApp } from "../state/store";
+
+export function Sequence() {
+  const { mods, sequence, setSequence, autoSort } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), setSequence: useApp((s) => s.setSequence), autoSort: useApp((s) => s.autoSort) };
+  const [drag, setDrag] = useState<number | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const { order, locked, clashes } = sequence;
+  const title = (id: string) => mods.find((m) => m.ident === id)?.title ?? id;
+
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= order.length || from === to) return;
+    const id = order[from] as string;
+    void setSequence(moveItem(order, from, to), locked);
+    setAnnounce(`${title(id)} moved to position ${to + 1} of ${order.length}`);
+  };
+  const flip = (id: string) => void setSequence(order, locked.includes(id) ? locked.filter((l) => l !== id) : [...locked, id]);
+  // The later mod wins a file clash, so letting the earlier one win means moving it behind the other.
+  const letWin = (winner: string, loser: string) => {
+    const w = order.indexOf(winner), l = order.indexOf(loser);
+    if (w > l) return;
+    move(w, l);
+  };
+
+  return (
+    <div className="home">
+      <div className="home-main">
+        <div className="row-between">
+          <h1>Sequence</h1>
+          <button type="button" className="btn btn-primary" onClick={() => void autoSort()}>Auto-sort</button>
+        </div>
+        <p className="muted small">Mods lower in the list load later and win when two mods write the same file. Drag a row, or focus it and press Alt with the arrow keys.</p>
+        {order.length === 0 ? <Empty title="Nothing to order">Install a mod first.</Empty> : (
+          <ol className="seq" aria-label="Load sequence">
+            {order.map((id, i) => {
+              const m = mods.find((x) => x.ident === id);
+              const isLocked = locked.includes(id);
+              return (
+                <li
+                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${m?.enabled ? "" : " dim"}`} tabIndex={0} draggable={!isLocked}
+                  aria-label={`${i + 1}. ${title(id)}${m?.enabled ? "" : ", off"}${isLocked ? ", locked" : ""}`}
+                  onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => { if (drag !== null && !isLocked) move(drag, i); setDrag(null); }}
+                  onKeyDown={(e) => {
+                    if (e.altKey && e.key === "ArrowUp" && !isLocked) { e.preventDefault(); move(i, i - 1); }
+                    if (e.altKey && e.key === "ArrowDown" && !isLocked) { e.preventDefault(); move(i, i + 1); }
+                  }}
+                >
+                  <span className="mono muted seq-n">{i + 1}</span>
+                  <Cover ident={id} size="thumb" />
+                  <span className="grow"><strong>{title(id)}</strong> {!m?.enabled && <span className="muted small">off</span>}</span>
+                  {clashes.some((c) => c.idents.includes(id)) && m?.enabled && <Status tone="warn">Clash</Status>}
+                  <button type="button" className="btn btn-s" aria-pressed={isLocked} aria-label={`${isLocked ? "Unlock" : "Lock"} ${title(id)}`} onClick={() => flip(id)}>{isLocked ? "Locked" : "Lock"}</button>
+                  <button type="button" className="btn btn-s" disabled={isLocked || i === 0} aria-label={`Move ${title(id)} up`} onClick={() => move(i, i - 1)}>Up</button>
+                  <button type="button" className="btn btn-s" disabled={isLocked || i === order.length - 1} aria-label={`Move ${title(id)} down`} onClick={() => move(i, i + 1)}>Down</button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <span role="status" className="sr-only">{announce}</span>
+      </div>
+      <aside aria-label="Clashes" className="panel-side">
+        <h2>Clashes</h2>
+        {clashes.length === 0 && <p className="muted small">No clashes. Everything that is on can load together.</p>}
+        {clashes.map((c) => (
+          <div key={c.explanation} className="note note-warn">
+            <strong>{c.kind === "file" ? "Same file" : c.kind === "declared" ? "Declared conflict" : "Order loop"}</strong>
+            <p className="small">{c.explanation}</p>
+            {c.files.length > 0 && <ul className="mono small">{c.files.map((f) => <li key={f}>{f}</li>)}</ul>}
+            {c.kind === "file" && c.winner && c.idents[0] && (
+              <button type="button" className="btn btn-s" onClick={() => letWin(c.idents[0] as string, c.winner as string)}>Let {title(c.idents[0])} win</button>
+            )}
+          </div>
+        ))}
+      </aside>
+    </div>
+  );
+}

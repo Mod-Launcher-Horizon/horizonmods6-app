@@ -1,0 +1,80 @@
+# app-ui: screens, state, IPC
+
+## Screens (routes use a hash router)
+| Route | Screen | Notes |
+|---|---|---|
+| `/onboarding` | Onboarding | Shown until `settings.onboarded`. Welcome, game detection, deploy method, hooks (rendered from `game.hooks`, never hardcoded), Launch / Launch stock / Safe / Reset explainer. |
+| `/` | Home | Game card, Launch + mode switch (Modded/Stock/Safe), preview dialog, Reset to stock, Load horizon strip, library table, selected-mod panel. |
+| `/discover` | Discover | Server sections when unfiltered; search (150 ms debounce), topic facets with counts, "Fits my build", "Contains code" (client side: plugin/hook), sort, mod detail drawer. NSFW hidden unless `settings.nsfw`. Offline: alert with retry. |
+| `/garage` | Garage | Search, compat filter, sort, bulk on/off/uninstall, install from `.hzpack` via file picker, panel with version pin and options. |
+| `/sequence` | Sequence | Drag and drop, Up/Down buttons, Alt+Arrow on a focused row, lock, Auto-sort, plain-language clash list with "Let X win". |
+| `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import. |
+| `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
+| `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
+| `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
+| `/settings` | Settings | Deploy method, channel, update policy, telemetry (off by default), crash reports, NSFW opt-in, streamer mode, shortcuts. |
+| `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
+
+Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 1120x720 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
+
+## State
+`src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
+
+## IPC contract
+`src/ipc/contract.ts` defines `Backend`. `MockBackend` (`ipc/mock.ts`) is used when `__TAURI_INTERNALS__` is absent (dev, tests). `ipc/tauri.ts` calls `invoke(<command>, { ...camelCaseArgs })`; Tauri maps keys to snake_case Rust params. Errors are rejected promises with a user-readable message (shown as a toast). Rules the shell must keep: `hz_apply_reset_to_stock` works without sign-in and with a damaged database; `hz_catalog_install` only queues a transfer; `hz_library_set_enabled` rejects while the game runs.
+
+Events are emitted on `hz://<name>` with the payload type from `Events` in the contract: `hz://transfers` (full `Transfer[]`), `hz://game` (`GameStatus`), `hz://launch` (`LaunchState`), `hz://workshop` (`WorkshopProject[]`), `hz://online` (`boolean`).
+
+### Commands
+Arguments in braces; all return the contract type of the matching `Backend` method.
+
+| Area | Command | Args |
+|---|---|---|
+| game | `hz_game_status` | |
+| game | `hz_game_rescan` | |
+| game | `hz_game_select_install` | `{ id }` |
+| library | `hz_library_list` | |
+| library | `hz_library_install_from_file` | `{ path }` |
+| library | `hz_library_uninstall` | `{ ident }` |
+| library | `hz_library_set_enabled` | `{ ident, enabled }` |
+| library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) |
+| library | `hz_library_set_tunable` | `{ ident, key, value }` |
+| catalog | `hz_catalog_discover` | |
+| catalog | `hz_catalog_search` | `{ query }` (`SearchQuery`) |
+| catalog | `hz_catalog_detail` | `{ ident }` |
+| catalog | `hz_catalog_install` | `{ ident, rev }` |
+| loadouts | `hz_loadouts_list` | |
+| loadouts | `hz_loadouts_create` | `{ name }` |
+| loadouts | `hz_loadouts_duplicate` | `{ id }` |
+| loadouts | `hz_loadouts_remove` | `{ id }` |
+| loadouts | `hz_loadouts_activate` | `{ id }` |
+| loadouts | `hz_loadouts_export` | `{ id, path }` |
+| loadouts | `hz_loadouts_import` | `{ path }` |
+| sequence | `hz_sequence_get` | |
+| sequence | `hz_sequence_set` | `{ order, locked }` |
+| sequence | `hz_sequence_auto_sort` | |
+| apply | `hz_apply_preview` | `{ mode }` |
+| apply | `hz_apply_launch` | `{ mode }` (`modded`, `stock`, `safe`) |
+| apply | `hz_apply_reset_to_stock` | |
+| apply | `hz_apply_launch_state` | |
+| transfers | `hz_transfers_list` | |
+| transfers | `hz_transfers_pause` | `{ id }` |
+| transfers | `hz_transfers_resume` | `{ id }` |
+| transfers | `hz_transfers_cancel` | `{ id }` |
+| updates | `hz_updates_check` | |
+| updates | `hz_updates_apply_mod` | `{ ident }` |
+| updates | `hz_updates_apply_app` | |
+| updates | `hz_updates_set_policy` | `{ ident, policy }` |
+| settings | `hz_settings_get` | |
+| settings | `hz_settings_update` | `{ patch }` |
+| account | `hz_account_get` | |
+| account | `hz_account_sign_in` | |
+| account | `hz_account_sign_out` | |
+| workshop | `hz_workshop_projects` | |
+| workshop | `hz_workshop_create_project` | `{ title, ident }` |
+| workshop | `hz_workshop_scan_folder` | `{ folder }` |
+| workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
+| workshop | `hz_workshop_publish` | `{ req }` |
+| system | `hz_system_pick_folder` | |
+| system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
+| system | `hz_system_is_online` | |

@@ -1,0 +1,198 @@
+// The only surface the UI uses to talk to the desktop shell. Three implementations:
+// MockBackend (dev/tests), TauriBackend (invoke), and nothing else. Command names: see docs.md.
+import type { Discover, ModDetail, PackClass, SearchQuery, SearchResult } from "@horizon/contracts";
+
+export type Unsubscribe = () => void;
+export type ReleaseChannel = "release" | "beta" | "alpha";
+
+// ---- game ----
+export type Store = "steam" | "epic" | "rockstar";
+export type AtlasState = "verified" | "cached" | "stale" | "unknown-build";
+export type GameInstall = { id: string; store: Store; path: string; build: string | null };
+export type GameStatus = {
+  installs: GameInstall[];
+  activeId: string | null;
+  atlas: AtlasState;
+  atlasIssuedAt: string | null;
+  running: boolean;
+  /** Files changed outside the Ledger since the last apply. */
+  drift: boolean;
+  /** Hook (loader) ids the Atlas declares for the active build; rendered, never hardcoded. */
+  hooks: string[];
+};
+
+// ---- library ----
+export type Compat = "compatible" | "needs-update" | "incompatible" | "unknown";
+export type ScanState = "clean" | "pending" | "flagged";
+export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string };
+export type LibraryMod = {
+  ident: string;
+  title: string;
+  owner: string;
+  /** Primary topic, shown as the mod type in lists. */
+  topic: string;
+  class: PackClass;
+  rev: string;
+  /** Other installed revisions, newest first, usable for rollback. */
+  otherRevs: string[];
+  pinnedRev: string | null;
+  enabled: boolean;
+  compat: Compat;
+  scan: ScanState;
+  verifiedCreator: boolean;
+  blurb: string;
+  needs: string[];
+  clashes: string[];
+  /** Relative game paths the mod writes; the Sequence uses them to explain clashes. */
+  files: string[];
+  loadAfter: string[];
+  tunables: Tunable[];
+};
+
+// ---- loadouts / sequence ----
+export type Loadout = { id: string; name: string; active: boolean; enabledCount: number; updatedAt: string };
+export type Clash = {
+  kind: "file" | "declared" | "cycle";
+  idents: string[];
+  files: string[];
+  /** Who wins today (file clashes only): the later one in the sequence. */
+  winner: string | null;
+  explanation: string;
+};
+export type SequenceState = { order: string[]; locked: string[]; clashes: Clash[] };
+
+// ---- apply / launch ----
+export type LaunchMode = "modded" | "stock" | "safe";
+export type ApplyPreview = {
+  mode: LaunchMode;
+  filesToWrite: number;
+  filesToRestore: number;
+  overwrites: { path: string; from: string; to: string }[];
+  warnings: string[];
+};
+export type LaunchPhase = "idle" | "applying" | "verifying" | "starting" | "running" | "bisecting" | "failed";
+export type LaunchState = { phase: LaunchPhase; mode: LaunchMode | null; message: string; suspect: string | null };
+
+// ---- transfers ----
+export type TransferState = "queued" | "active" | "paused" | "verifying" | "done" | "failed" | "cancelled";
+export type Transfer = {
+  id: string; ident: string; rev: string; state: TransferState;
+  bytesDone: number; bytesTotal: number; bytesPerSec: number; error: string | null;
+};
+
+// ---- updates ----
+export type UpdatePolicy = "auto" | "notify" | "never";
+export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
+export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean } };
+
+// ---- settings / account ----
+export type DeployMethod = "hardlink" | "copy" | "symlink";
+export type AppChannel = "stable" | "beta";
+export type Settings = {
+  dataDir: string;
+  deploy: DeployMethod;
+  channel: AppChannel;
+  telemetry: boolean;
+  crashReports: boolean;
+  nsfw: boolean;
+  streamerMode: boolean;
+  updatePolicy: UpdatePolicy;
+  onboarded: boolean;
+};
+export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
+
+// ---- workshop ----
+export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
+export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string };
+export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[] };
+export type FolderScan = { folder: string; files: string[]; draft: unknown };
+export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number };
+export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string };
+
+// ---- events ----
+export type Events = {
+  transfers: Transfer[];
+  game: GameStatus;
+  launch: LaunchState;
+  workshop: WorkshopProject[];
+  online: boolean;
+};
+
+export interface Backend {
+  game: {
+    status(): Promise<GameStatus>;
+    rescan(): Promise<GameStatus>;
+    selectInstall(id: string): Promise<GameStatus>;
+  };
+  library: {
+    list(): Promise<LibraryMod[]>;
+    installFromFile(path: string): Promise<LibraryMod>;
+    uninstall(ident: string): Promise<void>;
+    setEnabled(ident: string, enabled: boolean): Promise<void>;
+    pinVersion(ident: string, rev: string | null): Promise<void>;
+    setTunable(ident: string, key: string, value: boolean | number | string): Promise<void>;
+  };
+  catalog: {
+    discover(): Promise<Discover>;
+    search(query: Partial<SearchQuery>): Promise<SearchResult>;
+    detail(ident: string): Promise<ModDetail>;
+    /** Queues a transfer; the mod never installs silently. */
+    install(ident: string, rev?: string): Promise<Transfer>;
+  };
+  loadouts: {
+    list(): Promise<Loadout[]>;
+    create(name: string): Promise<Loadout>;
+    duplicate(id: string): Promise<Loadout>;
+    remove(id: string): Promise<void>;
+    activate(id: string): Promise<void>;
+    exportTo(id: string, path: string): Promise<void>;
+    importFrom(path: string): Promise<Loadout>;
+  };
+  sequence: {
+    get(): Promise<SequenceState>;
+    set(order: string[], locked: string[]): Promise<SequenceState>;
+    autoSort(): Promise<SequenceState>;
+  };
+  apply: {
+    preview(mode: LaunchMode): Promise<ApplyPreview>;
+    launch(mode: LaunchMode): Promise<void>;
+    /** Must work with a damaged database and without sign-in. */
+    resetToStock(): Promise<void>;
+    launchState(): Promise<LaunchState>;
+  };
+  transfers: {
+    list(): Promise<Transfer[]>;
+    pause(id: string): Promise<void>;
+    resume(id: string): Promise<void>;
+    cancel(id: string): Promise<void>;
+  };
+  updates: {
+    check(): Promise<UpdateReport>;
+    applyMod(ident: string): Promise<Transfer>;
+    applyApp(): Promise<void>;
+    setPolicy(ident: string, policy: UpdatePolicy): Promise<void>;
+  };
+  settings: {
+    get(): Promise<Settings>;
+    update(patch: Partial<Settings>): Promise<Settings>;
+  };
+  account: {
+    get(): Promise<Account>;
+    /** Opens the browser (PKCE); resolves when the account changes. */
+    signIn(): Promise<Account>;
+    signOut(): Promise<Account>;
+  };
+  workshop: {
+    projects(): Promise<WorkshopProject[]>;
+    createProject(title: string, ident: string): Promise<WorkshopProject>;
+    scanFolder(folder: string): Promise<FolderScan>;
+    buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;
+    publish(req: PublishRequest): Promise<WorkshopProject>;
+  };
+  system: {
+    pickFolder(): Promise<string | null>;
+    pickFile(filters: string[]): Promise<string | null>;
+    isOnline(): Promise<boolean>;
+  };
+  on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
+}

@@ -1,0 +1,86 @@
+// Maps every Backend method to a Tauri command named hz_<area>_<verb>. Arguments are sent as one
+// camelCase object (Tauri maps them to snake_case Rust parameters). Events arrive on `hz://<event>`.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Backend, Events, Unsubscribe } from "./contract";
+
+const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+
+export const tauriBackend: Backend = {
+  game: {
+    status: () => call("hz_game_status"),
+    rescan: () => call("hz_game_rescan"),
+    selectInstall: (id) => call("hz_game_select_install", { id }),
+  },
+  library: {
+    list: () => call("hz_library_list"),
+    installFromFile: (path) => call("hz_library_install_from_file", { path }),
+    uninstall: (ident) => call("hz_library_uninstall", { ident }),
+    setEnabled: (ident, enabled) => call("hz_library_set_enabled", { ident, enabled }),
+    pinVersion: (ident, rev) => call("hz_library_pin_version", { ident, rev }),
+    setTunable: (ident, key, value) => call("hz_library_set_tunable", { ident, key, value }),
+  },
+  catalog: {
+    discover: () => call("hz_catalog_discover"),
+    search: (query) => call("hz_catalog_search", { query }),
+    detail: (ident) => call("hz_catalog_detail", { ident }),
+    install: (ident, rev) => call("hz_catalog_install", { ident, rev: rev ?? null }),
+  },
+  loadouts: {
+    list: () => call("hz_loadouts_list"),
+    create: (name) => call("hz_loadouts_create", { name }),
+    duplicate: (id) => call("hz_loadouts_duplicate", { id }),
+    remove: (id) => call("hz_loadouts_remove", { id }),
+    activate: (id) => call("hz_loadouts_activate", { id }),
+    exportTo: (id, path) => call("hz_loadouts_export", { id, path }),
+    importFrom: (path) => call("hz_loadouts_import", { path }),
+  },
+  sequence: {
+    get: () => call("hz_sequence_get"),
+    set: (order, locked) => call("hz_sequence_set", { order, locked }),
+    autoSort: () => call("hz_sequence_auto_sort"),
+  },
+  apply: {
+    preview: (mode) => call("hz_apply_preview", { mode }),
+    launch: (mode) => call("hz_apply_launch", { mode }),
+    resetToStock: () => call("hz_apply_reset_to_stock"),
+    launchState: () => call("hz_apply_launch_state"),
+  },
+  transfers: {
+    list: () => call("hz_transfers_list"),
+    pause: (id) => call("hz_transfers_pause", { id }),
+    resume: (id) => call("hz_transfers_resume", { id }),
+    cancel: (id) => call("hz_transfers_cancel", { id }),
+  },
+  updates: {
+    check: () => call("hz_updates_check"),
+    applyMod: (ident) => call("hz_updates_apply_mod", { ident }),
+    applyApp: () => call("hz_updates_apply_app"),
+    setPolicy: (ident, policy) => call("hz_updates_set_policy", { ident, policy }),
+  },
+  settings: {
+    get: () => call("hz_settings_get"),
+    update: (patch) => call("hz_settings_update", { patch }),
+  },
+  account: {
+    get: () => call("hz_account_get"),
+    signIn: () => call("hz_account_sign_in"),
+    signOut: () => call("hz_account_sign_out"),
+  },
+  workshop: {
+    projects: () => call("hz_workshop_projects"),
+    createProject: (title, ident) => call("hz_workshop_create_project", { title, ident }),
+    scanFolder: (folder) => call("hz_workshop_scan_folder", { folder }),
+    buildPack: (folder, manifest) => call("hz_workshop_build_pack", { folder, manifest }),
+    publish: (req) => call("hz_workshop_publish", { req }),
+  },
+  system: {
+    pickFolder: () => call("hz_system_pick_folder"),
+    pickFile: (filters) => call("hz_system_pick_file", { filters }),
+    isOnline: () => call("hz_system_is_online"),
+  },
+  on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe {
+    const pending = listen<Events[E]>(`hz://${event}`, (e) => handler(e.payload));
+    return () => void pending.then((off) => off());
+  },
+};

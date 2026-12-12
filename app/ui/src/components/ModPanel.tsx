@@ -1,0 +1,76 @@
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { useBackend, useApp } from "../state/store";
+import type { LibraryMod } from "../ipc/contract";
+import { Confirm, Cover, Status, Switch } from "./ui";
+import { modStatus } from "../lib/status";
+
+export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefined; detailed?: boolean }) {
+  const navigate = useNavigate();
+  const backend = useBackend();
+  const clashes = useApp((s) => s.sequence.clashes);
+  const mods = useApp((s) => s.mods);
+  const { setEnabled, uninstall, pin, act, streamer } = {
+    setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), pin: useApp((s) => s.pin), act: useApp((s) => s.act),
+    streamer: useApp((s) => s.settings?.streamerMode ?? false),
+  };
+  const [confirm, setConfirm] = useState(false);
+  const [, bump] = useState(0);
+
+  if (!mod) return <aside aria-label="Selected mod" className="panel-side"><p className="muted">Select a mod to see its details.</p></aside>;
+  const mine = clashes.filter((c) => c.idents.includes(mod.ident) && mod.enabled);
+  const st = modStatus(mod, mine.length > 0);
+  const missing = mod.needs.filter((n) => !mods.some((m) => m.ident === n && m.enabled));
+  const revs = [mod.rev, ...mod.otherRevs];
+
+  return (
+    <aside aria-label="Selected mod" className="panel-side">
+      <Cover ident={mod.ident} size="panel" />
+      <div>
+        <h2>{mod.title}</h2>
+        <span className="muted small">by {mod.owner}{mod.verifiedCreator ? " (verified)" : ""} · {mod.topic} · v{mod.rev}</span>
+      </div>
+      {mine.map((c) => <div key={c.explanation} className="note note-warn"><strong>{c.kind === "cycle" ? "Order problem" : "Clash"}</strong> {c.explanation}</div>)}
+      <p className="small">{mod.blurb}</p>
+      <ul className="facts small muted">
+        <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
+        <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>
+        {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
+        {streamer ? null : <li className="mono">{mod.files.length} file{mod.files.length === 1 ? "" : "s"} written</li>}
+      </ul>
+      {detailed && (
+        <>
+          <label className="field">Version
+            <select value={mod.pinnedRev ?? ""} onChange={(e) => void pin(mod.ident, e.target.value || null)}>
+              <option value="">Latest installed ({mod.rev})</option>
+              {revs.map((r) => <option key={r} value={r}>Pin {r}</option>)}
+            </select>
+          </label>
+          {mod.tunables.length > 0 && (
+            <fieldset className="field"><legend>Options</legend>
+              {mod.tunables.map((t) => t.kind === "toggle" ? (
+                <label key={t.key} className="row-between">{t.label}
+                  <Switch label={t.label} checked={t.value === true} onChange={(v) => void act(() => backend.library.setTunable(mod.ident, t.key, v)).then(() => bump((n) => n + 1))} />
+                </label>
+              ) : (
+                <label key={t.key} className="row-between">{t.label}
+                  <input className="input input-s" type="number" defaultValue={Number(t.value)} onBlur={(e) => void act(() => backend.library.setTunable(mod.ident, t.key, Number(e.target.value)))} />
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </>
+      )}
+      <div className="grow" />
+      {mine.length > 0
+        ? <button type="button" className="btn btn-primary" onClick={() => navigate("/sequence")}>Resolve clash</button>
+        : <button type="button" className="btn btn-primary" onClick={() => void setEnabled(mod.ident, !mod.enabled)}>{mod.enabled ? "Turn off" : "Turn on"}</button>}
+      <button type="button" className="btn" onClick={() => setConfirm(true)}>Uninstall</button>
+      {confirm && (
+        <Confirm title={`Uninstall ${mod.title}?`} confirmLabel="Uninstall" onConfirm={() => void uninstall(mod.ident)} onClose={() => setConfirm(false)}>
+          <p>Its files are removed from the game on the next launch. You can install it again from Discover.</p>
+        </Confirm>
+      )}
+    </aside>
+  );
+}
