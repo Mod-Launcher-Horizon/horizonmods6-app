@@ -13,13 +13,14 @@ export function Cover({ ident, size = "card" }: { ident: string; size?: "card" |
         <defs>
           <linearGradient id={`s${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={top} /><stop offset=".7" stopColor={mid} /><stop offset="1" stopColor={glow} stopOpacity=".55" /></linearGradient>
           <radialGradient id={`g${uid}`}><stop offset="0" stopColor={glow} stopOpacity=".55" /><stop offset="1" stopColor={glow} stopOpacity="0" /></radialGradient>
-          <linearGradient id={`p${uid}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".95" /><stop offset="1" stopColor={glow} /></linearGradient>
+          <linearGradient id={`p${uid}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff" /><stop offset="1" stopColor={glow} /></linearGradient>
         </defs>
         <rect width="200" height="120" fill={`url(#s${uid})`} />
         {stars.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r={s.r} fill="#fff" opacity={s.o} />)}
         <circle cx={p.x} cy={p.y} r={p.r * 3.2} fill={`url(#g${uid})`} />
+        <path transform={`translate(${p.x} ${p.y}) rotate(${p.tilt})`} d={`M ${-p.r * 1.9} 0 A ${p.r * 1.9} ${p.r * 0.42} 0 0 1 ${p.r * 1.9} 0`} fill="none" stroke={glow} strokeWidth="1.5" strokeLinecap="round" />
         <circle cx={p.x} cy={p.y} r={p.r} fill={`url(#p${uid})`} />
-        <ellipse cx={p.x} cy={p.y} rx={p.r * 1.9} ry={p.r * 0.42} transform={`rotate(${p.tilt} ${p.x} ${p.y})`} fill="none" stroke={glow} strokeWidth="1.5" opacity=".9" />
+        <path transform={`translate(${p.x} ${p.y}) rotate(${p.tilt})`} d={`M ${-p.r * 1.9} 0 A ${p.r * 1.9} ${p.r * 0.42} 0 0 0 ${p.r * 1.9} 0`} fill="none" stroke={glow} strokeWidth="1.5" strokeLinecap="round" />
         {back.map((b, i) => <rect key={"b" + i} x={b.x} y={96 - b.h} width={b.w} height={b.h + 30} fill={mid} opacity=".55" />)}
         {front.map((b, i) => <rect key={"f" + i} x={b.x} y={102 - b.h} width={b.w} height={b.h + 30} fill="#0a0720" />)}
         {windows.map((w, i) => <rect key={"w" + i} x={w.x} y={w.y} width="1.6" height="2.4" fill={glow} opacity=".85" />)}
@@ -100,12 +101,12 @@ export function GameIcon({ src, size = 28 }: { src?: string | null; size?: numbe
 }
 
 /** The player picks the game's .exe (any file name); the icon shows up as soon as it is added. */
-export function ChooseGameFolder({ label = "Choose game .exe" }: { label?: string }) {
+export function ChooseGameFolder({ label = "Choose game folder" }: { label?: string }) {
   const backend = useBackend();
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const pick = async () => {
-    const path = await backend.system.pickFile(["exe"]);
+    const path = await backend.system.pickFolder();
     if (path) await act(() => backend.game.addFolder(path), "Game added").then(refresh);
   };
   return <button type="button" className="btn" onClick={() => void pick()}>{label}</button>;

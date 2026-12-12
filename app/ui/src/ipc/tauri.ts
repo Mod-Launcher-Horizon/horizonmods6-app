@@ -12,10 +12,12 @@ export const tauriBackend: Backend = {
     rescan: () => call("hz_game_rescan"),
     selectInstall: (id) => call("hz_game_select_install", { id }),
     addFolder: (path) => call("hz_game_add_folder", { path }),
+    hero: () => call("hz_game_hero"),
   },
   library: {
     list: () => call("hz_library_list"),
     installFromFile: (path) => call("hz_library_install_from_file", { path }),
+    demoSeed: () => call("hz_library_demo_seed"),
     uninstall: (ident) => call("hz_library_uninstall", { ident }),
     setEnabled: (ident, enabled) => call("hz_library_set_enabled", { ident, enabled }),
     pinVersion: (ident, rev) => call("hz_library_pin_version", { ident, rev }),

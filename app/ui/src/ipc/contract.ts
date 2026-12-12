@@ -124,10 +124,14 @@ export interface Backend {
     rescan(): Promise<GameStatus>;
     selectInstall(id: string): Promise<GameStatus>;
     addFolder(path: string): Promise<GameStatus>;
+    /** The game's banner image (data URL) found in the active install's folder, if any. */
+    hero(): Promise<string | null>;
   };
   library: {
     list(): Promise<LibraryMod[]>;
     installFromFile(path: string): Promise<LibraryMod>;
+    /** Installs placeholder mods that are missing; resolves with how many were added. */
+    demoSeed(): Promise<number>;
     uninstall(ident: string): Promise<void>;
     setEnabled(ident: string, enabled: boolean): Promise<void>;
     pinVersion(ident: string, rev: string | null): Promise<void>;

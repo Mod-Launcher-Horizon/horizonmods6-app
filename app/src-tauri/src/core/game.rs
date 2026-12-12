@@ -107,7 +107,11 @@ impl Backend {
         let manual: Vec<_> = self.vault().games()?.into_iter().filter(|g| g.store == "manual").collect();
         for g in manual {
             let root = std::path::PathBuf::from(&g.root);
-            let exe = root.join(self.manual_exe(&g.root));
+            let mut exe = root.join(self.manual_exe(&g.root));
+            if !self.deps.probe.is_file(&exe) {
+                // The player renamed the exe since last time: find it again by its bytes.
+                if let Some(p) = hz_locate::detect::find_exe(&root, &self.known_exes()) { exe = p }
+            }
             if self.deps.probe.is_file(&exe) && !found.iter().any(|f| f.root == root) {
                 found.push(hz_locate::GameInstall { store: hz_locate::Store::Manual, root, exe });
             }
@@ -153,10 +157,24 @@ impl Backend {
         map.get(root).cloned().unwrap_or_else(|| self.spec.exe_name.clone())
     }
 
-    /// The player picked the game: its .exe (any file name) or a folder holding the default exe. Remember it and make it active.
+    fn known_exes(&self) -> [&str; 2] {
+        [self.spec.exe_name.as_str(), "game_scarlett_master.exe"]
+    }
+
+    /// The game's banner image as a data URL, found by PNG header in the active install's folder.
+    pub fn game_hero(&self) -> Option<String> {
+        let root = { let gc = lock(&self.game); gc.installs.iter().find(|i| Some(&i.dto.id) == gc.active.as_ref())?.dto.path.clone() };
+        let bytes = std::fs::read(hz_locate::detect::find_hero(std::path::Path::new(&root))?).ok()?;
+        Some(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+    }
+
+    /// The player picked the game's folder (the exe is found by content, any name) or the .exe itself. Remember it and make it active.
     pub fn add_game_folder(&self, picked: &str) -> Res<GameStatus> {
         let given = std::path::Path::new(picked);
-        let (root, exe_name) = if given.is_file() {
+        let detected = if given.is_dir() { hz_locate::detect::find_exe(given, &self.known_exes()) } else { None };
+        let (root, exe_name) = if let Some(p) = detected {
+            (given, p.file_name().map_or_else(|| self.spec.exe_name.clone(), |n| n.to_string_lossy().into_owned()))
+        } else if given.is_file() {
             if !given.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
                 return Err(invalid("Pick the game's .exe file."));
             }
@@ -166,7 +184,7 @@ impl Backend {
         };
         let folder = &root.display().to_string();
         if !self.deps.probe.is_file(&root.join(&exe_name)) {
-            return Err(invalid("That is not the game. Pick the game's .exe file."));
+            return Err(invalid("The game was not found in that folder. Pick the game's folder."));
         }
         let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.insert(folder.clone(), exe_name);

@@ -2,7 +2,7 @@ import { ChooseGameFolder, GameIcon, Segmented, Switch } from "../components/ui"
 import type { AppChannel, DeployMethod, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useState } from "react";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
-import { useApp } from "../state/store";
+import { useApp, useBackend } from "../state/store";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
 
@@ -11,6 +11,9 @@ export function Settings() {
   const update = useApp((s) => s.updateSettings);
   const game = useApp((s) => s.game);
   const [theme, setTheme] = useState<Theme>(getTheme);
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
   if (!settings) return null;
   const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
@@ -24,7 +27,7 @@ export function Settings() {
             <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span><strong>GTA VI</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span></div>
           ))}
           {!game?.installs.length && <p className="muted">No game found yet.</p>}
-          <div><ChooseGameFolder label={game?.installs.length ? "Change game .exe" : "Choose game .exe"} /></div>
+          <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
         </div>
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
@@ -40,6 +43,10 @@ export function Settings() {
             <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
           </select>
         </label>
+      </section>
+      <section className="stack card-section"><h2>Demo</h2>
+        <p className="muted small">Adds placeholder mods so you can see how the Garage looks. They contain one text file and change no game files.</p>
+        <div><button type="button" className="btn" onClick={() => void act(() => backend.library.demoSeed(), "Placeholder mods added").then(refresh)}>Add placeholder mods</button></div>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
         {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}

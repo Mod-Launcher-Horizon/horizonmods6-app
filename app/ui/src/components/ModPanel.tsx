@@ -30,7 +30,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         {g && !streamer && <span className="mono muted small game-path" title={g.path}>…/{g.path.split(/[\\/]/).slice(-2).join("/")}</span>}
         <p className="muted small">Select a mod in the list to see its details here.</p>
         <div className="grow" />
-        <ChooseGameFolder label={g ? "Change game .exe" : "Choose game .exe"} />
+        <ChooseGameFolder label={g ? "Change game folder" : "Choose game folder"} />
       </aside>
     );
   }

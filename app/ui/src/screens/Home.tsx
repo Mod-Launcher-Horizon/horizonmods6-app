@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ModPanel } from "../components/ModPanel";
 import { LAUNCH_LABEL } from "../components/Shell";
 import { ChooseGameFolder, Cover, GameIcon, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
@@ -33,8 +33,15 @@ export function Home() {
     setEnabled: useApp((s) => s.setEnabled), resetToStock: useApp((s) => s.resetToStock),
   };
   const [mode, setMode] = useState<LaunchMode>("modded");
+  const [hero, setHero] = useState<string | null>(null);
   const [preview, setPreview] = useState<ApplyPreview | null>(null);
   const install = game?.installs.find((i) => i.id === game.activeId);
+  useEffect(() => {
+    let live = true;
+    setHero(null);
+    if (install) void backend.game.hero().then((h) => live && setHero(h)).catch(() => undefined);
+    return () => { live = false; };
+  }, [backend, install?.id]);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
@@ -46,7 +53,8 @@ export function Home() {
   return (
     <div className="home">
       <div className="home-main">
-        <section className="hero" aria-label="Game status">
+        <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">
+          {hero && <div className="hero-art" style={{ backgroundImage: `url(${hero})` }} aria-hidden="true" />}
           <div className="hero-text">
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><GameIcon src={install.icon} size={48} /></OrbitRing>}<span className="mono muted small">{install ? `GTA VI · BUILD ${install.build ?? "?"} · ${atlasText}` : "GTA VI · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
@@ -61,7 +69,7 @@ export function Home() {
           </div>
           <span role="status" className="sr-only">{launch.message}</span>
         </section>
-        {!install && <div className="note note-info"><strong>GTA VI was not found.</strong><span>Pick the game's .exe file and HorizonMods does the rest.</span><ChooseGameFolder /></div>}
+        {!install && <div className="note note-info"><strong>GTA VI was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         <LoadHorizon />
         <section aria-label="Library" className="table-wrap">

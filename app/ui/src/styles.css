@@ -221,3 +221,5 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .onboard-body { padding: 22px 28px 26px; display: flex; flex-direction: column; gap: 16px; }
 .steps { display: flex; gap: 6px; } .steps i { width: 26px; height: 4px; border-radius: 2px; background: var(--hz-off); } .steps i.on { background: var(--hz-accent); }
 .drop-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--hz-bg) 80%, transparent); border: 3px dashed var(--hz-accent); font: 600 22px var(--hz-font-display); color: var(--hz-lilac); pointer-events: none; }
+.hero-art { position: absolute; inset: 0; background-size: cover; background-position: center 30%; opacity: .75; -webkit-mask-image: linear-gradient(90deg, transparent 8%, #000 70%); mask-image: linear-gradient(90deg, transparent 8%, #000 70%); }
+.hero.has-art::after { display: none; }

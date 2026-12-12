@@ -6,6 +6,7 @@ pub mod apply;
 pub mod bisect;
 pub mod catalog;
 pub mod deeplink;
+pub mod demo;
 pub mod dto;
 pub mod game;
 pub mod library;

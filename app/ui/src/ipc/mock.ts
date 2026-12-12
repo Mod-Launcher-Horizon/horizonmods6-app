@@ -123,12 +123,14 @@ export class MockBackend implements Backend {
     status: () => tick(structuredClone(this.gs)),
     rescan: () => tick(structuredClone(this.gs)),
     // The mock accepts any folder and shows the app logo as the game icon.
+    hero: () => tick(null),
     addFolder: (path: string) => { const id = "manual-" + this.gs.installs.length; this.gs.installs.push({ id, store: "manual", path, build: BUILD, icon: "/logo.png" }); this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
     selectInstall: (id: string) => { this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
   };
 
   readonly library: Backend["library"] = {
     list: () => tick(structuredClone(this.mods)),
+    demoSeed: () => tick(0),
     installFromFile: async (path) => {
       const name = path.split(/[\\/]/).pop()?.replace(/\.hzpack$/, "") ?? "pack";
       if (!path.endsWith(".hzpack")) throw new Error("Only .hzpack files install directly. Use the import wizard for .zip archives.");

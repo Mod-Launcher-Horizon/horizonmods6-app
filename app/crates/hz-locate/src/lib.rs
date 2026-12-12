@@ -1,4 +1,5 @@
 //! Finds GTA VI installs, identifies their build and plans a launch. All system access goes through traits.
+pub mod detect;
 pub mod epic;
 pub mod exe;
 pub mod icon;

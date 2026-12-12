@@ -601,3 +601,39 @@ fn the_game_exe_can_have_any_name() {
     assert_eq!(std::path::Path::new(&active.path), dir);
     assert!(e.b.rescan().unwrap().installs.iter().any(|i| i.store == "manual"), "kept after rescan despite the non-default name");
 }
+
+#[test]
+fn picking_the_game_folder_finds_the_exe_and_banner_by_content() {
+    use std::io::Write;
+    let e = Env::new();
+    let dir = e.scratch.path().join("gra");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A renamed exe: right size and header, name unknown to us; its bytes carry the publisher marker.
+    let mut f = std::fs::File::create(dir.join("whatever_the_player_called_it.exe")).unwrap();
+    f.write_all(b"MZ").unwrap();
+    f.set_len(51 << 20).unwrap();
+    use std::io::{Seek, SeekFrom};
+    f.seek(SeekFrom::Start((51 << 20) - 64)).unwrap();
+    f.write_all(b"Rockstar").unwrap();
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend(1920u32.to_be_bytes());
+    png.extend(1080u32.to_be_bytes());
+    std::fs::write(dir.join("renamed_splash.png"), &png).unwrap();
+    let s = e.b.add_game_folder(dir.to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(std::path::Path::new(&active.path), dir);
+    assert!(e.b.game_hero().unwrap().starts_with("data:image/png;base64,"));
+    std::fs::rename(dir.join("whatever_the_player_called_it.exe"), dir.join("renamed_again.exe")).unwrap();
+    assert!(e.b.rescan().unwrap().installs.iter().any(|i| i.store == "manual"), "a rename after picking is recovered by bytes");
+    let empty = e.scratch.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(e.b.add_game_folder(empty.to_str().unwrap()).is_err());
+}
+
+#[test]
+fn demo_mods_are_added_once() {
+    let e = Env::new();
+    assert_eq!(e.b.demo_seed().unwrap(), 8);
+    assert_eq!(e.b.library_list().unwrap().len(), 8);
+    assert_eq!(e.b.demo_seed().unwrap(), 0, "running it again adds nothing");
+}
