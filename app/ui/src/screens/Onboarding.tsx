@@ -20,7 +20,7 @@ export function Onboarding() {
   return (
     <div className="onboard-shell">
       <div className="onboard-bar" data-tauri-drag-region>
-        <span className="brand" data-tauri-drag-region><img src="/logo.png" width="26" height="26" alt="" /><span>Horizon<b>Mods</b></span></span>
+        <span className="brand" data-tauri-drag-region><span>Horizon<b>Mods</b></span></span>
         {IS_DESKTOP && <WindowControls />}
       </div>
     <div className="onboard">

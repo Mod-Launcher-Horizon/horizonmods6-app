@@ -95,7 +95,6 @@ export function Shell() {
       <a className="skip" href="#main">Skip to content</a>
       <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
-          <img src="/logo.png" width="30" height="30" alt="" />
           <span>Horizon<b>Mods</b></span>
         </div>
         <div className="history">
