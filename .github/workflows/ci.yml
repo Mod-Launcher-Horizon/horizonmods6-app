@@ -12,8 +12,8 @@ jobs:
         run: git -c "url.https://x-access-token:${{ secrets.SUBMODULE_TOKEN }}@github.com/.insteadOf=https://github.com/" submodule update --init --recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
+        with: { node-version: 22 }
+      - run: pnpm install
       - run: pnpm typecheck
       - run: pnpm test
   rust:
