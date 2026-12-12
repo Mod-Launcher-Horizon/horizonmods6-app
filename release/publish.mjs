@@ -16,7 +16,8 @@ const keyPath = join(homedir(), ".horizonmods", "updater.key");
 if (!existsSync(keyPath)) throw new Error(`Missing updater key: ${keyPath}`);
 
 const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: readFileSync(keyPath, "utf8"), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "" };
-execSync("pnpm tauri build", { cwd: root, stdio: "inherit", env });
+// Run inside the app crate: from the repo root the CLI can pick the setup window's config and build only hz-setup.
+execSync("pnpm exec tauri build", { cwd: join(root, "app/src-tauri"), stdio: "inherit", env });
 
 const dir = join(root, "target/release/bundle/nsis");
 const exe = join(dir, `HorizonMods_${version}_x64-setup.exe`);
