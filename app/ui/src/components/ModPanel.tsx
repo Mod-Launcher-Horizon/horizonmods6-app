@@ -1,9 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus } from "../lib/status";
+
+/** The panel lives in the app frame (right edge, full height), so it is rendered into the shell's slot. */
+function PanelSlot({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("panel-slot")), []);
+  return slot ? createPortal(children, slot) : null;
+}
 
 export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefined; detailed?: boolean }) {
   const navigate = useNavigate();
@@ -21,7 +29,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   if (!mod) {
     const g = game?.installs.find((i) => i.id === game.activeId);
     return (
-      <aside aria-label="Game" className="panel-side">
+      <PanelSlot><aside key="game" aria-label="Game" className="panel-side">
         <div className="game-card">
           <OrbitRing value={null} size={96}><GameIcon src={g?.icon} size={60} /></OrbitRing>
           <h2>GTA VI</h2>
@@ -31,7 +39,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <p className="muted small">Select a mod in the list to see its details here.</p>
         <div className="grow" />
         <ChooseGameFolder label={g ? "Change game folder" : "Choose game folder"} />
-      </aside>
+      </aside></PanelSlot>
     );
   }
   const mine = clashes.filter((c) => c.idents.includes(mod.ident) && mod.enabled);
@@ -40,7 +48,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   const revs = [mod.rev, ...mod.otherRevs];
 
   return (
-    <aside aria-label="Selected mod" className="panel-side">
+    <PanelSlot><aside key={mod.ident} aria-label="Selected mod" className="panel-side">
       <Cover ident={mod.ident} size="panel" />
       <div>
         <h2>{mod.title}</h2>
@@ -87,6 +95,6 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
           <p>Its files are removed from the game on the next launch. You can install it again from Discover.</p>
         </Confirm>
       )}
-    </aside>
+    </aside></PanelSlot>
   );
 }

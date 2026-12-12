@@ -147,6 +147,7 @@ export function Shell() {
           {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached results.</div>}
           <main id="main" tabIndex={-1} className="main"><Outlet /></main>
         </div>
+        <div id="panel-slot" className="panel-slot" />
       </div>
       <footer className="statusbar">
         <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>

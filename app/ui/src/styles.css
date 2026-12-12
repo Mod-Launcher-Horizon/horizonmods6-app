@@ -268,3 +268,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 /* with the detail panel open the table is narrow: drop the Type column (the Garage filter and the panel still show it) */
 @media (max-width: 1500px) { .col-type { display: none; } }
 /* name column takes the free width */ .list td:has(> .row-link) { width: 99%; } .list td:has(> .row-link) strong { white-space: nowrap; }
+
+/* detail panel: flush with the right edge of the app, full height between the bars, fades in */
+.panel-slot { display: flex; flex: none; min-height: 0; }
+.panel-side { align-self: stretch; height: 100%; width: 320px; border-radius: 0; border-width: 0 0 0 1px; overflow-y: auto; background: color-mix(in srgb, var(--hz-side) 92%, transparent); }
+@media (max-width: 1240px) { .panel-side { width: 264px; } }
+.home { gap: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .panel-side { animation: panel-in .26s cubic-bezier(.2, .7, .2, 1) both; }
+  @keyframes panel-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  .scrim { animation: fade-in .18s ease-out both; }
+  .dialog-side { animation: panel-in .26s cubic-bezier(.2, .7, .2, 1) both; }
+  .dialog:not(.dialog-side) { animation: pop-in .18s ease-out both; }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+}
