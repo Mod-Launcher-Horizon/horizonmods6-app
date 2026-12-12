@@ -90,10 +90,10 @@ function PackBuilder({ projectId }: { projectId: string }) {
         <h3><i>2</i> Describe your mod</h3>
         <p className="ws-help">{folder ? "We filled in what we could. Check the name and version: players see them in Discover." : "Available after you choose a folder. We read it and fill in what we can."}</p>
         <div className="form-grid">
-          {field("title", "Title")}
+          {field("title", "Title", "In English, like every mod in Discover.")}
           {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
           {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
-          {field("blurb", "Short description", "One or two sentences.")}
+          {field("blurb", "Short description", "One or two sentences, in English.")}
         </div>
         <details className="ws-adv">
           <summary>Advanced: edit pack.json by hand</summary>
@@ -119,10 +119,10 @@ function PackBuilder({ projectId }: { projectId: string }) {
       {built && (
         <div className="ws-card ws-publish">
           <h3><i>4</i> Publish</h3>
-          <p className="ws-help">Publishing uploads the pack. It is then checked and reviewed before it appears in Discover.</p>
+          <p className="ws-help">Titles, descriptions and changelogs must be in English. Publishing uploads the pack. It is then checked and reviewed before it appears in Discover.</p>
           <div className="form-grid">
             <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
-            <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version.</span></div>
+            <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span></div>
           </div>
           <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void act(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>
         </div>
