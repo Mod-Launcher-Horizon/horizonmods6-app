@@ -275,3 +275,6 @@ pub(crate) fn require_ident(ident: &str) -> Res<()> {
 pub(crate) fn require_rev(rev: &str) -> Res<semver::Version> {
     semver::Version::parse(rev).map_err(|_| invalid(format!("\"{rev}\" is not a valid version.")))
 }
+
+#[cfg(test)]
+mod tests;

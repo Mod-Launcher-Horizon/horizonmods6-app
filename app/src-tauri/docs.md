@@ -1,0 +1,72 @@
+# hz-app: state model, errors, security, stubs
+
+## State model
+`Backend` (one per app, `Arc`, managed by Tauri) owns everything; commands are `fn(&Backend, args) -> Result<T, AppError>`.
+
+- **Vault** (`Mutex<Vault>`): the only database. Settings and small caches are JSON strings in its `settings` table
+  (`settings`, `game.active`, `loadout.active.<game>`, `sequence.locked.<loadout>`, `update.policy.<ident>`,
+  `cache.discover`, `cache.detail.<ident>`, `cache.workshop`, `account.*`, `gateway.url`, `game.spec`).
+- **GameCache**: installs from the last scan (with exe identity), the active id, the Atlas (disk copy or fetched this session).
+  Scanning hashes the exe, so it runs in the background thread at start and on `rescan`, never in `status`.
+- **Active loadout** = vault loadout chosen per game. Its entries are the library state (enabled, pinned rev, options) and the
+  Sequence (order). `active_entries` reconciles entries with installed mods on every read: new mods are appended switched off,
+  uninstalled ones dropped. The UI therefore always sees every installed mod.
+- **LaunchCtl**: the `LaunchState` the UI shows plus the Safe-launch `Bisect` session. A launch goes
+  applying -> verifying -> starting -> running; a watcher thread waits for the process and settles the state.
+- **Book** (transfers): session list; rows from earlier sessions are loaded from the vault (unfinished ones become `failed`
+  because their download ticket is gone; installing again resumes from the `.part` file). hz-wire events go through a channel to a
+  pump thread, which updates the book, persists state changes, emits `hz://transfers` (throttled to 150 ms for progress) and
+  hands finished downloads to an unpack thread.
+- Events emitted (`hz://<name>`): `transfers`, `game`, `launch`, `workshop`, `online` as in `contract.ts`, plus `deeplink`
+  (validated `horizon://` request; the UI may show a confirmation, nothing installs from it).
+- Background thread: Atlas refresh + game scan at start, then every 30 s: retry the Atlas when offline (this is how the online
+  flag recovers) and refresh Workshop status while a version is in review.
+
+### Safe launch
+`bisect.rs` is a pure state machine. Suspects start as all enabled mods in planned (dependency) order. Each launch enables
+everything cleared so far plus the first half of the suspects, so every trial is closed under dependencies. A non-zero exit of the
+game process counts as a crash: the trial becomes the suspect list; a clean exit clears the trial. One suspect left and crashing =
+culprit. The session is dropped when the enabled set changes, a modded launch happens, or a verdict is reached. A pair of mods
+that only crash together is blamed on the later one (stated in the message when nothing is isolated).
+
+## Error mapping
+Core returns `hz_kernel::AppError`. `error::user_message` turns it into the single string the UI toasts
+(prefix per code, e.g. "Blocked for your safety: ..."). Crate errors convert with the existing `From` impls (`ApplyError`,
+`VaultError`, `WireError`). Network failures carry `context.kind = "network"`; those flip the `online` flag (and event) and
+trigger the cache fallback. Gateway error bodies (`{"error":{"message"}}`) are shown as sent. Panics are not part of the
+design: no `unwrap` outside tests, poisoned locks are recovered.
+
+## Security decisions
+- **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the
+  right type and extension, and write via temp file + rename. Pack contents go through `hz_apply::stage` / `hz_pack` (zip-slip,
+  symlinks, size and ratio limits, reserved names).
+- **Deep links** (`horizon://mod|install|bundle|auth`) are parsed strictly in `deeplink.rs` and only focus the window and emit an
+  event. Nothing is installed or opened from a link; `catalog_install` is the only way to queue a download and it is a user action.
+- **Downloads**: the ticket URL must have the gateway's origin; size and SHA-256 come from the gateway and are verified by
+  hz-wire and again by stage; the unpacked manifest must be exactly the requested `ident@rev`.
+- **Gateway URL**: https, or http only for localhost, no credentials. Search/detail inputs are validated before they reach the URL.
+- **Atlas** is verified (ed25519) before it is stored or used; a bad one leaves the previous copy in place. The embedded key is
+  the DEV key (see hz-atlas); a release build must replace it.
+- **Tauri**: CSP is `default-src 'self'` with no remote scripts; the capability grants the window only event listening and its
+  own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
+- **Tokens** are stored in the vault as plain text (shortcut: move to Windows Credential Manager).
+- **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
+  moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
+- Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.
+
+## Known gaps / stubbed
+- **Frameless window**: `tauri.conf.json` sets `decorations: false` and the capability allows minimize/maximize/close/drag, but the
+  UI has no title bar component yet, so the window currently has no chrome. Either add a titlebar to `app/ui` (use
+  `data-tauri-drag-region`) or flip `decorations` to `true`.
+- Account sign-in: the browser PKCE flow needs an identity provider. Only the gateway's dev session works (env vars above).
+- App updater (`hz_updates_apply_app`) returns "not available"; `UpdateReport.app.available` is always null. Scheduled checks every 6 h
+  and the `auto` policy are not run in the background; policy is stored and reported.
+- Launch starts the game exe directly (hz-locate `LaunchPlan::direct`). Store-specific start methods and pack-declared loaders
+  (`via_wrapper`) are not wired because pack manifests do not declare a loader yet.
+- `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
+- Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
+- Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
+  with a note because the UI has no yanked state.
+- Dependencies are not auto-installed; a missing need is reported when planning.
+- Real game identifiers in `GameSpec` are placeholders (hz-locate): until `game.spec` is set no install is found on a real machine.
+- No Tauri-level integration test (needs a window); pickers and deep-link registration are manual checks.

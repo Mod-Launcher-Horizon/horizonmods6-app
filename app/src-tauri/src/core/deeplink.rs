@@ -18,6 +18,9 @@ fn token_ok(s: &str, max: usize) -> bool {
 }
 
 pub fn parse(raw: &str) -> Res<DeepLink> {
+    if raw.contains("..") {
+        return Err(invalid("That link is not valid."));
+    }
     let url = Url::parse(raw).map_err(|_| invalid("That link is not a valid horizon:// link."))?;
     if url.scheme() != "horizon" {
         return Err(invalid("That link is not a horizon:// link."));

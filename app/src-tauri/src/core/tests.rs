@@ -1,0 +1,559 @@
+//! Backend behaviour end to end, with every outside seam faked: no window, network or real game.
+use super::api::ApiRequest;
+use super::dto::{AtlasState, LaunchMode, LaunchPhase, TransferState, WorkshopStatus};
+use super::*;
+use crate::error::offline;
+use hz_bench::{FakeClock, PackFolder};
+use hz_locate::{Probe, ProcessList};
+use hz_wire::HttpResponse;
+use serde_json::json;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Cursor;
+use std::path::PathBuf;
+
+#[derive(Default)]
+struct Rec(Mutex<Vec<(String, Value)>>);
+
+impl Notifier for Rec {
+    fn emit(&self, event: &str, payload: Value) {
+        lock(&self.0).push((event.to_owned(), payload));
+    }
+}
+
+#[derive(Default)]
+struct FakeApi {
+    routes: Mutex<Vec<(String, Result<String, AppError>)>>,
+    seen: Mutex<Vec<String>>,
+}
+
+impl FakeApi {
+    fn on(&self, needle: &str, resp: Result<String, AppError>) {
+        lock(&self.routes).push((needle.to_owned(), resp));
+    }
+}
+
+impl Api for FakeApi {
+    fn call(&self, req: ApiRequest) -> Result<String, AppError> {
+        lock(&self.seen).push(format!("{} {}", req.method, req.url));
+        lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
+    }
+}
+
+#[derive(Default)]
+struct FakeHttp(Mutex<HashMap<String, Vec<u8>>>);
+
+impl HttpClient for FakeHttp {
+    fn get(&self, url: &str, range_from: u64) -> hz_wire::Result<HttpResponse> {
+        let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
+        let from = range_from as usize;
+        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
+    }
+}
+
+#[derive(Default)]
+struct Procs(Mutex<Vec<String>>);
+
+impl ProcessList for Procs {
+    fn running_exes(&self) -> Vec<String> {
+        lock(&self.0).clone()
+    }
+}
+
+/// Reads the real disk but pretends `ProgramData` is a scratch folder holding an Epic manifest.
+struct DiskProbe(PathBuf);
+
+impl Probe for DiskProbe {
+    fn read_text(&self, p: &std::path::Path) -> std::io::Result<String> {
+        std::fs::read_to_string(p)
+    }
+    fn list_dir(&self, p: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
+        std::fs::read_dir(p)?.map(|e| e.map(|e| e.path())).collect()
+    }
+    fn is_file(&self, p: &std::path::Path) -> bool {
+        p.is_file()
+    }
+    fn registry_string(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+    fn env_var(&self, name: &str) -> Option<String> {
+        (name == "ProgramData").then(|| self.0.display().to_string())
+    }
+}
+
+/// The game "crashes" when this file exists in its folder; decided from the launch plan like a real run would be.
+struct FakeSpawner {
+    crash_when_exists: Mutex<Option<String>>,
+    started: Mutex<Vec<PathBuf>>,
+}
+
+struct FakeProc(bool);
+
+impl GameProcess for FakeProc {
+    fn wait_success(&mut self) -> bool {
+        self.0
+    }
+}
+
+impl Spawner for FakeSpawner {
+    fn spawn(&self, plan: &hz_locate::LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
+        lock(&self.started).push(plan.exe.clone());
+        let crash = lock(&self.crash_when_exists).as_ref().is_some_and(|f| plan.cwd.join(f).exists());
+        Ok(Box::new(FakeProc(!crash)))
+    }
+}
+
+struct Env {
+    root: PathBuf,
+    game: PathBuf,
+    scratch: tempfile::TempDir,
+    rec: Arc<Rec>,
+    api: Arc<FakeApi>,
+    http: Arc<FakeHttp>,
+    procs: Arc<Procs>,
+    spawner: Arc<FakeSpawner>,
+    b: Arc<Backend>,
+}
+
+fn open(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>) -> Arc<Backend> {
+    let deps = Deps {
+        notifier: rec.clone(),
+        api: api.clone(),
+        http: http.clone(),
+        clock: Arc::new(FakeClock::new(1_800_000_000)),
+        procs: procs.clone(),
+        probe: Arc::new(DiskProbe(scratch.join("pd"))),
+        spawner: spawner.clone(),
+        verifier: Verifier::embedded().unwrap(),
+    };
+    Backend::open(root, deps).unwrap()
+}
+
+impl Env {
+    fn new() -> Self {
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, game) = (scratch.path().join("data"), scratch.path().join("game"));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("GTA6.exe"), b"exe").unwrap();
+        std::fs::write(game.join("original.dat"), b"stock").unwrap();
+        let manifests = scratch.path().join("pd/Epic/EpicGamesLauncher/Data/Manifests");
+        std::fs::create_dir_all(&manifests).unwrap();
+        let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
+        std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
+        let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
+        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default() });
+        let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+        b.rescan().unwrap();
+        Self { root, game, scratch, rec, api, http, procs, spawner, b }
+    }
+
+    fn pack(&self, p: PackFolder, file: &str) -> PathBuf {
+        let out = self.scratch.path().join("packs").join(file);
+        p.build_hzpack(&out);
+        out
+    }
+
+    /// Installs a pack that writes `horizon/<name>` and switches it on.
+    fn mod_on(&self, ident: &str, rev: &str, name: &str) {
+        let p = PackFolder::new(ident, rev).file("f.bin", ident.as_bytes()).place("f.bin", Some(&format!("game:/horizon/{name}")));
+        self.b.library_install_from_file(self.pack(p, &format!("{}-{rev}.hzpack", ident.replace('/', "_"))).to_str().unwrap()).unwrap();
+        self.b.library_set_enabled(ident, true).unwrap();
+    }
+
+    fn snapshot(&self) -> BTreeMap<String, Vec<u8>> {
+        snapshot(&self.game)
+    }
+
+    fn events(&self, name: &str) -> Vec<Value> {
+        lock(&self.rec.0).iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect()
+    }
+}
+
+fn snapshot(game: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            if p.is_dir() {
+                out.insert(format!("{rel}/"), vec![]);
+                walk(root, &p, out);
+            } else {
+                out.insert(rel, std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(game, game, &mut out);
+    out
+}
+
+fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if cond() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn wait_idle(b: &Backend) {
+    wait_until("the game to exit", || !matches!(b.launch_state().phase, LaunchPhase::Running | LaunchPhase::Applying | LaunchPhase::Starting | LaunchPhase::Verifying));
+}
+
+#[test]
+fn finds_the_game_and_reports_status() {
+    let e = Env::new();
+    let s = e.b.game_status();
+    assert_eq!(s.installs.len(), 1);
+    assert_eq!(s.installs[0].store, "epic");
+    assert_eq!(s.active_id.as_deref(), Some(s.installs[0].id.as_str()));
+    assert_eq!(s.atlas, AtlasState::UnknownBuild);
+    assert!(!s.running && !s.drift);
+    assert!(!e.events("game").is_empty(), "rescan tells the UI");
+    *lock(&e.procs.0) = vec!["gta6.exe".into()];
+    assert!(e.b.game_status().running);
+}
+
+#[test]
+fn modded_launch_applies_and_stock_launch_restores_byte_exact() {
+    let e = Env::new();
+    let stock = e.snapshot();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(std::fs::read(e.game.join("horizon/a.cfg")).unwrap(), b"ann/one");
+    assert_eq!(lock(&e.spawner.started).len(), 1);
+    let phases: Vec<String> = e.events("launch").iter().filter_map(|v| v["phase"].as_str().map(str::to_owned)).collect();
+    assert!(phases.iter().any(|p| p == "applying") && phases.iter().any(|p| p == "running"), "{phases:?}");
+
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.snapshot(), stock);
+}
+
+#[test]
+fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
+    let e = Env::new();
+    let stock = e.snapshot();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_ne!(e.snapshot(), stock);
+
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    std::fs::write(root.join("vault.db"), b"this is not a database").unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(matches!(b.account_get(), super::dto::Account::Guest));
+    assert!(b.vault().notices(false).unwrap().iter().any(|n| n.kind == "database"), "the user is told the library was reset");
+    b.reset_to_stock().unwrap();
+    assert_eq!(snapshot(&game), stock);
+    assert!(root.read_dir().unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("corrupt")), "the damaged file is kept");
+}
+
+#[test]
+fn nothing_changes_while_the_game_runs() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    *lock(&e.procs.0) = vec!["GTA6.exe".into()];
+    assert!(e.b.library_set_enabled("ann/one", false).is_err());
+    assert!(e.b.launch(LaunchMode::Modded).is_err());
+    assert!(e.b.reset_to_stock().is_err());
+    assert!(e.b.library_uninstall("ann/one").is_err());
+    assert_eq!(e.b.launch_state().phase, LaunchPhase::Failed);
+}
+
+#[test]
+fn safe_launch_isolates_the_crashing_mod() {
+    let e = Env::new();
+    for (i, n) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+        e.mod_on(&format!("ann/m{i}"), "1.0.0", &format!("{n}.cfg"));
+    }
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/d.cfg".into());
+    let mut suspect = None;
+    for _ in 0..6 {
+        e.b.launch(LaunchMode::Safe).unwrap();
+        wait_until("the verdict", || e.b.launch_state().phase == LaunchPhase::Bisecting);
+        suspect = e.b.launch_state().suspect;
+        if suspect.is_some() {
+            break;
+        }
+    }
+    assert_eq!(suspect.as_deref(), Some("ann/m3"));
+    assert!(e.b.launch_state().message.contains("ann/m3"));
+}
+
+#[test]
+fn preview_counts_files_conflicts_and_backups() {
+    let e = Env::new();
+    std::fs::create_dir_all(e.game.join("horizon")).unwrap();
+    std::fs::write(e.game.join("horizon/a.cfg"), b"mine").unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "a.cfg");
+    let p = e.b.apply_preview(LaunchMode::Modded).unwrap();
+    assert_eq!(p.files_to_write, 1);
+    assert_eq!(p.overwrites.len(), 1);
+    assert_eq!((p.overwrites[0].from.as_str(), p.overwrites[0].to.as_str()), ("ann/one", "ann/two"));
+    assert!(p.warnings.iter().any(|w| w.contains("backed up")));
+    assert_eq!(e.b.apply_preview(LaunchMode::Stock).unwrap().files_to_write, 0);
+}
+
+#[test]
+fn library_install_rejects_bad_files_and_lists_good_ones() {
+    let e = Env::new();
+    assert!(e.b.library_install_from_file("C:/definitely/missing.hzpack").is_err());
+    let txt = e.scratch.path().join("x.txt");
+    std::fs::write(&txt, b"x").unwrap();
+    assert!(e.b.library_install_from_file(txt.to_str().unwrap()).is_err());
+
+    let slip = e.scratch.path().join("slip.hzpack");
+    PackFolder::new("ann/evil", "1.0.0").build_zip(&slip, &[("../escape.txt", b"x")]);
+    assert!(e.b.library_install_from_file(slip.to_str().unwrap()).is_err());
+    assert!(!e.scratch.path().join("escape.txt").exists());
+    assert!(e.b.library_list().unwrap().is_empty());
+
+    let m = e.b.library_install_from_file(e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "one.hzpack").to_str().unwrap()).unwrap();
+    assert_eq!((m.ident.as_str(), m.enabled, m.files.clone()), ("ann/one", false, vec!["horizon/f".to_owned()]));
+    e.b.library_uninstall("ann/one").unwrap();
+    assert!(e.b.library_list().unwrap().is_empty());
+}
+
+#[test]
+fn pins_options_and_other_revisions() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/one", "2.0.0", "a.cfg");
+    let m = &e.b.library_list().unwrap()[0];
+    assert_eq!((m.rev.as_str(), m.other_revs.clone()), ("2.0.0", vec!["1.0.0".to_owned()]));
+    e.b.library_pin_version("ann/one", Some("1.0.0")).unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].rev, "1.0.0");
+    assert!(e.b.library_pin_version("ann/one", Some("9.9.9")).is_err());
+    e.b.library_pin_version("ann/one", None).unwrap();
+    assert!(e.b.library_set_tunable("ann/one", "nope", json!(1)).is_err());
+}
+
+fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (String, String) {
+    let bytes = std::fs::read(pack).unwrap();
+    let url = format!("http://localhost:8787/v1/depot/t-{rev}");
+    lock(&e.http.0).insert(url.clone(), bytes.clone());
+    let t = json!({"url": url, "sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "expiresAt": "x"});
+    e.api.on(&format!("mods/{ident}/versions/{rev}/download"), Ok(t.to_string()));
+    (url, hz_pack::hash::sha256_hex(&bytes))
+}
+
+#[test]
+fn catalog_install_queues_downloads_verifies_and_never_enables() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    assert_eq!((t.state, t.ident.as_str()), (TransferState::Queued, "ann/one"));
+    wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    let lib = e.b.library_list().unwrap();
+    assert_eq!(lib.len(), 1);
+    assert!(!lib[0].enabled, "installing never switches a mod on");
+    assert!(!e.events("transfers").is_empty());
+    assert!(std::fs::read_dir(&e.b.dirs.downloads).unwrap().next().is_none(), "the pack file is removed after staging");
+}
+
+#[test]
+fn a_download_that_is_not_what_was_promised_fails() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/other", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "swap.hzpack");
+    let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    assert_eq!(sha.len(), 64);
+    assert!(lock(&e.http.0).contains_key(&url));
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("failure", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Failed));
+    assert!(e.b.library_list().unwrap().is_empty());
+    assert!(e.b.transfers_list()[0].error.as_deref().unwrap_or_default().contains("ann/other"));
+}
+
+#[test]
+fn download_tickets_must_point_at_our_server() {
+    let e = Env::new();
+    let t = json!({"url": "https://evil.example/pack", "sha256": "a".repeat(64), "size": 10, "expiresAt": "x"});
+    e.api.on("mods/ann/one/versions/1.0.0/download", Ok(t.to_string()));
+    assert!(e.b.catalog_install("ann/one", Some("1.0.0")).is_err());
+    assert!(e.b.catalog_install("../../etc", Some("1.0.0")).is_err());
+    assert!(e.b.catalog_install("ann/one", Some("latest")).is_err());
+    assert!(e.b.transfers_list().is_empty());
+}
+
+#[test]
+fn offline_catalog_serves_the_cache_and_says_so() {
+    let e = Env::new();
+    assert!(e.b.catalog_discover().is_err(), "nothing cached yet");
+    assert!(!e.b.is_online());
+    e.api.on("discover", Ok(json!({"sections": []}).to_string()));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": []}));
+    assert!(e.b.is_online());
+    e.api.on("discover", Err(offline("down")));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": []}), "falls back to the last good answer");
+    assert!(e.events("online").iter().any(|v| v == &json!(false)));
+    assert!(e.b.catalog_search(json!({"q": "x"})).is_err(), "search has no cache");
+    assert!(e.b.catalog_search(json!({"class": "evil"})).is_err());
+}
+
+#[test]
+fn atlas_is_verified_cached_and_survives_offline() {
+    use base64::Engine;
+    use ed25519_dalek::{Signer, SigningKey};
+    let e = Env::new();
+    let atlas = json!({"schema":1,"game":"gta6","issuedAt":"2026-12-01T00:00:00Z","builds":[{"id":"b1","exeVersion":"1.0.2.1","hooks":["pulse"]}]});
+    let sig = SigningKey::from_bytes(&[0x44; 32]).sign(hz_atlas::canon::canonical_json(&atlas).as_bytes());
+    let signed = json!({"atlas": atlas, "keyId": hz_atlas::keys::DEV_KEY_ID, "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
+    e.api.on("atlas", Ok(signed.to_string()));
+    e.b.refresh_atlas().unwrap();
+    assert!(e.b.dirs.atlas.exists());
+
+    let mut tampered = signed.clone();
+    tampered["atlas"]["builds"][0]["hooks"] = json!(["evil"]);
+    e.api.on("atlas", Ok(tampered.to_string()));
+    assert!(e.b.refresh_atlas().is_err(), "a bad signature is refused");
+    assert!(std::fs::read_to_string(&e.b.dirs.atlas).unwrap().contains("pulse"), "the good copy stays");
+}
+
+#[test]
+fn loadouts_lifecycle_and_files() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let list = e.b.loadouts_list().unwrap();
+    assert_eq!((list.len(), list[0].active, list[0].enabled_count), (1, true, 1));
+    let night = e.b.loadouts_create("Night").unwrap();
+    assert!(e.b.loadouts_create("Night").is_err(), "names are unique");
+    assert!(e.b.loadouts_create("  ").is_err());
+    let copy = e.b.loadouts_duplicate(&list[0].id).unwrap();
+    assert!(copy.name.ends_with("copy"));
+    assert!(e.b.loadouts_remove(&list[0].id).is_err(), "the active loadout stays");
+
+    let path = e.scratch.path().join("night.hzloadout");
+    e.b.loadouts_export(&copy.id, path.to_str().unwrap()).unwrap();
+    assert!(e.b.loadouts_export(&copy.id, e.scratch.path().join("x.txt").to_str().unwrap()).is_err());
+    let imported = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    assert_eq!(imported.name, format!("{} (2)", copy.name), "a taken name is numbered");
+    assert!(e.b.loadouts_import(e.scratch.path().join("data/vault.db").to_str().unwrap()).is_err());
+
+    e.b.loadouts_activate(&night.id).unwrap();
+    assert!(!e.b.library_list().unwrap()[0].enabled, "the empty loadout has nothing switched on");
+    e.b.loadouts_remove(&list[0].id).unwrap();
+    assert!(e.b.loadouts_remove("nonsense").is_err());
+}
+
+#[test]
+fn sequence_validation_auto_sort_and_clashes() {
+    let e = Env::new();
+    let dep = PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("f", b"app").place("f", Some("game:/horizon/x"));
+    let lib = PackFolder::new("ann/lib", "1.0.0").file("f", b"lib").place("f", Some("game:/horizon/x"));
+    for (p, f) in [(dep, "app.hzpack"), (lib, "lib.hzpack")] {
+        e.b.library_install_from_file(e.pack(p, f).to_str().unwrap()).unwrap();
+    }
+    e.b.library_set_enabled("ann/app", true).unwrap();
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    let s = e.b.sequence_get().unwrap();
+    assert_eq!(s.order, ["ann/app", "ann/lib"]);
+    assert_eq!(s.clashes.len(), 1);
+    assert_eq!((s.clashes[0].kind, s.clashes[0].winner.as_deref()), ("file", Some("ann/app")), "the dependent loads later and wins");
+
+    assert!(e.b.sequence_set(&["ann/app".into()], &[]).is_err(), "must list every mod");
+    assert!(e.b.sequence_set(&["ann/app".into(), "ann/app".into()], &[]).is_err());
+    assert!(e.b.sequence_set(&s.order, &["ghost/x".into()]).is_err());
+    let sorted = e.b.sequence_auto_sort().unwrap();
+    assert_eq!(sorted.order, ["ann/lib", "ann/app"]);
+    let swapped = e.b.sequence_set(&["ann/app".into(), "ann/lib".into()], &["ann/app".into()]).unwrap();
+    assert_eq!(swapped.locked, ["ann/app"]);
+}
+
+#[test]
+fn settings_persist_and_ignore_unknown_fields() {
+    let e = Env::new();
+    assert!(!e.b.settings_get().stored.telemetry && e.b.settings_get().stored.crash_reports);
+    let patch: super::dto::SettingsPatch = serde_json::from_value(json!({"nsfw": true, "onboarded": true, "dataDir": "C:/evil"})).unwrap();
+    let s = e.b.settings_update(patch).unwrap();
+    assert!(s.stored.nsfw && s.stored.onboarded);
+    assert_eq!(s.data_dir, e.root.display().to_string());
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!((v["dataDir"].is_string(), v["streamerMode"].clone(), v["updatePolicy"].clone()), (true, json!(false), json!("notify")));
+}
+
+#[test]
+fn workshop_builds_validated_packs_and_requires_sign_in() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("proj");
+    std::fs::create_dir_all(folder.join("bin")).unwrap();
+    std::fs::write(folder.join("bin/x.dll"), b"dll").unwrap();
+    let scan = e.b.workshop_scan_folder(folder.to_str().unwrap()).unwrap();
+    assert_eq!(scan.files, ["bin/x.dll"]);
+    let mut manifest = PackFolder::new("ann/proj", "0.1.0").file("bin/x.dll", b"").place("bin/x.dll", Some("game:/horizon/x.dll")).manifest();
+    let built = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).unwrap();
+    let again = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).unwrap();
+    assert_eq!((built.sha256.clone(), built.file_count), (again.sha256, 2), "builds are reproducible");
+    assert!(built.path.ends_with("proj-0.1.0.hzpack") && PathBuf::from(&built.path).starts_with(&e.b.dirs.builds));
+
+    manifest["ident"] = json!("NOT VALID");
+    assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).is_err());
+
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new() };
+    let err = e.b.workshop_publish(&req).unwrap_err();
+    assert!(err.message.contains("Sign in"), "{err}");
+    assert!(e.b.workshop_create_project("Proj", "ann/proj").is_err());
+    assert!(e.b.account_sign_in().is_err(), "no provider is connected");
+    assert_eq!(e.b.workshop_projects().unwrap().len(), 0);
+}
+
+#[test]
+fn signed_in_creator_publishes_and_sees_review_status() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { .. }));
+    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/proj"}).to_string()));
+    e.b.workshop_create_project("Proj", "ann/proj").unwrap();
+    assert!(e.b.workshop_create_project("Other", "bob/proj").is_err(), "ids must start with your handle");
+
+    let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
+    let listing = json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": [{"rev": "1.0.0", "channel": "release", "status": "in_review", "createdAt": "2026-12-01T00:00:00Z"}]}]});
+    e.api.on("creator/projects", Ok(listing.to_string()));
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into() };
+    let p = e.b.workshop_publish(&req).unwrap();
+    assert_eq!(p.versions[0].status, WorkshopStatus::InReview);
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("channel=beta&changelog=first+%26+best")));
+    assert!(!e.events("workshop").is_empty());
+
+    let wrong = e.pack(PackFolder::new("ann/else", "1.0.0"), "else.hzpack");
+    assert!(e.b.workshop_publish(&super::dto::PublishRequest { pack_path: wrong.display().to_string(), ..req.clone() }).is_err());
+    assert!(e.b.workshop_publish(&super::dto::PublishRequest { channel: "nightly".into(), ..req }).is_err());
+}
+
+#[test]
+fn updates_only_offer_compatible_newer_versions() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("install", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    let detail = json!({"versions": [{"rev": "2.0.0", "status": "published", "builds": ["9.9"]}]});
+    e.api.on("mods/ann/one", Ok(detail.to_string()));
+    let r = e.b.updates_check().unwrap();
+    assert_eq!((r.mods.len(), r.mods[0].to.as_str(), r.mods[0].compatible), (1, "2.0.0", false));
+    assert!(e.b.updates_apply_mod("ann/one").is_err(), "never to an incompatible build");
+    e.b.updates_set_policy("ann/one", super::dto::UpdatePolicy::Auto).unwrap();
+    assert_eq!(e.b.updates_check().unwrap().mods[0].policy, super::dto::UpdatePolicy::Auto);
+    assert!(e.b.updates_apply_app().is_err());
+}
+
+#[test]
+fn startup_recovery_leaves_a_complete_apply_alone() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(game.join("horizon/a.cfg").exists());
+    assert!(b.vault().notices(false).unwrap().iter().all(|n| n.kind != "recovery"));
+}

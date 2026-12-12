@@ -79,7 +79,8 @@ impl Backend {
         if name.is_empty() || name.chars().count() > 60 {
             return Err(invalid("Give the loadout a name (up to 60 characters)."));
         }
-        let l = self.vault().create_loadout(self.game_row_id()?, name).map_err(name_taken)?;
+        let gid = self.game_row_id()?;
+        let l = self.vault().create_loadout(gid, name).map_err(name_taken)?;
         self.touch_loadout(l.id)?;
         self.loadout_dto(&l, self.active_loadout()?.id)
     }
@@ -132,7 +133,8 @@ impl Backend {
         // The file's own name wins unless it is taken; then number it instead of failing.
         for n in 1..20 {
             doc["name"] = Value::from(if n == 1 { base.clone() } else { format!("{base} ({n})") });
-            match self.vault().import_loadout(gid, &doc.to_string()) {
+            let imported = self.vault().import_loadout(gid, &doc.to_string());
+            match imported {
                 Ok(l) => {
                     self.touch_loadout(l.id)?;
                     return self.loadout_dto(&l, self.active_loadout()?.id);
