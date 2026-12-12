@@ -56,7 +56,7 @@ pub fn run() {
     let result = tauri::Builder::default()
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            focus_main(app);
+                    focus_main(app);
             argv.iter().filter(|a| a.starts_with("horizon://")).for_each(|a| handle_link(app, a));
         }))
         .plugin(tauri_plugin_deep_link::init())

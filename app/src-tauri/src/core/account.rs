@@ -40,14 +40,19 @@ impl Backend {
 
     /// Sign in with Fluxer: opens the browser; the account arrives later through the horizon://auth link (see `account_complete_sign_in`).
     /// A dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
-    pub fn account_sign_in(&self) -> Res<Account> {
+    pub fn account_sign_in(self: &std::sync::Arc<Self>) -> Res<Account> {
         if std::env::var("HORIZON_DEV_HANDLE").is_err() {
             let mut raw = [0u8; 24];
             getrandom::fill(&mut raw).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
             let state = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
             self.set_kv("auth.state", &format!("{state} {}", self.now()))?;
+            // The browser comes back to a one-shot listener on this machine; custom-protocol links are blocked or flaky in several browsers.
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| invalid("Could not prepare a local sign-in."))?;
+            let port = listener.local_addr().map_err(|_| invalid("Could not prepare a local sign-in."))?.port();
+            let me = std::sync::Arc::clone(self);
+            std::thread::spawn(move || me.await_browser(&listener));
             let base = self.gateway_base()?;
-            super::browser::open(&format!("{}/auth/fluxer/start?state={state}", base.as_str().trim_end_matches('/')))?;
+            super::browser::open(&format!("{}/auth/fluxer/start?state={state}&port={port}", base.as_str().trim_end_matches('/')))?;
             return Ok(self.account_get());
         }
         let handle = std::env::var("HORIZON_DEV_HANDLE").map_err(|_| invalid("Sign-in is not available yet: no account provider is connected to this build. You can keep using HorizonMods as a guest."))?;
@@ -59,6 +64,42 @@ impl Backend {
         self.set_kv("account.handle", &s.user.handle)?;
         self.set_kv("account.verified", &self.now().to_string())?;
         Ok(self.account_get())
+    }
+
+    /// Waits (up to 5 minutes) for the browser to hit /auth on the local listener, then finishes the sign-in.
+    fn await_browser(&self, listener: &std::net::TcpListener) {
+        use std::io::{BufRead, BufReader, Write};
+        let _ = listener.set_nonblocking(true);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+        while std::time::Instant::now() < deadline {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            let target = line.split_whitespace().nth(1).unwrap_or("/");
+            let url = url::Url::parse(&format!("http://127.0.0.1{target}")).ok();
+            let pair = |k: &str| url.as_ref().and_then(|u| u.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()));
+            let hit = url.as_ref().is_some_and(|u| u.path() == "/auth");
+            let (code, state) = (pair("code"), pair("state"));
+            let result = match (hit, code, state) {
+                (true, Some(c), Some(s)) => Some(self.account_complete_sign_in(&c, &s)),
+                _ => None,
+            };
+            let (status, title, text) = match &result {
+                Some(Ok(_)) => ("200 OK", "You are signed in", "You can close this tab and go back to HorizonMods.".to_owned()),
+                Some(Err(e)) => ("400 Bad Request", "Sign-in did not finish", format!("{} Go back to HorizonMods and try again.", crate::error::user_message(e))),
+                None => ("404 Not Found", "Nothing here", "This address only completes a HorizonMods sign-in.".to_owned()),
+            };
+            let page = format!("<!doctype html><meta charset=utf-8><title>HorizonMods</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a1c;color:#e8e4ff;font:16px system-ui\"><main style=\"text-align:center;max-width:420px;padding:32px\"><h1>{title}</h1><p style=\"color:#b9b2e0\">{text}</p></main>");
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
+            if result.is_some() {
+                return;
+            }
+        }
     }
 
     /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, under 15 minutes old) is accepted.
