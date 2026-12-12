@@ -61,6 +61,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
             let deps = Deps::system(Arc::new(TauriNotifier(app.handle().clone())))?;

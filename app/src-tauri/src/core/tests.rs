@@ -545,7 +545,6 @@ fn updates_only_offer_compatible_newer_versions() {
     assert!(e.b.updates_apply_mod("ann/one").is_err(), "never to an incompatible build");
     e.b.updates_set_policy("ann/one", super::dto::UpdatePolicy::Auto).unwrap();
     assert_eq!(e.b.updates_check().unwrap().mods[0].policy, super::dto::UpdatePolicy::Auto);
-    assert!(e.b.updates_apply_app().is_err());
 }
 
 #[test]
