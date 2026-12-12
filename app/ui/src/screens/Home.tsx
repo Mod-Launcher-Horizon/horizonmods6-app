@@ -74,7 +74,7 @@ export function Home() {
         <LoadHorizon />
         <section aria-label="Library" className="table-wrap">
           <table className="list">
-            <thead><tr><th>Mod</th><th>Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
+            <thead><tr><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {mods.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident));
@@ -85,7 +85,7 @@ export function Home() {
                         <Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}</span></span>
                       </button>
                     </td>
-                    <td>{m.topic}</td><td className="mono muted">{m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );

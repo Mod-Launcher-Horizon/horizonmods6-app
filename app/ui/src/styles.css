@@ -263,3 +263,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 }
 .head-actions { display: flex; align-items: center; gap: 12px; }
+
+input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
+/* with the detail panel open the table is narrow: drop the Type column (the Garage filter and the panel still show it) */
+@media (max-width: 1500px) { .col-type { display: none; } }
+/* name column takes the free width */ .list td:has(> .row-link) { width: 99%; } .list td:has(> .row-link) strong { white-space: nowrap; }
