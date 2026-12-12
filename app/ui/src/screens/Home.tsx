@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useEffect, useState } from "react";
 import { ModPanel } from "../components/ModPanel";
 import { LAUNCH_LABEL } from "../components/Shell";
@@ -57,7 +58,7 @@ export function Home() {
           <div className="hero-text">
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><GameIcon src={install.icon} size={48} /></OrbitRing>}<span className="mono muted small">{install ? "GTA VI" : "GTA VI · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
-            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} mods on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
+            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}
           </div>
           <div className="hero-actions">
@@ -91,7 +92,7 @@ export function Home() {
               })}
             </tbody>
           </table>
-          {mods.length === 0 && <p className="muted pad">Your Garage is empty. Find something in Discover.</p>}
+          {mods.length === 0 && <p className="muted pad">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>, or add placeholder mods in Settings.</p>}
         </section>
       </div>
       <ModPanel mod={mods.find((m) => m.ident === selected)} />

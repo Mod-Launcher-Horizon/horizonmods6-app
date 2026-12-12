@@ -235,3 +235,31 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* detail drawer: full height between the title bar and the status bar, never over the window buttons */
 .scrim:has(.dialog-side) { top: 52px; bottom: 32px; padding-top: 0; align-items: stretch; }
 .scrim:has(.dialog-side) .dialog-side { margin-top: 0; height: auto; border-width: 0 0 0 1px; }
+
+/* Garage table: fit the middle column, scroll sideways only if it still cannot */
+.table-wrap { overflow-x: auto; }
+.list th { padding: 10px 12px; white-space: nowrap; } .list td { padding: 0 12px; }
+.list th:first-child, .list td:first-child { width: 34px; padding-right: 0; }
+.list td .row-link { min-width: 0; }
+.list td:last-child, .list th:last-child { width: 64px; }
+
+/* Settings: cards flow into two columns without tall gaps; rows breathe */
+.page.settings { display: block; columns: 2 460px; column-gap: 16px; }
+.page.settings > h1 { column-span: all; margin-bottom: 16px; }
+.page.settings .card-section { break-inside: avoid; margin-bottom: 16px; }
+.setting.stack-s { display: flex; flex-direction: column; gap: 8px; }
+.setting.stack-s > .btn, .setting.stack-s > div:last-child > .btn { margin-top: 4px; }
+
+/* feel: bigger hit areas, pressed state, hovered rows, calm page entrance */
+.statusbar button, .statusbar a { align-self: stretch; display: inline-flex; align-items: center; padding: 0 10px; margin: 0 -10px; }
+.statusbar button:hover, .statusbar a:hover { color: var(--hz-text); }
+.switch::after { content: ""; position: absolute; inset: -8px -4px; }
+.btn:active:not(:disabled), .icon-btn:active, .tab:active { transform: translateY(1px); }
+.list tbody tr:hover:not(.sel) { background: color-mix(in srgb, var(--hz-panel-2) 55%, transparent); }
+.drop-hint { margin-right: 4px; }
+@media (max-width: 1250px) { .drop-hint { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .main > * { animation: page-in .22s ease-out both; }
+  @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+}
+.head-actions { display: flex; align-items: center; gap: 12px; }

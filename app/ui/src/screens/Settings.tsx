@@ -31,7 +31,7 @@ export function Settings() {
         </div>
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
-          <span className="muted small"> Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
+          <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
       </section>
       <section className="stack card-section"><h2>Appearance</h2>
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
