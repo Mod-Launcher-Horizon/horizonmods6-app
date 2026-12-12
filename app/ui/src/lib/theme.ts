@@ -8,7 +8,11 @@ export function getTheme(): Theme {
   return THEMES.some((x) => x.id === t) ? (t as Theme) : "violet";
 }
 
-export function applyTheme(t: Theme): void {
-  document.documentElement.dataset.theme = t;
+/** `animate`: cross-fade the whole window to the new colours (View Transitions); falls back to an instant switch. */
+export function applyTheme(t: Theme, animate = false): void {
+  const set = () => { document.documentElement.dataset.theme = t; };
+  const calm = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (animate && !calm && "startViewTransition" in document) (document as Document & { startViewTransition(cb: () => void): unknown }).startViewTransition(set);
+  else set();
   try { localStorage.setItem("hz.theme", t); } catch { /* storage blocked: the theme just will not persist */ }
 }
