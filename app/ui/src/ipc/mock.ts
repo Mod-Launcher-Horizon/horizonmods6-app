@@ -52,7 +52,7 @@ const tick = <T>(v: T) => Promise.resolve(v);
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean };
 
 export class MockBackend implements Backend {
-  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set() };
+  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set() };
   private mods = SEEDS.map(mkMod);
   private order = this.mods.map((m) => m.ident);
   private locked: string[] = [];

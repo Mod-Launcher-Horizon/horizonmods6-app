@@ -30,6 +30,17 @@ fn focus_main(app: &AppHandle) {
 fn handle_link(app: &AppHandle, raw: &str) {
     focus_main(app);
     match deeplink::parse(raw) {
+        // The one-time code is for the backend only, so it never reaches the page.
+        Ok(deeplink::DeepLink::Auth { code, state }) => {
+            if let Some(b) = app.try_state::<Arc<Backend>>() {
+                let b = Arc::clone(&b);
+                std::thread::spawn(move || {
+                    if let Err(e) = b.account_complete_sign_in(&code, &state) {
+                        b.notice("deeplink", &error::user_message(&e));
+                    }
+                });
+            }
+        }
         Ok(link) => {
             let _ = app.emit("hz://deeplink", link);
         }
