@@ -501,7 +501,8 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     let err = e.b.workshop_publish(&req).unwrap_err();
     assert!(err.message.contains("Sign in"), "{err}");
     assert!(e.b.workshop_create_project("Proj", "ann/proj").is_err());
-    assert!(e.b.account_sign_in().is_err(), "no provider is connected");
+    // starting a browser sign-in alone does not sign anyone in
+    assert!(matches!(e.b.account_sign_in().unwrap(), super::dto::Account::Guest));
     assert_eq!(e.b.workshop_projects().unwrap().len(), 0);
 }
 
@@ -639,4 +640,18 @@ fn demo_mods_are_added_once() {
     assert_eq!(e.b.demo_seed().unwrap(), 8);
     assert_eq!(e.b.library_list().unwrap().len(), 8);
     assert_eq!(e.b.demo_seed().unwrap(), 0, "running it again adds nothing");
+}
+
+#[test]
+fn browser_sign_in_only_accepts_the_link_this_installation_started() {
+    let e = Env::new();
+    assert!(e.b.account_complete_sign_in("code", "whatever").is_err(), "nothing was started");
+    e.b.account_sign_in().unwrap();
+    let state = e.b.kv("auth.state").unwrap().split(' ').next().unwrap().to_owned();
+    assert!(state.len() >= 16);
+    assert!(e.b.account_complete_sign_in("code", "someone-elses-state").is_err());
+    e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
+    let account = e.b.account_complete_sign_in("code", &state).unwrap();
+    assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
+    assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
 }

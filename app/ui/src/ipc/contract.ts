@@ -116,6 +116,7 @@ export type Events = {
   launch: LaunchState;
   workshop: WorkshopProject[];
   online: boolean;
+  account: Account;
 };
 
 export interface Backend {
@@ -183,7 +184,7 @@ export interface Backend {
   };
   account: {
     get(): Promise<Account>;
-    /** Opens the browser (PKCE); resolves when the account changes. */
+    /** Opens the browser to sign in with Fluxer. The account arrives later on the "account" event. */
     signIn(): Promise<Account>;
     signOut(): Promise<Account>;
   };

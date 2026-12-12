@@ -106,6 +106,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   backend.on("launch", (launch) => s.setState({ launch }));
   backend.on("workshop", (projects) => s.setState({ projects }));
   backend.on("online", (online) => s.setState({ online }));
+  backend.on("account", (account) => { s.setState({ account }); if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`); });
   return store;
 }
 

@@ -13,9 +13,10 @@ export function SignInPanel({ reason }: { reason?: string }) {
         <Cover ident="horizonmods/workshop" size="panel" />
         <h1>{account.kind === "guest" ? "Sign in" : `Signed in as ${account.handle}`}</h1>
         <p>{reason ?? "Your Garage, Loadouts and Launch work without an account. Sign in to publish in the Workshop, rate mods and follow creators."}</p>
+        {account.kind === "guest" && <p className="small muted">New here? Signing in with Fluxer creates your account. We only read your Fluxer name, never your e-mail or password.</p>}
         {account.kind === "guest" ? (
           <div className="toolbar">
-            <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.account.signIn(), "Signed in").then(refresh)}>Sign in with your browser</button>
+            <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.account.signIn(), "Finish signing in in your browser").then(refresh)}>Sign in with Fluxer</button>
             <button type="button" className="btn" onClick={() => navigate("/")}>Continue as guest</button>
           </div>
         ) : (

@@ -106,7 +106,7 @@ describe("Workshop", () => {
 
   it("validates the manifest live and publishes a built pack", async () => {
     const { user } = setup("/workshop");
-    await user.click(await screen.findByRole("button", { name: "Sign in with your browser" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
     expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
     const rev = screen.getByLabelText("Version");
