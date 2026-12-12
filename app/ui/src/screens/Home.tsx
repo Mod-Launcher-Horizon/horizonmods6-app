@@ -28,6 +28,15 @@ export function LoadHorizon() {
 export function Home() {
   const backend = useBackend();
   const navigate = useNavigate();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
+  const empty = useApp((s) => s.mods.length === 0);
+  // development builds start with demo mods once, so the lists are never blank while designing
+  useEffect(() => {
+    if (!import.meta.env.DEV || !empty || localStorage.getItem("hz.demoSeeded")) return;
+    localStorage.setItem("hz.demoSeeded", "1");
+    void backend.library.demoSeed().then(refresh);
+  }, [backend, empty, refresh]);
   const { game, mods, sequence, loadouts, launch, selected, select, launchGame, setEnabled, resetToStock } = {
     game: useApp((s) => s.game), mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), loadouts: useApp((s) => s.loadouts),
     launch: useApp((s) => s.launch), selected: useApp((s) => s.selected), select: useApp((s) => s.select), launchGame: useApp((s) => s.launchGame),
@@ -93,7 +102,12 @@ export function Home() {
               })}
             </tbody>
           </table>
-          {mods.length === 0 && <p className="muted pad">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>, or add placeholder mods in Settings.</p>}
+          {mods.length === 0 && (
+            <div className="empty-list">
+              <p className="muted">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>, or add a few placeholder mods to see how this looks.</p>
+              <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.demoSeed(), "Placeholder mods added").then(refresh)}>Add placeholder mods</button>
+            </div>
+          )}
         </section>
       </div>
       {preview && (
