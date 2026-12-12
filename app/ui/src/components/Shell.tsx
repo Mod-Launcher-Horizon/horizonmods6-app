@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { useApp } from "../state/store";
+import { useApp, useBackend } from "../state/store";
 import { GameIcon } from "./ui";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { hzpackPaths } from "../lib/files";
+import { IS_DESKTOP, WindowControls } from "./WindowControls";
 import { Palette } from "./Palette";
 
 const TABS = [
@@ -19,20 +21,6 @@ const TOOLS = [
 ] as const;
 // Store-like pages use the full width; library-like pages get the left list.
 const WIDE = ["/discover", "/workshop"];
-
-// Only the desktop shell has a window to drive; the browser preview shows no controls.
-const IS_DESKTOP = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-
-function WindowControls() {
-  const w = getCurrentWindow();
-  return (
-    <div className="win-controls">
-      <button type="button" className="win-btn" aria-label="Minimize" onClick={() => void w.minimize()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" /></svg></button>
-      <button type="button" className="win-btn" aria-label="Maximize or restore" onClick={() => void w.toggleMaximize()}><svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor" /></svg></button>
-      <button type="button" className="win-btn win-close" aria-label="Close" onClick={() => void w.close()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" /></svg></button>
-    </div>
-  );
-}
 
 export const LAUNCH_LABEL = { modded: "Launch with mods", stock: "Launch stock", safe: "Safe launch" } as const;
 
@@ -55,6 +43,28 @@ function useShortcuts() {
 
 export function Shell() {
   useShortcuts();
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
+  const [dragging, setDragging] = useState(false);
+  // Dropping .hzpack files on the window installs them (desktop only; the browser preview has no file paths).
+  useEffect(() => {
+    if (!IS_DESKTOP) return;
+    let off: (() => void) | undefined;
+    let dead = false;
+    void getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "over") setDragging(true);
+      else if (p.type === "drop") {
+        setDragging(false);
+        void (async () => {
+          for (const f of hzpackPaths(p.paths)) await act(() => backend.library.installFromFile(f), "Installed");
+          await refresh();
+        })();
+      } else setDragging(false);
+    }).then((u) => { if (dead) u(); else off = u; });
+    return () => { dead = true; off?.(); };
+  }, [backend, act, refresh]);
   const { pathname } = useLocation();
   const mods = useApp((s) => s.mods);
   const transfers = useApp((s) => s.transfers);
@@ -153,6 +163,7 @@ export function Shell() {
           </div>
         ))}
       </div>
+      {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
       {paletteOpen && <Palette />}
     </div>
   );

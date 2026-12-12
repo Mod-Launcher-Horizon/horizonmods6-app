@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { ChooseGameFolder, GameIcon, Segmented } from "../components/ui";
+import { ChooseGameFolder, Cover, GameIcon, Segmented } from "../components/ui";
+import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
 import type { DeployMethod } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
@@ -17,8 +18,16 @@ export function Onboarding() {
   const finish = async () => { await update({ onboarded: true }); navigate("/"); };
 
   return (
+    <div className="onboard-shell">
+      <div className="onboard-bar" data-tauri-drag-region>
+        <span className="brand" data-tauri-drag-region><img src="/logo.png" width="26" height="26" alt="" /><span>Horizon<b>Mods</b></span></span>
+        {IS_DESKTOP && <WindowControls />}
+      </div>
     <div className="onboard">
       <div className="onboard-card">
+        <Cover ident={`horizonmods/step-${step}`} size="panel" />
+        <div className="onboard-body">
+        <div className="steps" aria-hidden="true">{STEPS.map((_, i) => <i key={i} className={i <= step ? "on" : ""} />)}</div>
         <p className="mono muted small" aria-live="polite">Step {step + 1} of {STEPS.length}</p>
         <h1>{STEPS[step]}</h1>
         {step === 0 && (
@@ -71,7 +80,9 @@ export function Onboarding() {
             ? <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>Next</button>
             : <button type="button" className="btn btn-primary" onClick={() => void finish()}>Finish</button>}
         </div>
+        </div>
       </div>
+    </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { MockBackend } from "./ipc/mock";
+import { hzpackPaths } from "./lib/files";
 import { THEMES, applyTheme, getTheme } from "./lib/theme";
 
 describe("cover art", () => {
@@ -48,5 +49,11 @@ describe("game picker", () => {
       expect(g.activeId).toBe(g.installs.at(-1)?.id);
       expect(g.installs.at(-1)?.icon).toBeTruthy();
     });
+  });
+});
+
+describe("drag and drop", () => {
+  it("keeps only .hzpack files, any letter case", () => {
+    expect(hzpackPaths(["C:/a/Neon.hzpack", "C:/a/readme.txt", "D:/x/PACK.HZPACK", "C:/a/hzpack"])).toEqual(["C:/a/Neon.hzpack", "D:/x/PACK.HZPACK"]);
   });
 });

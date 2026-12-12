@@ -212,3 +212,12 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .signin-card > :not(.cover) { margin-left: 22px; margin-right: 22px; }
 .signin-card .cover-panel { border-radius: 0; height: 150px; }
 .signin-note { width: min(520px, 100%); }
+.onboard-shell { display: flex; flex-direction: column; height: 100%; background: radial-gradient(60% 55% at 88% 0%, var(--glow-a), transparent 70%), radial-gradient(55% 50% at 6% 100%, var(--glow-b), transparent 70%), var(--hz-bg); }
+.onboard-bar { display: flex; align-items: center; justify-content: space-between; height: 48px; padding-left: 14px; background: var(--chrome); user-select: none; flex: none; }
+.onboard-bar .win-controls { height: 100%; }
+.onboard { flex: 1; min-height: 0; overflow: auto; }
+.onboard-card { padding: 0; overflow: hidden; gap: 0; width: min(600px, 100%); }
+.onboard-card .cover-panel { height: 160px; border-radius: 0; }
+.onboard-body { padding: 22px 28px 26px; display: flex; flex-direction: column; gap: 16px; }
+.steps { display: flex; gap: 6px; } .steps i { width: 26px; height: 4px; border-radius: 2px; background: var(--hz-off); } .steps i.on { background: var(--hz-accent); }
+.drop-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--hz-bg) 80%, transparent); border: 3px dashed var(--hz-accent); font: 600 22px var(--hz-font-display); color: var(--hz-lilac); pointer-events: none; }
