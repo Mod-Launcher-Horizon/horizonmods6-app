@@ -55,9 +55,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.
 
 ## Known gaps / stubbed
-- **Frameless window**: `tauri.conf.json` sets `decorations: false` and the capability allows minimize/maximize/close/drag, but the
-  UI has no title bar component yet, so the window currently has no chrome. Either add a titlebar to `app/ui` (use
-  `data-tauri-drag-region`) or flip `decorations` to `true`.
+- **Window chrome**: the window uses native decorations (`decorations: true`) because the UI has no custom title bar yet. A frameless
+  window needs a titlebar component in `app/ui` with `data-tauri-drag-region`, then `decorations: false`.
 - Account sign-in: the browser PKCE flow needs an identity provider. Only the gateway's dev session works (env vars above).
 - App updater (`hz_updates_apply_app`) returns "not available"; `UpdateReport.app.available` is always null. Scheduled checks every 6 h
   and the `auto` policy are not run in the background; policy is stored and reported.

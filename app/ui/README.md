@@ -3,7 +3,7 @@
 React 19 + Vite + TypeScript UI of the HorizonMods desktop launcher. The Tauri 2 shell loads it and implements the IPC in `src/ipc/contract.ts`.
 
 ```sh
-export PATH="/c/ProjectGTA/vicemods-src/_tools/bin:$PATH"   # pnpm 12 on this machine
+# requires pnpm 12.25.1 (see packageManager in package.json)
 pnpm install
 pnpm --filter @horizon/app-ui dev        # http://localhost:1420, runs on MockBackend with demo data
 pnpm --filter @horizon/app-ui test       # vitest + testing-library

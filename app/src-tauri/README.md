@@ -33,7 +33,7 @@ src/core/          all logic, no Tauri types, tested without a window
 
 ## Run
 ```sh
-export PATH="/c/ProjectGTA/vicemods-src/_tools/bin:$PATH"   # pnpm
+# requires pnpm 12.25.1 (see packageManager in package.json)
 pnpm install
 pnpm tauri dev          # Vite on :1420 + the shell (first compile takes minutes)
 pnpm tauri build        # NSIS installer in target/release/bundle (needs the UI build; see docs.md)
