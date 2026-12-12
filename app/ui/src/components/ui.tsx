@@ -10,7 +10,7 @@ export function Cover({ ident, size = "card" }: { ident: string; size?: "card" |
   const { top, mid, glow, planet: p, stars, back, front, windows } = coverArt(ident);
   return (
     <span className={`cover cover-${size}`} aria-hidden="true">
-      <svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
+      <svg viewBox="0 0 200 102.4" preserveAspectRatio="xMidYMax slice" width="100%" height="100%">
         <defs>
           <linearGradient id={`s${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={top} /><stop offset=".7" stopColor={mid} /><stop offset="1" stopColor={glow} stopOpacity=".55" /></linearGradient>
           <radialGradient id={`g${uid}`}><stop offset="0" stopColor={glow} stopOpacity=".55" /><stop offset="1" stopColor={glow} stopOpacity="0" /></radialGradient>

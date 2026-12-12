@@ -334,3 +334,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--hz-panel-2); border: 1px solid var(--hz-line-soft); font-size: .78rem; color: var(--hz-text-2); }
 @media (max-width: 1100px) { .spotlight { grid-template-columns: 1fr; } .spot-art { min-height: 150px; } .spot-art::after { background: linear-gradient(180deg, transparent 55%, var(--hz-panel)); } }
 .sec-head a { color: var(--hz-accent); }
+.card-foot > .muted { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
