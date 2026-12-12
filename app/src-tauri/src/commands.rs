@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 
 type Shared<'a> = State<'a, Arc<Backend>>;
 type CmdResult<T> = Result<T, String>;
@@ -76,9 +77,7 @@ commands! {
     hz_transfers_resume(id: String) -> () = |b| b.transfer_resume(&id);
     hz_transfers_cancel(id: String) -> () = |b| b.transfer_cancel(&id);
 
-    hz_updates_check() -> UpdateReport = |b| b.updates_check();
     hz_updates_apply_mod(ident: String) -> Transfer = |b| b.updates_apply_mod(&ident);
-    hz_updates_apply_app() -> () = |b| b.updates_apply_app();
     hz_updates_set_policy(ident: String, policy: UpdatePolicy) -> () = |b| b.updates_set_policy(&ident, policy);
 
     hz_settings_get() -> Settings = |b| Ok(b.settings_get());
@@ -99,6 +98,29 @@ commands! {
 
 fn extension_ok(e: &str) -> bool {
     (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Asks the update server whether a newer, correctly signed build exists. A missing server or no release yet simply means "no update".
+async fn newer_app_version(app: &AppHandle) -> Option<String> {
+    if cfg!(debug_assertions) {
+        return None; // development builds are never replaced
+    }
+    app.updater().ok()?.check().await.ok().flatten().map(|u| u.version)
+}
+
+#[tauri::command]
+pub async fn hz_updates_check(app: AppHandle, state: Shared<'_>) -> CmdResult<UpdateReport> {
+    let mut report = run(state, |b| b.updates_check()).await?;
+    report.app.available = newer_app_version(&app).await;
+    Ok(report)
+}
+
+/// Downloads the signed installer, verifies its signature (done by the updater), installs it and restarts.
+#[tauri::command]
+pub async fn hz_updates_apply_app(app: AppHandle) -> CmdResult<()> {
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|_| "Could not reach the update server.".to_owned())?.ok_or_else(|| "HorizonMods is already up to date.".to_owned())?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;
+    app.restart();
 }
 
 #[tauri::command]

@@ -1,0 +1,7 @@
+{
+  // Public downloads for the installer and the updater manifest. No R2 and no card needed: plain static assets.
+  "name": "horizonmods-downloads",
+  "compatibility_date": "2025-09-01",
+  "account_id": "b57349ddcc6744bd530ae17cab4a5003",
+  "assets": { "directory": "./out" }
+}

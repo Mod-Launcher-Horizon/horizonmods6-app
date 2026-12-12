@@ -65,11 +65,6 @@ impl Backend {
         }
     }
 
-    /// shortcut: the signed app updater needs a release server and signing key; wire tauri-plugin-updater when they exist.
-    pub fn updates_apply_app(&self) -> Res<()> {
-        Err(invalid("App updates are not available in this build yet."))
-    }
-
     pub fn updates_set_policy(&self, ident: &str, policy: UpdatePolicy) -> Res<()> {
         require_ident(ident)?;
         self.set_kv_json(&format!("update.policy.{ident}"), &policy)
