@@ -5,6 +5,7 @@ import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus } from "../lib/status";
+import { useGameHero } from "../lib/hero";
 
 /** The panel lives in the app frame (right edge, full height), so it is rendered into the shell's slot. */
 function PanelSlot({ children }: { children: ReactNode }) {
@@ -24,18 +25,25 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   };
   const game = useApp((s) => s.game);
   const [confirm, setConfirm] = useState(false);
+  const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const [, bump] = useState(0);
 
   if (!mod) {
     const g = game?.installs.find((i) => i.id === game.activeId);
     return (
       <PanelSlot><aside key="game" aria-label="Game" className="panel-side">
-        <div className="game-card">
-          <OrbitRing value={null} size={96}><GameIcon src={g?.icon} size={60} /></OrbitRing>
-          <h2>GTA VI</h2>
-          <span className="muted small">{g ? g.store : "Not set up yet"}</span>
+        <div className="game-banner" style={gameHero ? { backgroundImage: `url(${gameHero})` } : undefined}>
+          {!gameHero && <Cover ident="horizonmods/game" size="panel" />}
         </div>
-        {g && !streamer && <span className="mono muted small game-path" title={g.path}>…/{g.path.split(/[\\/]/).slice(-2).join("/")}</span>}
+        <div className="game-head">
+          <GameIcon src={g?.icon} size={64} />
+          <div><h2>GTA VI</h2><span className="muted small">{g ? `${g.store.charAt(0).toUpperCase()}${g.store.slice(1)} · ${game?.running ? "running" : "ready"}` : "Not set up yet"}</span></div>
+        </div>
+        <dl className="game-facts">
+          <div><dt>Mods installed</dt><dd>{mods.length}</dd></div>
+          <div><dt>Turned on</dt><dd>{mods.filter((m) => m.enabled).length}</dd></div>
+          {g && !streamer && <div><dt>Location</dt><dd className="mono game-path" title={g.path}>…/{g.path.split(/[\\/]/).slice(-2).join("/")}</dd></div>}
+        </dl>
         <p className="muted small">Select a mod in the list to see its details here.</p>
         <div className="grow" />
         <ChooseGameFolder label={g ? "Change game folder" : "Choose game folder"} />

@@ -1,8 +1,7 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
-import { ModPanel } from "../components/ModPanel";
 import { LAUNCH_LABEL } from "../components/Shell";
-import { ChooseGameFolder, Cover, GameIcon, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
+import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
 import { modStatus } from "../lib/status";
@@ -28,6 +27,7 @@ export function LoadHorizon() {
 
 export function Home() {
   const backend = useBackend();
+  const navigate = useNavigate();
   const { game, mods, sequence, loadouts, launch, selected, select, launchGame, setEnabled, resetToStock } = {
     game: useApp((s) => s.game), mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), loadouts: useApp((s) => s.loadouts),
     launch: useApp((s) => s.launch), selected: useApp((s) => s.selected), select: useApp((s) => s.select), launchGame: useApp((s) => s.launchGame),
@@ -56,7 +56,7 @@ export function Home() {
         <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">
           {hero && <div className="hero-art" style={{ backgroundImage: `url(${hero})` }} aria-hidden="true" />}
           <div className="hero-text">
-            <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><GameIcon src={install.icon} size={48} /></OrbitRing>}<span className="mono muted small">{install ? "GTA VI" : "GTA VI · NOT DETECTED"}</span></span>
+            <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "GTA VI" : "GTA VI · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
             <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}
@@ -81,7 +81,7 @@ export function Home() {
                 return (
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td>
-                      <button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}>
+                      <button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => { select(m.ident); navigate("/garage"); }} title="Show details in the Garage">
                         <Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}</span></span>
                       </button>
                     </td>
@@ -95,7 +95,6 @@ export function Home() {
           {mods.length === 0 && <p className="muted pad">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>, or add placeholder mods in Settings.</p>}
         </section>
       </div>
-      <ModPanel mod={mods.find((m) => m.ident === selected)} />
       {preview && (
         <Modal title="What Launch will change" onClose={() => setPreview(null)}>
           <ul className="stack small">

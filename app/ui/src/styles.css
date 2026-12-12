@@ -296,3 +296,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .card.skeleton { height: 240px; background: linear-gradient(100deg, var(--hz-panel) 30%, var(--hz-panel-2) 50%, var(--hz-panel) 70%) 0 0 / 300% 100%; }
 .card.skeleton:hover { border-color: var(--hz-line); }
 @media (prefers-reduced-motion: no-preference) { .card.skeleton { animation: sheen 1.4s linear infinite; } @keyframes sheen { to { background-position: -300% 0; } } }
+
+/* game card in the right panel: banner, icon overlapping it, facts */
+.panel-side:has(.game-banner) { padding: 0; gap: 0; }
+.game-banner { position: relative; height: 150px; flex: none; background: center / cover no-repeat var(--hz-panel-2); overflow: hidden; }
+.game-banner .cover { position: absolute; inset: 0; width: 100%; height: 100%; }
+.game-banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, var(--hz-side)); }
+.game-head { display: flex; align-items: flex-end; gap: 12px; padding: 0 18px; margin-top: -30px; position: relative; z-index: 1; }
+.game-head .game-icon { border-radius: 14px; border: 2px solid var(--hz-line); background: var(--hz-panel); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+.game-head h2 { font-size: 20px; line-height: 1.1; } .game-head > div { display: flex; flex-direction: column; gap: 2px; padding-bottom: 4px; }
+.game-facts { margin: 16px 18px 0; display: flex; flex-direction: column; border-top: 1px solid var(--hz-line-soft); }
+.game-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--hz-line-soft); }
+.game-facts dt { color: var(--hz-muted); font-size: 13px; } .game-facts dd { margin: 0; text-align: right; font-size: 13px; }
+.panel-side:has(.game-banner) > p { margin: 14px 18px 0; } .panel-side:has(.game-banner) > button { margin: 0 18px 18px; }
