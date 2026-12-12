@@ -1,0 +1,61 @@
+/// Names of running executables; the real implementation is a process snapshot.
+pub trait ProcessList {
+    fn running_exes(&self) -> Vec<String>;
+}
+
+pub fn is_game_running(list: &dyn ProcessList, exe_name: &str) -> bool {
+    list.running_exes().iter().any(|n| n.eq_ignore_ascii_case(exe_name))
+}
+
+#[cfg(windows)]
+pub struct SystemProcesses;
+
+#[cfg(windows)]
+impl ProcessList for SystemProcesses {
+    fn running_exes(&self) -> Vec<String> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+        };
+        let mut names = Vec::new();
+        // SAFETY: the snapshot handle is valid until closed below; the entry struct is sized as the API requires.
+        unsafe {
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return names };
+            let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut ok = Process32FirstW(snap, &mut entry).is_ok();
+            while ok {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                names.push(String::from_utf16_lossy(&entry.szExeFile[..len]));
+                ok = Process32NextW(snap, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snap);
+        }
+        names
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake(Vec<String>);
+    impl ProcessList for Fake {
+        fn running_exes(&self) -> Vec<String> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn case_insensitive_match() {
+        let l = Fake(vec!["explorer.exe".into(), "GTA6.EXE".into()]);
+        assert!(is_game_running(&l, "gta6.exe"));
+        assert!(!is_game_running(&l, "other.exe"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn system_list_contains_this_test_process() {
+        let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert!(is_game_running(&SystemProcesses, &me));
+    }
+}
