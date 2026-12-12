@@ -10,7 +10,8 @@ use serde_json::Value;
 use std::sync::atomic::Ordering;
 use url::Url;
 
-const DEFAULT_GATEWAY: &str = "http://localhost:8787/v1";
+/// Production API. Local development points elsewhere with HORIZON_GATEWAY_URL=http://localhost:8787/v1.
+const DEFAULT_GATEWAY: &str = "https://horizon-gateway.horizon-gateway.workers.dev/v1";
 const CLASSES: [&str; 4] = ["plugin", "asset", "hook", "bundle"];
 const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
 const MAX_PACK_BYTES: u64 = 4 << 30;

@@ -125,7 +125,10 @@ fn open(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: 
         spawner: spawner.clone(),
         verifier: Verifier::embedded().unwrap(),
     };
-    Backend::open(root, deps).unwrap()
+    let b = Backend::open(root, deps).unwrap();
+    // the fakes answer on the local development address, not the production default
+    b.set_kv("gateway.url", "http://localhost:8787/v1").unwrap();
+    b
 }
 
 impl Env {
