@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { coverArt } from "@horizon/ui";
 import { type Tone } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
@@ -114,14 +114,20 @@ export function ChooseGameFolder({ label = "Choose game folder" }: { label?: str
 
 /** Orbit ring from the logo: a track around its child plus an arc and a small star at the progress point. `null` = idle (track only). */
 export function OrbitRing({ value, size = 72, children }: { value: number | null; size?: number; children: ReactNode }) {
-  const c = size / 2, r = size / 2 - 4, len = 2 * Math.PI * r, v = value ?? 0, a = -Math.PI / 2 + 2 * Math.PI * v;
-  const sx = c + r * Math.cos(a), sy = c + r * Math.sin(a);
+  const c = size / 2, r = size / 2 - 4, len = 2 * Math.PI * r;
+  // Starts at the beginning of the line (12 o'clock) and rides along it: the first frame is drawn at 0, the next one at the target so the CSS transition has something to travel.
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (value === null) { setV(0); return; }
+    const id = requestAnimationFrame(() => setV(value));
+    return () => cancelAnimationFrame(id);
+  }, [value]);
   return (
     <span className="orbit" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle className="orbit-track" cx={c} cy={c} r={r} />
         {value !== null && <circle className="orbit-arc" cx={c} cy={c} r={r} strokeDasharray={`${len * v} ${len}`} transform={`rotate(-90 ${c} ${c})`} />}
-        {value !== null && <path className="orbit-star" transform={`translate(${sx} ${sy})`} d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" />}
+        {value !== null && <g className="orbit-rider" style={{ transform: `rotate(${v * 360}deg)`, transformOrigin: `${c}px ${c}px` }}><path className="orbit-star" transform={`translate(${c} ${c - r})`} d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" /></g>}
       </svg>
       <span className="orbit-in">{children}</span>
     </span>

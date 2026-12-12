@@ -25,7 +25,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <div className="game-card">
           <OrbitRing value={null} size={96}><GameIcon src={g?.icon} size={60} /></OrbitRing>
           <h2>GTA VI</h2>
-          <span className="muted small">{g ? `${g.store} · build ${g.build ?? "unknown"}` : "Not set up yet"}</span>
+          <span className="muted small">{g ? g.store : "Not set up yet"}</span>
         </div>
         {g && !streamer && <span className="mono muted small game-path" title={g.path}>…/{g.path.split(/[\\/]/).slice(-2).join("/")}</span>}
         <p className="muted small">Select a mod in the list to see its details here.</p>

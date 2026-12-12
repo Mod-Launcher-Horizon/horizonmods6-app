@@ -184,7 +184,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .orbit-track { fill: none; stroke: var(--hz-line); stroke-width: 2; }
 .orbit-arc { fill: none; stroke: var(--hz-accent); stroke-width: 3; stroke-linecap: round; }
 .orbit-star { fill: var(--hz-lilac); filter: drop-shadow(0 0 4px var(--hz-accent)); }
-@media (prefers-reduced-motion: no-preference) { .orbit-arc { transition: stroke-dasharray .6s ease; } .orbit-star { transition: transform .6s ease; } }
+@media (prefers-reduced-motion: no-preference) { .orbit-arc { transition: stroke-dasharray .6s ease; } .orbit-rider { transition: transform .6s ease; } }
 .game-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0 4px; text-align: center; }
 .game-path { overflow-wrap: anywhere; text-align: center; max-width: 100%; }
 .seg-idle { opacity: .35; }

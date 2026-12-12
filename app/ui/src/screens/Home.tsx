@@ -47,8 +47,7 @@ export function Home() {
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
-  const atlasText = { verified: "✦ ATLAS VERIFIED", cached: "ATLAS FROM CACHE", stale: "ATLAS OUT OF DATE", "unknown-build": "BUILD NOT IN ATLAS" }[game?.atlas ?? "unknown-build"];
-  const title = running ? "Game is running" : !install ? "No game found" : game?.atlas === "unknown-build" ? "Unknown game build" : "Ready to drive";
+  const title = running ? "Game is running" : !install ? "No game found" : "Ready to drive";
 
   return (
     <div className="home">
@@ -56,7 +55,7 @@ export function Home() {
         <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">
           {hero && <div className="hero-art" style={{ backgroundImage: `url(${hero})` }} aria-hidden="true" />}
           <div className="hero-text">
-            <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><GameIcon src={install.icon} size={48} /></OrbitRing>}<span className="mono muted small">{install ? `GTA VI · BUILD ${install.build ?? "?"} · ${atlasText}` : "GTA VI · NOT DETECTED"}</span></span>
+            <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><GameIcon src={install.icon} size={48} /></OrbitRing>}<span className="mono muted small">{install ? "GTA VI" : "GTA VI · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
             <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} mods on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}

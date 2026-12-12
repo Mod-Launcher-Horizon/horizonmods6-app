@@ -154,7 +154,7 @@ export function Shell() {
           <span>Downloads{live.length ? ` · ${live.length} active` : ""}</span>
           <span className="dl-bar" aria-hidden="true"><i style={{ width: `${live.length ? pct : 0}%` }} /></span>
         </NavLink>
-        <span className="status-item muted">{running ? "Game running" : "Game stopped"} · Atlas {game?.atlas ?? "unknown"}</span>
+        <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
       <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
         {toasts.map((t) => (
