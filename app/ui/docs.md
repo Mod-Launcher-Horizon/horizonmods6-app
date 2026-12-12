@@ -33,8 +33,11 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | game | `hz_game_status` | |
 | game | `hz_game_rescan` | |
 | game | `hz_game_select_install` | `{ id }` |
+| game | `hz_game_add_folder` | `{ path }` (the game's folder; the exe is found by its bytes, any file name; an .exe path also works; returns status with the new active install and its icon) |
+| game | `hz_game_hero` | none; the game's banner (data URL) found by PNG header in the active install folder, or null |
 | library | `hz_library_list` | |
 | library | `hz_library_install_from_file` | `{ path }` |
+| library | `hz_library_demo_seed` | none; installs placeholder mods that are missing, returns how many were added |
 | library | `hz_library_uninstall` | `{ ident }` |
 | library | `hz_library_set_enabled` | `{ ident, enabled }` |
 | library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) |

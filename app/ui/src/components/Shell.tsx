@@ -1,19 +1,27 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { useApp } from "../state/store";
+import { useApp, useBackend } from "../state/store";
+import { GameIcon } from "./ui";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { hzpackPaths } from "../lib/files";
+import { IS_DESKTOP, WindowControls } from "./WindowControls";
 import { Palette } from "./Palette";
+import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 
-const NAV = [
+const TABS = [
   { to: "/", label: "Home" },
   { to: "/discover", label: "Discover" },
   { to: "/garage", label: "Garage" },
+  { to: "/workshop", label: "Workshop" },
+] as const;
+const TOOLS = [
   { to: "/sequence", label: "Sequence" },
   { to: "/loadouts", label: "Loadouts" },
-  { to: "/transfers", label: "Transfers" },
   { to: "/updates", label: "Updates" },
-  { to: "/workshop", label: "Workshop" },
-  { to: "/settings", label: "Settings" },
+  { to: "/transfers", label: "Transfers" },
 ] as const;
+// Store-like pages use the full width; library-like pages get the left list.
+const WIDE = ["/discover", "/workshop"];
 
 export const LAUNCH_LABEL = { modded: "Launch with mods", stock: "Launch stock", safe: "Safe launch" } as const;
 
@@ -36,6 +44,38 @@ function useShortcuts() {
 
 export function Shell() {
   useShortcuts();
+  const [tour, setTour] = useState(false);
+  // first start: offer the tour once; Settings can replay it
+  useEffect(() => {
+    if (!globalThis.localStorage?.getItem(TOUR_KEY)) { const t = setTimeout(() => setTour(true), 700); return () => clearTimeout(t); }
+  }, []);
+  useEffect(() => {
+    const open = () => setTour(true);
+    window.addEventListener(TOUR_EVENT, open);
+    return () => window.removeEventListener(TOUR_EVENT, open);
+  }, []);
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
+  const [dragging, setDragging] = useState(false);
+  // Dropping .hzpack files on the window installs them (desktop only; the browser preview has no file paths).
+  useEffect(() => {
+    if (!IS_DESKTOP) return;
+    let off: (() => void) | undefined;
+    let dead = false;
+    void getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "over") setDragging(true);
+      else if (p.type === "drop") {
+        setDragging(false);
+        void (async () => {
+          for (const f of hzpackPaths(p.paths)) await act(() => backend.library.installFromFile(f), "Installed");
+          await refresh();
+        })();
+      } else setDragging(false);
+    }).then((u) => { if (dead) u(); else off = u; });
+    return () => { dead = true; off?.(); };
+  }, [backend, act, refresh]);
   const { pathname } = useLocation();
   const mods = useApp((s) => s.mods);
   const transfers = useApp((s) => s.transfers);
@@ -47,34 +87,87 @@ export function Shell() {
   const paletteOpen = useApp((s) => s.paletteOpen);
   const launchGame = useApp((s) => s.launchGame);
   const running = useApp((s) => s.game?.running ?? false);
-  const counts: Record<string, number> = {
-    "/garage": mods.length, "/loadouts": loadouts.length, "/transfers": transfers.filter((t) => t.state !== "done" && t.state !== "cancelled").length,
-  };
+  const select = useApp((s) => s.select);
+  const setPalette = useApp((s) => s.setPalette);
+  const game = useApp((s) => s.game);
+  const active = game?.installs.find((i) => i.id === game.activeId);
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  const live = transfers.filter((t) => t.state !== "done" && t.state !== "cancelled" && t.state !== "failed");
+  const total = live.reduce((a, t) => a + t.bytesTotal, 0);
+  const done = live.reduce((a, t) => a + t.bytesDone, 0);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const counts: Record<string, number> = { "/loadouts": loadouts.length, "/transfers": live.length };
+  const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in") || pathname.startsWith("/settings");
+  const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
     <div className="shell">
+      {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
-      <nav aria-label="Main" className="nav">
-        <div className="brand">
-          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="16" r="9" fill="var(--hz-coral)" /><rect x="0" y="16" width="28" height="12" fill="var(--hz-side)" /><line x1="0" y1="16" x2="28" y2="16" stroke="var(--hz-teal)" strokeWidth="2" /></svg>
+      <header className="topbar" data-tauri-drag-region>
+        <div className="brand" data-tauri-drag-region>
           <span>Horizon<b>Mods</b></span>
         </div>
-        {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.to === "/"} className="nav-link">
-            <span>{n.label}</span>{counts[n.to] ? <span className="mono muted">{counts[n.to]}</span> : null}
-          </NavLink>
-        ))}
-        <div className="grow" />
-        {pathname !== "/" && <button type="button" className="btn btn-launch" disabled={running} onClick={() => void launchGame("modded")}>{LAUNCH_LABEL.modded}</button>}
-        <NavLink to="/sign-in" className="account-chip">
-          <span className="status-ok" aria-hidden="true">●</span>{" "}
-          {account.kind === "guest" ? <>Guest<br />Everything works offline</> : <>Signed in as {account.handle}</>}
+        <div className="history">
+          <button type="button" className="icon-btn" aria-label="Back" title="Back (Alt+Left)" onClick={() => navigate(-1)}>‹</button>
+          <button type="button" className="icon-btn" aria-label="Forward" title="Forward (Alt+Right)" onClick={() => navigate(1)}>›</button>
+        </div>
+        <nav aria-label="Main" className="tabs">
+          {TABS.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} className="tab">{n.label}</NavLink>)}
+        </nav>
+        <div className="grow" data-tauri-drag-region />
+        {pathname !== "/" && <button type="button" className="btn btn-launch btn-s" disabled={running} onClick={() => void launchGame("modded")}>{LAUNCH_LABEL.modded}</button>}
+        <button type="button" className="search-pill" aria-label="Search" onClick={() => setPalette(true)}><span aria-hidden="true">⌕</span><span className="search-label">Search</span> <kbd>Ctrl K</kbd></button>
+        <NavLink to="/settings" className="icon-btn" aria-label="Settings" title="Settings (Ctrl+,)">⚙</NavLink>
+        <NavLink to="/sign-in" className="avatar" aria-label={account.kind === "guest" ? "Guest, sign in" : `Signed in as ${account.handle}`} title={account.kind === "guest" ? "Guest · everything works offline" : account.handle}>
+          {account.kind === "guest" ? "G" : account.handle.slice(0, 1).toUpperCase()}
         </NavLink>
-      </nav>
-      <div className="content">
-        {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached results.</div>}
-        <main id="main" tabIndex={-1} className="main"><Outlet /></main>
+        {IS_DESKTOP && <WindowControls />}
+      </header>
+      <div className="body">
+        {!wide && (
+          <aside className="side" aria-label="Library">
+            <input className="input side-search" type="search" placeholder="Search your mods" aria-label="Search your mods" value={q} onChange={(e) => setQ(e.target.value)} />
+            <NavLink to="/" end className="game-entry">
+              <GameIcon src={active?.icon} />
+              <span><strong>GTA VI</strong><span className="muted small">{running ? "Running" : "Ready"}</span></span>
+            </NavLink>
+            <NavLink to="/settings" className="side-link side-add">+ Add or change game</NavLink>
+            <h2 className="side-h">Tools</h2>
+            {TOOLS.map((n) => (
+              <NavLink key={n.to} to={n.to} className="side-link">
+                <span>{n.label}</span>{counts[n.to] ? <span className="mono muted">{counts[n.to]}</span> : null}
+              </NavLink>
+            ))}
+            <h2 className="side-h">Mods ({mods.length})</h2>
+            <ul className="side-mods">
+              {shown.map((m) => (
+                <li key={m.ident}>
+                  <button type="button" className="side-link" onClick={() => { select(m.ident); navigate("/garage"); }}>
+                    <span className={m.enabled ? "dot dot-on" : "dot"} aria-hidden="true" /><span className="side-title">{m.title}</span>
+                    <span className="sr-only">{m.enabled ? "on" : "off"}</span>
+                  </button>
+                </li>
+              ))}
+              {shown.length === 0 && <li className="muted small pad-s">{mods.length ? "No match" : "Nothing installed yet"}</li>}
+            </ul>
+          </aside>
+        )}
+        <div className="content">
+          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached or sample mods.</div>}
+          <main id="main" tabIndex={-1} className="main"><Outlet /></main>
+        </div>
+        <div id="panel-slot" className="panel-slot" />
       </div>
+      <footer className="statusbar">
+        <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>
+        <NavLink to="/transfers" className="status-item status-dl">
+          <span>Downloads{live.length ? ` · ${live.length} active` : ""}</span>
+          <span className="dl-bar" aria-hidden="true"><i style={{ width: `${live.length ? pct : 0}%` }} /></span>
+        </NavLink>
+        <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
+      </footer>
       <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>
@@ -82,6 +175,7 @@ export function Shell() {
           </div>
         ))}
       </div>
+      {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
       {paletteOpen && <Palette />}
     </div>
   );

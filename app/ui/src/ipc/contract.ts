@@ -6,9 +6,9 @@ export type Unsubscribe = () => void;
 export type ReleaseChannel = "release" | "beta" | "alpha";
 
 // ---- game ----
-export type Store = "steam" | "epic" | "rockstar";
+export type Store = "steam" | "epic" | "rockstar" | "manual";
 export type AtlasState = "verified" | "cached" | "stale" | "unknown-build";
-export type GameInstall = { id: string; store: Store; path: string; build: string | null };
+export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null };
 export type GameStatus = {
   installs: GameInstall[];
   activeId: string | null;
@@ -123,10 +123,15 @@ export interface Backend {
     status(): Promise<GameStatus>;
     rescan(): Promise<GameStatus>;
     selectInstall(id: string): Promise<GameStatus>;
+    addFolder(path: string): Promise<GameStatus>;
+    /** The game's banner image (data URL) found in the active install's folder, if any. */
+    hero(): Promise<string | null>;
   };
   library: {
     list(): Promise<LibraryMod[]>;
     installFromFile(path: string): Promise<LibraryMod>;
+    /** Installs placeholder mods that are missing; resolves with how many were added. */
+    demoSeed(): Promise<number>;
     uninstall(ident: string): Promise<void>;
     setEnabled(ident: string, enabled: boolean): Promise<void>;
     pinVersion(ident: string, rev: string | null): Promise<void>;

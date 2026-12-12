@@ -33,7 +33,7 @@ export function Garage() {
   return (
     <div className="home">
       <div className="home-main">
-        <div className="row-between"><h1>Garage</h1><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></div>
+        <div className="row-between"><h1>Garage</h1><span className="head-actions"><span className="muted small drop-hint">or drop a .hzpack file on the window</span><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></span></div>
         <div className="toolbar">
           <label className="search"><span className="sr-only">Search the Garage</span><input className="input" type="search" placeholder="Search installed mods" value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <label className="small muted">Compatibility{" "}
@@ -55,7 +55,7 @@ export function Garage() {
         )}
         <section aria-label="Installed mods" className="table-wrap">
           <table className="list">
-            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th>Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
+            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {rows.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident));
@@ -63,7 +63,7 @@ export function Garage() {
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}</span></span></button></td>
-                    <td>{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );

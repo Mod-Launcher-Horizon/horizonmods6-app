@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Segmented } from "../components/ui";
+import { ChooseGameFolder, Cover, GameIcon, Segmented } from "../components/ui";
+import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
 import type { DeployMethod } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
@@ -17,8 +18,16 @@ export function Onboarding() {
   const finish = async () => { await update({ onboarded: true }); navigate("/"); };
 
   return (
+    <div className="onboard-shell">
+      <div className="onboard-bar" data-tauri-drag-region>
+        <span className="brand" data-tauri-drag-region><span>Horizon<b>Mods</b></span></span>
+        {IS_DESKTOP && <WindowControls />}
+      </div>
     <div className="onboard">
       <div className="onboard-card">
+        <Cover ident={`horizonmods/step-${step}`} size="panel" />
+        <div className="onboard-body">
+        <div className="steps" aria-hidden="true">{STEPS.map((_, i) => <i key={i} className={i <= step ? "on" : ""} />)}</div>
         <p className="mono muted small" aria-live="polite">Step {step + 1} of {STEPS.length}</p>
         <h1>{STEPS[step]}</h1>
         {step === 0 && (
@@ -35,11 +44,12 @@ export function Onboarding() {
               <fieldset className="stack-s"><legend className="sr-only">Game installation</legend>
                 {game.installs.map((i) => (
                   <label key={i.id} className="row-card"><input type="radio" name="install" checked={game.activeId === i.id} onChange={() => void backend.game.selectInstall(i.id).then(refresh)} />
-                    <span><strong>{i.store}</strong> build {i.build ?? "unknown"}<br /><span className="mono muted small">{i.path}</span></span></label>
+                    <GameIcon src={i.icon} size={40} /><span><strong>{i.store}</strong> build {i.build ?? "unknown"}<br /><span className="mono muted small">{i.path}</span></span></label>
                 ))}
               </fieldset>
-            ) : <p>We did not find GTA VI. You can continue and set it up later.</p>}
-            <button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button>
+            ) : <p>We did not find GTA VI. Pick its .exe file below, or continue and set it up later.</p>}
+            <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
+            <ChooseGameFolder />
           </div>
         )}
         {step === 2 && settings && (
@@ -70,7 +80,9 @@ export function Onboarding() {
             ? <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>Next</button>
             : <button type="button" className="btn btn-primary" onClick={() => void finish()}>Finish</button>}
         </div>
+        </div>
       </div>
+    </div>
     </div>
   );
 }

@@ -32,7 +32,7 @@ describe("Home", () => {
   it("toggles a mod and shows the clash note for the selected one", async () => {
     const { user } = setup();
     await screen.findByRole("heading", { name: "Ready to drive" });
-    await user.click(screen.getByRole("button", { name: /Low Tide Traffic/ }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: /Low Tide Traffic/ }));
     expect(within(screen.getByRole("complementary", { name: "Selected mod" })).getByText(/both write/)).toBeInTheDocument();
     const sw = screen.getByRole("switch", { name: "Quiet Streets on" });
     await user.click(sw);

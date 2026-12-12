@@ -1,13 +1,14 @@
-import { useState } from "react";
-import { ModPanel } from "../components/ModPanel";
+import { Link, useNavigate } from "react-router";
+import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
-import { Cover, Modal, Segmented, Status, Switch } from "../components/ui";
+import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 const BUSY = ["applying", "verifying", "starting", "bisecting"];
+const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, bisecting: 0.5, starting: 0.85, running: 1 };
 
 export function LoadHorizon() {
   const { mods, sequence } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence) };
@@ -18,7 +19,7 @@ export function LoadHorizon() {
     <section aria-label="Load horizon">
       <div className="row-between"><strong className="display">Load horizon</strong><span className="mono muted small">{summary}</span></div>
       <div className="horizon" role="img" aria-label={`Loadout health: ${summary}`}>
-        {segs.map((s, i) => <span key={sequence.order[i]} className={`seg seg-${s}`} />)}
+        {segs.length ? segs.map((s, i) => <span key={sequence.order[i]} className={`seg seg-${s}`} />) : Array.from({ length: 12 }, (_, i) => <span key={i} className="seg seg-off seg-idle" />)}
       </div>
     </section>
   );
@@ -26,67 +27,89 @@ export function LoadHorizon() {
 
 export function Home() {
   const backend = useBackend();
+  const navigate = useNavigate();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
+  const empty = useApp((s) => s.mods.length === 0);
+  // development builds start with demo mods once, so the lists are never blank while designing
+  useEffect(() => {
+    if (!import.meta.env.DEV || !empty || localStorage.getItem("hz.demoSeeded")) return;
+    localStorage.setItem("hz.demoSeeded", "1");
+    void backend.library.demoSeed().then(refresh);
+  }, [backend, empty, refresh]);
   const { game, mods, sequence, loadouts, launch, selected, select, launchGame, setEnabled, resetToStock } = {
     game: useApp((s) => s.game), mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), loadouts: useApp((s) => s.loadouts),
     launch: useApp((s) => s.launch), selected: useApp((s) => s.selected), select: useApp((s) => s.select), launchGame: useApp((s) => s.launchGame),
     setEnabled: useApp((s) => s.setEnabled), resetToStock: useApp((s) => s.resetToStock),
   };
   const [mode, setMode] = useState<LaunchMode>("modded");
+  const [hero, setHero] = useState<string | null>(null);
   const [preview, setPreview] = useState<ApplyPreview | null>(null);
   const install = game?.installs.find((i) => i.id === game.activeId);
+  useEffect(() => {
+    let live = true;
+    setHero(null);
+    if (install) void backend.game.hero().then((h) => live && setHero(h)).catch(() => undefined);
+    return () => { live = false; };
+  }, [backend, install?.id]);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
-  const atlasText = { verified: "ATLAS VERIFIED", cached: "ATLAS FROM CACHE", stale: "ATLAS OUT OF DATE", "unknown-build": "BUILD NOT IN ATLAS" }[game?.atlas ?? "unknown-build"];
-  const title = running ? "Game is running" : !install ? "No game found" : game?.atlas === "unknown-build" ? "Unknown game build" : "Ready to drive";
+  const title = running ? "Game is running" : !install ? "No game found" : "Ready to drive";
 
   return (
     <div className="home">
       <div className="home-main">
-        <section className="hero" aria-label="Game status">
-          <span className="hero-sun" aria-hidden="true" /><span className="hero-line" aria-hidden="true" />
+        <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">
+          {hero && <div className="hero-art" style={{ backgroundImage: `url(${hero})` }} aria-hidden="true" />}
           <div className="hero-text">
-            <span className="mono muted small">{install ? `GTA VI · BUILD ${install.build ?? "?"} · ${atlasText}` : "GTA VI · NOT DETECTED"}</span>
+            <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "GTA VI" : "GTA VI · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
-            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} mods on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
+            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}
           </div>
           <div className="hero-actions">
             <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
-            <button type="button" className="btn btn-ghost" onClick={() => void backend.apply.preview(mode).then(setPreview)}>Preview changes</button>
+            <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void backend.apply.preview(mode).then(setPreview)}>Preview changes</button>
             <button type="button" className="btn btn-ghost" onClick={() => void resetToStock()}>Reset to stock</button>
           </div>
           <span role="status" className="sr-only">{launch.message}</span>
         </section>
+        {!install && <div className="note note-info"><strong>GTA VI was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         <LoadHorizon />
+        <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>
         <section aria-label="Library" className="table-wrap">
           <table className="list">
-            <thead><tr><th>Mod</th><th>Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
+            <thead><tr><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {mods.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident));
                 return (
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td>
-                      <button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}>
+                      <button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => { select(m.ident); navigate("/garage"); }} title="Show details in the Garage">
                         <Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}</span></span>
                       </button>
                     </td>
-                    <td>{m.topic}</td><td className="mono muted">{m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type"><span className="pill">{m.topic}</span></td><td className="mono muted">{m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {mods.length === 0 && <p className="muted pad">Your Garage is empty. Find something in Discover.</p>}
+          {mods.length === 0 && (
+            <div className="empty-list">
+              <p className="muted">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>, or add a few placeholder mods to see how this looks.</p>
+              <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.demoSeed(), "Placeholder mods added").then(refresh)}>Add placeholder mods</button>
+            </div>
+          )}
         </section>
       </div>
-      <ModPanel mod={mods.find((m) => m.ident === selected)} />
       {preview && (
         <Modal title="What Launch will change" onClose={() => setPreview(null)}>
           <ul className="stack small">

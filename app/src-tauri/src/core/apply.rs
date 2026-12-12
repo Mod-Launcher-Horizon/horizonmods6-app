@@ -87,9 +87,6 @@ impl Backend {
         if existing > 0 {
             warnings.push(format!("{existing} original game file(s) will be backed up and put back when you reset or launch stock."));
         }
-        if status.atlas == super::dto::AtlasState::UnknownBuild {
-            warnings.push("This game build is not in the compatibility list yet; mods may not work.".to_owned());
-        }
         for m in self.library_list()?.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
             warnings.push(format!("{} was made for a different game build and may not work.", m.title));
         }

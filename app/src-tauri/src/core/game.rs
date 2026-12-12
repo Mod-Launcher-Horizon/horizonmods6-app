@@ -5,6 +5,7 @@ use crate::error::{invalid, not_found};
 use hz_apply::{Deployer, LedgerState, RunningProbe};
 use hz_atlas::{Atlas, AtlasBuild, Freshness};
 use hz_locate::ExeIdentity;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -50,7 +51,12 @@ fn install_id(store: &str, root: &str) -> String {
 
 impl Backend {
     pub(crate) fn running_probe(&self) -> RunningGame {
-        RunningGame { procs: Arc::clone(&self.deps.procs), exe: self.spec.exe_name.clone() }
+        // The running check follows the chosen install, since the player may have picked an exe with any name.
+        let exe = {
+            let gc = lock(&self.game);
+            gc.installs.iter().find(|i| Some(&i.dto.id) == gc.active.as_ref()).and_then(|i| i.raw.exe.file_name().map(|n| n.to_string_lossy().into_owned()))
+        };
+        RunningGame { procs: Arc::clone(&self.deps.procs), exe: exe.unwrap_or_else(|| self.spec.exe_name.clone()) }
     }
 
     pub fn is_game_running(&self) -> bool {
@@ -96,7 +102,21 @@ impl Backend {
     }
 
     pub fn rescan(&self) -> Res<GameStatus> {
-        let found = hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec);
+        let mut found = hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec);
+        // Folders the player picked by hand live in the vault; keep them while the executable is still there.
+        let manual: Vec<_> = self.vault().games()?.into_iter().filter(|g| g.store == "manual").collect();
+        for g in manual {
+            let root = std::path::PathBuf::from(&g.root);
+            let mut exe = root.join(self.manual_exe(&g.root));
+            if !self.deps.probe.is_file(&exe) {
+                // The player renamed the exe since last time: find it again by its bytes.
+                if let Some(p) = hz_locate::detect::find_exe(&root, &self.known_exes()) { exe = p }
+            }
+            if self.deps.probe.is_file(&exe) && !found.iter().any(|f| f.root == root) {
+                found.push(hz_locate::GameInstall { store: hz_locate::Store::Manual, root, exe });
+            }
+        }
+
         let mut installs = Vec::new();
         for g in found {
             let identity = hz_locate::identify_exe(&g.exe).ok();
@@ -113,7 +133,11 @@ impl Backend {
                     None => v.add_game(&root, &store, build.as_deref())?.id,
                 }
             };
-            let dto = GameInstall { id: install_id(&store, &root), store, path: root, build };
+            // Store builds of the game often have no icon in the exe; their folder holds square logo PNGs instead.
+            let icon = hz_locate::exe_icon_png(&g.exe)
+                .or_else(|| hz_locate::detect::find_icon(&g.root).and_then(|p| std::fs::read(p).ok()))
+                .map(|b| format!("data:image/png;base64,{}", STANDARD.encode(b)));
+            let dto = GameInstall { id: install_id(&store, &root), store, path: root, build, icon };
             installs.push(Install { dto, raw: g, vault_id, identity });
         }
         {
@@ -129,6 +153,55 @@ impl Backend {
         let s = self.game_status();
         self.emit("game", &s);
         Ok(s)
+    }
+
+    fn manual_exe(&self, root: &str) -> String {
+        let map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
+        map.get(root).cloned().unwrap_or_else(|| self.spec.exe_name.clone())
+    }
+
+    fn known_exes(&self) -> [&str; 2] {
+        [self.spec.exe_name.as_str(), "game_scarlett_master.exe"]
+    }
+
+    /// The game's banner image as a data URL, found by PNG header in the active install's folder.
+    pub fn game_hero(&self) -> Option<String> {
+        let root = { let gc = lock(&self.game); gc.installs.iter().find(|i| Some(&i.dto.id) == gc.active.as_ref())?.dto.path.clone() };
+        let bytes = std::fs::read(hz_locate::detect::find_hero(std::path::Path::new(&root))?).ok()?;
+        Some(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+    }
+
+    /// The player picked the game's folder (the exe is found by content, any name) or the .exe itself. Remember it and make it active.
+    pub fn add_game_folder(&self, picked: &str) -> Res<GameStatus> {
+        let given = std::path::Path::new(picked);
+        let detected = if given.is_dir() { hz_locate::detect::find_exe(given, &self.known_exes()) } else { None };
+        let (root, exe_name) = if let Some(p) = detected {
+            (given, p.file_name().map_or_else(|| self.spec.exe_name.clone(), |n| n.to_string_lossy().into_owned()))
+        } else if given.is_file() {
+            if !given.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+                return Err(invalid("Pick the game's .exe file."));
+            }
+            (given.parent().unwrap_or(given), given.file_name().map_or_else(|| self.spec.exe_name.clone(), |n| n.to_string_lossy().into_owned()))
+        } else {
+            (given, self.spec.exe_name.clone())
+        };
+        let folder = &root.display().to_string();
+        if !self.deps.probe.is_file(&root.join(&exe_name)) {
+            return Err(invalid("The game was not found in that folder. Pick the game's folder."));
+        }
+        let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
+        map.insert(folder.clone(), exe_name);
+        self.set_kv_json("game.manual_exes", &map)?;
+        let already = self.vault().games()?.iter().any(|g| &g.root == folder);
+        if !already && !hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec).iter().any(|f| f.root == root) {
+            self.vault().add_game(folder, "manual", None)?;
+        }
+        self.rescan()?;
+        let id = lock(&self.game).installs.iter().find(|i| std::path::Path::new(&i.dto.path) == root).map(|i| i.dto.id.clone());
+        match id {
+            Some(id) => self.select_install(&id),
+            None => Err(not_found("That folder could not be added. Try again.")),
+        }
     }
 
     pub fn select_install(&self, id: &str) -> Res<GameStatus> {

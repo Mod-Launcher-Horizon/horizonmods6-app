@@ -4,6 +4,8 @@ import { Cover, Empty, Modal } from "../components/ui";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
+const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n));
+
 type Sort = "trending" | "new" | "updated" | "rating";
 
 function useInstallState() {
@@ -19,18 +21,42 @@ function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; o
   const fits = build ? mod.builds.includes(build) : null;
   return (
     <article className="card">
-      <button type="button" className="card-open" onClick={onOpen} aria-label={`Open ${mod.title}`}><Cover ident={mod.ident} /></button>
+      <button type="button" className="card-open" onClick={onOpen} aria-label={`Open ${mod.title}`}>
+        <Cover ident={mod.ident} />
+        <span className="card-class">{mod.class}</span>
+        {fits === false && <span className="card-flag">Other build</span>}
+      </button>
       <div className="card-body">
-        <div className="row-between"><strong>{mod.title}</strong><span className="muted small">{mod.rating ? `${mod.rating.toFixed(1)} / 5` : "No ratings"}</span></div>
-        <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {mod.installs.toLocaleString()} installs</span>
-        <div className="row-between">
-          <span className={`small ${fits === false ? "status-warn" : "status-ok"}`}>{fits === false ? "Not built for your build" : build ? `Fits build ${build}` : `${mod.class}`}</span>
+        <div className="row-between"><strong className="card-title">{mod.title}</strong>{mod.rating ? <span className="stars" title={`${mod.rating.toFixed(1)} out of 5`}>★ {mod.rating.toFixed(1)}</span> : <span className="muted small">New</span>}</div>
+        <p className="card-blurb">{mod.blurb}</p>
+        <div className="row-between card-foot">
+          <span className="muted small">{mod.owner} · {compact(mod.installs)} installs</span>
           <button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available"} onClick={() => void install(mod.ident)}>
             {state === "installed" ? "Installed" : state === "queued" ? "Queued" : "Get"}
           </button>
         </div>
       </div>
     </article>
+  );
+}
+
+function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
+  const install = useApp((s) => s.installFromCatalog);
+  const state = useInstallState()(mod.ident);
+  return (
+    <section className="spotlight" aria-label="Featured mod">
+      <div className="spot-art" aria-hidden="true"><Cover ident={mod.ident} /></div>
+      <div className="spot-copy">
+        <span className="eyebrow">FEATURED THIS WEEK</span>
+        <h2>{mod.title}</h2>
+        <p>{mod.blurb}</p>
+        <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {compact(mod.installs)} installs{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
+        <div className="spot-actions">
+          <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available"} onClick={() => void install(mod.ident)}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : "Get"}</button>
+          <button type="button" className="btn btn-ghost" onClick={onOpen}>Details</button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -122,10 +148,12 @@ export function Discover() {
         {error && (
           <div role="alert" className="note note-warn">{error} <button type="button" className="btn btn-s" onClick={() => setRetry((n) => n + 1)}>Try again</button></div>
         )}
-        {browsing && !error && data?.sections.map((s) => (
+        {!data && !error && <div className="grid" aria-busy="true" aria-label="Loading mods">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skeleton" />)}</div>}
+        {browsing && !error && data?.sections[0]?.items[0] && <Spotlight mod={data.sections[0].items[0]} onOpen={() => setOpen(data.sections[0]!.items[0]!.ident)} />}
+        {browsing && !error && data?.sections.map((s, si) => (
           <section key={s.id} aria-labelledby={`sec-${s.id}`}>
-            <h2 id={`sec-${s.id}`}>{s.title}</h2>
-            <div className="grid">{s.items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
+            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2><span className="muted small">{s.items.length} mods</span></div>
+            <div className="rail">{(si === 0 ? s.items.slice(1) : s.items).map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
           </section>
         ))}
         {!browsing && !error && (items.length ? <div className="grid">{items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div> : <Empty title="Nothing matches">Try fewer filters or another spelling.</Empty>)}

@@ -55,8 +55,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.
 
 ## Known gaps / stubbed
-- **Window chrome**: the window uses native decorations (`decorations: true`) because the UI has no custom title bar yet. A frameless
-  window needs a titlebar component in `app/ui` with `data-tauri-drag-region`, then `decorations: false`.
+- **Window chrome**: frameless (`decorations: false`). The top bar in `app/ui` (Shell.tsx) is the title bar: `data-tauri-drag-region` plus its own minimize/maximize/close buttons, allowed in `capabilities/default.json`. The browser preview shows no window buttons.
 - Account sign-in: the browser PKCE flow needs an identity provider. Only the gateway's dev session works (env vars above).
 - App updater (`hz_updates_apply_app`) returns "not available"; `UpdateReport.app.available` is always null. Scheduled checks every 6 h
   and the `auto` policy are not run in the background; policy is stored and reported.

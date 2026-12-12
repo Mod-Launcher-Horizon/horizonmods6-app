@@ -1,9 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
-import { Confirm, Cover, Status, Switch } from "./ui";
+import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus } from "../lib/status";
+import { useGameHero } from "../lib/hero";
+
+/** The panel lives in the app frame (right edge, full height), so it is rendered into the shell's slot. */
+function PanelSlot({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("panel-slot")), []);
+  return slot ? createPortal(children, slot) : null;
+}
 
 export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefined; detailed?: boolean }) {
   const navigate = useNavigate();
@@ -14,17 +23,40 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), pin: useApp((s) => s.pin), act: useApp((s) => s.act),
     streamer: useApp((s) => s.settings?.streamerMode ?? false),
   };
+  const game = useApp((s) => s.game);
   const [confirm, setConfirm] = useState(false);
+  const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const [, bump] = useState(0);
 
-  if (!mod) return <aside aria-label="Selected mod" className="panel-side"><p className="muted">Select a mod to see its details.</p></aside>;
+  if (!mod) {
+    const g = game?.installs.find((i) => i.id === game.activeId);
+    return (
+      <PanelSlot><aside key="game" aria-label="Game" className="panel-side">
+        <div className="game-banner" style={gameHero ? { backgroundImage: `url(${gameHero})` } : undefined}>
+          {!gameHero && <Cover ident="horizonmods/game" size="panel" />}
+        </div>
+        <div className="game-head">
+          <GameIcon src={g?.icon} size={64} />
+          <div><h2>GTA VI</h2><span className="muted small">{g ? `${g.store.charAt(0).toUpperCase()}${g.store.slice(1)} · ${game?.running ? "running" : "ready"}` : "Not set up yet"}</span></div>
+        </div>
+        <dl className="game-facts">
+          <div><dt>Mods installed</dt><dd>{mods.length}</dd></div>
+          <div><dt>Turned on</dt><dd>{mods.filter((m) => m.enabled).length}</dd></div>
+          {g && !streamer && <div><dt>Location</dt><dd className="mono game-path" title={g.path}>…/{g.path.split(/[\\/]/).slice(-2).join("/")}</dd></div>}
+        </dl>
+        <p className="muted small">Select a mod in the list to see its details here.</p>
+        <div className="grow" />
+        <ChooseGameFolder label={g ? "Change game folder" : "Choose game folder"} />
+      </aside></PanelSlot>
+    );
+  }
   const mine = clashes.filter((c) => c.idents.includes(mod.ident) && mod.enabled);
   const st = modStatus(mod, mine.length > 0);
   const missing = mod.needs.filter((n) => !mods.some((m) => m.ident === n && m.enabled));
   const revs = [mod.rev, ...mod.otherRevs];
 
   return (
-    <aside aria-label="Selected mod" className="panel-side">
+    <PanelSlot><aside key={mod.ident} aria-label="Selected mod" className="panel-side">
       <Cover ident={mod.ident} size="panel" />
       <div>
         <h2>{mod.title}</h2>
@@ -71,6 +103,6 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
           <p>Its files are removed from the game on the next launch. You can install it again from Discover.</p>
         </Confirm>
       )}
-    </aside>
+    </aside></PanelSlot>
   );
 }

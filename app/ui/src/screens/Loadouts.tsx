@@ -30,7 +30,7 @@ export function Loadouts() {
         <ul className="rows">
           {loadouts.map((l) => (
             <li key={l.id} className="row-card">
-              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} mods on</span></div>
+              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on</span></div>
               <button type="button" className="btn btn-s btn-primary" disabled={l.active} aria-label={`Activate ${l.name}`} onClick={() => void activate(l.id)}>Activate</button>
               <button type="button" className="btn btn-s" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
               <button type="button" className="btn btn-s" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
