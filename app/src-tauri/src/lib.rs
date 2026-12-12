@@ -1,0 +1,121 @@
+//! HorizonMods desktop shell. `core` holds all logic; this file only wires Tauri (window, plugins, events).
+mod commands;
+pub mod core;
+mod error;
+
+use core::{Backend, Deps, Notifier, deeplink};
+use serde_json::Value;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_deep_link::DeepLinkExt;
+
+struct TauriNotifier(AppHandle);
+
+impl Notifier for TauriNotifier {
+    fn emit(&self, event: &str, payload: Value) {
+        // A closed window has nobody to tell, so a failed emit is not an error.
+        let _ = self.0.emit(&format!("hz://{event}"), payload);
+    }
+}
+
+fn focus_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// A `horizon://` link brings the window forward and tells the UI what it asked for. Nothing is installed from here.
+fn handle_link(app: &AppHandle, raw: &str) {
+    focus_main(app);
+    match deeplink::parse(raw) {
+        Ok(link) => {
+            let _ = app.emit("hz://deeplink", link);
+        }
+        Err(e) => {
+            if let Some(b) = app.try_state::<Arc<Backend>>() {
+                b.notice("deeplink", &error::user_message(&e));
+            }
+        }
+    }
+}
+
+pub fn run() {
+    let result = tauri::Builder::default()
+        // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            focus_main(app);
+            argv.iter().filter(|a| a.starts_with("horizon://")).for_each(|a| handle_link(app, a));
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            let deps = Deps::system(Arc::new(TauriNotifier(app.handle().clone())))?;
+            let backend = Backend::open(&root, deps)?;
+            backend.start_background();
+            app.manage(backend);
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |e| e.urls().iter().for_each(|u| handle_link(&handle, u.as_str())));
+            // Installed builds register the scheme in the installer; development builds do it here.
+            #[cfg(debug_assertions)]
+            app.deep_link().register_all()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::hz_game_status,
+            commands::hz_game_rescan,
+            commands::hz_game_select_install,
+            commands::hz_library_list,
+            commands::hz_library_install_from_file,
+            commands::hz_library_uninstall,
+            commands::hz_library_set_enabled,
+            commands::hz_library_pin_version,
+            commands::hz_library_set_tunable,
+            commands::hz_catalog_discover,
+            commands::hz_catalog_search,
+            commands::hz_catalog_detail,
+            commands::hz_catalog_install,
+            commands::hz_loadouts_list,
+            commands::hz_loadouts_create,
+            commands::hz_loadouts_duplicate,
+            commands::hz_loadouts_remove,
+            commands::hz_loadouts_activate,
+            commands::hz_loadouts_export,
+            commands::hz_loadouts_import,
+            commands::hz_sequence_get,
+            commands::hz_sequence_set,
+            commands::hz_sequence_auto_sort,
+            commands::hz_apply_preview,
+            commands::hz_apply_launch,
+            commands::hz_apply_reset_to_stock,
+            commands::hz_apply_launch_state,
+            commands::hz_transfers_list,
+            commands::hz_transfers_pause,
+            commands::hz_transfers_resume,
+            commands::hz_transfers_cancel,
+            commands::hz_updates_check,
+            commands::hz_updates_apply_mod,
+            commands::hz_updates_apply_app,
+            commands::hz_updates_set_policy,
+            commands::hz_settings_get,
+            commands::hz_settings_update,
+            commands::hz_account_get,
+            commands::hz_account_sign_in,
+            commands::hz_account_sign_out,
+            commands::hz_workshop_projects,
+            commands::hz_workshop_create_project,
+            commands::hz_workshop_scan_folder,
+            commands::hz_workshop_build_pack,
+            commands::hz_workshop_publish,
+            commands::hz_system_pick_folder,
+            commands::hz_system_pick_file,
+            commands::hz_system_is_online,
+        ])
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        eprintln!("HorizonMods could not start: {e}");
+        std::process::exit(1);
+    }
+}

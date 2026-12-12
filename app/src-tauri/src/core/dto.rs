@@ -1,0 +1,341 @@
+//! Wire types for the UI. Field names and shapes mirror `app/ui/src/ipc/contract.ts` (camelCase).
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameInstall {
+    pub id: String,
+    pub store: String,
+    pub path: String,
+    pub build: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum AtlasState {
+    Verified,
+    Cached,
+    Stale,
+    UnknownBuild,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameStatus {
+    pub installs: Vec<GameInstall>,
+    pub active_id: Option<String>,
+    pub atlas: AtlasState,
+    pub atlas_issued_at: Option<String>,
+    pub running: bool,
+    pub drift: bool,
+    pub hooks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Compat {
+    Compatible,
+    NeedsUpdate,
+    Incompatible,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tunable {
+    pub key: String,
+    pub label: String,
+    pub kind: &'static str,
+    pub value: Value,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryMod {
+    pub ident: String,
+    pub title: String,
+    pub owner: String,
+    pub topic: String,
+    pub class: String,
+    pub rev: String,
+    pub other_revs: Vec<String>,
+    pub pinned_rev: Option<String>,
+    pub enabled: bool,
+    pub compat: Compat,
+    pub scan: &'static str,
+    pub verified_creator: bool,
+    pub blurb: String,
+    pub needs: Vec<String>,
+    pub clashes: Vec<String>,
+    pub files: Vec<String>,
+    pub load_after: Vec<String>,
+    pub tunables: Vec<Tunable>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Loadout {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub enabled_count: usize,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Clash {
+    pub kind: &'static str,
+    pub idents: Vec<String>,
+    pub files: Vec<String>,
+    pub winner: Option<String>,
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SequenceState {
+    pub order: Vec<String>,
+    pub locked: Vec<String>,
+    pub clashes: Vec<Clash>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchMode {
+    Modded,
+    Stock,
+    Safe,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Overwrite {
+    pub path: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyPreview {
+    pub mode: LaunchMode,
+    pub files_to_write: usize,
+    pub files_to_restore: usize,
+    pub overwrites: Vec<Overwrite>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchPhase {
+    Idle,
+    Applying,
+    Verifying,
+    Starting,
+    Running,
+    Bisecting,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct LaunchState {
+    pub phase: LaunchPhase,
+    pub mode: Option<LaunchMode>,
+    pub message: String,
+    pub suspect: Option<String>,
+}
+
+impl LaunchState {
+    pub fn idle(message: impl Into<String>) -> Self {
+        Self { phase: LaunchPhase::Idle, mode: None, message: message.into(), suspect: None }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TransferState {
+    Queued,
+    Active,
+    Paused,
+    Verifying,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transfer {
+    pub id: String,
+    pub ident: String,
+    pub rev: String,
+    pub state: TransferState,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub bytes_per_sec: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdatePolicy {
+    Auto,
+    #[default]
+    Notify,
+    Never,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModUpdate {
+    pub ident: String,
+    pub from: String,
+    pub to: String,
+    pub policy: UpdatePolicy,
+    pub compatible: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AppUpdate {
+    pub current: String,
+    pub available: Option<String>,
+    pub forced: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateReport {
+    pub checked_at: String,
+    pub mods: Vec<ModUpdate>,
+    pub app: AppUpdate,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DeployMethod {
+    #[default]
+    Hardlink,
+    Copy,
+    Symlink,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AppChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+/// What is persisted; `dataDir` is derived and never stored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StoredSettings {
+    pub deploy: DeployMethod,
+    pub channel: AppChannel,
+    pub telemetry: bool,
+    pub crash_reports: bool,
+    pub nsfw: bool,
+    pub streamer_mode: bool,
+    pub update_policy: UpdatePolicy,
+    pub onboarded: bool,
+}
+
+impl Default for StoredSettings {
+    fn default() -> Self {
+        Self {
+            deploy: DeployMethod::default(),
+            channel: AppChannel::default(),
+            telemetry: false,
+            crash_reports: true,
+            nsfw: false,
+            streamer_mode: false,
+            update_policy: UpdatePolicy::default(),
+            onboarded: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub data_dir: String,
+    #[serde(flatten)]
+    pub stored: StoredSettings,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+    pub deploy: Option<DeployMethod>,
+    pub channel: Option<AppChannel>,
+    pub telemetry: Option<bool>,
+    pub crash_reports: Option<bool>,
+    pub nsfw: Option<bool>,
+    pub streamer_mode: Option<bool>,
+    pub update_policy: Option<UpdatePolicy>,
+    pub onboarded: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Account {
+    Guest,
+    #[serde(rename_all = "camelCase")]
+    Member { handle: String, offline_until: Option<String> },
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkshopStatus {
+    Uploading,
+    Processing,
+    InReview,
+    Published,
+    ChangesRequested,
+    Rejected,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct WorkshopVersion {
+    pub rev: String,
+    pub channel: String,
+    pub status: WorkshopStatus,
+    pub note: Option<String>,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct WorkshopProject {
+    pub id: String,
+    pub ident: String,
+    pub title: String,
+    pub folder: Option<String>,
+    pub versions: Vec<WorkshopVersion>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderScan {
+    pub folder: String,
+    pub files: Vec<String>,
+    pub draft: Value,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltPack {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+    pub file_count: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishRequest {
+    pub project_id: String,
+    pub pack_path: String,
+    pub channel: String,
+    pub changelog: String,
+}

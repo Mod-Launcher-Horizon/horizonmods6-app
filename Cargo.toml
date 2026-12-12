@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app/crates/*"]
-# app/src-tauri joins the workspace when the shell is added
+members = ["app/crates/*", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,3 +26,8 @@ winreg = "0.55"
 windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_Foundation"] }
 hz-kernel = { path = "app/crates/hz-kernel" }
 hz-pack = { path = "app/crates/hz-pack" }
+hz-atlas = { path = "app/crates/hz-atlas" }
+hz-locate = { path = "app/crates/hz-locate" }
+hz-vault = { path = "app/crates/hz-vault" }
+hz-wire = { path = "app/crates/hz-wire" }
+hz-apply = { path = "app/crates/hz-apply" }

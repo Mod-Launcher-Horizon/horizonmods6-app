@@ -1,0 +1,132 @@
+//! The 46 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+use crate::core::dto::{
+    Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
+};
+use crate::core::Backend;
+use crate::error::{invalid, user_message};
+use hz_kernel::AppError;
+use serde_json::Value;
+use std::sync::Arc;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+
+type Shared<'a> = State<'a, Arc<Backend>>;
+type CmdResult<T> = Result<T, String>;
+
+/// Core calls block (disk, network, SQLite), so they never run on the UI thread.
+async fn run<T: Send + 'static>(state: Shared<'_>, f: impl FnOnce(&Arc<Backend>) -> Result<T, AppError> + Send + 'static) -> CmdResult<T> {
+    let backend = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || f(&backend))
+        .await
+        .map_err(|e| format!("The operation stopped unexpectedly: {e}"))?
+        .map_err(|e| user_message(&e))
+}
+
+macro_rules! commands {
+    ($($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty = |$b:ident| $body:expr;)*) => {
+        $(
+            #[tauri::command]
+            pub async fn $name(state: Shared<'_>, $($arg: $ty),*) -> CmdResult<$ret> {
+                run(state, move |$b| $body).await
+            }
+        )*
+    };
+}
+
+commands! {
+    hz_game_status() -> GameStatus = |b| Ok(b.game_status());
+    hz_game_rescan() -> GameStatus = |b| b.rescan();
+    hz_game_select_install(id: String) -> GameStatus = |b| b.select_install(&id);
+
+    hz_library_list() -> Vec<LibraryMod> = |b| b.library_list();
+    hz_library_install_from_file(path: String) -> LibraryMod = |b| b.library_install_from_file(&path);
+    hz_library_uninstall(ident: String) -> () = |b| b.library_uninstall(&ident);
+    hz_library_set_enabled(ident: String, enabled: bool) -> () = |b| b.library_set_enabled(&ident, enabled);
+    hz_library_pin_version(ident: String, rev: Option<String>) -> () = |b| b.library_pin_version(&ident, rev.as_deref());
+    hz_library_set_tunable(ident: String, key: String, value: Value) -> () = |b| b.library_set_tunable(&ident, &key, value);
+
+    hz_catalog_discover() -> Value = |b| b.catalog_discover();
+    hz_catalog_search(query: Value) -> Value = |b| b.catalog_search(query);
+    hz_catalog_detail(ident: String) -> Value = |b| b.catalog_detail(&ident);
+    hz_catalog_install(ident: String, rev: Option<String>) -> Transfer = |b| b.catalog_install(&ident, rev.as_deref());
+
+    hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();
+    hz_loadouts_create(name: String) -> Loadout = |b| b.loadouts_create(&name);
+    hz_loadouts_duplicate(id: String) -> Loadout = |b| b.loadouts_duplicate(&id);
+    hz_loadouts_remove(id: String) -> () = |b| b.loadouts_remove(&id);
+    hz_loadouts_activate(id: String) -> () = |b| b.loadouts_activate(&id);
+    hz_loadouts_export(id: String, path: String) -> () = |b| b.loadouts_export(&id, &path);
+    hz_loadouts_import(path: String) -> Loadout = |b| b.loadouts_import(&path);
+
+    hz_sequence_get() -> SequenceState = |b| b.sequence_get();
+    hz_sequence_set(order: Vec<String>, locked: Vec<String>) -> SequenceState = |b| b.sequence_set(&order, &locked);
+    hz_sequence_auto_sort() -> SequenceState = |b| b.sequence_auto_sort();
+
+    hz_apply_preview(mode: LaunchMode) -> ApplyPreview = |b| b.apply_preview(mode);
+    hz_apply_launch(mode: LaunchMode) -> () = |b| b.launch(mode);
+    hz_apply_reset_to_stock() -> () = |b| b.reset_to_stock();
+    hz_apply_launch_state() -> LaunchState = |b| Ok(b.launch_state());
+
+    hz_transfers_list() -> Vec<Transfer> = |b| Ok(b.transfers_list());
+    hz_transfers_pause(id: String) -> () = |b| b.transfer_pause(&id);
+    hz_transfers_resume(id: String) -> () = |b| b.transfer_resume(&id);
+    hz_transfers_cancel(id: String) -> () = |b| b.transfer_cancel(&id);
+
+    hz_updates_check() -> UpdateReport = |b| b.updates_check();
+    hz_updates_apply_mod(ident: String) -> Transfer = |b| b.updates_apply_mod(&ident);
+    hz_updates_apply_app() -> () = |b| b.updates_apply_app();
+    hz_updates_set_policy(ident: String, policy: UpdatePolicy) -> () = |b| b.updates_set_policy(&ident, policy);
+
+    hz_settings_get() -> Settings = |b| Ok(b.settings_get());
+    hz_settings_update(patch: SettingsPatch) -> Settings = |b| b.settings_update(patch);
+
+    hz_account_get() -> Account = |b| Ok(b.account_get());
+    hz_account_sign_in() -> Account = |b| b.account_sign_in();
+    hz_account_sign_out() -> Account = |b| b.account_sign_out();
+
+    hz_workshop_projects() -> Vec<WorkshopProject> = |b| b.workshop_projects();
+    hz_workshop_create_project(title: String, ident: String) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident);
+    hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
+    hz_workshop_build_pack(folder: String, manifest: Value) -> BuiltPack = |b| b.workshop_build_pack(&folder, &manifest);
+    hz_workshop_publish(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish(&req);
+
+    hz_system_is_online() -> bool = |b| Ok(b.is_online());
+}
+
+fn extension_ok(e: &str) -> bool {
+    (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+#[tauri::command]
+pub async fn hz_system_pick_folder(app: AppHandle) -> CmdResult<Option<String>> {
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder()).await.map_err(|e| e.to_string())?;
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+#[tauri::command]
+pub async fn hz_system_pick_file(app: AppHandle, filters: Vec<String>) -> CmdResult<Option<String>> {
+    if !filters.iter().all(|f| extension_ok(f)) {
+        return Err(user_message(&invalid("That file type filter is not valid.")));
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let exts: Vec<&str> = filters.iter().map(String::as_str).collect();
+        app.dialog().file().add_filter("Files", &exts).blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_extensions_are_plain() {
+        assert!(extension_ok("hzpack"));
+        assert!(!extension_ok("*"));
+        assert!(!extension_ok("a/b"));
+        assert!(!extension_ok(""));
+    }
+}

@@ -1,0 +1,253 @@
+//! Downloads: the hz-wire queue, its event stream turned into UI transfers, and unpacking a finished download.
+use super::dto::{Transfer, TransferState as Ui};
+use super::{Backend, Res, lock};
+use crate::error::{invalid, not_found};
+use hz_kernel::AppError;
+use hz_vault::{Source, TransferState as Db};
+use hz_wire::{Event, Spec, TransferId, TransferState as Wire};
+use std::fs::File;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const EMIT_EVERY: Duration = Duration::from_millis(150);
+
+pub struct Xfer {
+    vault_id: i64,
+    wire: Option<TransferId>,
+    ident: String,
+    rev: String,
+    sha256: String,
+    state: Ui,
+    done: u64,
+    total: u64,
+    speed: u64,
+    error: Option<String>,
+    sample: Option<(u64, Instant)>,
+}
+
+#[derive(Default)]
+pub struct Book {
+    items: Vec<Xfer>,
+    last_emit: Option<Instant>,
+}
+
+impl Xfer {
+    fn dto(&self) -> Transfer {
+        Transfer {
+            id: self.vault_id.to_string(),
+            ident: self.ident.clone(),
+            rev: self.rev.clone(),
+            state: self.state,
+            bytes_done: self.done,
+            bytes_total: self.total,
+            bytes_per_sec: if self.state == Ui::Active { self.speed } else { 0 },
+            error: self.error.clone(),
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        matches!(self.state, Ui::Queued | Ui::Active | Ui::Paused | Ui::Verifying)
+    }
+}
+
+fn db_state(s: Ui) -> Db {
+    match s {
+        Ui::Queued => Db::Queued,
+        Ui::Active | Ui::Verifying => Db::Running,
+        Ui::Paused => Db::Paused,
+        Ui::Done => Db::Done,
+        Ui::Failed => Db::Failed,
+        Ui::Cancelled => Db::Cancelled,
+    }
+}
+
+fn ui_state(s: Db) -> Ui {
+    match s {
+        Db::Queued => Ui::Queued,
+        Db::Running => Ui::Active,
+        Db::Paused => Ui::Paused,
+        Db::Done => Ui::Done,
+        Db::Failed => Ui::Failed,
+        Db::Cancelled => Ui::Cancelled,
+    }
+}
+
+impl Backend {
+    /// Earlier sessions: finished ones stay visible; unfinished ones cannot continue (their ticket expired).
+    pub(crate) fn load_transfer_history(&self) {
+        let rows = self.vault().transfers().unwrap_or_default();
+        let mut book = lock(&self.book);
+        for r in rows {
+            let rev = std::path::Path::new(&r.dest).file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit_once('@')).map(|(_, rev)| rev.to_owned()).unwrap_or_default();
+            let mut state = ui_state(r.state);
+            let mut error = r.error.clone();
+            if matches!(state, Ui::Queued | Ui::Active | Ui::Paused) {
+                state = Ui::Failed;
+                error = Some("Interrupted when the app closed. Install it again to continue the download.".into());
+                let _ = self.vault().update_transfer(r.id, Db::Failed, r.bytes_done, r.bytes_total, error.as_deref());
+            }
+            book.items.push(Xfer {
+                vault_id: r.id,
+                wire: None,
+                ident: r.ident.unwrap_or_default(),
+                rev,
+                sha256: String::new(),
+                state,
+                done: r.bytes_done,
+                total: r.bytes_total.unwrap_or(r.bytes_done),
+                speed: 0,
+                error,
+                sample: None,
+            });
+        }
+    }
+
+    pub fn transfers_list(&self) -> Vec<Transfer> {
+        lock(&self.book).items.iter().map(Xfer::dto).collect()
+    }
+
+    fn emit_transfers(&self, book: &mut Book, force: bool) {
+        if !force && book.last_emit.is_some_and(|t| t.elapsed() < EMIT_EVERY) {
+            return;
+        }
+        book.last_emit = Some(Instant::now());
+        let all: Vec<Transfer> = book.items.iter().map(Xfer::dto).collect();
+        self.emit("transfers", &all);
+    }
+
+    pub(crate) fn queue_download(&self, ident: &str, rev: &str, url: &str, size: u64, sha256: &str) -> Res<Transfer> {
+        if let Some(open) = lock(&self.book).items.iter().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
+            return Ok(open.dto());
+        }
+        let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
+        let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
+        let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
+        let mut book = lock(&self.book);
+        let x = Xfer {
+            vault_id: row.id,
+            wire: Some(wire),
+            ident: ident.to_owned(),
+            rev: rev.to_owned(),
+            sha256: sha256.to_owned(),
+            state: Ui::Queued,
+            done: 0,
+            total: size,
+            speed: 0,
+            error: None,
+            sample: None,
+        };
+        let dto = x.dto();
+        book.items.push(x);
+        self.emit_transfers(&mut book, true);
+        Ok(dto)
+    }
+
+    /// Runs on the pump thread for every queue event; unpacking happens on its own thread.
+    pub(crate) fn on_wire_event(self: &Arc<Self>, ev: Event) {
+        let mut finish = None;
+        {
+            let mut book = lock(&self.book);
+            let Some(x) = book.items.iter_mut().find(|x| x.wire == Some(ev.id)) else { return };
+            let before = x.state;
+            let st = &ev.status;
+            x.done = st.done;
+            x.total = st.total.max(x.total);
+            x.state = match st.state {
+                Wire::Queued => Ui::Queued,
+                Wire::Running => Ui::Active,
+                Wire::Paused => Ui::Paused,
+                Wire::Done => Ui::Verifying,
+                Wire::Failed => Ui::Failed,
+                Wire::Cancelled => Ui::Cancelled,
+            };
+            x.error = st.error.clone();
+            let now = Instant::now();
+            if let Some((d0, t0)) = x.sample {
+                let dt = now.duration_since(t0).as_secs_f64();
+                if dt >= 0.25 {
+                    let inst = (x.done.saturating_sub(d0) as f64 / dt) as u64;
+                    x.speed = (x.speed + inst) / 2;
+                    x.sample = Some((x.done, now));
+                }
+            } else {
+                x.sample = Some((x.done, now));
+            }
+            let changed = before != x.state;
+            if changed {
+                let _ = self.vault().update_transfer(x.vault_id, db_state(x.state), x.done, Some(x.total), x.error.as_deref());
+            }
+            if changed && x.state == Ui::Verifying {
+                finish = Some(x.vault_id);
+            }
+            self.emit_transfers(&mut book, changed);
+        }
+        if let Some(id) = finish {
+            let me = Arc::clone(self);
+            std::thread::spawn(move || me.finish_download(id));
+        }
+    }
+
+    fn finish_download(&self, vault_id: i64) {
+        let outcome = self.unpack_download(vault_id);
+        let mut book = lock(&self.book);
+        let Some(x) = book.items.iter_mut().find(|x| x.vault_id == vault_id) else { return };
+        match outcome {
+            Ok(()) => x.state = Ui::Done,
+            Err(e) => {
+                x.state = Ui::Failed;
+                x.error = Some(crate::error::user_message(&e));
+            }
+        }
+        let _ = self.vault().update_transfer(vault_id, db_state(x.state), x.done, Some(x.total), x.error.as_deref());
+        self.emit_transfers(&mut book, true);
+    }
+
+    /// The pack must be exactly the mod and version we asked for, and pass the full manifest check.
+    fn unpack_download(&self, vault_id: i64) -> Res<()> {
+        let (ident, rev, sha) = {
+            let book = lock(&self.book);
+            let x = book.items.iter().find(|x| x.vault_id == vault_id).ok_or_else(|| not_found("transfer"))?;
+            (x.ident.clone(), x.rev.clone(), x.sha256.clone())
+        };
+        let row = self.vault().transfer(vault_id)?;
+        let path = std::path::PathBuf::from(&row.dest);
+        let result = (|| {
+            let manifest = read_pack_manifest(&path)?;
+            if manifest.ident != ident || manifest.rev != rev {
+                return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
+            }
+            let staged = hz_apply::stage(&path, &self.dirs.staging, Some(&sha))?;
+            self.register_installed(&staged, Source::Platform, std::fs::metadata(&path)?.len())
+        })();
+        let _ = std::fs::remove_file(&path);
+        result
+    }
+
+    fn with_transfer(&self, id: &str, f: impl FnOnce(&hz_wire::Queue, TransferId)) -> Res<()> {
+        let vault_id: i64 = id.parse().map_err(|_| not_found("No such transfer."))?;
+        let wire = lock(&self.book).items.iter().find(|x| x.vault_id == vault_id).ok_or_else(|| not_found("No such transfer."))?.wire;
+        f(&self.queue, wire.ok_or_else(|| invalid("That transfer is from an earlier session. Install the mod again."))?);
+        Ok(())
+    }
+
+    pub fn transfer_pause(&self, id: &str) -> Res<()> {
+        self.with_transfer(id, |q, w| q.pause(w))
+    }
+
+    pub fn transfer_resume(&self, id: &str) -> Res<()> {
+        self.with_transfer(id, |q, w| q.resume(w))
+    }
+
+    pub fn transfer_cancel(&self, id: &str) -> Res<()> {
+        self.with_transfer(id, |q, w| q.cancel(w))
+    }
+}
+
+/// Full `pack.json` validation of a `.hzpack` on disk (the stage step only reads what it needs to deploy).
+pub(crate) fn read_pack_manifest(path: &std::path::Path) -> Result<hz_pack::PackManifest, AppError> {
+    let file = File::open(path)?;
+    hz_pack::read_manifest(file).map_err(|e| match e.context.get("issues") {
+        Some(codes) => invalid(format!("This pack's pack.json has problems ({codes}).")),
+        None => e,
+    })
+}

@@ -1,0 +1,233 @@
+//! Gateway access (catalog, tickets) with an offline cache for what the UI shows on its landing screens.
+use super::api::ApiRequest;
+use super::{Backend, Res};
+use crate::error::{invalid, is_offline, not_found, offline};
+use super::dto::Transfer;
+use super::require_ident;
+use hz_kernel::{AppError, ErrorCode};
+use serde::Deserialize;
+use serde_json::Value;
+use std::sync::atomic::Ordering;
+use url::Url;
+
+const DEFAULT_GATEWAY: &str = "http://localhost:8787/v1";
+const CLASSES: [&str; 4] = ["plugin", "asset", "hook", "bundle"];
+const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
+const MAX_PACK_BYTES: u64 = 4 << 30;
+
+/// Plain http is only accepted for a gateway on this machine, so tokens and downloads never travel in the clear.
+fn validate_gateway(raw: &str) -> Res<Url> {
+    let url = Url::parse(raw).map_err(|_| invalid("The server address in settings is not a valid URL."))?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let scheme_ok = url.scheme() == "https" || (url.scheme() == "http" && local);
+    if !scheme_ok || !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err(invalid("The server address must be https (or http on this computer) without credentials."));
+    }
+    Ok(url)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SearchIn {
+    q: Option<String>,
+    class: Option<String>,
+    topic: Option<String>,
+    build: Option<String>,
+    sort: Option<String>,
+    page: Option<u32>,
+}
+
+fn is_build(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    (2..=4).contains(&parts.len()) && parts.iter().all(|p| !p.is_empty() && p.len() <= 6 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn is_topic(s: &str) -> bool {
+    (2..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn search_params(q: &SearchIn, nsfw: bool) -> Res<String> {
+    let mut s = url::form_urlencoded::Serializer::new(String::new());
+    if let Some(v) = &q.q {
+        if v.chars().count() > 80 {
+            return Err(invalid("Search text is too long (80 characters at most)."));
+        }
+        s.append_pair("q", v);
+    }
+    if let Some(v) = &q.class {
+        if !CLASSES.contains(&v.as_str()) {
+            return Err(invalid("Unknown mod type."));
+        }
+        s.append_pair("class", v);
+    }
+    if let Some(v) = &q.topic {
+        if !is_topic(v) {
+            return Err(invalid("Unknown topic."));
+        }
+        s.append_pair("topic", v);
+    }
+    if let Some(v) = &q.build {
+        if !is_build(v) {
+            return Err(invalid("That is not a game build number."));
+        }
+        s.append_pair("build", v);
+    }
+    if let Some(v) = &q.sort {
+        if !SORTS.contains(&v.as_str()) {
+            return Err(invalid("Unknown sort order."));
+        }
+        s.append_pair("sort", v);
+    }
+    if let Some(p) = q.page {
+        if !(1..=1000).contains(&p) {
+            return Err(invalid("Page out of range."));
+        }
+        s.append_pair("page", &p.to_string());
+    }
+    if nsfw {
+        s.append_pair("nsfw", "1");
+    }
+    Ok(s.finish())
+}
+
+#[derive(Deserialize)]
+struct Ticket {
+    url: String,
+    sha256: String,
+    size: u64,
+}
+
+impl Backend {
+    pub(crate) fn gateway_base(&self) -> Res<Url> {
+        let raw = std::env::var("HORIZON_GATEWAY_URL").ok().or_else(|| self.kv("gateway.url")).unwrap_or_else(|| DEFAULT_GATEWAY.to_owned());
+        validate_gateway(&raw)
+    }
+
+    fn set_online(&self, on: bool) {
+        if self.online.swap(on, Ordering::Relaxed) != on {
+            self.emit("online", &on);
+        }
+    }
+
+    /// One gateway round trip; `path` is relative to the base URL (with its query string).
+    pub(crate) fn gateway(&self, mut req: ApiRequest, path: &str) -> Res<String> {
+        let base = self.gateway_base()?;
+        req.url = format!("{}/{}", base.as_str().trim_end_matches('/'), path);
+        let result = self.deps.api.call(req);
+        match &result {
+            Ok(_) => self.set_online(true),
+            Err(e) if is_offline(e) => self.set_online(false),
+            Err(_) => {}
+        }
+        result
+    }
+
+    pub(crate) fn gateway_get_text(&self, path: &str) -> Res<String> {
+        self.gateway(ApiRequest::get(String::new()), path)
+    }
+
+    pub(crate) fn gateway_get_json(&self, path: &str) -> Res<Value> {
+        let text = self.gateway_get_text(path)?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Network answer, or the last good one when the network is down.
+    fn cached_get(&self, path: &str, cache_key: &str) -> Res<Value> {
+        match self.gateway_get_json(path) {
+            Ok(v) => {
+                self.set_kv(cache_key, &v.to_string())?;
+                Ok(v)
+            }
+            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline("You are offline and nothing is cached yet.")),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn catalog_discover(&self) -> Res<Value> {
+        let build = self.active_install().ok().and_then(|i| i.dto.build).filter(|b| is_build(b));
+        let nsfw = self.stored_settings().nsfw;
+        let mut q = url::form_urlencoded::Serializer::new(String::new());
+        if let Some(b) = build {
+            q.append_pair("build", &b);
+        }
+        if nsfw {
+            q.append_pair("nsfw", "1");
+        }
+        self.cached_get(&format!("discover?{}", q.finish()), "cache.discover")
+    }
+
+    pub fn catalog_search(&self, query: Value) -> Res<Value> {
+        let q: SearchIn = serde_json::from_value(query).map_err(|_| invalid("The search is not valid."))?;
+        let params = search_params(&q, self.stored_settings().nsfw)?;
+        self.gateway_get_json(&format!("mods?{params}"))
+    }
+
+    pub fn catalog_detail(&self, ident: &str) -> Res<Value> {
+        require_ident(ident)?;
+        self.cached_get(&format!("mods/{ident}"), &format!("cache.detail.{ident}"))
+    }
+
+    /// Queues a download. The ticket must point back at our own gateway, and the file is verified
+    /// against the size and hash the gateway promised before anything is unpacked.
+    pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {
+        require_ident(ident)?;
+        let rev = match rev {
+            Some(r) => super::require_rev(r)?.to_string(),
+            None => self.latest_rev(ident)?,
+        };
+        let base = self.gateway_base()?;
+        let ticket: Ticket = serde_json::from_str(&self.gateway_get_text(&format!("mods/{ident}/versions/{rev}/download"))?)
+            .map_err(|_| invalid("The server sent an unusable download ticket."))?;
+        let url = Url::parse(&ticket.url).map_err(|_| invalid("The server sent an unusable download address."))?;
+        if url.origin() != base.origin() {
+            return Err(AppError::new(ErrorCode::Unsafe, "The download address is not on the HorizonMods server."));
+        }
+        if ticket.size == 0 || ticket.size > MAX_PACK_BYTES || ticket.sha256.len() != 64 || !ticket.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid("The server sent unusable file details."));
+        }
+        self.queue_download(ident, &rev, url.as_str(), ticket.size, &ticket.sha256.to_ascii_lowercase())
+    }
+
+    pub(crate) fn latest_rev(&self, ident: &str) -> Res<String> {
+        let detail = self.gateway_get_json(&format!("mods/{ident}"))?;
+        detail
+            .pointer("/versions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|v| v.get("status").and_then(Value::as_str) == Some("published"))
+            .find_map(|v| v.get("rev").and_then(Value::as_str).map(str::to_owned))
+            .ok_or_else(|| not_found("This mod has no published version."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_urls_are_restricted() {
+        assert!(validate_gateway("https://api.example.com/v1").is_ok());
+        assert!(validate_gateway("http://localhost:8787/v1").is_ok());
+        assert!(validate_gateway("http://example.com/v1").is_err());
+        assert!(validate_gateway("https://user:pw@example.com/v1").is_err());
+        assert!(validate_gateway("file:///etc/passwd").is_err());
+        assert!(validate_gateway("nonsense").is_err());
+    }
+
+    #[test]
+    fn search_params_are_validated_and_encoded() {
+        let q = SearchIn { q: Some("a b&c".into()), class: Some("plugin".into()), page: Some(2), ..Default::default() };
+        assert_eq!(search_params(&q, true).unwrap(), "q=a+b%26c&class=plugin&page=2&nsfw=1");
+        for bad in [
+            SearchIn { q: Some("x".repeat(81)), ..Default::default() },
+            SearchIn { class: Some("evil".into()), ..Default::default() },
+            SearchIn { topic: Some("A/../b".into()), ..Default::default() },
+            SearchIn { build: Some("1.0.x".into()), ..Default::default() },
+            SearchIn { sort: Some("random".into()), ..Default::default() },
+            SearchIn { page: Some(0), ..Default::default() },
+        ] {
+            assert!(search_params(&bad, false).is_err());
+        }
+    }
+}
