@@ -1,7 +1,8 @@
 import { checkPack } from "@horizon/contracts";
-import { useMemo, useState } from "react";
-import { Empty } from "../components/ui";
-import type { BuiltPack, ReleaseChannel, WorkshopStatus } from "../ipc/contract";
+import { useEffect, useMemo, useState } from "react";
+import { Cover } from "../components/ui";
+import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
+import type { BuiltPack, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -10,6 +11,14 @@ export const STATUS_LABEL: Record<WorkshopStatus, string> = {
   uploading: "Uploading", processing: "Processing", in_review: "In review", published: "Published", changes_requested: "Changes requested", rejected: "Rejected",
 };
 const TONE: Record<WorkshopStatus, string> = { uploading: "off", processing: "off", in_review: "warn", published: "ok", changes_requested: "warn", rejected: "bad" };
+const STATUS_HINT: Record<WorkshopStatus, string> = {
+  uploading: "Your pack is on its way to HorizonMods.",
+  processing: "We are checking the pack's structure.",
+  in_review: "A person is looking at it. This can take a little while.",
+  published: "Live in Discover. Everyone can get it.",
+  changes_requested: "The reviewer asked for changes. Read the note, fix it and publish a new version.",
+  rejected: "This version was not accepted. The note says why.",
+};
 
 /** Parses the editor text and runs the shared manifest validator on it. */
 export function validateManifest(text: string): { json: Record<string, unknown> | null; issues: { path: string; message: string }[] } {
@@ -18,6 +27,20 @@ export function validateManifest(text: string): { json: Record<string, unknown> 
   if (typeof json !== "object" || json === null || Array.isArray(json)) return { json: null, issues: [{ path: "", message: "The manifest must be a JSON object." }] };
   const c = checkPack(json);
   return { json: json as Record<string, unknown>, issues: c.ok ? [] : c.issues };
+}
+
+const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
+const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
+
+const STEPS = ["Choose folder", "Describe", "Build", "Publish"];
+function Stepper({ at }: { at: number }) {
+  return (
+    <ol className="ws-steps" aria-label="Progress">
+      {STEPS.map((label, n) => (
+        <li key={label} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}><i>{n < at ? "✓" : n + 1}</i>{label}</li>
+      ))}
+    </ol>
+  );
 }
 
 function PackBuilder({ projectId }: { projectId: string }) {
@@ -31,6 +54,7 @@ function PackBuilder({ projectId }: { projectId: string }) {
   const [changelog, setChangelog] = useState("");
   const v = useMemo(() => validateManifest(text), [text]);
   const setField = (k: string, val: string) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
+  const at = !folder ? 0 : v.issues.length > 0 ? 1 : !built ? 2 : 3;
 
   const pick = async () => {
     const dir = await backend.system.pickFolder();
@@ -38,76 +62,180 @@ function PackBuilder({ projectId }: { projectId: string }) {
     const scan = await act(() => backend.workshop.scanFolder(dir));
     if (scan) { setFolder(dir); setFiles(scan.files); setText(JSON.stringify(scan.draft, null, 2)); setBuilt(null); }
   };
-  const field = (k: "ident" | "title" | "rev" | "blurb", label: string) => (
-    <label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!v.json} onChange={(e) => setField(k, e.target.value)} /></label>
+  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint?: string) => (
+    <div className="ws-fld"><label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!folder || !v.json} onChange={(e) => setField(k, e.target.value)} /></label>{hint && <span className="ws-hint">{hint}</span>}</div>
   );
 
   return (
-    <section className="stack" aria-label="Pack builder">
-      <h2>Build a pack</h2>
-      <div className="toolbar">
-        <button type="button" className="btn" onClick={() => void pick()}>Choose folder</button>
-        <span className="mono muted small">{folder ?? "No folder chosen"}</span>
-      </div>
-      {files.length > 0 && <p className="muted small">{files.length} files found: {files.join(", ")}</p>}
-      <div className="form-grid">{field("ident", "Identifier (author/slug)")}{field("title", "Title")}{field("rev", "Version")}{field("blurb", "Short description")}</div>
-      <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
-      <div aria-live="polite">
-        {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : (
-          <ul className="issues">{v.issues.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
+    <section className="ws-build" aria-label="Pack builder">
+      <div className="sec-head"><h2>New version</h2></div>
+      <Stepper at={at} />
+
+      <div className="ws-card ws-folder">
+        <h3><i>1</i> Choose the folder with your mod</h3>
+        <p className="ws-help">Pick the folder that holds your finished files. Lay it out the way the game expects it: the pack keeps the same folders.</p>
+        <div className="toolbar">
+          <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
+          <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
+        </div>
+        {files.length > 0 && (
+          <p className="ws-files small">
+            <strong>{files.length} files found</strong>
+            <span className="mono">{files.slice(0, 6).join("  ·  ")}{files.length > 6 ? `  ·  +${files.length - 6} more` : ""}</span>
+          </p>
         )}
       </div>
-      <button type="button" className="btn btn-primary" disabled={!folder || v.issues.length > 0} onClick={() => void act(() => backend.workshop.buildPack(folder as string, v.json)).then((b) => b && setBuilt(b))}>Build pack</button>
+
+      <div className={folder ? "ws-card ws-details" : "ws-card ws-details ws-idle"}>
+        <h3><i>2</i> Describe your mod</h3>
+        <p className="ws-help">{folder ? "We filled in what we could. Check the name and version: players see them in Discover." : "Available after you choose a folder. We read it and fill in what we can."}</p>
+        <div className="form-grid">
+          {field("title", "Title")}
+          {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
+          {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
+          {field("blurb", "Short description", "One or two sentences.")}
+        </div>
+        <details className="ws-adv">
+          <summary>Advanced: edit pack.json by hand</summary>
+          <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
+        </details>
+        <div aria-live="polite">
+          {!folder ? null : v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : (
+            <ul className="issues">{v.issues.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
+          )}
+        </div>
+      </div>
+
+      <div className={at >= 2 ? "ws-card" : "ws-card ws-idle"}>
+        <h3><i>3</i> Build the pack</h3>
+        <p className="ws-help">Packs your files into one .hzpack file you can publish. Nothing leaves your computer yet.</p>
+        <div className="toolbar">
+          <button type="button" className="btn btn-primary" disabled={!folder || v.issues.length > 0} onClick={() => void act(() => backend.workshop.buildPack(folder as string, v.json)).then((b) => b && setBuilt(b))}>Build pack</button>
+          {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
+        </div>
+        {built && <p className="mono muted small ws-path">{built.path}</p>}
+      </div>
+
       {built && (
-        <div className="note">
-          <p className="small">Built <span className="mono">{built.path}</span> ({formatBytes(built.size)}, {built.fileCount} files)</p>
+        <div className="ws-card ws-publish">
+          <h3><i>4</i> Publish</h3>
+          <p className="ws-help">Publishing uploads the pack. It is then checked and reviewed before it appears in Discover.</p>
           <div className="form-grid">
-            <label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label>
-            <label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label>
+            <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
+            <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version.</span></div>
           </div>
-          <button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void act(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button>
+          <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void act(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>
         </div>
       )}
     </section>
   );
 }
 
-export function Workshop() {
+function NewProject({ owner, first, onDone }: { owner: string; first: boolean; onDone(): void }) {
   const backend = useBackend();
-  const { account, projects, act, refresh } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh) };
-  const [sel, setSel] = useState<string | null>(null);
+  const { act, refresh } = { act: useApp((s) => s.act), refresh: useApp((s) => s.refresh) };
   const [title, setTitle] = useState("");
   const [ident, setIdent] = useState("");
+  const [touched, setTouched] = useState(false);
+  const shown = touched ? ident : title.trim() ? `${owner}/${slug(title)}` : "";
+  const ok = IDENT.test(shown) && title.trim().length > 0;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void act(() => backend.workshop.createProject(title, shown), "Project created").then((p) => {
+      if (p) { setTitle(""); setIdent(""); setTouched(false); onDone(); }
+      return refresh();
+    });
+  };
+  return (
+    <form className={first ? "ws-new ws-new-first" : "ws-new"} onSubmit={submit}>
+      <label className="field">Project name<input className="input" placeholder="Gulf Coast Dusk" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      <div className="ws-fld">
+        <label className="field">Identifier (author/slug)<input className="input mono" placeholder={`${owner}/gulf-coast-dusk`} value={shown} onChange={(e) => { setTouched(true); setIdent(e.target.value.toLowerCase()); }} /></label>
+        <span className={shown && !ok ? "ws-hint status-warn" : "ws-hint"}>{shown && !ok ? "Use lowercase letters, digits and hyphens: author/name." : "The permanent address of your mod. Filled in from the name."}</span>
+      </div>
+      <div><button type="submit" className="btn btn-primary" disabled={!ok}>Create project</button></div>
+    </form>
+  );
+}
+
+export function Workshop() {
+  const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
+  const [sel, setSel] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [tour, setTour] = useState(false);
+  const member = account.kind !== "guest";
+  useEffect(() => {
+    if (!member) return;
+    const open = () => setTour(true);
+    window.addEventListener(WORKSHOP_TOUR_EVENT, open);
+    const t = globalThis.localStorage?.getItem(WORKSHOP_TOUR_KEY) ? undefined : setTimeout(open, 600);
+    return () => { clearTimeout(t); window.removeEventListener(WORKSHOP_TOUR_EVENT, open); };
+  }, [member]);
   if (account.kind === "guest") return <SignInPanel reason="Publishing needs an account so your mods carry your name. Everything else in HorizonMods works without one." />;
   const project = projects.find((p) => p.id === (sel ?? projects[0]?.id));
+  const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
+  const lastStatus = (p: WorkshopProject) => p.versions[0]?.status;
 
   return (
-    <div className="home">
-      <div className="home-main">
-        <h1>Workshop</h1>
-        {project ? (
-          <>
-            <section aria-label="Versions" className="stack">
-              <h2>{project.title} <span className="mono muted small">{project.ident}</span></h2>
-              {project.versions.length === 0 ? <Empty title="No versions yet">Build a pack below and publish it.</Empty> : (
-                <ul className="rows">{project.versions.map((v) => (
-                  <li key={v.rev} className="row-card"><strong className="mono">{v.rev}</strong><span className="muted small">{v.channel}</span><span className={`status status-${TONE[v.status]} grow`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.note && <span className="small">{v.note}</span>}</li>
-                ))}</ul>
-              )}
-            </section>
-            <PackBuilder key={project.id} projectId={project.id} />
-          </>
-        ) : <Empty title="No projects yet">Create one on the right to start.</Empty>}
-      </div>
-      <aside aria-label="Projects" className="panel-side">
-        <h2>Projects</h2>
-        <ul className="rows">{projects.map((p) => <li key={p.id}><button type="button" className="facet" aria-pressed={p.id === project?.id} onClick={() => setSel(p.id)}>{p.title}</button></li>)}</ul>
-        <form className="stack-s" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.createProject(title, ident), "Project created").then(() => { setTitle(""); setIdent(""); return refresh(); }); }}>
-          <label className="field">Project name<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-          <label className="field">Identifier (author/slug)<input className="input" value={ident} onChange={(e) => setIdent(e.target.value)} /></label>
-          <button type="submit" className="btn" disabled={!title.trim() || !ident.trim()}>New project</button>
-        </form>
-      </aside>
+    <div className="ws">
+      <header className="ws-head">
+        <div>
+          <h1>Workshop</h1>
+          <p>Share your mods with the community. Create a project, build a pack from your files and publish it.</p>
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>
+      </header>
+
+      {projects.length === 0 ? (
+        <section className="ws-first" aria-label="First project">
+          <Cover ident="horizonmods/workshop" size="panel" />
+          <div className="ws-first-body">
+            <h2>Start your first project</h2>
+            <p>A project is one mod. Name it here, then add versions as you improve it.</p>
+            <NewProject owner={owner} first onDone={() => setSel(null)} />
+          </div>
+        </section>
+      ) : (
+        <div className="ws-layout">
+          <aside className="ws-projects" aria-label="Projects">
+            <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>
+            {adding && <div className="ws-card"><NewProject owner={owner} first={false} onDone={() => setAdding(false)} /></div>}
+            <ul className="ws-plist">{projects.map((p) => {
+              const st = lastStatus(p);
+              return (
+                <li key={p.id}>
+                  <button type="button" className="ws-proj" aria-pressed={p.id === project?.id} onClick={() => setSel(p.id)}>
+                    <Cover ident={p.ident} size="thumb" />
+                    <span className="ws-proj-text"><strong>{p.title}</strong><span className="mono">{p.ident}</span></span>
+                    {st && <span className={`status status-${TONE[st]}`} title={STATUS_LABEL[st]}><span aria-hidden="true">●</span></span>}
+                  </button>
+                </li>
+              );
+            })}</ul>
+          </aside>
+
+          {project && (
+            <div className="ws-main">
+              <section aria-label="Versions" className="ws-card ws-versions">
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}</h2><span className="mono muted small">{project.ident}</span></div></div>
+                {project.versions.length === 0 ? (
+                  <p className="ws-help">No versions yet. Follow the steps below to publish the first one.</p>
+                ) : (
+                  <ul className="ws-timeline">{project.versions.map((v) => (
+                    <li key={v.rev}>
+                      <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span></div>
+                      <p className="small muted">{STATUS_HINT[v.status]}</p>
+                      {v.note && <p className="ws-note small">{v.note}</p>}
+                    </li>
+                  ))}</ul>
+                )}
+              </section>
+              <PackBuilder key={project.id} projectId={project.id} />
+            </div>
+          )}
+        </div>
+      )}
+      {tour && <Tour steps={WORKSHOP_STEPS} onClose={() => { globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
     </div>
   );
 }

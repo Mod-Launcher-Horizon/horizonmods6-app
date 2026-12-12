@@ -4,10 +4,12 @@ import { useNavigate } from "react-router";
 
 export const TOUR_KEY = "hz.tour";
 export const TOUR_EVENT = "hz:tour";
+export const WORKSHOP_TOUR_KEY = "hz.tour.workshop";
+export const WORKSHOP_TOUR_EVENT = "hz:tour-workshop";
 
 type Step = { side?: "right"; target?: string; route?: string; title: string; text: string };
 
-const STEPS: Step[] = [
+const MAIN_STEPS: Step[] = [
   { route: "/", title: "Welcome to HorizonMods", text: "A two-minute tour of the places you will use most. Nothing here changes your game files, and you can leave at any time with Esc." },
   { side: "right", target: ".game-entry", title: "Your game", text: "HorizonMods finds GTA VI from the folder you chose. To change it, use “Add or change game” below this card." },
   { target: '.tabs a[href="/discover"]', title: "Discover", text: "Browse mods from the community and press Get. They land in your Garage, ready to switch on." },
@@ -18,13 +20,23 @@ const STEPS: Step[] = [
   { target: ".search-pill", title: "Find anything", text: "Press Ctrl+K from anywhere to jump to a mod, a page or an action. Settings has this tour again whenever you want it." },
 ];
 
-export function Tour({ onClose }: { onClose(): void }) {
+export const WORKSHOP_STEPS: Step[] = [
+  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes four steps: choose your files, describe the mod, build a pack and publish it. Nothing is public until it has been reviewed." },
+  { side: "right", target: ".ws-projects, .ws-first", title: "Projects", text: "One project is one mod. Its versions live inside it, so players always get your updates under the same name." },
+  { target: ".ws-steps", title: "Four steps", text: "This bar shows where you are. It moves forward on its own as you finish each part." },
+  { target: ".ws-folder", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },
+  { target: ".ws-details", title: "Describe it", text: "Title, version and a short description are what players see in Discover. The identifier is the permanent address, so choose it carefully. Advanced users can edit pack.json directly." },
+  { target: ".ws-versions", title: "Review and status", text: "After you publish, a version goes through Uploading, Processing and In review before it is Published. If changes are needed, the note explains what to fix and you publish a new version." },
+  { target: ".ws-head .btn", title: "Come back any time", text: "This tutorial is always one click away from here." },
+];
+
+export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?: Step[] }) {
   const navigate = useNavigate();
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const step = STEPS[i]!;
-  const last = i === STEPS.length - 1;
+  const step = steps[i]!;
+  const last = i === steps.length - 1;
 
   const measure = useCallback(() => {
     const el = step.target ? document.querySelector(step.target) : null;
@@ -43,7 +55,7 @@ export function Tour({ onClose }: { onClose(): void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowRight") setI((n) => Math.min(n + 1, STEPS.length - 1));
+      else if (e.key === "ArrowRight") setI((n) => Math.min(n + 1, steps.length - 1));
       else if (e.key === "ArrowLeft") setI((n) => Math.max(n - 1, 0));
     };
     window.addEventListener("keydown", onKey);
@@ -63,10 +75,10 @@ export function Tour({ onClose }: { onClose(): void }) {
     <div className="tour" role="dialog" aria-modal="true" aria-label="Tutorial">
       {rect ? <div className="tour-hole" style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }} /> : <div className="tour-dim" />}
       <div className="tour-card" style={{ ...pos, width: W }}>
-        <span className="eyebrow">STEP {i + 1} OF {STEPS.length}</span>
+        <span className="eyebrow">STEP {i + 1} OF {steps.length}</span>
         <h2>{step.title}</h2>
         <p>{step.text}</p>
-        <div className="tour-dots" aria-hidden="true">{STEPS.map((_, n) => <i key={n} className={n === i ? "on" : ""} />)}</div>
+        <div className="tour-dots" aria-hidden="true">{steps.map((_, n) => <i key={n} className={n === i ? "on" : ""} />)}</div>
         <div className="tour-actions">
           <button type="button" className="btn btn-ghost btn-s" onClick={onClose}>{last ? "Close" : "Skip"}</button>
           <span>

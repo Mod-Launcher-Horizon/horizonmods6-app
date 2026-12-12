@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { Tour } from "./components/Tour";
+import { Tour, WORKSHOP_STEPS } from "./components/Tour";
 
 describe("Tour", () => {
   it("steps forward and back, and closes on Esc or Done", () => {
@@ -22,5 +22,11 @@ describe("Tour", () => {
     expect(screen.getByText("STEP 8 OF 8")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it("runs the Workshop tutorial to its last step", () => {
+    render(<MemoryRouter><Tour steps={WORKSHOP_STEPS} onClose={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("Welcome to the Workshop")).toBeInTheDocument();
+    for (let n = 1; n < WORKSHOP_STEPS.length; n++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText(`STEP ${WORKSHOP_STEPS.length} OF ${WORKSHOP_STEPS.length}`)).toBeInTheDocument();
   });
 });
