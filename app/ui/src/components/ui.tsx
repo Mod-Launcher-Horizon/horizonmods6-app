@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { coverArt } from "@horizon/ui";
 import { type Tone } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
@@ -73,13 +74,15 @@ export function Modal({ title, onClose, children, side }: { title: string; onClo
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
   };
-  return (
+  // Rendered on <body>: a fixed overlay inside an animated page would be sized by that page, not by the window.
+  return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className={side ? "dialog dialog-side" : "dialog"} onKeyDown={trap}>
         <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="btn btn-ghost" onClick={onClose}>Close</button></div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
