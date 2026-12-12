@@ -25,7 +25,9 @@ const out = join(root, "release/out");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(exe, join(out, `HorizonMods_${version}_x64-setup.exe`));
-cpSync(exe, join(out, "HorizonMods-setup.exe")); // stable name for the website's Download button
+// The download is the branded setup window with the signed installer inside; the updater keeps using the raw signed installer.
+execSync("cargo build -p hz-setup --release", { cwd: root, stdio: "inherit", env: { ...process.env, HZ_PAYLOAD_PATH: exe } });
+cpSync(join(root, "target/release/hz-setup.exe"), join(out, "HorizonMods-Setup.exe")); // stable name for the website's Download button
 writeFileSync(join(out, "latest.json"), JSON.stringify({
   version,
   notes: process.env.RELEASE_NOTES ?? "",

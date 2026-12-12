@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HorizonMods Setup</title>
+<style>
+  :root { --bg:#0a0816; --panel:#12102a; --line:#2c2760; --text:#ece8ff; --muted:#a9a2d4; --accent:#8b6cff; --ok:#46d6a0; --bad:#ff6b87; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  .win { height: 100%; display: grid; grid-template-columns: 230px 1fr; border: 1px solid var(--line); }
+  .brand { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; padding: 24px; text-align: center; background: radial-gradient(260px 260px at 50% 30%, #3a2a85 0%, #1a1340 55%, #0a0816 100%); }
+  .brand img { width: 110px; height: 110px; filter: drop-shadow(0 8px 24px #7c5cff66); }
+  .brand b { font-size: 20px; letter-spacing: .2px; } .brand b span { color: #ac8dff; }
+  .brand small { color: var(--muted); }
+  .main { position: relative; display: flex; flex-direction: column; padding: 18px 28px 26px; }
+  .bar { display: flex; justify-content: flex-end; gap: 4px; height: 26px; margin: -6px -14px 0 0; }
+  .bar button { width: 34px; height: 26px; border: 0; background: transparent; color: var(--muted); font-size: 15px; border-radius: 6px; cursor: pointer; }
+  .bar button:hover { background: #ffffff14; color: #fff; }
+  .bar .x:hover { background: #c4314b; }
+  .drag { position: absolute; inset: 0 90px auto 0; height: 30px; }
+  section { display: none; flex: 1; flex-direction: column; justify-content: center; gap: 12px; }
+  section.on { display: flex; }
+  h1 { margin: 0; font-size: 26px; font-weight: 650; }
+  p { margin: 0; color: var(--muted); }
+  .loc { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .loc code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px Consolas, monospace; color: var(--text); }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 9px 20px; border-radius: 12px; font: inherit; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.s { padding: 5px 12px; font-size: 13px; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+  .track { height: 8px; border-radius: 999px; background: #ffffff14; overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #7c5cff, #b79bff); transition: width .15s linear; }
+  .stage { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
+  .check { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; background: #46d6a022; color: var(--ok); border: 1px solid #46d6a066; }
+  .err .check { background: #ff6b8722; color: var(--bad); border-color: #ff6b8766; }
+  .note { font-size: 12.5px; color: #7f78ad; }
+</style>
+</head>
+<body>
+<div class="win">
+  <aside class="brand">
+    <img src="logo.png" alt="">
+    <div><b>Horizon<span>Mods</span></b><br><small data-t="tag"></small></div>
+  </aside>
+  <div class="main">
+    <div class="drag" data-tauri-drag-region></div>
+    <div class="bar"><button id="min" title="Minimize">&#8211;</button><button id="close" class="x" title="Close">&#10005;</button></div>
+
+    <section id="welcome" class="on">
+      <h1 data-t="welcomeTitle"></h1>
+      <p data-t="welcomeText"></p>
+      <div class="loc"><code id="loc"></code><button class="btn s" id="change" data-t="change"></button></div>
+      <p class="note" data-t="note"></p>
+      <div class="row"><button class="btn primary" id="install" data-t="install"></button><button class="btn" id="cancel" data-t="cancel"></button></div>
+    </section>
+
+    <section id="progress">
+      <h1 data-t="installingTitle"></h1>
+      <p data-t="installingText"></p>
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <div class="stage"><span id="stage"></span><span id="pct">0%</span></div>
+    </section>
+
+    <section id="done">
+      <div class="check">&#10003;</div>
+      <h1 data-t="doneTitle"></h1>
+      <p data-t="doneText"></p>
+      <div class="row"><button class="btn primary" id="launch" data-t="launch"></button><button class="btn" id="finish" data-t="close"></button></div>
+    </section>
+
+    <section id="error" class="err">
+      <div class="check">!</div>
+      <h1 data-t="errorTitle"></h1>
+      <p id="errmsg"></p>
+      <div class="row"><button class="btn primary" id="retry" data-t="retry"></button><button class="btn" id="quit" data-t="close"></button></div>
+    </section>
+  </div>
+</div>
+<script>
+const T = {
+  en: { tag: "Mod launcher for GTA VI", welcomeTitle: "Welcome to HorizonMods", welcomeText: "This installs HorizonMods on your computer. It does not touch your game files, and it needs no administrator rights.", change: "Change", note: "You can remove HorizonMods any time from Windows Settings.", install: "Install", cancel: "Cancel",
+    installingTitle: "Installing", installingText: "Setting things up in the background. This takes a moment.", stages: ["Preparing", "Copying files", "Creating shortcuts", "Finishing"],
+    doneTitle: "HorizonMods is ready", doneText: "Everything is installed. Open it to add your game and your first mods.", launch: "Open HorizonMods", close: "Close", errorTitle: "Setup did not finish", retry: "Try again" },
+  pl: { tag: "Launcher modów do GTA VI", welcomeTitle: "Witaj w HorizonMods", welcomeText: "Ta instalacja doda HorizonMods na Twój komputer. Nie rusza plików gry i nie wymaga uprawnień administratora.", change: "Zmień", note: "HorizonMods możesz usunąć w dowolnej chwili w Ustawieniach Windows.", install: "Zainstaluj", cancel: "Anuluj",
+    installingTitle: "Instalowanie", installingText: "Konfigurujemy wszystko w tle. To chwilę potrwa.", stages: ["Przygotowanie", "Kopiowanie plików", "Tworzenie skrótów", "Kończenie"],
+    doneTitle: "HorizonMods jest gotowy", doneText: "Wszystko zainstalowane. Otwórz aplikację, aby dodać grę i pierwsze mody.", launch: "Otwórz HorizonMods", close: "Zamknij", errorTitle: "Instalacja nie została ukończona", retry: "Spróbuj ponownie" },
+};
+const lang = (navigator.language || "en").toLowerCase().startsWith("pl") ? "pl" : "en";
+const t = T[lang];
+document.documentElement.lang = lang;
+document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t[el.dataset.t]; });
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const win = window.__TAURI__.window.getCurrentWindow();
+const $ = (id) => document.getElementById(id);
+const show = (id) => document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === id));
+let location_ = "";
+let installing = false;
+
+(async () => {
+  location_ = await invoke("default_location");
+  $("loc").textContent = location_;
+  $("loc").title = location_;
+})();
+
+$("min").onclick = () => win.minimize();
+$("close").onclick = () => win.close();
+$("cancel").onclick = () => win.close();
+$("finish").onclick = () => win.close();
+$("quit").onclick = () => win.close();
+$("change").onclick = async () => { const p = await invoke("choose_location"); if (p) { location_ = p; $("loc").textContent = p; $("loc").title = p; } };
+
+async function begin() {
+  $("fill").style.width = "0%"; $("pct").textContent = "0%"; $("stage").textContent = t.stages[0];
+  show("progress");
+  installing = true;
+  try { await invoke("start_install", { location: location_ }); } catch (e) { showError(String(e)); }
+}
+function showError(msg) { installing = false; $("errmsg").textContent = msg; show("error"); }
+$("install").onclick = begin;
+$("retry").onclick = begin;
+$("launch").onclick = async () => { try { await invoke("launch", { location: location_ }); win.close(); } catch (e) { showError(String(e)); } };
+
+listen("setup://progress", (e) => {
+  const p = e.payload;
+  if (p.error) return showError(p.error);
+  const pct = Math.round(p.fraction * 100);
+  $("fill").style.width = pct + "%"; $("pct").textContent = pct + "%";
+  $("stage").textContent = t.stages[Math.min(3, Math.floor(p.fraction * 4))];
+  if (p.done) { installing = false; setTimeout(() => show("done"), 350); }
+});
+</script>
+</body>
+</html>
