@@ -1,8 +1,9 @@
 // The only surface the UI uses to talk to the desktop shell. Three implementations:
 // MockBackend (dev/tests), TauriBackend (invoke), and nothing else. Command names: see docs.md.
-import type { Channel, Discover, ModDetail, PackClass, SearchQuery, SearchResult } from "@horizon/contracts";
+import type { Discover, ModDetail, PackClass, SearchQuery, SearchResult } from "@horizon/contracts";
 
 export type Unsubscribe = () => void;
+export type ReleaseChannel = "release" | "beta" | "alpha";
 
 // ---- game ----
 export type Store = "steam" | "epic" | "rockstar";
@@ -28,6 +29,8 @@ export type LibraryMod = {
   ident: string;
   title: string;
   owner: string;
+  /** Primary topic, shown as the mod type in lists. */
+  topic: string;
   class: PackClass;
   rev: string;
   /** Other installed revisions, newest first, usable for rollback. */
@@ -39,6 +42,7 @@ export type LibraryMod = {
   verifiedCreator: boolean;
   blurb: string;
   needs: string[];
+  clashes: string[];
   /** Relative game paths the mod writes; the Sequence uses them to explain clashes. */
   files: string[];
   loadAfter: string[];
@@ -99,11 +103,11 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
-export type WorkshopVersion = { rev: string; channel: Channel; status: WorkshopStatus; note: string | null; at: string };
+export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[] };
 export type FolderScan = { folder: string; files: string[]; draft: unknown };
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number };
-export type PublishRequest = { projectId: string; packPath: string; channel: Channel; changelog: string };
+export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string };
 
 // ---- events ----
 export type Events = {

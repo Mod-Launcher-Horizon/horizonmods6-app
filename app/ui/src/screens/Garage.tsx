@@ -1,0 +1,84 @@
+import { useState } from "react";
+import { ModPanel } from "../components/ModPanel";
+import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
+import type { Compat } from "../ipc/contract";
+import { modStatus } from "../lib/status";
+import { useApp, useBackend } from "../state/store";
+
+type SortKey = "title" | "owner" | "topic";
+
+export function Garage() {
+  const backend = useBackend();
+  const { mods, sequence, selected, select, setEnabled, uninstall, act, refresh } = {
+    mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
+    setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
+  };
+  const [q, setQ] = useState("");
+  const [compat, setCompat] = useState<Compat | "all">("all");
+  const [sort, setSort] = useState<SortKey>("title");
+  const [checked, setChecked] = useState<string[]>([]);
+  const [confirm, setConfirm] = useState(false);
+  const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
+
+  const rows = mods
+    .filter((m) => (compat === "all" || m.compat === compat) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => a[sort].localeCompare(b[sort]));
+  const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const bulk = async (on: boolean) => { for (const id of checked) await setEnabled(id, on); };
+  const installFile = async () => {
+    const path = await backend.system.pickFile(["hzpack"]);
+    if (path && (await act(() => backend.library.installFromFile(path), "Installed from file"))) await refresh();
+  };
+
+  return (
+    <div className="home">
+      <div className="home-main">
+        <div className="row-between"><h1>Garage</h1><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></div>
+        <div className="toolbar">
+          <label className="search"><span className="sr-only">Search the Garage</span><input className="input" type="search" placeholder="Search installed mods" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          <label className="small muted">Compatibility{" "}
+            <select value={compat} onChange={(e) => setCompat(e.target.value as Compat | "all")}>
+              <option value="all">All</option><option value="compatible">Compatible</option><option value="needs-update">Needs update</option><option value="incompatible">Incompatible</option><option value="unknown">Unknown</option>
+            </select>
+          </label>
+          <label className="small muted">Sort{" "}
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option></select>
+          </label>
+        </div>
+        {checked.length > 0 && (
+          <div className="toolbar" role="group" aria-label="Bulk actions">
+            <span className="small">{checked.length} selected</span>
+            <button type="button" className="btn btn-s" onClick={() => void bulk(true)}>Turn on</button>
+            <button type="button" className="btn btn-s" onClick={() => void bulk(false)}>Turn off</button>
+            <button type="button" className="btn btn-s btn-danger" onClick={() => setConfirm(true)}>Uninstall</button>
+          </div>
+        )}
+        <section aria-label="Installed mods" className="table-wrap">
+          <table className="list">
+            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th>Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
+            <tbody>
+              {rows.map((m) => {
+                const st = modStatus(m, flagged.has(m.ident));
+                return (
+                  <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
+                    <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
+                    <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}</span></span></button></td>
+                    <td>{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td><Switch label={`${m.title} on`} checked={m.enabled} onChange={(v) => void setEnabled(m.ident, v)} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 && <Empty title="No mods here">{mods.length ? "No mod matches these filters." : "Install from Discover or from a .hzpack file."}</Empty>}
+        </section>
+      </div>
+      <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
+      {confirm && (
+        <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of checked) await uninstall(id); setChecked([]); })()}>
+          <p>They are removed from the game on the next launch.</p>
+        </Confirm>
+      )}
+    </div>
+  );
+}

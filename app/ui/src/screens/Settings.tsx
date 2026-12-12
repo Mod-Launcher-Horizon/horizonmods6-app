@@ -1,0 +1,41 @@
+import { Segmented, Switch } from "../components/ui";
+import type { AppChannel, DeployMethod, Settings as S, UpdatePolicy } from "../ipc/contract";
+import { useApp } from "../state/store";
+
+const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
+
+export function Settings() {
+  const settings = useApp((s) => s.settings);
+  const update = useApp((s) => s.updateSettings);
+  if (!settings) return null;
+  const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string) => (
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
+  );
+  return (
+    <div className="page narrow">
+      <h1>Settings</h1>
+      <section className="stack"><h2>Game files</h2>
+        <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
+        <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
+          <span className="muted small"> Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
+      </section>
+      <section className="stack"><h2>Updates</h2>
+        <div className="setting"><strong>App channel</strong><br /><Segmented<AppChannel> label="App channel" value={settings.channel} onChange={(channel) => void update({ channel })} options={[{ id: "stable", label: "Stable" }, { id: "beta", label: "Beta" }]} /></div>
+        <label className="setting"><strong>Default mod update policy</strong><br />
+          <select value={settings.updatePolicy} onChange={(e) => void update({ updatePolicy: e.target.value as UpdatePolicy })}>
+            <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
+          </select>
+        </label>
+      </section>
+      <section className="stack"><h2>Privacy and content</h2>
+        {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}
+        {flag("crashReports", "Send crash reports", "File paths are scrubbed before sending.")}
+        {flag("nsfw", "Show adult content in Discover", "Hidden unless you opt in.")}
+        {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
+      </section>
+      <section className="stack"><h2>Keyboard</h2>
+        <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
+      </section>
+    </div>
+  );
+}

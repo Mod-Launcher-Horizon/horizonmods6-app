@@ -1,0 +1,331 @@
+// In-memory Backend with the demo data from the mockups. Used by `vite dev`, tests and any non-Tauri run.
+import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
+import { autoSort, computeClashes } from "../lib/sequence";
+import type {
+  Account, ApplyPreview, Backend, BuiltPack, Events, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
+} from "./contract";
+
+const SHA = "a".repeat(64);
+const BUILD = "1.0.2.1";
+
+type Seed = [ident: string, title: string, owner: string, topic: string, rev: string, on: boolean, files: string[], extra?: Partial<LibraryMod>];
+const SEEDS: Seed[] = [
+  ["nova-ridge/gulf-coast-dusk", "Gulf Coast Dusk", "Nova Ridge", "Visual", "2.1.0", true, ["horizon/visual/sky.cfg"], { verifiedCreator: true }],
+  ["marlow/low-tide-traffic", "Low Tide Traffic", "Marlow", "Gameplay", "1.4.2", true, ["horizon/traffic/vehicles.meta", "horizon/traffic/density.cfg"], { needs: ["horizon/pulse-runtime"], class: "plugin", verifiedCreator: true }],
+  ["rook-garage/salt-and-chrome", "Salt & Chrome Pack", "Rook Garage", "Vehicles", "3.0.1", true, ["horizon/traffic/vehicles.meta", "horizon/vehicles/chrome.pak"], { otherRevs: ["2.9.0"] }],
+  ["tern/everglade-ambience", "Everglade Ambience", "Tern", "Audio", "0.9.0", true, ["horizon/audio/everglade.bank"]],
+  ["kestrel/neon-pavement", "Neon Pavement", "Kestrel", "Visual", "1.2.0", true, ["horizon/visual/pavement.tex"], { compat: "needs-update" }],
+  ["marlow/quiet-streets", "Quiet Streets", "Marlow", "Gameplay", "1.0.3", false, ["horizon/traffic/density.cfg"], { clashes: ["rook-garage/cruise-control-plus"] }],
+  ["tern/dockside-radio", "Dockside Radio", "Tern", "Audio", "0.4.0", false, ["horizon/audio/dockside.bank"], { scan: "pending" }],
+  ["lumen/harbor-lights", "Harbor Lights", "Lumen", "Visual", "2.0.0", true, ["horizon/visual/lights.cfg"], { loadAfter: ["nova-ridge/gulf-coast-dusk"] }],
+  ["rook-garage/cruise-control-plus", "Cruise Control+", "Rook Garage", "Gameplay", "0.7.1", true, ["horizon/scripts/cruise.dll"], { class: "plugin", needs: ["horizon/pulse-runtime"], pinnedRev: "0.7.1" }],
+  ["horizon/pulse-runtime", "Pulse runtime", "HorizonMods", "Hooks", "1.0.0", true, ["horizon/pulse/runtime.dll"], { class: "hook", verifiedCreator: true }],
+];
+
+const mkMod = ([ident, title, owner, topic, rev, enabled, files, extra]: Seed): LibraryMod => ({
+  ident, title, owner, topic, rev, enabled, files, otherRevs: [], pinnedRev: null, compat: "compatible", scan: "clean", verifiedCreator: false,
+  class: "asset", blurb: `By ${owner}. ${title} for GTA VI.`, needs: [], clashes: [], loadAfter: [],
+  tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5 }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
+  ...extra,
+});
+
+const CATALOG: ModSummary[] = [
+  ["nova-ridge/gulf-coast-dusk", "Gulf Coast Dusk", "nova_ridge", "asset", ["visual"], 18400, 4.8],
+  ["marlow/low-tide-traffic", "Low Tide Traffic", "marlow", "plugin", ["gameplay"], 12100, 4.6],
+  ["rook-garage/salt-and-chrome", "Salt & Chrome Pack", "rook_garage", "asset", ["vehicles"], 9800, 4.9],
+  ["tern/everglade-ambience", "Everglade Ambience", "tern", "asset", ["audio"], 4300, 4.4],
+  ["kestrel/neon-pavement", "Neon Pavement", "kestrel", "asset", ["visual"], 7600, 4.2],
+  ["lumen/harbor-lights", "Harbor Lights", "lumen", "asset", ["visual"], 6900, 4.7],
+  ["rook-garage/cruise-control-plus", "Cruise Control+", "rook_garage", "plugin", ["gameplay"], 3100, null],
+  ["pier9/after-hours-pack", "After Hours Pack", "pier9", "asset", ["visual", "nsfw"], 2200, 4.0, true],
+  ["delta/wave-riders", "Wave Riders", "delta_co", "bundle", ["vehicles"], 1500, 4.5],
+].map(([ident, title, owner, cls, topics, installs, rating, nsfw], i) => ({
+  ident: ident as string, title: title as string, blurb: `By ${owner as string}. ${title as string} for GTA VI.`, class: cls as ModSummary["class"],
+  topics: topics as string[], owner: owner as string, latestRev: "1.0." + i, builds: [BUILD], installs: installs as number,
+  rating: rating as number | null, nsfw: Boolean(nsfw),
+}));
+
+const DAY = "2026-12-01T10:00:00Z";
+const tick = <T>(v: T) => Promise.resolve(v);
+
+export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean };
+
+export class MockBackend implements Backend {
+  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set() };
+  private mods = SEEDS.map(mkMod);
+  private order = this.mods.map((m) => m.ident);
+  private locked: string[] = [];
+  private lo: (Loadout & { on: Set<string> })[] = [];
+  private tr: Transfer[] = [];
+  private launchState: LaunchState = { phase: "idle", mode: null, message: "", suspect: null };
+  private online: boolean;
+  private seq = 0;
+  /** Files written to disk by exportTo; lets tests assert the call. */
+  readonly exported: { id: string; path: string }[] = [];
+  private gs: GameStatus = {
+    installs: [{ id: "steam-1", store: "steam", path: "C:/Games/Steam/steamapps/common/GTA VI", build: BUILD }, { id: "epic-1", store: "epic", path: "D:/Epic/GTAVI", build: "1.0.1.0" }],
+    activeId: "steam-1", atlas: "verified", atlasIssuedAt: DAY, running: false, drift: false, hooks: ["pulse"],
+  };
+  private cfg: Settings;
+  private acct: Account = { kind: "guest" };
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, versions: [{ rev: "1.4.2", channel: "release", status: "published", note: null, at: DAY }] }];
+  private policies = new Map<string, UpdatePolicy>();
+
+  constructor(opts: MockOptions = {}) {
+    this.online = opts.online ?? true;
+    this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", channel: "stable", telemetry: false, crashReports: true, nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
+    this.lo = [this.mkLoadout("Daily Drive", true), this.mkLoadout("Clean Screens", false, ["nova-ridge/gulf-coast-dusk"]), this.mkLoadout("Audio Only", false, ["tern/everglade-ambience"])];
+    if (opts.simulate) setInterval(() => this.step(), 700);
+  }
+
+  private mkLoadout(name: string, active: boolean, only?: string[]) {
+    const on = new Set(only ?? this.mods.filter((m) => m.enabled).map((m) => m.ident));
+    return { id: `l${++this.seq}`, name, active, on, enabledCount: on.size, updatedAt: DAY };
+  }
+  private emit<E extends keyof Events>(e: E, p: Events[E]) { this.handlers[e].forEach((h) => h(p)); }
+  on<E extends keyof Events>(event: E, handler: (p: Events[E]) => void): Unsubscribe {
+    this.handlers[event].add(handler);
+    return () => void this.handlers[event].delete(handler);
+  }
+  /** Advances transfers and workshop reviews one step; driven by a timer in dev and called directly in tests. */
+  step() {
+    for (const t of this.tr) {
+      if (t.state === "queued") t.state = "active";
+      else if (t.state === "active") {
+        t.bytesDone = Math.min(t.bytesTotal, t.bytesDone + Math.ceil(t.bytesTotal / 4));
+        t.bytesPerSec = 2_400_000;
+        if (t.bytesDone >= t.bytesTotal) { t.state = "done"; t.bytesPerSec = 0; this.completeInstall(t); }
+      }
+    }
+    const next: Record<string, WorkshopStatus> = { uploading: "processing", processing: "in_review", in_review: "published" };
+    for (const p of this.projects) for (const v of p.versions) v.status = next[v.status] ?? v.status;
+    this.emit("transfers", this.tr.map((t) => ({ ...t })));
+    this.emit("workshop", structuredClone(this.projects));
+  }
+  private completeInstall(t: Transfer) {
+    if (this.mods.some((m) => m.ident === t.ident)) return;
+    const s = CATALOG.find((c) => c.ident === t.ident);
+    if (!s) return;
+    this.mods.push(mkMod([s.ident, s.title, s.owner, s.topics[0] ?? "Misc", t.rev, false, [`horizon/${s.ident.split("/")[1]}.dat`], { class: s.class }]));
+    this.order.push(s.ident);
+  }
+  private requireOnline() { if (!this.online) throw new Error("You are offline. Showing what is cached."); }
+  private sequenceState(): SequenceState { return { order: [...this.order], locked: [...this.locked], clashes: computeClashes(this.order, this.mods) }; }
+  private find(ident: string) {
+    const m = this.mods.find((x) => x.ident === ident);
+    if (!m) throw new Error(`Not installed: ${ident}`);
+    return m;
+  }
+  setOnline(v: boolean) { this.online = v; this.emit("online", v); }
+
+  readonly game: Backend["game"] = {
+    status: () => tick(structuredClone(this.gs)),
+    rescan: () => tick(structuredClone(this.gs)),
+    selectInstall: (id: string) => { this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
+  };
+
+  readonly library: Backend["library"] = {
+    list: () => tick(structuredClone(this.mods)),
+    installFromFile: async (path) => {
+      const name = path.split(/[\\/]/).pop()?.replace(/\.hzpack$/, "") ?? "pack";
+      if (!path.endsWith(".hzpack")) throw new Error("Only .hzpack files install directly. Use the import wizard for .zip archives.");
+      const m = mkMod([`local/${name}`, name, "You", "Misc", "1.0.0", false, [`horizon/${name}.dat`]]);
+      this.mods.push(m); this.order.push(m.ident);
+      return structuredClone(m);
+    },
+    uninstall: async (ident) => { this.find(ident); this.mods = this.mods.filter((m) => m.ident !== ident); this.order = this.order.filter((i) => i !== ident); },
+    setEnabled: async (ident, enabled) => {
+      const m = this.find(ident);
+      if (this.gs.running) throw new Error("Close the game before changing mods.");
+      m.enabled = enabled;
+    },
+    pinVersion: async (ident, rev) => { this.find(ident).pinnedRev = rev; },
+    setTunable: async (ident, key, value) => {
+      const t = this.find(ident).tunables.find((x) => x.key === key);
+      if (!t) throw new Error(`Unknown option ${key}`);
+      t.value = value;
+    },
+  };
+
+  readonly catalog: Backend["catalog"] = {
+    discover: async () => {
+      this.requireOnline();
+      const shown = CATALOG.filter((m) => !m.nsfw || this.cfg.nsfw);
+      const d: Discover = { sections: [{ id: "featured", title: "Featured", items: shown.slice(0, 3) }, { id: "trending", title: "Trending", items: shown.slice(2, 6) }, { id: "new", title: "New this week", items: shown.slice(-3) }] };
+      return d;
+    },
+    search: async (q: Partial<SearchQuery>) => {
+      this.requireOnline();
+      const needle = (q.q ?? "").trim().toLowerCase();
+      const base = CATALOG.filter((m) => (!m.nsfw || this.cfg.nsfw) && (!q.build || m.builds.includes(q.build)) && (!needle || `${m.title} ${m.owner} ${m.topics.join(" ")}`.toLowerCase().includes(needle)));
+      const count = (vals: string[]) => [...new Set(vals)].map((value) => ({ value, count: vals.filter((v) => v === value).length }));
+      let items = base.filter((m) => (!q.class || m.class === q.class) && (!q.topic || m.topics.includes(q.topic)));
+      const sorters: Record<string, (a: ModSummary, b: ModSummary) => number> = {
+        trending: (a, b) => b.installs - a.installs, new: (a, b) => b.latestRev.localeCompare(a.latestRev),
+        updated: (a, b) => a.title.localeCompare(b.title), rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0),
+      };
+      items = [...items].sort(sorters[q.sort ?? "trending"]);
+      const r: SearchResult = { items, total: items.length, facets: { class: count(base.map((m) => m.class)), topic: count(base.flatMap((m) => m.topics)) } };
+      return r;
+    },
+    detail: async (ident) => {
+      this.requireOnline();
+      const s = CATALOG.find((m) => m.ident === ident);
+      if (!s) throw new Error(`Unknown mod ${ident}`);
+      const d: ModDetail = {
+        ...s, description: `${s.title} is a community mod for GTA VI.\n\nIt works with build ${BUILD}.`,
+        needs: s.class === "plugin" ? [{ ident: "horizon/pulse-runtime", range: "^1.0.0" }] : [],
+        versions: [{ rev: s.latestRev, channel: "release", changelog: "Smoother result near the coast road.", builds: [BUILD], size: 48_000_000, sha256: SHA, publishedAt: DAY, status: "published" }],
+      };
+      return d;
+    },
+    install: async (ident, rev) => {
+      this.requireOnline();
+      const s = CATALOG.find((m) => m.ident === ident);
+      if (!s) throw new Error(`Unknown mod ${ident}`);
+      const t: Transfer = { id: `t${++this.seq}`, ident, rev: rev ?? s.latestRev, state: "queued", bytesDone: 0, bytesTotal: 48_000_000, bytesPerSec: 0, error: null };
+      this.tr.push(t);
+      this.emit("transfers", this.tr.map((x) => ({ ...x })));
+      return { ...t };
+    },
+  };
+
+  readonly loadouts: Backend["loadouts"] = {
+    list: () => tick(this.lo.map(({ on: _on, ...l }) => ({ ...l, enabledCount: l.active ? this.mods.filter((m) => m.enabled).length : l.enabledCount }))),
+    create: async (name) => {
+      if (!name.trim()) throw new Error("Give the loadout a name.");
+      const l = { ...this.mkLoadout(name.trim(), false, []), };
+      this.lo.push(l);
+      const { on: _on, ...pub } = l;
+      return pub;
+    },
+    duplicate: async (id) => {
+      const src = this.lo.find((l) => l.id === id);
+      if (!src) throw new Error("No such loadout");
+      const l = { ...this.mkLoadout(`${src.name} copy`, false, [...src.on]) };
+      this.lo.push(l);
+      const { on: _on, ...pub } = l;
+      return pub;
+    },
+    remove: async (id) => {
+      const l = this.lo.find((x) => x.id === id);
+      if (l?.active) throw new Error("Switch to another loadout before deleting the active one.");
+      this.lo = this.lo.filter((x) => x.id !== id);
+    },
+    activate: async (id) => {
+      const l = this.lo.find((x) => x.id === id);
+      if (!l) throw new Error("No such loadout");
+      const prev = this.lo.find((x) => x.active);
+      if (prev) { prev.on = new Set(this.mods.filter((m) => m.enabled).map((m) => m.ident)); prev.enabledCount = prev.on.size; }
+      this.lo.forEach((x) => (x.active = x.id === id));
+      this.mods.forEach((m) => (m.enabled = l.on.has(m.ident)));
+    },
+    exportTo: async (id, path) => { this.exported.push({ id, path }); },
+    importFrom: async (path) => {
+      if (!path.endsWith(".hzloadout")) throw new Error("That is not a loadout file.");
+      const l = this.mkLoadout("Imported loadout", false, []);
+      this.lo.push(l);
+      const { on: _on, ...pub } = l;
+      return pub;
+    },
+  };
+
+  readonly sequence: Backend["sequence"] = {
+    get: () => tick(this.sequenceState()),
+    set: async (order, locked) => { this.order = [...order]; this.locked = [...locked]; return this.sequenceState(); },
+    autoSort: async () => { this.order = autoSort(this.order, this.locked, this.mods).order; return this.sequenceState(); },
+  };
+
+  readonly apply: Backend["apply"] = {
+    preview: async (mode: LaunchMode): Promise<ApplyPreview> => {
+      const on = mode === "modded" ? this.mods.filter((m) => m.enabled) : [];
+      return {
+        mode, filesToWrite: on.reduce((n, m) => n + m.files.length, 0), filesToRestore: this.mods.filter((m) => m.enabled).reduce((n, m) => n + m.files.length, 0),
+        overwrites: mode === "modded" ? computeClashes(this.order, this.mods).filter((c) => c.kind === "file").flatMap((c) => c.files.map((path) => ({ path, from: c.idents[0] as string, to: c.idents[1] as string }))) : [],
+        warnings: mode === "modded" && this.gs.drift ? ["Game files changed since the last apply."] : [],
+      };
+    },
+    launch: async (mode) => {
+      const set = (s: LaunchState) => { this.launchState = s; this.emit("launch", s); };
+      set({ phase: "applying", mode, message: mode === "stock" ? "Restoring original files" : "Applying mods", suspect: null });
+      set({ phase: "verifying", mode, message: "Verifying files", suspect: null });
+      set({ phase: "starting", mode, message: "Starting GTA VI", suspect: null });
+      this.gs.running = true;
+      set({ phase: "running", mode, message: "Game is running", suspect: null });
+    },
+    resetToStock: async () => { this.mods.forEach((m) => (m.enabled = false)); this.gs.running = false; this.gs.drift = false; this.launchState = { phase: "idle", mode: null, message: "Reset to stock complete", suspect: null }; this.emit("launch", this.launchState); },
+    launchState: () => tick({ ...this.launchState }),
+  };
+
+  readonly transfers: Backend["transfers"] = {
+    list: () => tick(this.tr.map((t) => ({ ...t }))),
+    pause: async (id) => this.setTransfer(id, (t) => { if (t.state === "active" || t.state === "queued") t.state = "paused"; }),
+    resume: async (id) => this.setTransfer(id, (t) => { if (t.state === "paused") t.state = "queued"; }),
+    cancel: async (id) => this.setTransfer(id, (t) => { if (t.state !== "done") t.state = "cancelled"; }),
+  };
+  private setTransfer(id: string, f: (t: Transfer) => void) {
+    const t = this.tr.find((x) => x.id === id);
+    if (!t) throw new Error("No such transfer");
+    f(t);
+    this.emit("transfers", this.tr.map((x) => ({ ...x })));
+  }
+
+  readonly updates: Backend["updates"] = {
+    check: async (): Promise<UpdateReport> => ({
+      checkedAt: DAY,
+      mods: [
+        { ident: "kestrel/neon-pavement", from: "1.2.0", to: "1.3.0", policy: this.policies.get("kestrel/neon-pavement") ?? "notify", compatible: true },
+        { ident: "tern/everglade-ambience", from: "0.9.0", to: "1.0.0", policy: this.policies.get("tern/everglade-ambience") ?? "notify", compatible: false },
+      ],
+      app: { current: "0.1.0", available: "0.2.0", forced: false },
+    }),
+    applyMod: async (ident) => this.catalog.install(ident),
+    applyApp: async () => undefined,
+    setPolicy: async (ident, policy) => { this.policies.set(ident, policy); },
+  };
+
+  readonly settings: Backend["settings"] = {
+    get: () => tick({ ...this.cfg }),
+    update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
+  };
+  readonly account: Backend["account"] = {
+    get: () => tick(this.acct),
+    signIn: async () => { this.requireOnline(); this.acct = { kind: "member", handle: "marlow", offlineUntil: null }; return this.acct; },
+    signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
+  };
+
+  readonly workshop: Backend["workshop"] = {
+    projects: () => tick(structuredClone(this.projects)),
+    createProject: async (title, ident) => {
+      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [] };
+      this.projects.push(p);
+      return structuredClone(p);
+    },
+    scanFolder: async (folder): Promise<FolderScan> => ({
+      folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
+      draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
+    }),
+    buildPack: async (folder, manifest): Promise<BuiltPack> => {
+      const c = checkPack(manifest);
+      if (!c.ok) throw new Error(`Manifest is invalid: ${c.issues[0]?.message}`);
+      return { path: `${folder}/${c.manifest.ident.split("/")[1]}-${c.manifest.rev}.hzpack`, size: 1_200_000, sha256: SHA, fileCount: 3 };
+    },
+    publish: async (req: PublishRequest) => {
+      const p = this.projects.find((x) => x.id === req.projectId);
+      if (!p) throw new Error("No such project");
+      const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1];
+      if (!rev) throw new Error("Build the pack first.");
+      if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
+      p.versions.unshift({ rev, channel: req.channel, status: "uploading", note: null, at: DAY });
+      this.emit("workshop", structuredClone(this.projects));
+      return structuredClone(p);
+    },
+  };
+
+  readonly system: Backend["system"] = {
+    pickFolder: () => tick("C:/Projects/tide-lines"),
+    pickFile: (filters) => tick(filters.includes("hzloadout") ? "C:/Downloads/friends.hzloadout" : "C:/Downloads/tide-lines.hzpack"),
+    isOnline: () => tick(this.online),
+  };
+}

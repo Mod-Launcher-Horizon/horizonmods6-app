@@ -1,0 +1,136 @@
+import { render, screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
+import { App } from "./App";
+import { MockBackend, type MockOptions } from "./ipc/mock";
+
+function setup(path = "/", opts: MockOptions = {}) {
+  const backend = new MockBackend(opts);
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={[path]}><App backend={backend} /></MemoryRouter>);
+  return { backend, user };
+}
+
+describe("Home", () => {
+  it("shows game status, the load horizon summary and a Launch button", async () => {
+    setup();
+    expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Loadout health: .*on · \d+ clash/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Launch with mods" })).toBeEnabled();
+  });
+
+  it("switches the launch mode and launches stock", async () => {
+    const { user, backend } = setup();
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    await user.click(screen.getByRole("radio", { name: "Stock" }));
+    await user.click(screen.getByRole("button", { name: "Launch stock" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Game is running" })).toBeInTheDocument());
+    expect((await backend.apply.launchState()).mode).toBe("stock");
+  });
+
+  it("toggles a mod and shows the clash note for the selected one", async () => {
+    const { user } = setup();
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    await user.click(screen.getByRole("button", { name: /Low Tide Traffic/ }));
+    expect(within(screen.getByRole("complementary", { name: "Selected mod" })).getByText(/both write/)).toBeInTheDocument();
+    const sw = screen.getByRole("switch", { name: "Quiet Streets on" });
+    await user.click(sw);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Quiet Streets on" })).toBeChecked());
+  });
+});
+
+describe("Sequence", () => {
+  it("moves a row with the keyboard and explains clashes", async () => {
+    const { user } = setup("/sequence");
+    const list = await screen.findByRole("list", { name: "Load sequence" });
+    const first = within(list).getAllByRole("listitem")[0] as HTMLElement;
+    first.focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Load sequence" })).getAllByRole("listitem")[1]).toHaveAccessibleName(/^2\. Gulf Coast Dusk/));
+    expect(screen.getAllByText(/Low Tide Traffic and Salt & Chrome Pack both write/).length).toBeGreaterThan(0);
+  });
+
+  it("auto-sort puts dependencies first", async () => {
+    const { user } = setup("/sequence");
+    await screen.findByRole("list", { name: "Load sequence" });
+    await user.click(screen.getByRole("button", { name: "Auto-sort" }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Load sequence" })).getAllByRole("listitem")[0]).toHaveAccessibleName(/Pulse runtime|Gulf Coast Dusk/));
+    const names = within(screen.getByRole("list", { name: "Load sequence" })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
+    expect(names.findIndex((n) => n?.includes("Pulse runtime"))).toBeLessThan(names.findIndex((n) => n?.includes("Low Tide Traffic")));
+  });
+});
+
+describe("Discover", () => {
+  it("searches the catalog and queues a transfer", async () => {
+    const { user, backend } = setup("/discover");
+    await user.type(await screen.findByRole("searchbox", { name: "Search mods" }), "wave");
+    const card = await screen.findByRole("article");
+    expect(within(card).getByText("Wave Riders")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Get" }));
+    await waitFor(async () => expect(await backend.transfers.list()).toHaveLength(1));
+    expect(await within(card).findByRole("button", { name: "Queued" })).toBeDisabled();
+  });
+
+  it("hides adult content until the user opts in", async () => {
+    setup("/discover");
+    await screen.findByRole("heading", { name: "Featured" });
+    expect(screen.queryByText("After Hours Pack")).not.toBeInTheDocument();
+  });
+
+  it("offers a retry when offline", async () => {
+    setup("/discover", { online: false });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/offline/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/offline/i);
+  });
+});
+
+describe("Onboarding", () => {
+  it("walks through all steps and then lands on Home", async () => {
+    const { user } = setup("/", { onboarded: false });
+    expect(await screen.findByRole("heading", { name: "Welcome" })).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "How launching works" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
+  });
+});
+
+describe("Workshop", () => {
+  it("is gated for guests, and Reset to stock is always offered", async () => {
+    const { user } = setup("/workshop");
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset to stock" }));
+    expect(await screen.findByText(/Reset to stock\. The game files/)).toBeInTheDocument();
+  });
+
+  it("validates the manifest live and publishes a built pack", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with your browser" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    const rev = screen.getByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "nope");
+    expect(await screen.findByText(/must be semver/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build pack" })).toBeDisabled();
+    await user.clear(rev);
+    await user.type(rev, "0.2.0");
+    await user.click(screen.getByRole("button", { name: "Build pack" }));
+    await user.type(await screen.findByLabelText("Changelog"), "First cut");
+    await user.click(screen.getByRole("button", { name: "Publish version" }));
+    expect(await screen.findByText("Uploading")).toBeInTheDocument();
+  });
+});
+
+describe("Palette", () => {
+  it("opens with Ctrl+K and navigates", async () => {
+    const { user } = setup();
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    await user.keyboard("{Control>}k{/Control}");
+    const box = screen.getByRole("combobox", { name: /Search commands/ });
+    expect(box).toHaveFocus();
+    await user.type(box, "transf{Enter}");
+    expect(await screen.findByRole("heading", { name: "Transfers" })).toBeInTheDocument();
+  });
+});
