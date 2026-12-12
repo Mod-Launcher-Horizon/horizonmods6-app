@@ -1,0 +1,52 @@
+import { coverArt } from "@horizon/ui";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import { MockBackend } from "./ipc/mock";
+import { THEMES, applyTheme, getTheme } from "./lib/theme";
+
+describe("cover art", () => {
+  it("is stable per seed, differs between seeds and keeps the planet in the visible band", () => {
+    expect(coverArt("tidal/neon-drive")).toEqual(coverArt("tidal/neon-drive"));
+    expect(coverArt("a/b")).not.toEqual(coverArt("c/d"));
+    for (const seed of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
+      const { planet } = coverArt(seed);
+      expect(planet.x).toBeGreaterThanOrEqual(62);
+      expect(planet.x).toBeLessThanOrEqual(138);
+      expect(planet.y).toBeGreaterThanOrEqual(44);
+      expect(planet.y).toBeLessThanOrEqual(56);
+    }
+  });
+});
+
+describe("theme", () => {
+  it("applies a theme to the document and remembers it", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+    for (const t of THEMES) {
+      applyTheme(t.id);
+      expect(document.documentElement.dataset.theme).toBe(t.id);
+      expect(getTheme()).toBe(t.id);
+    }
+    store.set("hz.theme", "nonsense");
+    expect(getTheme()).toBe("violet");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("game picker", () => {
+  it("adds the chosen exe as the active game and shows its icon right away", async () => {
+    const backend = new MockBackend();
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/settings"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: /Change game \.exe|Choose game \.exe/ }));
+    await waitFor(async () => {
+      const g = await backend.game.status();
+      expect(g.installs.at(-1)?.store).toBe("manual");
+      expect(g.activeId).toBe(g.installs.at(-1)?.id);
+      expect(g.installs.at(-1)?.icon).toBeTruthy();
+    });
+  });
+});

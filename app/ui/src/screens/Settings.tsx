@@ -16,17 +16,24 @@ export function Settings() {
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
   );
   return (
-    <div className="page narrow">
+    <div className="page settings">
       <h1>Settings</h1>
-      <section className="stack"><h2>Game files</h2>
+      <section className="stack card-section"><h2>Game files</h2>
+        <div className="setting stack-s">
+          {game?.installs.map((i) => (
+            <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span><strong>GTA VI</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span></div>
+          ))}
+          {!game?.installs.length && <p className="muted">No game found yet.</p>}
+          <div><ChooseGameFolder label={game?.installs.length ? "Change game .exe" : "Choose game .exe"} /></div>
+        </div>
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
           <span className="muted small"> Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
       </section>
-      <section className="stack"><h2>Appearance</h2>
+      <section className="stack card-section"><h2>Appearance</h2>
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
       </section>
-      <section className="stack"><h2>Updates</h2>
+      <section className="stack card-section"><h2>Updates</h2>
         <div className="setting"><strong>App channel</strong><br /><Segmented<AppChannel> label="App channel" value={settings.channel} onChange={(channel) => void update({ channel })} options={[{ id: "stable", label: "Stable" }, { id: "beta", label: "Beta" }]} /></div>
         <label className="setting"><strong>Default mod update policy</strong><br />
           <select value={settings.updatePolicy} onChange={(e) => void update({ updatePolicy: e.target.value as UpdatePolicy })}>
@@ -34,13 +41,13 @@ export function Settings() {
           </select>
         </label>
       </section>
-      <section className="stack"><h2>Privacy and content</h2>
+      <section className="stack card-section"><h2>Privacy and content</h2>
         {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}
         {flag("crashReports", "Send crash reports", "File paths are scrubbed before sending.")}
         {flag("nsfw", "Show adult content in Discover", "Hidden unless you opt in.")}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>
-      <section className="stack"><h2>Keyboard</h2>
+      <section className="stack card-section"><h2>Keyboard</h2>
         <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
       </section>
     </div>

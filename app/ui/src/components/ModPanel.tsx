@@ -27,7 +27,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
           <h2>GTA VI</h2>
           <span className="muted small">{g ? `${g.store} · build ${g.build ?? "unknown"}` : "Not set up yet"}</span>
         </div>
-        {g && !streamer && <span className="mono muted small game-path">{g.path}</span>}
+        {g && !streamer && <span className="mono muted small game-path" title={g.path}>…/{g.path.split(/[\\/]/).slice(-2).join("/")}</span>}
         <p className="muted small">Select a mod in the list to see its details here.</p>
         <div className="grow" />
         <ChooseGameFolder label={g ? "Change game .exe" : "Choose game .exe"} />

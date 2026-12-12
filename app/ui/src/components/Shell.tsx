@@ -97,7 +97,7 @@ export function Shell() {
         </nav>
         <div className="grow" data-tauri-drag-region />
         {pathname !== "/" && <button type="button" className="btn btn-launch btn-s" disabled={running} onClick={() => void launchGame("modded")}>{LAUNCH_LABEL.modded}</button>}
-        <button type="button" className="search-pill" onClick={() => setPalette(true)}>Search <kbd>Ctrl K</kbd></button>
+        <button type="button" className="search-pill" aria-label="Search" onClick={() => setPalette(true)}><span aria-hidden="true">⌕</span><span className="search-label">Search</span> <kbd>Ctrl K</kbd></button>
         <NavLink to="/settings" className="icon-btn" aria-label="Settings">⚙</NavLink>
         <NavLink to="/sign-in" className="avatar" aria-label={account.kind === "guest" ? "Guest, sign in" : `Signed in as ${account.handle}`} title={account.kind === "guest" ? "Guest · everything works offline" : account.handle}>
           {account.kind === "guest" ? "G" : account.handle.slice(0, 1).toUpperCase()}

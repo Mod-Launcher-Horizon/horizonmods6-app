@@ -56,7 +56,7 @@ export function Home() {
           <div className="hero-actions">
             <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
-            <button type="button" className="btn btn-ghost" onClick={() => void backend.apply.preview(mode).then(setPreview)}>Preview changes</button>
+            <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void backend.apply.preview(mode).then(setPreview)}>Preview changes</button>
             <button type="button" className="btn btn-ghost" onClick={() => void resetToStock()}>Reset to stock</button>
           </div>
           <span role="status" className="sr-only">{launch.message}</span>

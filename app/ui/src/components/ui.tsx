@@ -1,12 +1,30 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { cover, type Tone } from "../lib/status";
+import { coverArt } from "@horizon/ui";
+import { type Tone } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
+// Generated cover art (shape data from @horizon/ui), rendered as inline SVG: unique and stable per ident, no external images.
 export function Cover({ ident, size = "card" }: { ident: string; size?: "card" | "thumb" | "panel" }) {
-  const { sky, sun } = cover(ident);
+  const uid = useId().replace(/:/g, "");
+  const { top, mid, glow, planet: p, stars, back, front, windows } = coverArt(ident);
   return (
-    <span className={`cover cover-${size}`} style={{ "--sky": sky, "--sun": sun } as React.CSSProperties} aria-hidden="true">
-      <span className="cover-sun" />
+    <span className={`cover cover-${size}`} aria-hidden="true">
+      <svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
+        <defs>
+          <linearGradient id={`s${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={top} /><stop offset=".7" stopColor={mid} /><stop offset="1" stopColor={glow} stopOpacity=".55" /></linearGradient>
+          <radialGradient id={`g${uid}`}><stop offset="0" stopColor={glow} stopOpacity=".55" /><stop offset="1" stopColor={glow} stopOpacity="0" /></radialGradient>
+          <linearGradient id={`p${uid}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".95" /><stop offset="1" stopColor={glow} /></linearGradient>
+        </defs>
+        <rect width="200" height="120" fill={`url(#s${uid})`} />
+        {stars.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r={s.r} fill="#fff" opacity={s.o} />)}
+        <circle cx={p.x} cy={p.y} r={p.r * 3.2} fill={`url(#g${uid})`} />
+        <circle cx={p.x} cy={p.y} r={p.r} fill={`url(#p${uid})`} />
+        <ellipse cx={p.x} cy={p.y} rx={p.r * 1.9} ry={p.r * 0.42} transform={`rotate(${p.tilt} ${p.x} ${p.y})`} fill="none" stroke={glow} strokeWidth="1.5" opacity=".9" />
+        {back.map((b, i) => <rect key={"b" + i} x={b.x} y={96 - b.h} width={b.w} height={b.h + 30} fill={mid} opacity=".55" />)}
+        {front.map((b, i) => <rect key={"f" + i} x={b.x} y={102 - b.h} width={b.w} height={b.h + 30} fill="#0a0720" />)}
+        {windows.map((w, i) => <rect key={"w" + i} x={w.x} y={w.y} width="1.6" height="2.4" fill={glow} opacity=".85" />)}
+        <rect y="101" width="200" height="1.4" fill={glow} opacity=".7" />
+      </svg>
     </span>
   );
 }
