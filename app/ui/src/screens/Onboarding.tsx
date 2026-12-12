@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Segmented } from "../components/ui";
+import { ChooseGameFolder, GameIcon, Segmented } from "../components/ui";
 import type { DeployMethod } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
@@ -35,11 +35,12 @@ export function Onboarding() {
               <fieldset className="stack-s"><legend className="sr-only">Game installation</legend>
                 {game.installs.map((i) => (
                   <label key={i.id} className="row-card"><input type="radio" name="install" checked={game.activeId === i.id} onChange={() => void backend.game.selectInstall(i.id).then(refresh)} />
-                    <span><strong>{i.store}</strong> build {i.build ?? "unknown"}<br /><span className="mono muted small">{i.path}</span></span></label>
+                    <GameIcon src={i.icon} size={40} /><span><strong>{i.store}</strong> build {i.build ?? "unknown"}<br /><span className="mono muted small">{i.path}</span></span></label>
                 ))}
               </fieldset>
-            ) : <p>We did not find GTA VI. You can continue and set it up later.</p>}
-            <button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button>
+            ) : <p>We did not find GTA VI. Pick its .exe file below, or continue and set it up later.</p>}
+            <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
+            <ChooseGameFolder />
           </div>
         )}
         {step === 2 && settings && (

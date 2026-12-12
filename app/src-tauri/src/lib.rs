@@ -66,6 +66,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::hz_game_status,
             commands::hz_game_rescan,
+            commands::hz_game_add_folder,
             commands::hz_game_select_install,
             commands::hz_library_list,
             commands::hz_library_install_from_file,

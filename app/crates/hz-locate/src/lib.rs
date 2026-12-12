@@ -1,6 +1,7 @@
 //! Finds GTA VI installs, identifies their build and plans a launch. All system access goes through traits.
 pub mod epic;
 pub mod exe;
+pub mod icon;
 pub mod launch;
 pub mod probe;
 pub mod process;
@@ -10,6 +11,7 @@ pub mod steam;
 pub mod vdf;
 
 pub use exe::{ExeIdentity, identify_exe};
+pub use icon::exe_icon_png;
 pub use launch::LaunchPlan;
 pub use probe::{Probe, SystemProbe};
 pub use process::{ProcessList, is_game_running};

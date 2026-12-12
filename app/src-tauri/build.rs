@@ -4,5 +4,8 @@ fn main() {
     if let Err(e) = std::fs::create_dir_all(&dist) {
         println!("cargo:warning=could not create {}: {e}", dist.display());
     }
+    // The window/exe icon is embedded at build time; rebuild when it changes.
+    println!("cargo:rerun-if-changed=icons");
+    println!("cargo:rerun-if-changed=tauri.conf.json");
     tauri_build::build();
 }

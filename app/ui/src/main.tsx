@@ -11,6 +11,9 @@ import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router";
 import { App } from "./App";
 import { createBackend } from "./ipc";
+import { applyTheme, getTheme } from "./lib/theme";
+
+applyTheme(getTheme());
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode><HashRouter><App backend={createBackend()} /></HashRouter></StrictMode>,

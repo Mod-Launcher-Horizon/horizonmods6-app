@@ -37,6 +37,7 @@ macro_rules! commands {
 commands! {
     hz_game_status() -> GameStatus = |b| Ok(b.game_status());
     hz_game_rescan() -> GameStatus = |b| b.rescan();
+    hz_game_add_folder(path: String) -> GameStatus = |b| b.add_game_folder(&path);
     hz_game_select_install(id: String) -> GameStatus = |b| b.select_install(&id);
 
     hz_library_list() -> Vec<LibraryMod> = |b| b.library_list();

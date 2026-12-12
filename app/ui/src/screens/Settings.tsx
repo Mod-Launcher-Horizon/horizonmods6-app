@@ -1,5 +1,7 @@
-import { Segmented, Switch } from "../components/ui";
+import { ChooseGameFolder, GameIcon, Segmented, Switch } from "../components/ui";
 import type { AppChannel, DeployMethod, Settings as S, UpdatePolicy } from "../ipc/contract";
+import { useState } from "react";
+import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
 import { useApp } from "../state/store";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
@@ -7,6 +9,8 @@ const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5",
 export function Settings() {
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
+  const game = useApp((s) => s.game);
+  const [theme, setTheme] = useState<Theme>(getTheme);
   if (!settings) return null;
   const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
@@ -18,6 +22,9 @@ export function Settings() {
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
           <span className="muted small"> Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
+      </section>
+      <section className="stack"><h2>Appearance</h2>
+        <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
       </section>
       <section className="stack"><h2>Updates</h2>
         <div className="setting"><strong>App channel</strong><br /><Segmented<AppChannel> label="App channel" value={settings.channel} onChange={(channel) => void update({ channel })} options={[{ id: "stable", label: "Stable" }, { id: "beta", label: "Beta" }]} /></div>

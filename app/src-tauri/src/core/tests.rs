@@ -557,3 +557,47 @@ fn startup_recovery_leaves_a_complete_apply_alone() {
     assert!(game.join("horizon/a.cfg").exists());
     assert!(b.vault().notices(false).unwrap().iter().all(|n| n.kind != "recovery"));
 }
+
+#[test]
+fn picking_a_game_folder_adds_it_with_its_icon() {
+    let e = Env::new();
+    let empty = e.scratch.path().join("nothing");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(e.b.add_game_folder(empty.to_str().unwrap()).is_err(), "a folder without the game exe is refused");
+
+    let mine = e.scratch.path().join("mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    // A real executable so the icon can be read; any Windows exe with an icon will do.
+    std::fs::copy(r"C:\Windows\System32\notepad.exe", mine.join("GTA6.exe")).unwrap();
+    let s = e.b.add_game_folder(mine.to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(active.store, "manual");
+    assert!(active.icon.as_deref().is_some_and(|i| i.starts_with("data:image/png;base64,")), "icon is shown right away");
+
+    let again = e.b.rescan().unwrap();
+    assert!(again.installs.iter().any(|i| i.store == "manual"), "the choice survives a rescan");
+}
+
+#[test]
+fn picking_the_game_exe_itself_works_like_its_folder() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("byfile");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("GTA6.exe"), b"exe").unwrap();
+    let s = e.b.add_game_folder(dir.join("GTA6.exe").to_str().unwrap()).unwrap();
+    assert!(s.installs.iter().any(|i| i.store == "manual" && std::path::Path::new(&i.path) == dir));
+}
+
+#[test]
+fn the_game_exe_can_have_any_name() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("odd");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Game-Shipping.exe"), b"exe").unwrap();
+    std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+    assert!(e.b.add_game_folder(dir.join("notes.txt").to_str().unwrap()).is_err(), "only an .exe file is accepted");
+    let s = e.b.add_game_folder(dir.join("Game-Shipping.exe").to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(std::path::Path::new(&active.path), dir);
+    assert!(e.b.rescan().unwrap().installs.iter().any(|i| i.store == "manual"), "kept after rescan despite the non-default name");
+}

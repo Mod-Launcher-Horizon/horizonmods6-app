@@ -6,9 +6,9 @@ export type Unsubscribe = () => void;
 export type ReleaseChannel = "release" | "beta" | "alpha";
 
 // ---- game ----
-export type Store = "steam" | "epic" | "rockstar";
+export type Store = "steam" | "epic" | "rockstar" | "manual";
 export type AtlasState = "verified" | "cached" | "stale" | "unknown-build";
-export type GameInstall = { id: string; store: Store; path: string; build: string | null };
+export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null };
 export type GameStatus = {
   installs: GameInstall[];
   activeId: string | null;
@@ -123,6 +123,7 @@ export interface Backend {
     status(): Promise<GameStatus>;
     rescan(): Promise<GameStatus>;
     selectInstall(id: string): Promise<GameStatus>;
+    addFolder(path: string): Promise<GameStatus>;
   };
   library: {
     list(): Promise<LibraryMod[]>;

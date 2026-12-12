@@ -33,6 +33,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | game | `hz_game_status` | |
 | game | `hz_game_rescan` | |
 | game | `hz_game_select_install` | `{ id }` |
+| game | `hz_game_add_folder` | `{ path }` (folder must contain the game exe; returns status with the new active install and its icon) |
 | library | `hz_library_list` | |
 | library | `hz_library_install_from_file` | `{ path }` |
 | library | `hz_library_uninstall` | `{ ident }` |

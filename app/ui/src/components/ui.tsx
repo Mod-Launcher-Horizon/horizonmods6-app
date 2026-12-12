@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { cover, type Tone } from "../lib/status";
+import { useApp, useBackend } from "../state/store";
 
 export function Cover({ ident, size = "card" }: { ident: string; size?: "card" | "thumb" | "panel" }) {
   const { sky, sun } = cover(ident);
@@ -72,5 +73,38 @@ export function Confirm({ title, children, confirmLabel, onConfirm, onClose }: {
         <button type="button" className="btn btn-danger" onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>
       </div>
     </Modal>
+  );
+}
+
+/** The game's icon, or the HorizonMods mark until a game folder has been chosen. */
+export function GameIcon({ src, size = 28 }: { src?: string | null; size?: number }) {
+  return <img className="game-icon" src={src ?? "/logo.png"} width={size} height={size} alt="" />;
+}
+
+/** The player picks the game's .exe (any file name); the icon shows up as soon as it is added. */
+export function ChooseGameFolder({ label = "Choose game .exe" }: { label?: string }) {
+  const backend = useBackend();
+  const refresh = useApp((s) => s.refresh);
+  const act = useApp((s) => s.act);
+  const pick = async () => {
+    const path = await backend.system.pickFile(["exe"]);
+    if (path) await act(() => backend.game.addFolder(path), "Game added").then(refresh);
+  };
+  return <button type="button" className="btn" onClick={() => void pick()}>{label}</button>;
+}
+
+/** Orbit ring from the logo: a track around its child plus an arc and a small star at the progress point. `null` = idle (track only). */
+export function OrbitRing({ value, size = 72, children }: { value: number | null; size?: number; children: ReactNode }) {
+  const c = size / 2, r = size / 2 - 4, len = 2 * Math.PI * r, v = value ?? 0, a = -Math.PI / 2 + 2 * Math.PI * v;
+  const sx = c + r * Math.cos(a), sy = c + r * Math.sin(a);
+  return (
+    <span className="orbit" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle className="orbit-track" cx={c} cy={c} r={r} />
+        {value !== null && <circle className="orbit-arc" cx={c} cy={c} r={r} strokeDasharray={`${len * v} ${len}`} transform={`rotate(-90 ${c} ${c})`} />}
+        {value !== null && <path className="orbit-star" transform={`translate(${sx} ${sy})`} d="M0-6 1.6-1.6 6 0 1.6 1.6 0 6-1.6 1.6-6 0-1.6-1.6Z" />}
+      </svg>
+      <span className="orbit-in">{children}</span>
+    </span>
   );
 }

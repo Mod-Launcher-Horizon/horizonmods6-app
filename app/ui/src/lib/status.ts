@@ -12,7 +12,7 @@ export function modStatus(mod: LibraryMod, clashed: boolean): { label: string; t
 }
 
 // Deterministic cover art: a few dusk gradients picked by the ident, so cards stay recognisable.
-const COVERS = [["#154550", "#2fd6be"], ["#8a4636", "#f3d9b1"], ["#1e5c66", "#2fd6be"], ["#17505a", "#e9b25b"], ["#123c47", "#f3d9b1"]] as const;
+const COVERS = [["#2b2070", "#ac8dff"], ["#4a2a9a", "#e3d9ff"], ["#241a60", "#7243f5"], ["#33207f", "#e9b25b"], ["#1e1750", "#e3d9ff"]] as const;
 export function cover(ident: string): { sky: string; sun: string } {
   const h = [...ident].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
   const [sky, sun] = COVERS[h % COVERS.length] as readonly [string, string];

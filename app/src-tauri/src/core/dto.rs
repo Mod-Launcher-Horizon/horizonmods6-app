@@ -9,6 +9,8 @@ pub struct GameInstall {
     pub store: String,
     pub path: String,
     pub build: Option<String>,
+    /// The game icon (PNG data URL) read from its executable.
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

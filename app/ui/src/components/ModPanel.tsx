@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
-import { Confirm, Cover, Status, Switch } from "./ui";
+import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus } from "../lib/status";
 
 export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefined; detailed?: boolean }) {
@@ -14,10 +14,26 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), pin: useApp((s) => s.pin), act: useApp((s) => s.act),
     streamer: useApp((s) => s.settings?.streamerMode ?? false),
   };
+  const game = useApp((s) => s.game);
   const [confirm, setConfirm] = useState(false);
   const [, bump] = useState(0);
 
-  if (!mod) return <aside aria-label="Selected mod" className="panel-side"><p className="muted">Select a mod to see its details.</p></aside>;
+  if (!mod) {
+    const g = game?.installs.find((i) => i.id === game.activeId);
+    return (
+      <aside aria-label="Game" className="panel-side">
+        <div className="game-card">
+          <OrbitRing value={null} size={96}><GameIcon src={g?.icon} size={60} /></OrbitRing>
+          <h2>GTA VI</h2>
+          <span className="muted small">{g ? `${g.store} · build ${g.build ?? "unknown"}` : "Not set up yet"}</span>
+        </div>
+        {g && !streamer && <span className="mono muted small game-path">{g.path}</span>}
+        <p className="muted small">Select a mod in the list to see its details here.</p>
+        <div className="grow" />
+        <ChooseGameFolder label={g ? "Change game .exe" : "Choose game .exe"} />
+      </aside>
+    );
+  }
   const mine = clashes.filter((c) => c.idents.includes(mod.ident) && mod.enabled);
   const st = modStatus(mod, mine.length > 0);
   const missing = mod.needs.filter((n) => !mods.some((m) => m.ident === n && m.enabled));

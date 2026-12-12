@@ -29,6 +29,8 @@ pub enum Store {
     Steam,
     Epic,
     Rockstar,
+    /// Chosen by the player with the folder picker.
+    Manual,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
