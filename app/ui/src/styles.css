@@ -223,3 +223,15 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .drop-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--hz-bg) 80%, transparent); border: 3px dashed var(--hz-accent); font: 600 22px var(--hz-font-display); color: var(--hz-lilac); pointer-events: none; }
 .hero-art { position: absolute; inset: 0; background-size: cover; background-position: center 30%; opacity: .75; -webkit-mask-image: linear-gradient(90deg, transparent 8%, #000 70%); mask-image: linear-gradient(90deg, transparent 8%, #000 70%); }
 .hero.has-art::after { display: none; }
+
+/* scrollbars: slim, same indigo family, violet on hover (WebView2 is Chromium, so the webkit pieces apply) */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--hz-off); border-radius: 8px; border: 3px solid transparent; background-clip: padding-box; min-height: 40px; min-width: 40px; }
+::-webkit-scrollbar-thumb:hover { background: var(--hz-muted); background-clip: padding-box; }
+::-webkit-scrollbar-thumb:active { background: var(--hz-accent); background-clip: padding-box; }
+.side, .dialog, .main, .table-wrap, textarea, select { scrollbar-gutter: stable; }
+
+/* detail drawer: full height between the title bar and the status bar, never over the window buttons */
+.scrim:has(.dialog-side) { top: 52px; bottom: 32px; padding-top: 0; align-items: stretch; }
+.scrim:has(.dialog-side) .dialog-side { margin-top: 0; height: auto; border-width: 0 0 0 1px; }
