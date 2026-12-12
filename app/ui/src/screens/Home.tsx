@@ -72,6 +72,7 @@ export function Home() {
         {!install && <div className="note note-info"><strong>GTA VI was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         <LoadHorizon />
+        <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>
         <section aria-label="Library" className="table-wrap">
           <table className="list">
             <thead><tr><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
@@ -85,7 +86,7 @@ export function Home() {
                         <Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}</span></span>
                       </button>
                     </td>
-                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type"><span className="pill">{m.topic}</span></td><td className="mono muted">{m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );
