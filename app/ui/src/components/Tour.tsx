@@ -12,9 +12,10 @@ type Step = { side?: "right"; target?: string; route?: string; title: string; te
 const MAIN_STEPS: Step[] = [
   { route: "/", title: "Welcome to HorizonMods", text: "A two-minute tour of the places you will use most. Nothing here changes your game files, and you can leave at any time with Esc." },
   { side: "right", target: ".game-entry", title: "Your game", text: "HorizonMods finds GTA VI from the folder you chose. To change it, use “Add or change game” below this card." },
-  { target: '.tabs a[href="/discover"]', title: "Discover", text: "Browse mods from the community and press Get. They land in your Garage, ready to switch on." },
-  { target: '.tabs a[href="/garage"]', title: "Garage", text: "Everything you have installed. Switch mods on or off, pin a version, change options or uninstall. You can also drop a .hzpack file on the window." },
-  { side: "right", target: '.side-link[href="/sequence"]', title: "Sequence", text: "When two mods change the same file, the one lower in the list wins. Sequence shows clashes in plain words and lets you pick the winner." },
+  { route: "/", target: ".hero-art, .hero", title: "Home", text: "Your starting point: what is ready, which loadout is active and how many mods are on, with the load horizon bar and the list of your mods below." },
+  { route: "/discover", target: ".discover", title: "Discover", text: "Browse mods from the community, filter by category on the left and press Get. They land in your Garage, ready to switch on." },
+  { route: "/garage", target: ".table-wrap", title: "Garage", text: "Everything you have installed. Switch mods on or off, pin a version, change options or uninstall. You can also drop a .hzpack file on the window." },
+  { route: "/sequence", target: ".main", title: "Sequence", text: "When two mods change the same file, the one lower in the list wins. Sequence shows clashes in plain words and lets you pick the winner." },
   { route: "/", target: ".btn-launch", title: "Launch", text: "Starts the game with your mods. Modded uses your loadout, Stock runs the untouched game, Safe finds the mod that crashes it." },
   { route: "/", target: ".hero-actions .btn-ghost:last-child", title: "Always a way back", text: "Reset to stock puts every original file back. HorizonMods keeps a journal of what it changed, so this works even if something goes wrong." },
   { target: ".search-pill", title: "Find anything", text: "Press Ctrl+K from anywhere to jump to a mod, a page or an action. Settings has this tour again whenever you want it." },
@@ -48,8 +49,9 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
   useLayoutEffect(() => {
     measure();
     const t = setTimeout(measure, 250);
+    const t2 = setTimeout(measure, 800);
     window.addEventListener("resize", measure);
-    return () => { clearTimeout(t); window.removeEventListener("resize", measure); };
+    return () => { clearTimeout(t); clearTimeout(t2); window.removeEventListener("resize", measure); };
   }, [measure]);
   useEffect(() => { next.current?.focus(); }, [i]);
   useEffect(() => {
@@ -65,7 +67,10 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
   const pad = 6;
   const W = 340;
   const vw = window.innerWidth, vh = window.innerHeight;
-  const pos: React.CSSProperties = rect && step.side === "right"
+  const big = !!rect && (rect.height > vh * 0.45 || rect.width > vw * 0.6);
+  const pos: React.CSSProperties = big
+    ? { left: vw - W - 24, top: vh - 262 }
+    : rect && step.side === "right"
     ? { left: rect.right + pad + 16, top: Math.min(Math.max(12, rect.top - 8), vh - 232) }
     : rect
     ? { left: Math.min(Math.max(12, rect.left), vw - W - 12), top: rect.bottom + pad + 14 + 190 > vh ? Math.max(12, rect.top - 14 - 190) : rect.bottom + pad + 14 }

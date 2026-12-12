@@ -18,8 +18,8 @@ describe("Tour", () => {
   it("reaches the last step and offers Done", () => {
     const onClose = vi.fn();
     render(<MemoryRouter><Tour onClose={onClose} /></MemoryRouter>);
-    for (let n = 0; n < 7; n++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("STEP 8 OF 8")).toBeInTheDocument();
+    for (let n = 0; n < 8; n++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("STEP 9 OF 9")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
