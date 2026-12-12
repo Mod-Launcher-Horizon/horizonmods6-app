@@ -50,13 +50,29 @@ pub fn find_exe(root: &Path, known_names: &[&str]) -> Option<PathBuf> {
     best.map(|(_, _, p)| p)
 }
 
+/// The game's icon when the exe carries none: the smallest square PNG between 96 and 256 px, judged by its header.
+pub fn find_icon(root: &Path) -> Option<PathBuf> {
+    let mut best: Option<(u32, PathBuf)> = None;
+    for e in fs::read_dir(root).ok()?.flatten() {
+        if let Some((w, h)) = png_size(&e.path()) && w == h && (96..=256).contains(&w) && best.as_ref().is_none_or(|(s, _)| w < *s) {
+            best = Some((w, e.path()));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+/// Width and height from the PNG header, or None when the file is not a PNG.
+fn png_size(path: &Path) -> Option<(u32, u32)> {
+    let mut head = [0u8; 24];
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).ok()?;
+    (head[..8] == PNG_MAGIC).then(|| (u32::from_be_bytes([head[16], head[17], head[18], head[19]]), u32::from_be_bytes([head[20], head[21], head[22], head[23]])))
+}
+
 /// The game banner: the biggest 16:9 PNG in `root`, judged by its header bytes, never by its name. Square icons never qualify.
 pub fn find_hero(root: &Path) -> Option<PathBuf> {
     let mut best: Option<(u64, PathBuf)> = None;
     for e in fs::read_dir(root).ok()?.flatten() {
-        let mut head = [0u8; 24];
-        if fs::File::open(e.path()).and_then(|mut f| f.read_exact(&mut head)).is_err() || head[..8] != PNG_MAGIC { continue }
-        let (w, h) = (u32::from_be_bytes([head[16], head[17], head[18], head[19]]), u32::from_be_bytes([head[20], head[21], head[22], head[23]]));
+        let Some((w, h)) = png_size(&e.path()) else { continue };
         if w >= 1280 && h > 0 && (160..=190).contains(&(w * 100 / h)) && best.as_ref().is_none_or(|(a, _)| u64::from(w) * u64::from(h) > *a) { best = Some((u64::from(w) * u64::from(h), e.path())) }
     }
     best.map(|(_, p)| p)
@@ -114,6 +130,18 @@ mod tests {
         fs::write(d.join("fake.png"), b"not a png at all, just text bytes").unwrap();
         assert_eq!(find_hero(&d).unwrap().file_name().unwrap(), "some_name.png");
         assert!(find_hero(&dir("empty")).is_none());
+    }
+
+    #[test]
+    fn the_icon_is_the_smallest_square_png_in_range() {
+        let d = dir("icon");
+        png(&d.join("tiny.png"), 44, 44);
+        png(&d.join("a.png"), 150, 150);
+        png(&d.join("b.png"), 100, 100);
+        png(&d.join("big.png"), 480, 480);
+        png(&d.join("wide.png"), 1920, 1080);
+        assert_eq!(find_icon(&d).unwrap().file_name().unwrap(), "b.png");
+        assert!(find_icon(&dir("noicon")).is_none());
     }
 
     #[test]

@@ -133,7 +133,10 @@ impl Backend {
                     None => v.add_game(&root, &store, build.as_deref())?.id,
                 }
             };
-            let icon = hz_locate::exe_icon_png(&g.exe).map(|b| format!("data:image/png;base64,{}", STANDARD.encode(b)));
+            // Store builds of the game often have no icon in the exe; their folder holds square logo PNGs instead.
+            let icon = hz_locate::exe_icon_png(&g.exe)
+                .or_else(|| hz_locate::detect::find_icon(&g.root).and_then(|p| std::fs::read(p).ok()))
+                .map(|b| format!("data:image/png;base64,{}", STANDARD.encode(b)));
             let dto = GameInstall { id: install_id(&store, &root), store, path: root, build, icon };
             installs.push(Install { dto, raw: g, vault_id, identity });
         }
