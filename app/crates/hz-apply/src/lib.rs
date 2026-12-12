@@ -1,1 +1,66 @@
+//! Stage -> Plan -> Apply with a Ledger, so a game folder can always be returned to stock.
+mod deploy;
+mod fsops;
+mod ledger;
+mod lock;
+mod plan;
+mod safe;
+mod stage;
 
+pub use deploy::{ApplyReport, Deployer, Drift, DriftKind, LedgerState, Recovery, RunningProbe, reset_to_stock};
+pub use fsops::{Fs, RealFs};
+pub use ledger::{LEDGER_FILE, Record};
+pub use plan::{Conflict, PlanMod, Plan, PlannedFile, plan};
+pub use safe::SafePath;
+pub use stage::{Manifest, PlaceRule, StagedPack, stage};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ApplyError {
+    #[error("unsafe path {0:?}")]
+    Unsafe(String),
+    #[error("invalid: {0}")]
+    Invalid(String),
+    #[error("{what}: {source}")]
+    Io {
+        what: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("the game is running")]
+    GameRunning,
+    #[error("another apply is in progress")]
+    Busy,
+    #[error("cancelled")]
+    Cancelled,
+    #[error("ledger is corrupt: {0}")]
+    LedgerCorrupt(String),
+    #[error("{0}")]
+    Dependency(String),
+}
+
+pub type Result<T> = std::result::Result<T, ApplyError>;
+
+pub(crate) trait IoContext<T> {
+    fn ctx(self, what: impl FnOnce() -> String) -> Result<T>;
+}
+
+impl<T> IoContext<T> for std::io::Result<T> {
+    fn ctx(self, what: impl FnOnce() -> String) -> Result<T> {
+        self.map_err(|source| ApplyError::Io { what: what(), source })
+    }
+}
+
+impl From<ApplyError> for hz_kernel::AppError {
+    fn from(e: ApplyError) -> Self {
+        use hz_kernel::ErrorCode as C;
+        let code = match &e {
+            ApplyError::Unsafe(_) => C::Unsafe,
+            ApplyError::Invalid(_) | ApplyError::LedgerCorrupt(_) => C::Invalid,
+            ApplyError::Io { .. } => C::Io,
+            ApplyError::Cancelled => C::Cancelled,
+            ApplyError::Dependency(_) => C::Cycle,
+            ApplyError::GameRunning | ApplyError::Busy => C::Internal,
+        };
+        Self::new(code, e.to_string())
+    }
+}

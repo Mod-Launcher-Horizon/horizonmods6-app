@@ -6,6 +6,7 @@ license.workspace = true
 description = "Shared test helpers: temp game dirs, fake clock, pack folder builder"
 
 [dependencies]
+hz-kernel = { workspace = true }
 tempfile = { workspace = true }
 zip = { workspace = true }
 serde_json = { workspace = true }

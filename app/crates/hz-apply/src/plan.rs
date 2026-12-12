@@ -1,0 +1,189 @@
+use crate::stage::PlaceRule;
+use crate::{ApplyError, IoContext, Result, SafePath};
+use hz_kernel::graph::{SeqItem, sequence};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// An enabled mod as the planner sees it (see `StagedPack::to_plan_mod`).
+#[derive(Debug, Clone)]
+pub struct PlanMod {
+    pub ident: String,
+    pub rev: String,
+    pub staged: PathBuf,
+    pub place: Vec<PlaceRule>,
+    /// Idents that must come earlier in the Sequence.
+    pub needs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedFile {
+    pub dest: SafePath,
+    pub src: PathBuf,
+    pub ident: String,
+}
+
+/// Several mods write `dest`; the last one in the Sequence wins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conflict {
+    pub dest: SafePath,
+    pub winner: String,
+    pub losers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// Final Sequence (idents, first applied first).
+    pub order: Vec<String>,
+    pub mods: Vec<(String, String)>,
+    pub files: Vec<PlannedFile>,
+    pub conflicts: Vec<Conflict>,
+}
+
+fn list_files(dir: &Path, rel: &mut Vec<String>, prefix: &str) -> Result<()> {
+    let mut entries: Vec<_> = fs::read_dir(dir).ctx(|| format!("list {}", dir.display()))?.collect::<std::io::Result<_>>().ctx(|| format!("list {}", dir.display()))?;
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ty = e.file_type().ctx(|| format!("stat {}", e.path().display()))?;
+        let rel_name = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+        SafePath::parse(&rel_name)?;
+        if ty.is_dir() {
+            list_files(&e.path(), rel, &rel_name)?;
+        } else if ty.is_file() {
+            rel.push(rel_name);
+        } else {
+            return Err(ApplyError::Unsafe(format!("{rel_name} is a link")));
+        }
+    }
+    Ok(())
+}
+
+fn expand(m: &PlanMod, rule: &PlaceRule, dest: &SafePath) -> Result<Vec<(SafePath, PathBuf)>> {
+    let src = rule.src.join_to(&m.staged);
+    let meta = fs::symlink_metadata(&src).ctx(|| format!("stat {}", src.display()))?;
+    if meta.is_dir() {
+        let mut files = Vec::new();
+        list_files(&src, &mut files, "")?;
+        files.iter().map(|f| Ok((dest.join(&SafePath::parse(f)?), src.join(f)))).collect()
+    } else if meta.is_file() {
+        let target = if rule.dest_dir { dest.join(&SafePath::parse(rule.src.file_name())?) } else { dest.clone() };
+        Ok(vec![(target, src)])
+    } else {
+        Err(ApplyError::Unsafe(format!("{} is a link", rule.src.as_str())))
+    }
+}
+
+/// Turns the enabled mods into one file list. `mods` is in the user's order; hard needs may move a
+/// mod later. Later mods overwrite earlier ones and every overwrite is reported as a conflict.
+pub fn plan(mods: &[PlanMod]) -> Result<Plan> {
+    let mut seen = std::collections::HashSet::new();
+    if let Some(m) = mods.iter().find(|m| !seen.insert(m.ident.as_str())) {
+        return Err(ApplyError::Invalid(format!("{} listed twice", m.ident)));
+    }
+    let items: Vec<SeqItem> = mods.iter().map(|m| SeqItem { ident: m.ident.clone(), after: m.needs.clone() }).collect();
+    let order = sequence(&items).map_err(|e| ApplyError::Dependency(e.to_string()))?;
+    let by_ident: HashMap<&str, &PlanMod> = mods.iter().map(|m| (m.ident.as_str(), m)).collect();
+
+    let mut files: HashMap<String, PlannedFile> = HashMap::new();
+    let mut conflicts: HashMap<String, Conflict> = HashMap::new();
+    for ident in &order {
+        let m = by_ident[ident.as_str()];
+        for rule in &m.place {
+            let Some(dest) = &rule.dest else { continue };
+            for (d, src) in expand(m, rule, dest)? {
+                let key = d.fold_case();
+                let new = PlannedFile { dest: d.clone(), src, ident: m.ident.clone() };
+                if let Some(prev) = files.insert(key.clone(), new)
+                    && prev.ident != m.ident
+                {
+                    let c = conflicts.entry(key).or_insert_with(|| Conflict { dest: d, winner: m.ident.clone(), losers: vec![] });
+                    c.winner = m.ident.clone();
+                    if !c.losers.contains(&prev.ident) {
+                        c.losers.push(prev.ident);
+                    }
+                }
+            }
+        }
+    }
+    let mut files: Vec<_> = files.into_values().collect();
+    files.sort_by_key(|f| f.dest.fold_case());
+    let mut conflicts: Vec<_> = conflicts.into_values().collect();
+    conflicts.sort_by_key(|c| c.dest.fold_case());
+    let mods = order.iter().map(|i| (i.clone(), by_ident[i.as_str()].rev.clone())).collect();
+    Ok(Plan { order, mods, files, conflicts })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::StagedPack;
+    use hz_bench::PackFolder;
+
+    fn staged(dir: &Path, p: PackFolder) -> PlanMod {
+        let d = dir.join(format!("p{}", fs::read_dir(dir).unwrap().count()));
+        p.write_dir(&d);
+        StagedPack::open(&d).unwrap().to_plan_mod()
+    }
+
+    #[test]
+    fn expands_files_and_dirs() {
+        let t = tempfile::tempdir().unwrap();
+        let m = staged(
+            t.path(),
+            PackFolder::new("ann/one", "1.0.0")
+                .file("bin/x.dll", b"1")
+                .file("bin/sub/y.dll", b"2")
+                .file("cfg.ini", b"3")
+                .file("notes.txt", b"4")
+                .place("bin/", Some("game:/horizon/plugins/"))
+                .place("cfg.ini", Some("game:/horizon/cfg/one.ini"))
+                .place("notes.txt", None),
+        );
+        let p = plan(&[m]).unwrap();
+        let dests: Vec<_> = p.files.iter().map(|f| f.dest.as_str()).collect();
+        assert_eq!(dests, ["horizon/cfg/one.ini", "horizon/plugins/sub/y.dll", "horizon/plugins/x.dll"]);
+        assert!(p.conflicts.is_empty());
+    }
+
+    #[test]
+    fn later_mod_wins_and_conflicts_are_reported() {
+        let t = tempfile::tempdir().unwrap();
+        let mk = |id: &str, body: &[u8]| staged(t.path(), PackFolder::new(id, "1.0.0").file("f", body).place("f", Some("game:/horizon/same.cfg")));
+        let p = plan(&[mk("ann/one", b"1"), mk("ann/two", b"2"), mk("ann/three", b"3")]).unwrap();
+        assert_eq!(p.files.len(), 1);
+        assert_eq!(p.files[0].ident, "ann/three");
+        assert_eq!(fs::read(&p.files[0].src).unwrap(), b"3");
+        assert_eq!(p.conflicts, vec![Conflict { dest: SafePath::parse("horizon/same.cfg").unwrap(), winner: "ann/three".into(), losers: vec!["ann/one".into(), "ann/two".into()] }]);
+    }
+
+    #[test]
+    fn case_variants_collide() {
+        let t = tempfile::tempdir().unwrap();
+        let a = staged(t.path(), PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/Same.CFG")));
+        let b = staged(t.path(), PackFolder::new("ann/two", "1.0.0").file("f", b"2").place("f", Some("game:/horizon/same.cfg")));
+        let p = plan(&[a, b]).unwrap();
+        assert_eq!((p.files.len(), p.conflicts.len()), (1, 1));
+    }
+
+    #[test]
+    fn needs_reorder_and_cycles_fail() {
+        let t = tempfile::tempdir().unwrap();
+        let app = staged(t.path(), PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("f", b"app").place("f", Some("game:/horizon/x")));
+        let lib = staged(t.path(), PackFolder::new("ann/lib", "1.0.0").file("f", b"lib").place("f", Some("game:/horizon/x")));
+        let p = plan(&[app.clone(), lib.clone()]).unwrap();
+        assert_eq!(p.order, ["ann/lib", "ann/app"]);
+        assert_eq!(p.files[0].ident, "ann/app", "dependent loads later and wins");
+
+        let mut cyc = lib;
+        cyc.needs = vec!["ann/app".into()];
+        assert!(matches!(plan(&[app, cyc]), Err(ApplyError::Dependency(_))));
+    }
+
+    #[test]
+    fn duplicate_idents_are_rejected() {
+        let t = tempfile::tempdir().unwrap();
+        let a = staged(t.path(), PackFolder::new("ann/one", "1.0.0"));
+        assert!(plan(&[a.clone(), a]).is_err());
+    }
+}
