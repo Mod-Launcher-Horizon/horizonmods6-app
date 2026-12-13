@@ -91,7 +91,9 @@ export const tauriBackend: Backend = {
   staff: {
     overview: () => call("hz_staff_overview"),
     team: () => call("hz_staff_team"),
-    setRole: (handle, role) => call("hz_staff_set_role", { handle, role }),
+    setRole: (handle, role, reason) => call("hz_staff_set_role", { handle, role, reason }),
+    suspend: (handle, reason, lift) => call("hz_staff_suspend", { handle, reason, lift }),
+    log: (actor, action, before) => call("hz_staff_log", { actor, action, before }),
     decide: (kind, id, approve, message) => call("hz_staff_decide", { kind, id, approve, message }),
   },
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe {

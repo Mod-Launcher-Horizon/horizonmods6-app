@@ -206,11 +206,11 @@ describe("Team", () => {
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("link", { name: "Team" }));
-    expect(await screen.findByText("Everyone with a role (2)")).toBeInTheDocument();
+    expect(await screen.findByText("Everyone with a role (3)")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "admin" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Handle"), "newbie");
     await user.click(screen.getByRole("button", { name: "Give role" }));
-    expect(await screen.findByText("Everyone with a role (3)")).toBeInTheDocument();
+    expect(await screen.findByText("Everyone with a role (4)")).toBeInTheDocument();
   });
 
   it("offers admin to the owner", async () => {
@@ -218,7 +218,25 @@ describe("Team", () => {
     await owner.user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await owner.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await owner.user.click(await screen.findByRole("link", { name: "Team" }));
-    expect(await screen.findByRole("option", { name: "admin" })).toBeInTheDocument();
+    expect((await screen.findAllByRole("option", { name: "admin" })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("Log", () => {
+  it("shows what staff did, and removing a role needs a reason that lands in the log", async () => {
+    const { user } = setup("/", { role: "staff", level: "owner" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Team" }));
+    await user.click(await screen.findByRole("button", { name: "Remove role" }));
+    const remove = screen.getByRole("button", { name: "Remove" });
+    expect(remove).toBeDisabled();
+    await user.type(screen.getByLabelText("Reason"), "copycut");
+    await user.click(remove);
+    await user.click(await screen.findByRole("link", { name: "Log" }));
+    expect(await screen.findByText(/removed the role of/)).toBeInTheDocument();
+    expect(screen.getByText("Reason: copycut")).toBeInTheDocument();
+    expect(screen.getByText(/approved the application of/)).toBeInTheDocument();
   });
 });
 

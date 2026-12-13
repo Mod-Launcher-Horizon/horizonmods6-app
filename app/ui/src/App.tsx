@@ -12,6 +12,7 @@ import { Settings } from "./screens/Settings";
 import { SignInPanel } from "./screens/SignIn";
 import { Transfers } from "./screens/Transfers";
 import { Staff } from "./screens/Staff";
+import { Log } from "./screens/Log";
 import { Team } from "./screens/Team";
 import { Updates } from "./screens/Updates";
 import { Workshop } from "./screens/Workshop";
@@ -39,6 +40,7 @@ function Routed() {
         <Route path="workshop" element={<Workshop />} />
         <Route path="staff" element={<Staff />} />
         <Route path="team" element={<Team />} />
+        <Route path="log" element={<Log />} />
         <Route path="settings" element={<Settings />} />
         <Route path="sign-in" element={<SignInPanel />} />
         <Route path="*" element={<Navigate to="/" replace />} />

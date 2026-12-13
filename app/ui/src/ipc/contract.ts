@@ -102,6 +102,7 @@ export type Settings = {
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
 export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string };
 export type TeamMember = { handle: string; role: "creator" | "staff"; level: StaffLevel };
+export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
 export type TeamRole = "creator" | "modder" | "admin" | "none";
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[] };
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
@@ -223,7 +224,9 @@ export interface Backend {
   staff: {
     overview(): Promise<StaffOverview>;
     team(): Promise<TeamMember[]>;
-    setRole(handle: string, role: TeamRole): Promise<TeamMember[]>;
+    setRole(handle: string, role: TeamRole, reason: string): Promise<TeamMember[]>;
+    suspend(handle: string, reason: string, lift: boolean): Promise<void>;
+    log(actor: string, action: string, before: string): Promise<LogEntry[]>;
     decide(kind: "application" | "version", id: string, approve: boolean, message: string): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;

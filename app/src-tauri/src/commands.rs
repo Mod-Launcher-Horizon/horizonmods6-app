@@ -1,4 +1,4 @@
-//! The 56 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 58 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -101,7 +101,9 @@ commands! {
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
     hz_staff_team() -> Value = |b| b.staff_team();
-    hz_staff_set_role(handle: String, role: String) -> Value = |b| b.staff_set_role(&handle, &role);
+    hz_staff_set_role(handle: String, role: String, reason: String) -> Value = |b| b.staff_set_role(&handle, &role, &reason);
+    hz_staff_suspend(handle: String, reason: String, lift: bool) -> () = |b| b.staff_suspend(&handle, &reason, lift);
+    hz_staff_log(actor: String, action: String, before: String) -> Value = |b| b.staff_log(&actor, &action, &before);
     hz_staff_overview() -> Value = |b| b.staff_overview();
     hz_staff_decide(kind: String, id: String, approve: bool, message: String) -> Value = |b| b.staff_decide(&kind, &id, approve, &message);
 }

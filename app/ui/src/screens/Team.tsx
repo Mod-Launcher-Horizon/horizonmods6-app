@@ -22,7 +22,12 @@ export function Team() {
 
   const isOwner = mine === "owner";
   const roles: TeamRole[] = isOwner ? ["creator", "modder", "admin"] : ["creator", "modder"];
-  const change = (h: string, r: TeamRole) => void act(() => backend.staff.setRole(h, r), "Saved").then((m) => m && setMembers(m));
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [sHandle, setSHandle] = useState("");
+  const [sReason, setSReason] = useState("");
+  const change = (h: string, r: TeamRole, why = "") => void act(() => backend.staff.setRole(h, r, why), "Saved").then((m) => m && setMembers(m));
+  const suspend = (lift: boolean) => void act(() => backend.staff.suspend(sHandle.trim(), sReason.trim(), lift), lift ? "Suspension lifted" : "Account suspended").then(() => { setSHandle(""); setSReason(""); });
   const locked = (m: TeamMember) => m.handle.toLowerCase() === me.toLowerCase() || m.level === "owner" || (m.level === "admin" && !isOwner);
 
   if (mine !== "admin" && mine !== "owner") return <div className="page"><h1>Team</h1><Empty title="Admins only">Only admins and the owner manage the team.</Empty></div>;
@@ -51,11 +56,28 @@ export function Team() {
                 <select className="input" aria-label={`Role of ${m.handle}`} value={m.role === "staff" ? m.level : "creator"} onChange={(e) => change(m.handle, e.target.value as TeamRole)}>
                   {roles.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
-                <button type="button" className="btn" onClick={() => change(m.handle, "none")}>Remove role</button>
+                <button type="button" className="btn" onClick={() => { setRemoving(m.handle); setReason(""); }}>Remove role</button>
               </div>
+            )}
+            {removing === m.handle && (
+              <form className="toolbar" onSubmit={(e) => { e.preventDefault(); change(m.handle, "none", reason); setRemoving(null); }}>
+                <input className="input grow" aria-label="Reason" placeholder="Reason (kept in the log)" value={reason} onChange={(e) => setReason(e.target.value)} />
+                <button type="submit" className="btn" disabled={reason.trim().length < 3}>Remove</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setRemoving(null)}>Cancel</button>
+              </form>
             )}
           </article>
         ))}
+      </section>
+      <section aria-label="Suspend an account">
+        <h2>Suspend an account</h2>
+        <div className="team-add">
+          <input className="input" aria-label="Account" placeholder="Handle" value={sHandle} onChange={(e) => setSHandle(e.target.value)} />
+          <input className="input grow" aria-label="Suspension reason" placeholder="Reason (kept in the log)" value={sReason} onChange={(e) => setSReason(e.target.value)} />
+          <button type="button" className="btn" disabled={sHandle.trim().length < 3 || sReason.trim().length < 3} onClick={() => suspend(false)}>Suspend</button>
+          <button type="button" className="btn btn-ghost" disabled={sHandle.trim().length < 3 || sReason.trim().length < 3} onClick={() => suspend(true)}>Lift</button>
+        </div>
+        <p className="muted small">A suspended account is refused everywhere until you lift it. Its mods stay as they are. You cannot suspend yourself, an owner or, unless you are the owner, an admin.</p>
       </section>
     </div>
   );
