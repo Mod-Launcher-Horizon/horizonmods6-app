@@ -1,4 +1,4 @@
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -177,6 +177,18 @@ describe("Workshop details step", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Copy link" }));
     expect(await navigator.clipboard.readText()).toBe("horizon://mod/marlow/low-tide-traffic");
+  });
+
+  it("offers the folder used last time for the same project", async () => {
+    const first = setup("/workshop");
+    await first.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await first.user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await screen.findByText(/files found/);
+    cleanup();
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Use again" }));
+    expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
   });
 
   it("lets the chosen screenshots be put in order", async () => {

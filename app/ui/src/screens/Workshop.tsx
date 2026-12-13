@@ -250,11 +250,17 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
   useEffect(() => { if (folder) writeDraft(projectId, folder, { text, description }); }, [projectId, folder, text, description]);
+  const lastKey = `hz.folder.${projectId}`;
+  const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
+  const open = async (dir: string) => {
+    const scan = await act(() => backend.workshop.scanFolder(dir));
+    if (!scan) return;
+    load({ ...scan, folder: dir });
+    try { globalThis.localStorage?.setItem(lastKey, dir); setLast(dir); } catch { /* remembering the folder is only a convenience */ }
+  };
   const pick = async () => {
     const dir = await backend.system.pickFolder();
-    if (!dir) return;
-    const scan = await act(() => backend.workshop.scanFolder(dir));
-    if (scan) load({ ...scan, folder: dir });
+    if (dir) await open(dir);
   };
   const importRepo = async () => {
     setImporting(true);
@@ -305,6 +311,7 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
               <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
               <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
             </div>
+            {!folder && last && <div className="toolbar"><span className="small muted">Last time:</span><span className="mono small ws-path">{last}</span><button type="button" className="btn btn-s" onClick={() => void open(last)}>Use again</button></div>}
             <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
               <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, or rad:z..." value={repoAddress} onChange={(e) => setRepoAddress(e.target.value)} /></label>
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
