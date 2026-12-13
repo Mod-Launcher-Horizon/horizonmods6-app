@@ -1,26 +1,49 @@
-import { useEffect, useState } from "react";
-import { Empty } from "../components/ui";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Icon, type IconName } from "../components/icons";
+import { Empty, Segmented } from "../components/ui";
 import type { StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
+import { ago, isLate } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 
-function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; onApprove(): void; onReject(reason: string): void }) {
+type Kind = "application" | "version" | "report";
+type Filter = "all" | Kind;
+
+function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; onApprove(): void; onReject(reason: string): void }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   if (!rejecting) {
     return (
-      <div className="toolbar">
-        <button type="button" className="btn btn-primary" onClick={onApprove}>{approveLabel}</button>
-        <button type="button" className="btn" onClick={() => setRejecting(true)}>{rejectLabel}</button>
+      <div className="qi-actions">
+        <button type="button" className="btn btn-primary btn-s" onClick={onApprove}>{approveLabel}</button>
+        <button type="button" className="btn btn-s" onClick={() => setRejecting(true)}>{rejectLabel}</button>
       </div>
     );
   }
   return (
-    <form className="toolbar" onSubmit={(e) => { e.preventDefault(); onReject(reason.trim()); }}>
-      <input className="input grow" aria-label="Reason" placeholder="Reason the author will see" value={reason} onChange={(e) => setReason(e.target.value)} />
-      <button type="submit" className="btn" disabled={reason.trim().length < 3}>{sendLabel}</button>
-      <button type="button" className="btn btn-ghost" onClick={() => setRejecting(false)}>Cancel</button>
+    <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); onReject(reason.trim()); }}>
+      <input className="input grow" aria-label="Reason" placeholder={placeholder} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} />
+      <button type="submit" className="btn btn-s" disabled={reason.trim().length < 3}>{sendLabel}</button>
+      <button type="button" className="btn btn-ghost btn-s" onClick={() => setRejecting(false)}>Cancel</button>
     </form>
+  );
+}
+
+/** One item in the queue: what it is, how long it has waited, the facts, then the decision. */
+function Item({ icon, title, at, meta, children, decision }: { icon: IconName; title: ReactNode; at: string; meta?: ReactNode; children?: ReactNode; decision: ReactNode }) {
+  return (
+    <article className="qi">
+      <div className="qi-icon"><Icon name={icon} size={18} /></div>
+      <div className="qi-main">
+        <div className="qi-head">
+          <h3 className="qi-title">{title}</h3>
+          <time className={`qi-age${isLate(at) ? " late" : ""}`} dateTime={at} title={new Date(at).toLocaleString()}>{ago(at)}</time>
+        </div>
+        {meta && <div className="qi-meta">{meta}</div>}
+        {children}
+        {decision}
+      </div>
+    </article>
   );
 }
 
@@ -34,19 +57,21 @@ function Inspect({ id }: { id: string }) {
     if (!data) void backend.staff.versionFiles(id).then(setData, () => {});
   };
   const files = data ? [...data.files].sort((a, b) => Number(b.code) - Number(a.code) || a.path.localeCompare(b.path)) : [];
+  const code = files.filter((f) => f.code).length;
   return (
-    <div>
-      <button type="button" className="btn btn-s" aria-expanded={open} onClick={toggle}>{open ? "Hide files" : "Inspect files"}</button>
+    <div className="inspect-wrap">
+      <button type="button" className="btn btn-s btn-ghost" aria-expanded={open} onClick={toggle}>{open ? "Hide files" : "Inspect files"}</button>
       {open && !data && <p className="muted small" role="status">Loading</p>}
       {open && data && (
         <div className="inspect">
           <p className="small muted">{data.manifest?.class} · {data.manifest?.licence} · credits: {data.manifest?.credits?.map((c) => `${c.who} (${c.role})`).join(", ")}{data.manifest?.needs?.length ? ` · needs: ${data.manifest.needs.map((n) => n.ident).join(", ")}` : ""}</p>
+          <p className="small">{files.length} files{code > 0 ? <>, <span className="status status-warn">{code} with code the game loads</span></> : ", no code"}</p>
           <ul className="inspect-files" aria-label="Files in this version">
             {files.map((f) => (
-              <li key={f.path}>
+              <li key={f.path} className={f.code ? "is-code" : undefined}>
                 <span className="mono grow">{f.path}</span>
                 {f.code && <span className="status status-warn">{f.entry ? "Code, runs in game" : "Code"}</span>}
-                <span className="muted small">{formatBytes(f.size)}</span>
+                <span className="muted small mono">{formatBytes(f.size)}</span>
               </li>
             ))}
           </ul>
@@ -57,67 +82,101 @@ function Inspect({ id }: { id: string }) {
   );
 }
 
-/** For staff accounts: decide creator applications and versions waiting for review. */
+/** For staff accounts: everything waiting for a decision, oldest first. */
 export function Staff() {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [data, setData] = useState<StaffOverview | null>(null);
   const [denied, setDenied] = useState(false);
   const [level, setLevel] = useState<StaffLevel>("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const load = useCallback(() => backend.staff.overview().then(setData, () => setDenied(true)), [backend]);
   useEffect(() => {
     backend.workshop.creatorStatus().then((s) => setLevel(s.level), () => {});
-    backend.staff.overview().then(setData, () => setDenied(true));
-  }, [backend]);
+    void load();
+    window.addEventListener("focus", load); // come back to the window and the queue is current
+    return () => window.removeEventListener("focus", load);
+  }, [backend, load]);
   const decides = level === "admin" || level === "owner"; // modders review versions only
-  const decide = (kind: "application" | "version" | "report", id: string, approve: boolean, message: string) =>
-    void act(() => backend.staff.decide(kind, id, approve, message), approve ? "Approved" : "Rejected").then((d) => d && setData(d));
+  const decide = (kind: Kind, id: string, approve: boolean, message: string) =>
+    void act(() => backend.staff.decide(kind, id, approve, message), approve ? "Done" : "Rejected").then((d) => d && setData(d));
 
   if (denied) return <div className="page"><h1>Review</h1><Empty title="Staff only">This account cannot review applications or versions.</Empty></div>;
   if (!data) return <div className="page"><h1>Review</h1><p className="muted" role="status">Loading</p></div>;
+
+  const apps = decides ? [...data.applications].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
+  const reports = [...data.reports].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const versions = [...data.versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const total = apps.length + reports.length + versions.length;
+  const oldest = [...apps, ...reports, ...versions].map((i) => i.createdAt).sort()[0];
+  const show = (k: Kind) => filter === "all" || filter === k;
+  const options: { id: Filter; label: string }[] = [
+    { id: "all", label: `All ${total}` },
+    ...(decides ? [{ id: "application" as const, label: `Applications ${apps.length}` }] : []),
+    { id: "report", label: `Reports ${reports.length}` },
+    { id: "version", label: `Versions ${versions.length}` },
+  ];
+
   return (
     <div className="page staff">
-      <div className="row-between"><h1>Review</h1>{level && <span className="pill">{level}</span>}</div>
-      {decides && <section aria-label="Creator applications">
-        <h2>Creator applications ({data.applications.length})</h2>
-        {data.applications.length === 0 && <Empty title="Nothing to review">New applications for the creator role show up here.</Empty>}
-        {data.applications.map((a) => (
-          <article key={a.id} className="row-card staff-item">
-            <div className="staff-head">
-              <strong>{a.handle}</strong>
-              {a.verifiedKind
-                ? <span className="status status-ok">Verified owner · {a.verifiedKind} · <span className="mono">{a.verifiedRef}</span></span>
+      <header className="staff-top">
+        <div>
+          <div className="row-title"><h1>Review</h1>{level && <span className="pill level-pill">{level}</span>}</div>
+          <p className="muted small" role="status">{total === 0 ? "Nothing is waiting" : `${total} waiting${oldest ? `, the oldest ${ago(oldest)}` : ""}`}</p>
+        </div>
+        <div className="toolbar">
+          <Segmented<Filter> label="Show" value={filter} options={options} onChange={setFilter} />
+          <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => void load()}><Icon name="refresh" /></button>
+        </div>
+      </header>
+
+      {total === 0 && <div className="all-clear"><Icon name="inbox" size={28} /><strong>All clear</strong><p>New applications, reports and versions show up here, oldest first.</p></div>}
+
+      {decides && show("application") && (
+        <section aria-label="Creator applications">
+          <h2 className="qi-group">Creator applications ({apps.length})</h2>
+          {apps.length === 0 && <Empty title="Nothing to review">New applications for the creator role show up here.</Empty>}
+          {apps.map((a) => (
+            <Item key={a.id} icon="user-plus" at={a.createdAt} title={<><strong>{a.handle}</strong> wants to become a creator</>}
+              meta={a.verifiedKind
+                ? <span className="status status-ok"><Icon name="check" size={14} /> Verified owner · {a.verifiedKind} · <span className="mono">{a.verifiedRef}</span></span>
                 : <span className="status status-warn">Ownership not verified</span>}
-            </div>
-            <p className="staff-about">{a.about}</p>
-            <p className="small"><span className="mono">{a.link}</span> <button type="button" className="btn btn-s" onClick={() => void act(() => backend.system.openUrl(a.link))}>Open</button></p>
-            <Decision approveLabel="Make creator" onApprove={() => decide("application", a.id, true, "")} onReject={(r) => decide("application", a.id, false, r)} />
-          </article>
-        ))}
-      </section>}
-      <section aria-label="Reports">
-        <h2>Reports from players ({data.reports.length})</h2>
-        {data.reports.length === 0 && <Empty title="No open reports">Reports about mods, comments and accounts show up here.</Empty>}
-        {data.reports.map((r) => (
-          <article key={r.id} className="row-card staff-item">
-            <div className="staff-head"><strong className="mono">{r.kind} · {r.target}</strong><span className="pill">{r.reason}</span><span className="muted small">from {r.reporter ?? "a deleted account"}</span></div>
-            {r.detail && <p className="staff-about">{r.detail}</p>}
-            <Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />
-          </article>
-        ))}
-      </section>
-      <section aria-label="Versions in review">
-        <h2>Versions in review ({data.versions.length})</h2>
-        {data.versions.length === 0 && <Empty title="Nothing to review">Versions that creators submit wait here before they go public.</Empty>}
-        {data.versions.map((v) => (
-          <article key={v.id} className="row-card staff-item">
-            <div className="staff-head"><strong className="mono">{v.ident}</strong><span className="pill">{v.rev}</span><span className="pill">{v.channel}</span><span className="muted small">{formatBytes(v.size)}</span></div>
-            <p className="small">By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>}</p>
-            <p className="small muted mono">sha256 {v.sha256}</p>
-            <Inspect id={v.id} />
-            <Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />
-          </article>
-        ))}
-      </section>
+              decision={<Decision approveLabel="Make creator" onApprove={() => decide("application", a.id, true, "")} onReject={(r) => decide("application", a.id, false, r)} />}>
+              <p className="qi-about">{a.about}</p>
+              <p className="qi-link"><span className="mono">{a.link}</span> <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(a.link))}>Open <Icon name="arrow-up-right" size={14} /></button></p>
+            </Item>
+          ))}
+        </section>
+      )}
+
+      {show("report") && (
+        <section aria-label="Reports">
+          <h2 className="qi-group">Reports from players ({reports.length})</h2>
+          {reports.length === 0 && <Empty title="No open reports">Reports about mods, comments and accounts show up here.</Empty>}
+          {reports.map((r) => (
+            <Item key={r.id} icon="flag" at={r.createdAt} title={<>{r.reason}: <span className="mono">{r.target}</span></>}
+              meta={<span className="muted small">{r.kind} reported by {r.reporter ?? "a deleted account"}</span>}
+              decision={<Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />}>
+              {r.detail && <p className="qi-about">{r.detail}</p>}
+            </Item>
+          ))}
+        </section>
+      )}
+
+      {show("version") && (
+        <section aria-label="Versions in review">
+          <h2 className="qi-group">Versions in review ({versions.length})</h2>
+          {versions.length === 0 && <Empty title="Nothing to review">Versions that creators submit wait here before they go public.</Empty>}
+          {versions.map((v) => (
+            <Item key={v.id} icon="package" at={v.createdAt} title={<><span className="mono">{v.ident}</span> <span className="pill">{v.rev}</span> <span className="pill">{v.channel}</span></>}
+              meta={<>By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>} · <span className="muted">{formatBytes(v.size)}</span></>}
+              decision={<Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />}>
+              <p className="small muted mono qi-hash">sha256 {v.sha256}</p>
+              <Inspect id={v.id} />
+            </Item>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

@@ -248,7 +248,7 @@ describe("Log", () => {
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("link", { name: "Team" }));
-    await user.click(await screen.findByRole("button", { name: "Remove role" }));
+    await user.click((await screen.findAllByRole("button", { name: "Remove role" }))[0]!);
     const remove = screen.getByRole("button", { name: "Remove" });
     expect(remove).toBeDisabled();
     await user.type(screen.getByLabelText("Reason"), "copycut");
@@ -257,6 +257,42 @@ describe("Log", () => {
     expect(await screen.findByText(/removed the role of/)).toBeInTheDocument();
     expect(screen.getByText("Reason: copycut")).toBeInTheDocument();
     expect(screen.getByText(/approved the application of/)).toBeInTheDocument();
+  });
+});
+
+describe("Staff screens, polish", () => {
+  const signedIn = async (level: "modder" | "admin" | "owner", path: string) => {
+    const { user } = setup("/", { role: "staff", level });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: path }));
+    return user;
+  };
+
+  it("counts what waits on the Review tab and filters the queue", async () => {
+    const user = await signedIn("owner", "Review");
+    expect(await screen.findByText("3 waiting", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute("title", "3 waiting");
+    await user.click(screen.getByRole("radio", { name: "Reports 1" }));
+    expect(screen.getByText("Reports from players (1)")).toBeInTheDocument();
+    expect(screen.queryByText(/Creator applications/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Versions in review/)).not.toBeInTheDocument();
+  });
+
+  it("groups the team by role and explains why a row is locked", async () => {
+    await signedIn("owner", "Team");
+    const owner = await screen.findByRole("region", { name: "Owner" });
+    expect(within(owner).getByText(/changed in the database only/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Creators" })).toBeInTheDocument();
+    expect(screen.getByText("You")).toBeInTheDocument();
+  });
+
+  it("filters the log by kind", async () => {
+    const user = await signedIn("admin", "Log");
+    expect((await screen.findAllByText(/rejected/, { selector: "p" })).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("radio", { name: "Suspensions" }));
+    expect(await screen.findByText(/suspended/)).toBeInTheDocument();
+    expect(screen.queryByText(/dismissed the report/)).not.toBeInTheDocument();
   });
 });
 

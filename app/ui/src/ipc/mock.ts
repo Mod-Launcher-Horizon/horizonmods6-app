@@ -356,7 +356,14 @@ export class MockBackend implements Backend {
     versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false }],
   };
 
-  private logEntries: LogEntry[] = [{ id: "l0", at: "2026-12-13T12:00:00Z", actor: "ramiel", level: "owner", action: "application.approve", target: "marlow", reason: "" }];
+  private logEntries: LogEntry[] = [
+    { id: "l5", at: "2026-12-13T12:40:00Z", actor: "ramiel", level: "owner", action: "version.reject", target: "kestrel/handling-lab@0.3.1", reason: "The DLL is not listed in entry." },
+    { id: "l4", at: "2026-12-13T12:10:00Z", actor: "juno", level: "modder", action: "report.dismiss", target: "mod marlow/tide-lines", reason: "Original work, textures are the author's own." },
+    { id: "l3", at: "2026-12-13T09:30:00Z", actor: "ramiel", level: "owner", action: "role.modder", target: "juno", reason: "" },
+    { id: "l2", at: "2026-12-12T18:05:00Z", actor: "ramiel", level: "owner", action: "user.suspend", target: "copycut", reason: "Re-uploaded another creator's pack as their own." },
+    { id: "l1", at: "2026-12-12T11:20:00Z", actor: "tessa", level: "admin", action: "application.reject", target: "freshface", reason: "No work to look at behind the link." },
+    { id: "l0", at: "2026-12-11T12:00:00Z", actor: "ramiel", level: "owner", action: "application.approve", target: "marlow", reason: "" },
+  ];
   private members: TeamMember[] = [{ handle: "ramiel", role: "staff", level: "owner" }, { handle: "marlow", role: "creator", level: "" }, { handle: "kestrel", role: "creator", level: "" }];
 
   readonly staff: Backend["staff"] = {
@@ -366,7 +373,7 @@ export class MockBackend implements Backend {
     suspend: async (handle, reason, lift) => {
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: lift ? "user.unsuspend" : "user.suspend", target: handle, reason });
     },
-    log: async (actor, action) => structuredClone(this.logEntries.filter((e) => (!actor || e.actor === actor) && e.action.startsWith(action))),
+    log: async (actor, action, before) => structuredClone(this.logEntries.filter((e) => (!actor || e.actor === actor) && e.action.startsWith(action) && (!before || e.at < before))),
     setRole: async (handle, role, reason) => {
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: `role.${role === "none" ? "remove" : role}`, target: handle, reason });
       this.members = this.members.filter((m) => m.handle !== handle);
