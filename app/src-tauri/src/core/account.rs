@@ -147,6 +147,14 @@ impl Backend {
         self.account_age()
     }
 
+    /// The server no longer accepts this session: forget it and tell the UI.
+    pub(crate) fn expire_session(&self) {
+        for k in ["account.token", "account.handle", "account.verified"] {
+            let _ = self.set_kv(k, "");
+        }
+        self.emit("account", &Account::Guest);
+    }
+
     pub(crate) fn require_member(&self) -> Res<(String, String)> {
         match (self.token(), self.handle(), self.account_get()) {
             (Some(t), Some(h), Account::Member { .. }) => Ok((t, h)),

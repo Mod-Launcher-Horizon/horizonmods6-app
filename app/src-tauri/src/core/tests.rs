@@ -582,6 +582,18 @@ fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() 
 }
 
 #[test]
+fn a_session_the_server_no_longer_accepts_signs_the_account_out() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "old"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/request", Err(crate::error::invalid("invalid or expired token Sign in and try again.")));
+    assert!(e.b.workshop_creator_status().is_err());
+    assert!(matches!(e.b.account_get(), super::dto::Account::Guest));
+    assert!(!e.events("account").is_empty());
+}
+
+#[test]
 fn updates_only_offer_compatible_newer_versions() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");

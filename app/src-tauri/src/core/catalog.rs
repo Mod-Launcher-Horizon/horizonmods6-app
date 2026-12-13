@@ -114,10 +114,13 @@ impl Backend {
     pub(crate) fn gateway(&self, mut req: ApiRequest, path: &str) -> Res<String> {
         let base = self.gateway_base()?;
         req.url = format!("{}/{}", base.as_str().trim_end_matches('/'), path);
+        let had_token = req.token.is_some();
         let result = self.deps.api.call(req);
         match &result {
             Ok(_) => self.set_online(true),
             Err(e) if is_offline(e) => self.set_online(false),
+            // The server only keeps a session for a while. When it says so, the account is signed out here too, so the app asks to sign in again instead of failing every call.
+            Err(e) if had_token && crate::error::user_message(e).contains("invalid or expired token") => self.expire_session(),
             Err(_) => {}
         }
         result
