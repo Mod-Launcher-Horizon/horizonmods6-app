@@ -364,7 +364,7 @@ impl Backend {
         self.gateway_get_json("capabilities")
     }
 
-    /// Publishes a pack you already committed to your verified GitHub repository: the server reads it from there. `pack_path` is the path inside the repository.
+    /// Publishes a pack you already committed to your verified GitHub or Radicle repository: the server reads it from there. `pack_path` is the path inside the repository.
     pub fn workshop_publish_repo(&self, req: &PublishRequest) -> Res<WorkshopProject> {
         let (token, _) = self.require_member()?;
         let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;

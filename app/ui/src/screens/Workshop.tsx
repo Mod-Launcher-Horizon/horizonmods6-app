@@ -165,9 +165,9 @@ function PackBuilder({ projectId }: { projectId: string }) {
           {caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void act(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
           {caps.repoPacks && (
             <div className="ws-repo">
-              <h4>{caps.packUpload ? "Or publish from your GitHub repository" : "Publish from your GitHub repository"}</h4>
+              <h4>{caps.packUpload ? "Or publish from your repository" : "Publish from your repository"}</h4>
               <ol className="ws-help">
-                <li>Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your repository (any folder, like <span className="mono">packs/</span>), then commit and push.</li>
+                <li>Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your GitHub or Radicle repository (any folder, like <span className="mono">packs/</span>), then commit and push. For Radicle, also run <span className="mono">rad sync</span> so the public seed has the commit.</li>
                 <li>Enter its path below. HorizonMods reads the file from your repository at its latest commit and stores only the address and the hash.</li>
               </ol>
               <p className="ws-hint">The repository must be public and the one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there.</p>
