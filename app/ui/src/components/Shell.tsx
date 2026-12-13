@@ -102,13 +102,13 @@ export function Shell() {
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
   // Staff accounts get a Review tab; the server decides who is staff.
-  const [role, setRole] = useState<string | null>(null);
+  const [staff, setStaff] = useState(false);
   const member = account.kind === "member" ? account.handle : null;
   useEffect(() => {
-    if (!member) { setRole(null); return; }
-    backend.workshop.creatorStatus().then((s) => setRole(s.role), () => setRole(null));
+    if (!member) { setStaff(false); return; }
+    backend.workshop.creatorStatus().then((s) => setStaff(s.role === "staff"), () => setStaff(false));
   }, [member, backend]);
-  const items = role === "staff" ? [...TABS, { to: "/staff", label: "Review" }] : TABS;
+  const items = staff ? [...TABS, { to: "/staff", label: "Review" }] : TABS;
 
   // The bright underline slides to the active tab instead of jumping.
   const tabs = useRef<HTMLElement>(null);

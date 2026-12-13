@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffOverview, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, StaffOverview, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -49,7 +49,7 @@ const CATALOG: ModSummary[] = [
 const DAY = "2026-12-01T10:00:00Z";
 const tick = <T>(v: T) => Promise.resolve(v);
 
-export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"] };
+export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 
 export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set() };
@@ -72,10 +72,11 @@ export class MockBackend implements Backend {
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, versions: [{ rev: "1.4.2", channel: "release", status: "published", note: null, at: DAY }] }];
   private policies = new Map<string, UpdatePolicy>();
 
-  private creator: CreatorStatus = { role: "creator", request: null };
+  private creator: CreatorStatus = { role: "creator", level: "", request: null };
 
   constructor(opts: MockOptions = {}) {
     this.creator.role = opts.role ?? "creator";
+    this.creator.level = opts.role === "staff" ? opts.level ?? "admin" : "";
     this.online = opts.online ?? true;
     this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", channel: "stable", telemetry: false, crashReports: true, nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
     this.lo = [this.mkLoadout("Daily Drive", true), this.mkLoadout("Clean Screens", false, ["nova-ridge/gulf-coast-dusk"]), this.mkLoadout("Audio Only", false, ["tern/everglade-ambience"])];

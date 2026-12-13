@@ -21,8 +21,12 @@ impl Backend {
     pub fn staff_overview(&self) -> Res<Value> {
         let (token, _) = self.require_member()?;
         let items = |v: Value| v.get("items").cloned().unwrap_or_else(|| json!([]));
+        // Modders may only review versions; asking for applications would be a 403 for them.
+        let status = self.staff_get(&token, "creator/request")?;
+        let decides = matches!(status.get("level").and_then(Value::as_str), Some("admin" | "owner"));
+        let applications = if decides { items(self.staff_get(&token, "staff/creator-requests")?) } else { json!([]) };
         Ok(json!({
-            "applications": items(self.staff_get(&token, "staff/creator-requests")?),
+            "applications": applications,
             "versions": items(self.staff_get(&token, "staff/queue")?),
         }))
     }

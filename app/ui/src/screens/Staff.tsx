@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Empty } from "../components/ui";
-import type { StaffOverview } from "../ipc/contract";
+import type { StaffLevel, StaffOverview } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -30,9 +30,12 @@ export function Staff() {
   const act = useApp((s) => s.act);
   const [data, setData] = useState<StaffOverview | null>(null);
   const [denied, setDenied] = useState(false);
+  const [level, setLevel] = useState<StaffLevel>("");
   useEffect(() => {
+    backend.workshop.creatorStatus().then((s) => setLevel(s.level), () => {});
     backend.staff.overview().then(setData, () => setDenied(true));
   }, [backend]);
+  const decides = level === "admin" || level === "owner"; // modders review versions only
   const decide = (kind: "application" | "version", id: string, approve: boolean, message: string) =>
     void act(() => backend.staff.decide(kind, id, approve, message), approve ? "Approved" : "Rejected").then((d) => d && setData(d));
 
@@ -40,8 +43,8 @@ export function Staff() {
   if (!data) return <div className="page"><h1>Review</h1><p className="muted" role="status">Loading</p></div>;
   return (
     <div className="page staff">
-      <h1>Review</h1>
-      <section aria-label="Creator applications">
+      <div className="row-between"><h1>Review</h1>{level && <span className="pill">{level}</span>}</div>
+      {decides && <section aria-label="Creator applications">
         <h2>Creator applications ({data.applications.length})</h2>
         {data.applications.length === 0 && <Empty title="Nothing to review">New applications for the creator role show up here.</Empty>}
         {data.applications.map((a) => (
@@ -57,7 +60,7 @@ export function Staff() {
             <Decision approveLabel="Make creator" onApprove={() => decide("application", a.id, true, "")} onReject={(r) => decide("application", a.id, false, r)} />
           </article>
         ))}
-      </section>
+      </section>}
       <section aria-label="Versions in review">
         <h2>Versions in review ({data.versions.length})</h2>
         {data.versions.length === 0 && <Empty title="Nothing to review">Versions that creators submit wait here before they go public.</Empty>}

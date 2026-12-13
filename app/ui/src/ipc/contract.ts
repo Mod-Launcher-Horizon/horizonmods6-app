@@ -103,7 +103,8 @@ export type StaffApplication = { id: string; handle: string; about: string; link
 export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string };
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[] };
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
-export type CreatorStatus = { role: "user" | "creator" | "staff"; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
+export type StaffLevel = "" | "modder" | "admin" | "owner";
+export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
