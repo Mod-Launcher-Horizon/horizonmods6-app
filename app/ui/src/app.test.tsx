@@ -133,7 +133,9 @@ describe("Workshop", () => {
     await user.type(rev, "0.2.0");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
-    await user.type(await screen.findByLabelText("Changelog"), "First cut");
+    await user.click(await screen.findByRole("button", { name: "Add recent commits" }));
+    expect(((await screen.findByLabelText("Changelog")) as HTMLTextAreaElement).value).toContain("- Smoother tide lines near the pier");
+    await user.type(screen.getByLabelText("Changelog"), "\nFirst cut");
     await user.click(screen.getByRole("button", { name: "Publish version" }));
     expect((await screen.findAllByText("Uploading")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version

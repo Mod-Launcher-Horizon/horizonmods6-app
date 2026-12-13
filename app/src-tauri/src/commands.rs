@@ -1,4 +1,4 @@
-//! The 75 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 76 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -96,6 +96,7 @@ commands! {
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths);
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
+    hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);

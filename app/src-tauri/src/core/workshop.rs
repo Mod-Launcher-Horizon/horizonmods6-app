@@ -195,6 +195,18 @@ fn tree_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.metadata().map(|m| if m.is_dir() { tree_size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()).unwrap_or(0)
 }
 
+/// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
+fn recent_commits(folder: &Path) -> Vec<String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%s"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    match cmd.output() {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().chars().take(120).collect::<String>()).filter(|l| !l.is_empty()).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Shallow clone with the creator's own git credentials: a private repository stays private, and nothing is stored by HorizonMods.
 fn git_clone(remote: &str, dest: &Path) -> Res<()> {
     let mut cmd = Command::new("git");
@@ -398,6 +410,11 @@ impl Backend {
         // The clone has no history left, so the repository is the one that was asked for.
         scan.repo = remote_ref(remote).map(|(kind, name)| RepoRef { kind: kind.to_owned(), name, prefix: String::new() });
         Ok(scan)
+    }
+
+    /// Recent commit subjects of the chosen folder's repository, as raw material for the changelog.
+    pub fn workshop_recent_commits(&self, raw: &str) -> Res<Vec<String>> {
+        Ok(recent_commits(&existing_dir(raw)?))
     }
 
     /// One image of the chosen folder for the screenshot picker: PNG or JPEG by its first bytes, up to 2 MiB, inside the folder.

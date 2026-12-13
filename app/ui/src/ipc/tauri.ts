@@ -80,6 +80,7 @@ export const tauriBackend: Backend = {
     gallery: (ident) => call("hz_workshop_gallery", { ident }),
     setGallery: async (ident, paths) => { await call("hz_workshop_set_gallery", { ident, paths }); },
     scanFolder: (folder) => call("hz_workshop_scan_folder", { folder }),
+    recentCommits: (folder) => call("hz_workshop_recent_commits", { folder }),
     image: (folder, path) => call("hz_workshop_image", { folder, rel: path }),
     setDescription: async (ident, text) => { await call("hz_workshop_set_description", { ident, text }); },
     importRepo: (url) => call("hz_workshop_import_repo", { url }),

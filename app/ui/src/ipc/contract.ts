@@ -226,6 +226,8 @@ export interface Backend {
     scanFolder(folder: string): Promise<FolderScan>;
     /** One PNG or JPEG of the chosen folder (up to 2 MiB) for the screenshot picker and the live preview. */
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
+    /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
+    recentCommits(folder: string): Promise<string[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
     /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */

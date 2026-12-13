@@ -617,6 +617,24 @@ fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it
 }
 
 #[test]
+fn recent_commit_subjects_help_with_the_changelog() {
+    let e = Env::new();
+    let repo = e.scratch.path().join("log-repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(&["init", "-q"]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    for subject in ["First thing", "Second thing"] {
+        std::fs::write(repo.join("f.txt"), subject).unwrap();
+        git(&["add", "."]).unwrap();
+        git(&["commit", "-q", "-m", subject]).unwrap();
+    }
+    assert_eq!(e.b.workshop_recent_commits(repo.to_str().unwrap()).unwrap(), ["Second thing", "First thing"]);
+    assert!(e.b.workshop_recent_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
 fn review_lists_are_handed_to_the_ui_as_plain_lists() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
