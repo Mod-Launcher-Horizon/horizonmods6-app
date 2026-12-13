@@ -109,7 +109,7 @@ export function Shell() {
     if (!member) { setLevel(""); return; }
     backend.workshop.creatorStatus().then((s) => setLevel(s.role === "staff" ? s.level : ""), () => setLevel(""));
   }, [member, backend]);
-  const items = level ? [...TABS, { to: "/staff", label: "Review" }, ...(level === "modder" ? [] : [{ to: "/team", label: "Team" }])] : TABS;
+  const items = level ? [...TABS, { to: "/staff", label: "Review" }, ...(level === "modder" ? [] : [{ to: "/team", label: "Team" }, { to: "/log", label: "Log" }])] : TABS;
 
   // The bright underline slides to the active tab instead of jumping.
   const tabs = useRef<HTMLElement>(null);

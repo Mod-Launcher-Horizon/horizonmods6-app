@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -352,15 +352,21 @@ export class MockBackend implements Backend {
 
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
-    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z" }],
+    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false }],
   };
 
-  private members: TeamMember[] = [{ handle: "ramiel", role: "staff", level: "owner" }, { handle: "marlow", role: "creator", level: "" }];
+  private logEntries: LogEntry[] = [{ id: "l0", at: "2026-12-13T12:00:00Z", actor: "ramiel", level: "owner", action: "application.approve", target: "marlow", reason: "" }];
+  private members: TeamMember[] = [{ handle: "ramiel", role: "staff", level: "owner" }, { handle: "marlow", role: "creator", level: "" }, { handle: "kestrel", role: "creator", level: "" }];
 
   readonly staff: Backend["staff"] = {
     overview: () => tick(structuredClone(this.review)),
     team: () => tick(structuredClone(this.members)),
-    setRole: async (handle, role) => {
+    suspend: async (handle, reason, lift) => {
+      this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: lift ? "user.unsuspend" : "user.suspend", target: handle, reason });
+    },
+    log: async (actor, action) => structuredClone(this.logEntries.filter((e) => (!actor || e.actor === actor) && e.action.startsWith(action))),
+    setRole: async (handle, role, reason) => {
+      this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: `role.${role === "none" ? "remove" : role}`, target: handle, reason });
       this.members = this.members.filter((m) => m.handle !== handle);
       if (role === "creator") this.members.push({ handle, role: "creator", level: "" });
       else if (role !== "none") this.members.push({ handle, role: "staff", level: role });

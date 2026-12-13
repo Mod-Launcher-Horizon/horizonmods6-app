@@ -52,11 +52,33 @@ impl Backend {
     }
 
     /// `role` is creator, modder, admin or none. The server decides who may grant what.
-    pub fn staff_set_role(&self, handle: &str, role: &str) -> Res<Value> {
+    pub fn staff_set_role(&self, handle: &str, role: &str, reason: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;
-        let body = json!({ "handle": handle.trim(), "as": role });
+        let body = json!({ "handle": handle.trim(), "as": role, "reason": reason.trim() });
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "staff/team")?;
         self.staff_team()
+    }
+
+    /// Suspends (or lifts the suspension of) an account. The reason is kept in the audit log.
+    pub fn staff_suspend(&self, handle: &str, reason: &str, lift: bool) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        let body = json!({ "handle": handle.trim(), "reason": reason.trim() });
+        let path = if lift { "staff/users/unsuspend" } else { "staff/users/suspend" };
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), path)?;
+        Ok(())
+    }
+
+    /// The audit log, newest first. The server shows it to admins and the owner only.
+    pub fn staff_log(&self, actor: &str, action: &str, before: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let mut q = url::form_urlencoded::Serializer::new(String::new());
+        for (k, v) in [("actor", actor), ("action", action), ("before", before)] {
+            if !v.trim().is_empty() {
+                q.append_pair(k, v.trim());
+            }
+        }
+        let path = format!("staff/log?{}", q.finish());
+        Ok(self.staff_get(&token, &path)?.get("items").cloned().unwrap_or_else(|| json!([])))
     }
 
     /// Opens a web address in the default browser (only https or localhost, see `browser::open`).
