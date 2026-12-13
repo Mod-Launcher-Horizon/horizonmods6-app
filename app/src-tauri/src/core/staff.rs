@@ -46,6 +46,13 @@ impl Backend {
         self.staff_overview()
     }
 
+    /// Manifest and file list of a version, for the reviewer.
+    pub fn staff_version_files(&self, id: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        self.staff_get(&token, &format!("staff/versions/{id}/files"))
+    }
+
     pub fn staff_team(&self) -> Res<Value> {
         let (token, _) = self.require_member()?;
         Ok(self.staff_get(&token, "staff/team")?.get("items").cloned().unwrap_or_else(|| json!([])))

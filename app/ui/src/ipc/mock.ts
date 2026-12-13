@@ -360,6 +360,7 @@ export class MockBackend implements Backend {
 
   readonly staff: Backend["staff"] = {
     overview: () => tick(structuredClone(this.review)),
+    versionFiles: () => tick({ ident: "marlow/tide-lines", rev: "0.2.0", size: 5_300_000, sha256: "ab12".repeat(16), manifest: { licence: "MIT", class: "plugin", credits: [{ who: "Marlow", role: "author" }], needs: [], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] }, files: [{ path: "pack.json", size: 1200, entry: false, code: false }, { path: "plugin/tide.dll", size: 880_000, entry: true, code: true }, { path: "assets/tide.ytd", size: 4_200_000, entry: false, code: false }], contents: false }),
     team: () => tick(structuredClone(this.members)),
     suspend: async (handle, reason, lift) => {
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: lift ? "user.unsuspend" : "user.suspend", target: handle, reason });

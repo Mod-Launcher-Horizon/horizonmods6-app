@@ -180,6 +180,9 @@ describe("Staff review", () => {
     await user.click(await screen.findByRole("link", { name: "Review" }));
     expect(await screen.findByText("Versions in review (1)")).toBeInTheDocument();
     expect(screen.getByText(/New creator: read the whole pack \(2 of 5 approved\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Inspect files" }));
+    expect(await screen.findByText("plugin/tide.dll")).toBeInTheDocument();
+    expect(screen.getByText("Code, runs in game")).toBeInTheDocument();
     expect(screen.queryByText(/Creator applications/)).not.toBeInTheDocument();
   });
 
