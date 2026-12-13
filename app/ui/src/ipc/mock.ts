@@ -352,6 +352,7 @@ export class MockBackend implements Backend {
 
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
+    reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor" }],
     versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false }],
   };
 
@@ -375,6 +376,7 @@ export class MockBackend implements Backend {
     },
     decide: async (kind, id) => {
       if (kind === "application") this.review.applications = this.review.applications.filter((a) => a.id !== id);
+      else if (kind === "report") this.review.reports = this.review.reports.filter((r) => r.id !== id);
       else this.review.versions = this.review.versions.filter((v) => v.id !== id);
       return structuredClone(this.review);
     },

@@ -28,6 +28,7 @@ impl Backend {
         Ok(json!({
             "applications": applications,
             "versions": items(self.staff_get(&token, "staff/queue")?),
+            "reports": items(self.staff_get(&token, "staff/reports")?),
         }))
     }
 
@@ -35,6 +36,12 @@ impl Backend {
     pub fn staff_decide(&self, kind: &str, id: &str, approve: bool, message: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;
         check_id(id)?;
+        if kind == "report" {
+            // A report is closed, not approved: "handled" or "dismissed", and a dismissal needs the note.
+            let body = json!({ "action": if approve { "actioned" } else { "dismissed" }, "note": message.trim() });
+            self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("staff/reports/{id}/resolve"))?;
+            return self.staff_overview();
+        }
         let base = match kind {
             "application" => "staff/creator-requests",
             "version" => "staff/versions",

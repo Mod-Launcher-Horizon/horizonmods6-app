@@ -4,21 +4,21 @@ import type { StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
-function Decision({ approveLabel, onApprove, onReject }: { approveLabel: string; onApprove(): void; onReject(reason: string): void }) {
+function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; onApprove(): void; onReject(reason: string): void }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   if (!rejecting) {
     return (
       <div className="toolbar">
         <button type="button" className="btn btn-primary" onClick={onApprove}>{approveLabel}</button>
-        <button type="button" className="btn" onClick={() => setRejecting(true)}>Reject…</button>
+        <button type="button" className="btn" onClick={() => setRejecting(true)}>{rejectLabel}</button>
       </div>
     );
   }
   return (
     <form className="toolbar" onSubmit={(e) => { e.preventDefault(); onReject(reason.trim()); }}>
       <input className="input grow" aria-label="Reason" placeholder="Reason the author will see" value={reason} onChange={(e) => setReason(e.target.value)} />
-      <button type="submit" className="btn" disabled={reason.trim().length < 3}>Send rejection</button>
+      <button type="submit" className="btn" disabled={reason.trim().length < 3}>{sendLabel}</button>
       <button type="button" className="btn btn-ghost" onClick={() => setRejecting(false)}>Cancel</button>
     </form>
   );
@@ -69,7 +69,7 @@ export function Staff() {
     backend.staff.overview().then(setData, () => setDenied(true));
   }, [backend]);
   const decides = level === "admin" || level === "owner"; // modders review versions only
-  const decide = (kind: "application" | "version", id: string, approve: boolean, message: string) =>
+  const decide = (kind: "application" | "version" | "report", id: string, approve: boolean, message: string) =>
     void act(() => backend.staff.decide(kind, id, approve, message), approve ? "Approved" : "Rejected").then((d) => d && setData(d));
 
   if (denied) return <div className="page"><h1>Review</h1><Empty title="Staff only">This account cannot review applications or versions.</Empty></div>;
@@ -94,6 +94,17 @@ export function Staff() {
           </article>
         ))}
       </section>}
+      <section aria-label="Reports">
+        <h2>Reports from players ({data.reports.length})</h2>
+        {data.reports.length === 0 && <Empty title="No open reports">Reports about mods, comments and accounts show up here.</Empty>}
+        {data.reports.map((r) => (
+          <article key={r.id} className="row-card staff-item">
+            <div className="staff-head"><strong className="mono">{r.kind} · {r.target}</strong><span className="pill">{r.reason}</span><span className="muted small">from {r.reporter ?? "a deleted account"}</span></div>
+            {r.detail && <p className="staff-about">{r.detail}</p>}
+            <Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />
+          </article>
+        ))}
+      </section>
       <section aria-label="Versions in review">
         <h2>Versions in review ({data.versions.length})</h2>
         {data.versions.length === 0 && <Empty title="Nothing to review">Versions that creators submit wait here before they go public.</Empty>}

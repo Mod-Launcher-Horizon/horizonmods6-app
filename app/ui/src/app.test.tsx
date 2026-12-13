@@ -186,6 +186,22 @@ describe("Staff review", () => {
     expect(screen.queryByText(/Creator applications/)).not.toBeInTheDocument();
   });
 
+  it("shows reports and dismisses one with a note", async () => {
+    const { user } = setup("/", { role: "staff", level: "modder" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    expect(await screen.findByText("Reports from players (1)")).toBeInTheDocument();
+    expect(screen.getByText("The textures look taken from another game.")).toBeInTheDocument();
+    const reports = screen.getByRole("region", { name: "Reports" });
+    await user.click(within(reports).getByRole("button", { name: "Dismiss…" }));
+    const send = within(reports).getByRole("button", { name: "Dismiss report" });
+    expect(send).toBeDisabled();
+    await user.type(within(reports).getByLabelText("Reason"), "Original work");
+    await user.click(send);
+    expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
+  });
+
   it("approves an application and rejects a version with a reason", async () => {
     const { user } = setup("/", { role: "staff" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));

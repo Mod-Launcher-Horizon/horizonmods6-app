@@ -87,7 +87,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_set_role` | `{ handle, role: "creator"\|"modder"\|"admin"\|"none", reason }` (removal needs a reason) |
 | staff | `hz_staff_suspend` | `{ handle, reason, lift }` |
 | staff | `hz_staff_log` | `{ actor, action, before }` (audit log, admin or owner; empty strings mean no filter) |
-| staff | `hz_staff_decide` | `{ kind: "application"\|"version", id, approve, message }` |
+| staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message }` (a report is handled or dismissed; a dismissal needs the note) |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
 | workshop | `hz_workshop_publish` | `{ req }` |
