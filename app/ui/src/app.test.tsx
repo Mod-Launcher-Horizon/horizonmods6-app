@@ -104,22 +104,39 @@ describe("Workshop", () => {
     expect(await screen.findByText(/Reset to stock\. The game files/)).toBeInTheDocument();
   });
 
-  it("validates the manifest live and publishes a built pack", async () => {
-    const { user } = setup("/workshop");
+  it("picks screenshots, previews the page live, validates the manifest and publishes a built pack", async () => {
+    const { backend, user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText(/marlow\/tide-lines/)).toBeInTheDocument(); // the repository is read from the folder
+    const coast = await screen.findByRole("button", { name: /screenshots\/coast\.png/ });
+    expect(screen.getByRole("button", { name: /raw\/huge\.png/ })).toBeDisabled(); // over 2 MiB
+    await user.click(coast);
+    expect(coast).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    const preview = within(screen.getByLabelText("Preview of the mod page"));
+    expect(preview.getByText("Tide Lines")).toBeInTheDocument();
+    expect(preview.getByRole("group", { name: "Preview screenshots" })).toBeInTheDocument();
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Tidal Lines");
+    expect(preview.getByText("Tidal Lines")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("About this mod"), "Long text here.");
+    expect(preview.getByText("Long text here.")).toBeInTheDocument();
     const rev = screen.getByLabelText("Version");
     await user.clear(rev);
     await user.type(rev, "nope");
     expect(await screen.findByText(/must be semver/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Build pack" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await user.clear(rev);
     await user.type(rev, "0.2.0");
-    await user.click(screen.getByRole("button", { name: "Build pack" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
     await user.click(screen.getByRole("button", { name: "Publish version" }));
     expect(await screen.findByText("Uploading")).toBeInTheDocument();
+    await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
   });
 });
 
@@ -129,8 +146,9 @@ describe("Workshop import", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.type(await screen.findByLabelText("Repository address"), "github.com/marlow/tide-lines");
     await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
-    expect(screen.getByText(/3 files found/)).toBeInTheDocument();
   });
 });
 

@@ -324,6 +324,24 @@ pub struct FolderScan {
     pub folder: String,
     pub files: Vec<String>,
     pub draft: Value,
+    /// PNG and JPEG files in the folder (paths relative to it), for the screenshot picker.
+    pub images: Vec<ImageFile>,
+    /// The GitHub or Radicle repository the folder belongs to, when it could be told.
+    pub repo: Option<RepoRef>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageFile {
+    pub path: String,
+    pub size: u64,
+}
+
+/// `kind` is "github" or "radicle"; `name` is owner/repo or the rad: id; `prefix` is where the chosen folder sits inside the repository ("" for its root, else "dir/sub/").
+#[derive(Debug, Clone, Serialize)]
+pub struct RepoRef {
+    pub kind: String,
+    pub name: String,
+    pub prefix: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -333,6 +351,8 @@ pub struct BuiltPack {
     pub size: u64,
     pub sha256: String,
     pub file_count: usize,
+    /// Where the pack was also saved inside your repository (like packs/x-1.0.0.hzpack), when the folder is a local repository.
+    pub repo_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

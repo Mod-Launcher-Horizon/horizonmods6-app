@@ -57,6 +57,7 @@ export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set() };
   private galleryPaths: string[] = [];
   private waitingGalleries: StaffGallery[] = [];
+  private descriptions = new Map<string, string>();
   private mods = SEEDS.map(mkMod);
   private order = this.mods.map((m) => m.ident);
   private locked: string[] = [];
@@ -335,8 +336,12 @@ export class MockBackend implements Backend {
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
+      images: [{ path: "screenshots/coast.png", size: 84_000 }, { path: "screenshots/pier.jpg", size: 120_000 }, { path: "screenshots/night.png", size: 95_000 }, { path: "raw/huge.png", size: 3 * 1024 * 1024 }],
+      repo: { kind: "github", name: "marlow/tide-lines", prefix: "" },
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
+    image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
+    setDescription: async (ident, text) => { this.descriptions.set(ident, text); },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     creatorStatus: () => tick(structuredClone(this.creator)),
     applyCreator: async (_about, link) => {
@@ -352,7 +357,7 @@ export class MockBackend implements Backend {
     buildPack: async (folder, manifest): Promise<BuiltPack> => {
       const c = checkPack(manifest);
       if (!c.ok) throw new Error(`Manifest is invalid: ${c.issues[0]?.message}`);
-      return { path: `${folder}/${c.manifest.ident.split("/")[1]}-${c.manifest.rev}.hzpack`, size: 1_200_000, sha256: SHA, fileCount: 3 };
+      return { path: `${folder}/${c.manifest.ident.split("/")[1]}-${c.manifest.rev}.hzpack`, size: 1_200_000, sha256: SHA, fileCount: 3, repoPath: `packs/${c.manifest.ident.split("/")[1]}-${c.manifest.rev}.hzpack` };
     },
     capabilities: async () => ({ packUpload: true, repoPacks: true }),
     publishFromRepo: async (req: PublishRequest) => {

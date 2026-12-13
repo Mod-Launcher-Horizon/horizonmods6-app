@@ -121,8 +121,12 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
 export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean };
-export type FolderScan = { folder: string; files: string[]; draft: unknown };
-export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number };
+/** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
+export type RepoRef = { kind: "github" | "radicle"; name: string; prefix: string };
+export type ImageFile = { path: string; size: number };
+export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
+/** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
+export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number; repoPath: string | null };
 export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string };
 
 // ---- events ----
@@ -220,6 +224,10 @@ export interface Backend {
     /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */
     setGallery(ident: string, paths: string[]): Promise<void>;
     scanFolder(folder: string): Promise<FolderScan>;
+    /** One PNG or JPEG of the chosen folder (up to 2 MiB) for the screenshot picker and the live preview. */
+    image(folder: string, path: string): Promise<{ mime: string; data: string }>;
+    /** The long description on the mod's page. */
+    setDescription(ident: string, text: string): Promise<void>;
     /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */

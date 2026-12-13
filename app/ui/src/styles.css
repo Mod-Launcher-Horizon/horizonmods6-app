@@ -531,3 +531,25 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 
 .ws-found { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ws-found .ws-hint { flex-basis: 100%; }
+
+/* Publishing wizard: pictures to pick, form beside a live preview */
+.ws-steps { grid-template-columns: repeat(3, 1fr); }
+.ws-step { all: unset; display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer; }
+.ws-step:disabled { cursor: default; }
+.ws-step:focus-visible { outline: 2px solid var(--hz-accent); outline-offset: 4px; border-radius: var(--hz-radius-s, 6px); }
+.ws-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.ws-tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px; text-align: left; color: var(--hz-text-2); cursor: pointer; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); background: var(--hz-panel); }
+.ws-tile:hover:not(:disabled) { border-color: var(--hz-line-strong, var(--hz-text-2)); }
+.ws-tile:disabled { opacity: .5; cursor: not-allowed; }
+.ws-tile.on { border-color: var(--hz-accent); background: color-mix(in srgb, var(--hz-accent) 10%, var(--hz-panel)); }
+.ws-tile img, .ws-tile-ph { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--hz-radius-s, 6px); background: var(--hz-line-soft); display: grid; place-items: center; }
+.ws-tile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-tile-n { position: absolute; top: 10px; left: 10px; min-width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; font: 600 12px var(--hz-font-mono); background: var(--hz-accent); color: var(--hz-on-accent); }
+.ws-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.ws-preview { position: sticky; top: 12px; }
+.ws-prev-tag { letter-spacing: 0; }
+.ws-prev-title { font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
+.ws-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ws-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ws-split .form-grid { grid-template-columns: 1fr; }
+@media (max-width: 1000px) { .ws-split { grid-template-columns: 1fr; } .ws-preview { position: static; } }

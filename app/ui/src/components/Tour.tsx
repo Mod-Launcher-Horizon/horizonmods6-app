@@ -22,11 +22,11 @@ const MAIN_STEPS: Step[] = [
 ];
 
 export const WORKSHOP_STEPS: Step[] = [
-  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes four steps: choose your files, describe the mod, build a pack and publish it. Nothing is public until it has been reviewed." },
+  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes three steps: choose your files and screenshots, describe the mod while a preview builds beside it, then build the pack and publish it. Nothing is public until it has been reviewed." },
   { side: "right", target: ".ws-projects, .ws-first", title: "Projects", text: "One project is one mod. Its versions live inside it, so players always get your updates under the same name." },
-  { target: ".ws-steps", title: "Four steps", text: "This bar shows where you are. It moves forward on its own as you finish each part." },
+  { target: ".ws-steps", title: "Three steps", text: "This bar shows where you are. You can go back to any step you have finished." },
   { target: ".ws-folder", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },
-  { target: ".ws-details", title: "Describe it", text: "Title, version and a short description are what players see in Discover. The identifier is the permanent address, so choose it carefully. Advanced users can edit pack.json directly." },
+  { target: ".ws-shots", title: "Screenshots", text: "The pictures found in your folder show up here. Click the ones players should see, in the order you want. They are optional, and a reviewer approves them before anyone sees them." },
   { target: ".ws-versions", title: "Review and status", text: "After you publish, a version goes through Uploading, Processing and In review before it is Published. If changes are needed, the note explains what to fix and you publish a new version." },
   { target: ".ws-head .btn", title: "Come back any time", text: "This tutorial is always one click away from here." },
 ];
