@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Carousel } from "./components/Gallery";
 import { MockBackend } from "./ipc/mock";
 
@@ -21,5 +21,16 @@ describe("screenshots", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next screenshot" }));
     expect(screen.getByRole("img").getAttribute("src")).toContain("BB");
     expect(screen.getByText("2 / 2")).toBeTruthy();
+  });
+});
+
+describe("error boundary", () => {
+  it("shows the error instead of an empty window", async () => {
+    const { ErrorBoundary } = await import("./components/ErrorBoundary");
+    const Boom = () => { throw new Error("kaboom"); };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(<ErrorBoundary><Boom /></ErrorBoundary>);
+    expect(screen.getByRole("alert").textContent).toContain("kaboom");
+    quiet.mockRestore();
   });
 });
