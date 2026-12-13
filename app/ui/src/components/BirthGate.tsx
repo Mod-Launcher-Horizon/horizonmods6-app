@@ -25,7 +25,7 @@ export function BirthGate() {
           <p>HorizonMods asks once, to know who may open mods marked 18+. Only the month and the year are saved, and nobody else sees them.</p>
           <div className="birth-fields">
             <label className="field">Month
-              <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} data-autofocus>
+              <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} autoFocus>
                 <option value="" disabled>Choose</option>
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
