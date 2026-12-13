@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Carousel } from "./components/Gallery";
 import { MockBackend } from "./ipc/mock";
+import { StoreContext, createAppStore } from "./state/store";
 
 describe("screenshots", () => {
   it("go to review when a creator sends them and leave it when decided", async () => {
@@ -29,8 +30,20 @@ describe("error boundary", () => {
     const { ErrorBoundary } = await import("./components/ErrorBoundary");
     const Boom = () => { throw new Error("kaboom"); };
     const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    render(<ErrorBoundary><Boom /></ErrorBoundary>);
+    const backend = new MockBackend();
+    render(<StoreContext.Provider value={{ store: createAppStore(backend), backend }}><ErrorBoundary><Boom /></ErrorBoundary></StoreContext.Provider>);
     expect(screen.getByRole("alert").textContent).toContain("kaboom");
+    expect(screen.getByRole("button", { name: "Send issue" })).toBeTruthy();
     quiet.mockRestore();
+  });
+});
+
+describe("issue link", () => {
+  it("holds the error and no personal data", async () => {
+    const { issueUrl } = await import("./lib/issue");
+    const u = new URL(issueUrl(new Error("kaboom"), "#/workshop"));
+    expect(u.origin + u.pathname).toBe("https://github.com/Mod-Launcher-Horizon/horizonmods6-app/issues/new");
+    expect(u.searchParams.get("body")).toContain("kaboom");
+    expect(u.toString().length).toBeLessThan(6000);
   });
 });
