@@ -79,6 +79,9 @@ impl Api for ReqwestApi {
         match error_code(&text).as_deref() {
             Some("adult_only") => return Err(invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it.")),
             Some("suspended") => return Err(invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake.")),
+            // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
+            Some("storage_off") => return Err(invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost.")),
+            Some("repo_unreachable") => return Err(invalid(msg)),
             _ => {}
         }
         Err(match status.as_u16() {
@@ -100,5 +103,6 @@ mod tests {
         assert_eq!(server_message("<html>"), None);
         assert_eq!(error_code(r#"{"error":{"code":"suspended","message":"x"}}"#).as_deref(), Some("suspended"));
         assert_eq!(error_code("nope"), None);
+        assert_eq!(error_code(r#"{"error":{"code":"storage_off","message":"x"}}"#).as_deref(), Some("storage_off"));
     }
 }
