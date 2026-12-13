@@ -6,7 +6,9 @@ import { GameIcon } from "./ui";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { hzpackPaths } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
+import type { Toast } from "../state/store";
 import { BirthGate } from "./BirthGate";
+import { Icon } from "./icons";
 import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 
@@ -23,7 +25,28 @@ const TOOLS = [
   { to: "/transfers", label: "Transfers" },
 ] as const;
 // Store-like pages use the full width; library-like pages get the left list.
-const WIDE = ["/discover", "/workshop"];
+const WIDE = ["/discover", "/workshop", "/staff", "/team", "/log"];
+
+const TOAST_ICON = { ok: "check", error: "alert", info: "info" } as const;
+
+/** A notification: gone by itself after a few seconds (errors stay longer), and it waits while the pointer or focus is on it. */
+function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
+  const [hold, setHold] = useState(false);
+  const close = useRef(onDismiss);
+  close.current = onDismiss;
+  useEffect(() => {
+    if (hold) return;
+    const id = window.setTimeout(() => close.current(), t.kind === "error" ? 10_000 : 5_000);
+    return () => window.clearTimeout(id);
+  }, [hold, t.id, t.kind]);
+  return (
+    <div className={`toast toast-${t.kind}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
+      <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
+      <span className="toast-text">{t.text}</span>
+      <button type="button" className="icon-btn toast-x" onClick={onDismiss} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
+    </div>
+  );
+}
 
 export const LAUNCH_LABEL = { modded: "Launch with mods", stock: "Launch stock", safe: "Safe launch" } as const;
 
@@ -215,11 +238,7 @@ export function Shell() {
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
       <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.kind}`}>
-            <span>{t.text}</span><button type="button" className="btn btn-ghost" onClick={() => dismiss(t.id)} aria-label="Dismiss notification">Dismiss</button>
-          </div>
-        ))}
+        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
       </div>
       {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
       {paletteOpen && <Palette />}

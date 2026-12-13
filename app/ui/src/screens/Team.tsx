@@ -154,7 +154,7 @@ export function Team() {
                 </select>
                 <input className="input" aria-label="Birth year" inputMode="numeric" maxLength={4} placeholder="Year" value={bYear} onChange={(e) => setBYear(e.target.value.replace(/\D/g, ""))} />
               </div>
-              <input className="input" aria-label="Reason for the correction" placeholder="Why? Kept in the log, without the date" value={bReason} onChange={(e) => setBReason(e.target.value)} />
+              <input className="input" aria-label="Reason for the correction" placeholder="Why? (kept in the log)" value={bReason} onChange={(e) => setBReason(e.target.value)} />
               <button type="submit" className="btn btn-s" disabled={bHandle.trim().length < 3 || bMonth === "" || !/^\d{4}$/.test(bYear) || bReason.trim().length < 3}>Correct</button>
             </form>
             <p className="muted small">For a mistake made at sign-in. Only the month and year are stored; the log shows who changed it and why, never the date.</p>
