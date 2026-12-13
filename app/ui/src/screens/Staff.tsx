@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Empty } from "../components/ui";
-import type { StaffLevel, StaffOverview } from "../ipc/contract";
+import type { StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -21,6 +21,39 @@ function Decision({ approveLabel, onApprove, onReject }: { approveLabel: string;
       <button type="submit" className="btn" disabled={reason.trim().length < 3}>Send rejection</button>
       <button type="button" className="btn btn-ghost" onClick={() => setRejecting(false)}>Cancel</button>
     </form>
+  );
+}
+
+/** What is inside a version: manifest facts and every file, with the code the game loads first. */
+function Inspect({ id }: { id: string }) {
+  const backend = useBackend();
+  const [data, setData] = useState<VersionFiles | null>(null);
+  const [open, setOpen] = useState(false);
+  const toggle = () => {
+    setOpen(!open);
+    if (!data) void backend.staff.versionFiles(id).then(setData, () => {});
+  };
+  const files = data ? [...data.files].sort((a, b) => Number(b.code) - Number(a.code) || a.path.localeCompare(b.path)) : [];
+  return (
+    <div>
+      <button type="button" className="btn btn-s" aria-expanded={open} onClick={toggle}>{open ? "Hide files" : "Inspect files"}</button>
+      {open && !data && <p className="muted small" role="status">Loading</p>}
+      {open && data && (
+        <div className="inspect">
+          <p className="small muted">{data.manifest?.class} · {data.manifest?.licence} · credits: {data.manifest?.credits?.map((c) => `${c.who} (${c.role})`).join(", ")}{data.manifest?.needs?.length ? ` · needs: ${data.manifest.needs.map((n) => n.ident).join(", ")}` : ""}</p>
+          <ul className="inspect-files" aria-label="Files in this version">
+            {files.map((f) => (
+              <li key={f.path}>
+                <span className="mono grow">{f.path}</span>
+                {f.code && <span className="status status-warn">{f.entry ? "Code, runs in game" : "Code"}</span>}
+                <span className="muted small">{formatBytes(f.size)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="small muted">{data.contents ? "" : "File contents and download need pack storage, which is not enabled yet. Judge by the names, sizes and the code marked above."}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -69,6 +102,7 @@ export function Staff() {
             <div className="staff-head"><strong className="mono">{v.ident}</strong><span className="pill">{v.rev}</span><span className="pill">{v.channel}</span><span className="muted small">{formatBytes(v.size)}</span></div>
             <p className="small">By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>}</p>
             <p className="small muted mono">sha256 {v.sha256}</p>
+            <Inspect id={v.id} />
             <Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />
           </article>
         ))}

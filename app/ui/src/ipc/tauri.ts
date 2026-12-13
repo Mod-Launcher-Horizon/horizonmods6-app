@@ -90,6 +90,7 @@ export const tauriBackend: Backend = {
   },
   staff: {
     overview: () => call("hz_staff_overview"),
+    versionFiles: (id) => call("hz_staff_version_files", { id }),
     team: () => call("hz_staff_team"),
     setRole: (handle, role, reason) => call("hz_staff_set_role", { handle, role, reason }),
     suspend: (handle, reason, lift) => call("hz_staff_suspend", { handle, reason, lift }),

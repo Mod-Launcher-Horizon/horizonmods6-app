@@ -101,6 +101,7 @@ export type Settings = {
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
 export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean };
+export type VersionFiles = { ident: string; rev: string; size: number; sha256: string; manifest: { licence?: string; class?: string; credits?: { who: string; role: string }[]; needs?: { ident: string; range: string }[]; entry?: { file: string; kind: string }[] } | null; files: { path: string; size: number; entry: boolean; code: boolean }[]; contents: boolean };
 export type TeamMember = { handle: string; role: "creator" | "staff"; level: StaffLevel };
 export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
 export type TeamRole = "creator" | "modder" | "admin" | "none";
@@ -223,6 +224,7 @@ export interface Backend {
   /** Review of creator applications and versions. The server answers 403 unless the account is staff. */
   staff: {
     overview(): Promise<StaffOverview>;
+    versionFiles(id: string): Promise<VersionFiles>;
     team(): Promise<TeamMember[]>;
     setRole(handle: string, role: TeamRole, reason: string): Promise<TeamMember[]>;
     suspend(handle: string, reason: string, lift: boolean): Promise<void>;
