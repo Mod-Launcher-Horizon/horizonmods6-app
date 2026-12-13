@@ -185,9 +185,12 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   };
   const recheck = () => void act(() => backend.workshop.creatorStatus()).then((s) => s && onChange(s));
   return (
-    <section className="ws-card ws-apply" aria-label="Creator application">
+    <section className="ws-first" aria-label="Creator application">
+      <Cover ident="horizonmods/workshop" size="panel" />
+      <div className="ws-first-body">
       <h2>Become a creator</h2>
-      <p className="ws-help">Publishing is open to approved creators, so every mod in Discover has a person behind it. Tell us what you make. A reviewer answers here, in the app.</p>
+      <p>Every mod in Discover has a person behind it. Tell us what you make and a reviewer answers here, in the app.</p>
+      <p className="ws-flow"><b>1</b> Apply <i aria-hidden="true">›</i> <b>2</b> A reviewer decides <i aria-hidden="true">›</i> <b>3</b> Publish</p>
       {req?.status === "pending" ? (
         <>
           <p className="ws-note">Your application is waiting for a reviewer.</p>
@@ -201,6 +204,7 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
           <div><button type="submit" className="btn btn-primary" disabled={about.trim().length < 20}>Send application</button><span className="ws-hint"> At least 20 characters.</span></div>
         </form>
       )}
+      </div>
     </section>
   );
 }
@@ -238,7 +242,7 @@ export function Workshop() {
           <h1>Workshop</h1>
           <p>Share your mods with the community. Create a project, build a pack from your files and publish it.</p>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>
+        {guided && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>}
       </header>
 
       {creator?.role === "user" ? (
