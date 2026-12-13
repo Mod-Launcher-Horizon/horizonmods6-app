@@ -86,7 +86,9 @@ impl Backend {
     pub fn staff_galleries(&self) -> Res<Value> {
         let (token, _) = self.require_member()?;
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "staff/galleries")?;
-        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+        let v: Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        // The server wraps the list in {items}; the UI wants the list itself.
+        Ok(v.get("items").cloned().unwrap_or_else(|| json!([])))
     }
 
     /// One waiting screenshot as a data address (the reviewer's token is needed, so an <img> could not load it itself).

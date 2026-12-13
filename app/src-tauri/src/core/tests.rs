@@ -582,6 +582,16 @@ fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() 
 }
 
 #[test]
+fn review_lists_are_handed_to_the_ui_as_plain_lists() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/galleries", Ok(json!({"items": [{"ident": "ann/x", "images": []}]}).to_string()));
+    assert_eq!(e.b.staff_galleries().unwrap(), json!([{"ident": "ann/x", "images": []}]), "the server wraps the list in an items object, the UI wants the list");
+}
+
+#[test]
 fn a_session_the_server_no_longer_accepts_signs_the_account_out() {
     let e = Env::new();
     for (k, v) in [("account.token", "old"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
