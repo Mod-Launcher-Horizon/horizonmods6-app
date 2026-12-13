@@ -517,3 +517,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .toast-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
 .toast-x { flex: none; width: 26px; height: 26px; }
 @media (prefers-reduced-motion: no-preference) { .toast { animation: toast-in .2s ease-out both; } @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } } }
+
+/* screenshots */
+.gallery { display: flex; flex-direction: column; gap: 8px; border-radius: var(--hz-radius, 12px); }
+.gallery:focus-visible { outline: 2px solid var(--hz-accent, #a78bfa); outline-offset: 2px; }
+.gallery-img { display: block; width: 100%; max-height: 320px; object-fit: contain; border-radius: 10px; background: #0c0818; border: 1px solid rgba(255, 255, 255, .08); }
+.gallery-bar { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.ws-shots { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.ws-shots > summary { cursor: pointer; font-weight: 500; }
+.ws-shots textarea { width: 100%; resize: vertical; }

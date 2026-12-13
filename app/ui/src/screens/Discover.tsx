@@ -1,3 +1,4 @@
+import { Carousel } from "../components/Gallery";
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { useEffect, useState } from "react";
 import { Cover, Empty, Modal } from "../components/ui";
@@ -67,6 +68,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const state = useInstallState()(ident);
   const [d, setD] = useState<ModDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [shots, setShots] = useState<string[]>([]);
+  useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
   useEffect(() => { backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
   return (
     <Modal title={d?.title ?? "Mod"} onClose={onClose} side>
@@ -74,7 +77,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {!d && !err && <p className="muted">Loading</p>}
       {d && (
         <div className="stack">
-          <Cover ident={d.ident} size="panel" />
+          {shots.length > 0 ? <Carousel sources={shots} /> : <Cover ident={d.ident} size="panel" />}
           <span className="muted small">by {d.owner} · {d.class} · latest {d.latestRev} · builds {d.builds.join(", ")}{d.nsfw && <> · <span className="pill">18+</span></>}</span>
           {d.description.split("\n\n").map((p) => <p key={p}>{p}</p>)}
           {d.needs.length > 0 && <p className="small">Needs: {d.needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
