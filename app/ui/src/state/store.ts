@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { AgeStatus,
-  Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject,
+  Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
 } from "../ipc/contract";
 
 export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string };
@@ -107,7 +107,19 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   });
   backend.on("game", (game) => s.setState({ game }));
   backend.on("launch", (launch) => s.setState({ launch }));
-  backend.on("workshop", (projects) => s.setState({ projects }));
+  // A review that finishes while the app is open is worth a word, whatever screen is showing.
+  const DECIDED: Partial<Record<WorkshopStatus, string>> = { published: "is live in Discover", changes_requested: "needs changes", rejected: "was not accepted" };
+  backend.on("workshop", (projects) => {
+    const before = new Map(s.getState().projects.flatMap((p) => p.versions.map((v) => [`${p.ident}@${v.rev}`, v.status] as const)));
+    for (const p of projects) {
+      for (const v of p.versions) {
+        const was = before.get(`${p.ident}@${v.rev}`);
+        const text = DECIDED[v.status];
+        if (was && text && (was === "uploading" || was === "processing" || was === "in_review")) s.getState().toast(v.status === "published" ? "ok" : "error", `${p.title} ${v.rev} ${text}`);
+      }
+    }
+    s.setState({ projects });
+  });
   backend.on("online", (online) => s.setState({ online }));
   backend.on("account", (account) => {
     const was = s.getState().account;
