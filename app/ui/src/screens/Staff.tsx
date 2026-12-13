@@ -61,7 +61,7 @@ function GalleryReview({ g, onDone }: { g: StaffGallery; onDone(): void }) {
   }, [backend, g]);
   const decide = (action: "approve" | "reject", message: string) => act(() => backend.staff.decideGallery(g.ident, action, message), action === "approve" ? "Screenshots published" : "Screenshots rejected").then(onDone);
   return (
-    <Item icon="image" at={g.createdAt} title={<><span className="mono">{g.ident}</span> {g.images.length} screenshot{g.images.length === 1 ? "" : "s"}</>}
+    <Item icon="image" at={g.createdAt} title={<><span className="mono">{g.ident}</span> <span className="pill">{g.images.length} screenshot{g.images.length === 1 ? "" : "s"}</span></>}
       meta={<>By <strong>{g.creator}</strong> · from {g.source} <span className="mono">{g.repo}</span> at <span className="mono">{g.commit.slice(0, 8)}</span></>}
       decision={<Decision approveLabel="Publish" onApprove={() => decide("approve", "")} onReject={(r) => decide("reject", r)} />}>
       {failed ? <p className="status status-bad" role="alert">The images could not be read from the repository.</p> : <Carousel sources={shots} label={`Screenshots of ${g.ident}`} />}
