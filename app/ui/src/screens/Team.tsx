@@ -145,7 +145,7 @@ export function Team() {
 
           <section aria-label="Correct a date of birth" className="tm-card">
             <h2 className="qi-group">Correct a date of birth</h2>
-            <form className="stack" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.fixBirth(bHandle.trim(), Number(bYear), Number(bMonth), bReason.trim()), "Date of birth corrected").then((r) => { if (r !== undefined || true) { setBHandle(""); setBYear(""); setBReason(""); } }); }}>
+            <form className="stack" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.fixBirth(bHandle.trim(), Number(bYear), Number(bMonth), bReason.trim()).then(() => true), "Date of birth corrected").then((done) => { if (done) { setBHandle(""); setBMonth(""); setBYear(""); setBReason(""); } }); }}>
               <input className="input" aria-label="Person" placeholder="Handle" value={bHandle} onChange={(e) => setBHandle(e.target.value)} />
               <div className="birth-fields">
                 <select className="input" aria-label="Birth month" value={bMonth} onChange={(e) => setBMonth(e.target.value)}>
