@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useBackend } from "../state/store";
 import { GameIcon } from "./ui";
@@ -101,6 +101,23 @@ export function Shell() {
   const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in") || pathname.startsWith("/settings");
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
+  // The bright underline slides to the active tab instead of jumping.
+  const tabs = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = tabs.current;
+    if (!nav) return;
+    const place = () => {
+      const on = nav.querySelector<HTMLElement>(".tab.active");
+      nav.style.setProperty("--ink-x", `${on?.offsetLeft ?? 0}px`);
+      nav.style.setProperty("--ink-w", `${on?.offsetWidth ?? 0}px`);
+      nav.classList.toggle("ink-off", !on);
+    };
+    place();
+    window.addEventListener("resize", place);
+    void document.fonts?.ready.then(place);
+    return () => window.removeEventListener("resize", place);
+  }, [pathname]);
+
   return (
     <div className="shell">
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
@@ -113,8 +130,9 @@ export function Shell() {
           <button type="button" className="icon-btn" aria-label="Back" title="Back (Alt+Left)" onClick={() => navigate(-1)}>‹</button>
           <button type="button" className="icon-btn" aria-label="Forward" title="Forward (Alt+Right)" onClick={() => navigate(1)}>›</button>
         </div>
-        <nav aria-label="Main" className="tabs">
+        <nav aria-label="Main" className="tabs" ref={tabs}>
           {TABS.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} className="tab">{n.label}</NavLink>)}
+          <span className="tab-ink" aria-hidden="true" />
         </nav>
         <div className="grow" data-tauri-drag-region />
         {pathname !== "/" && <button type="button" className="btn btn-launch btn-s" disabled={running} onClick={() => void launchGame("modded")}>{LAUNCH_LABEL.modded}</button>}
