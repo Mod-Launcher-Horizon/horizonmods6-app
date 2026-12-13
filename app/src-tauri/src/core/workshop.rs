@@ -359,6 +359,28 @@ impl Backend {
         Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: files.len() })
     }
 
+    /// What the server can do right now: uploading a pack needs its storage, reading one from your repository does not.
+    pub fn workshop_capabilities(&self) -> Res<Value> {
+        self.gateway_get_json("capabilities")
+    }
+
+    /// Publishes a pack you already committed to your verified GitHub or Radicle repository: the server reads it from there. `pack_path` is the path inside the repository.
+    pub fn workshop_publish_repo(&self, req: &PublishRequest) -> Res<WorkshopProject> {
+        let (token, _) = self.require_member()?;
+        let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
+        check_release(req)?;
+        let path = req.pack_path.trim().trim_start_matches('/');
+        if path.is_empty() || path.contains('\\') || !path.to_ascii_lowercase().ends_with(".hzpack") {
+            return Err(invalid("Enter the path of the .hzpack file inside your repository, like packs/my-mod-1.0.0.hzpack."));
+        }
+        let slug = project.ident.rsplit('/').next().unwrap_or_default();
+        let body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/from-repo"))?;
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
+        all.into_iter().find(|p| p.id == project.id).ok_or_else(|| not_found("The project disappeared after publishing."))
+    }
+
     pub fn workshop_publish(&self, req: &PublishRequest) -> Res<WorkshopProject> {
         let (token, _) = self.require_member()?;
         let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
@@ -384,6 +406,16 @@ impl Backend {
         self.emit("workshop", &all);
         all.into_iter().find(|p| p.id == project.id).ok_or_else(|| not_found("The project disappeared after publishing."))
     }
+}
+
+fn check_release(req: &PublishRequest) -> Res<()> {
+    if !["release", "beta", "alpha"].contains(&req.channel.as_str()) {
+        return Err(invalid("Choose release, beta or alpha."));
+    }
+    if req.changelog.chars().count() > 2000 {
+        return Err(invalid("The changelog is too long (2000 characters at most)."));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

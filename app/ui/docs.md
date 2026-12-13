@@ -102,6 +102,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
 | workshop | `hz_workshop_publish` | `{ req }` |
+| workshop | `hz_workshop_publish_repo` | `{ req }` |
+| workshop | `hz_workshop_capabilities` | none |
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
 | system | `hz_system_is_online` | |

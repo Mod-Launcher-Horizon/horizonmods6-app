@@ -100,7 +100,7 @@ export type Settings = {
   onboarded: boolean;
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
-export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean };
+export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean; source?: string; repo?: string; commitSha?: string; path?: string };
 export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[] };
 /** Screenshots a creator submitted, waiting for a reviewer. They are read from the creator's repository at one commit. */
 export type StaffGallery = { ident: string; creator: string; source: string; repo: string; commit: string; createdAt: string; images: { id: string; path: string; size: number }[] };
@@ -231,6 +231,10 @@ export interface Backend {
     verifyRadicle(rid: string, passphrase: string): Promise<CreatorStatus>;
     buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;
     publish(req: PublishRequest): Promise<WorkshopProject>;
+    /** What the server offers: uploading a pack needs its storage; reading one from your repository does not. */
+    capabilities(): Promise<{ packUpload: boolean; repoPacks: boolean }>;
+    /** Publishes a pack you committed to your verified GitHub repository. `packPath` is its path inside the repository. */
+    publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
   };
   system: {
     pickFolder(): Promise<string | null>;
