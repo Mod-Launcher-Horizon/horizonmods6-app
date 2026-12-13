@@ -282,3 +282,11 @@ pub(crate) fn require_rev(rev: &str) -> Res<semver::Version> {
 
 #[cfg(test)]
 mod tests;
+
+/// {mime, data} from the gateway as a data address; only PNG and JPEG are accepted.
+pub(crate) fn data_url(v: &serde_json::Value) -> Res<String> {
+    match (v["mime"].as_str(), v["data"].as_str()) {
+        (Some(m @ ("image/png" | "image/jpeg")), Some(d)) => Ok(format!("data:{m};base64,{d}")),
+        _ => Err(invalid("The server sent something unexpected.")),
+    }
+}

@@ -82,6 +82,34 @@ impl Backend {
         Ok(())
     }
 
+    /// Screenshot sets waiting for review, with the repository and commit they were read from.
+    pub fn staff_galleries(&self) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "staff/galleries")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// One waiting screenshot as a data address (the reviewer's token is needed, so an <img> could not load it itself).
+    pub fn staff_gallery_image(&self, id: &str) -> Res<String> {
+        let (token, _) = self.require_member()?;
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(invalid("That is not an image id."));
+        }
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("staff/images/{id}/data"))?;
+        super::data_url(&serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?)
+    }
+
+    pub fn staff_gallery_decide(&self, ident: &str, action: &str, message: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        super::require_ident(ident)?;
+        if !matches!(action, "approve" | "reject" | "remove") {
+            return Err(invalid("Unknown action."));
+        }
+        let body = json!({ "ident": ident, "action": action, "message": message.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "staff/galleries/decide")?;
+        Ok(())
+    }
+
     /// Marks a mod 18+ or takes the mark off (a reviewer's call, with a reason that goes into the log).
     pub fn staff_mark_adult(&self, ident: &str, adult: bool, reason: &str) -> Res<()> {
         let (token, _) = self.require_member()?;

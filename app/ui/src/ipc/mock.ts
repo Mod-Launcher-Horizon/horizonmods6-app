@@ -2,6 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
+  StaffGallery,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
@@ -48,11 +49,14 @@ const CATALOG: ModSummary[] = [
 
 const DAY = "2026-12-01T10:00:00Z";
 const tick = <T>(v: T) => Promise.resolve(v);
+const SAMPLE_SHOT = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1d4d"/><stop offset="1" stop-color="#0c0818"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><path d="M0 250 Q160 210 320 250 T640 240 V360 H0Z" fill="#1b1233"/></svg>')}`;
 
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 
 export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set() };
+  private galleryPaths: string[] = [];
+  private waitingGalleries: StaffGallery[] = [];
   private mods = SEEDS.map(mkMod);
   private order = this.mods.map((m) => m.ident);
   private locked: string[] = [];
@@ -178,6 +182,7 @@ export class MockBackend implements Backend {
       const r: SearchResult = { items, total: items.length, facets: { class: count(base.map((m) => m.class)), topic: count(base.flatMap((m) => m.topics)) } };
       return r;
     },
+    gallery: async () => [SAMPLE_SHOT, SAMPLE_SHOT],
     detail: async (ident) => {
       this.requireOnline();
       const s = CATALOG.find((m) => m.ident === ident);
@@ -322,6 +327,11 @@ export class MockBackend implements Backend {
       this.projects.push(p);
       return structuredClone(p);
     },
+    gallery: async () => ({ items: this.galleryPaths.map((path, position) => ({ path, status: "in_review" as const, commit: "a".repeat(40), position })) }),
+    setGallery: async (ident, paths) => {
+      this.galleryPaths = paths;
+      this.waitingGalleries = [...this.waitingGalleries.filter((g) => g.ident !== ident), { ident, creator: ident.split("/")[0]!, source: "github", repo: ident, commit: "c".repeat(40), createdAt: "2026-12-13T16:00:00Z", images: paths.map((path, n) => ({ id: "i" + n, path, size: 500_000 })) }];
+    },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
@@ -383,6 +393,9 @@ export class MockBackend implements Backend {
     overview: () => tick(structuredClone(this.review)),
     versionFiles: () => tick({ ident: "marlow/tide-lines", rev: "0.2.0", size: 5_300_000, sha256: "ab12".repeat(16), manifest: { licence: "MIT", class: "plugin", credits: [{ who: "Marlow", role: "author" }], needs: [], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] }, files: [{ path: "pack.json", size: 1200, entry: false, code: false }, { path: "plugin/tide.dll", size: 880_000, entry: true, code: true }, { path: "assets/tide.ytd", size: 4_200_000, entry: false, code: false }], contents: false }),
     team: () => tick(structuredClone(this.members)),
+    galleries: async () => structuredClone(this.waitingGalleries),
+    galleryImage: async () => SAMPLE_SHOT,
+    decideGallery: async (ident) => { this.waitingGalleries = this.waitingGalleries.filter((g) => g.ident !== ident); },
     markAdult: async (ident, adult, reason) => {
       this.review.versions = this.review.versions.map((v) => (v.ident === ident ? { ...v, adult } : v));
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:30:00Z", actor: "ramiel", level: "owner", action: adult ? "mod.adult" : "mod.general", target: ident, reason });

@@ -101,6 +101,9 @@ export type Settings = {
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
 export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean };
+export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[] };
+/** Screenshots a creator submitted, waiting for a reviewer. They are read from the creator's repository at one commit. */
+export type StaffGallery = { ident: string; creator: string; source: string; repo: string; commit: string; createdAt: string; images: { id: string; path: string; size: number }[] };
 export type VersionFiles = { ident: string; rev: string; size: number; sha256: string; manifest: { licence?: string; class?: string; credits?: { who: string; role: string }[]; needs?: { ident: string; range: string }[]; entry?: { file: string; kind: string }[] } | null; files: { path: string; size: number; entry: boolean; code: boolean }[]; contents: boolean };
 export type TeamMember = { handle: string; role: "user" | "creator" | "staff"; level: StaffLevel; suspended: string | null; suspendedReason: string };
 export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
@@ -155,6 +158,8 @@ export interface Backend {
     discover(): Promise<Discover>;
     search(query: Partial<SearchQuery>): Promise<SearchResult>;
     detail(ident: string): Promise<ModDetail>;
+    /** Screenshot sources of a mod, ready for an image tag. Empty when it has none. */
+    gallery(ident: string): Promise<string[]>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };
@@ -210,6 +215,10 @@ export interface Backend {
     createProject(title: string, ident: string, adult?: boolean): Promise<WorkshopProject>;
     /** Marks one of your mods 18+. Only staff can take the mark off. */
     markAdult(ident: string): Promise<void>;
+    /** The screenshots of one of your mods as the server has them. */
+    gallery(ident: string): Promise<GalleryState>;
+    /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */
+    setGallery(ident: string, paths: string[]): Promise<void>;
     scanFolder(folder: string): Promise<FolderScan>;
     /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
@@ -233,6 +242,10 @@ export interface Backend {
   /** Review of creator applications and versions. The server answers 403 unless the account is staff. */
   staff: {
     overview(): Promise<StaffOverview>;
+    galleries(): Promise<StaffGallery[]>;
+    /** One waiting screenshot as an image address. */
+    galleryImage(id: string): Promise<string>;
+    decideGallery(ident: string, action: "approve" | "reject" | "remove", message: string): Promise<void>;
     versionFiles(id: string): Promise<VersionFiles>;
     team(): Promise<TeamMember[]>;
     setRole(handle: string, role: TeamRole, reason: string): Promise<TeamMember[]>;

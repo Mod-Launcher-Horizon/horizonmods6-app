@@ -1,4 +1,4 @@
-//! The 64 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 71 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -53,6 +53,7 @@ commands! {
     hz_catalog_discover() -> Value = |b| b.catalog_discover();
     hz_catalog_search(query: Value) -> Value = |b| b.catalog_search(query);
     hz_catalog_detail(ident: String) -> Value = |b| b.catalog_detail(&ident);
+    hz_catalog_gallery(ident: String) -> Vec<String> = |b| b.catalog_gallery(&ident);
     hz_catalog_install(ident: String, rev: Option<String>) -> Transfer = |b| b.catalog_install(&ident, rev.as_deref());
 
     hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();
@@ -92,6 +93,8 @@ commands! {
     hz_workshop_projects() -> Vec<WorkshopProject> = |b| b.workshop_projects();
     hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
+    hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
+    hz_workshop_set_gallery(ident: String, paths: Vec<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths);
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
     hz_workshop_creator_status() -> Value = |b| b.workshop_creator_status();
@@ -104,6 +107,9 @@ commands! {
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
+    hz_staff_galleries() -> Value = |b| b.staff_galleries();
+    hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);
+    hz_staff_gallery_decide(ident: String, action: String, message: String) -> () = |b| b.staff_gallery_decide(&ident, &action, &message);
     hz_staff_mark_adult(ident: String, adult: bool, reason: String) -> () = |b| b.staff_mark_adult(&ident, adult, &reason);
     hz_staff_fix_birth(handle: String, year: i32, month: u32, reason: String) -> () = |b| b.staff_fix_birth(&handle, year, month, &reason);
     hz_staff_team() -> Value = |b| b.staff_team();

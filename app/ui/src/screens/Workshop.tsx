@@ -2,7 +2,7 @@ import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Confirm, Cover } from "../components/ui";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
-import type { BuiltPack, CreatorStatus, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, GalleryState, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -255,6 +255,27 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   );
 }
 
+/** Screenshots are read from the creator's verified repository; nothing is uploaded from here. */
+function Screenshots({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [paths, setPaths] = useState("");
+  const [state, setState] = useState<GalleryState | null>(null);
+  const load = () => backend.workshop.gallery(ident).then((g) => { setState(g); setPaths(g.items.map((i) => i.path).join("\n")); }, () => setState(null));
+  useEffect(() => { void load(); }, [ident]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = paths.split("\n").map((p) => p.trim()).filter(Boolean);
+  const waiting = state?.items.some((i) => i.status === "in_review");
+  return (
+    <details className="ws-shots">
+      <summary>Screenshots{state && state.items.length > 0 ? " (" + state.items.length + (waiting ? ", waiting for review" : "") + ")" : ""}</summary>
+      <p className="ws-help">Put up to 5 PNG or JPEG files (2 MiB each) in your repository and list their paths, one per line, like <span className="mono">screenshots/coast.png</span>. The server reads them from the latest commit, so the repository must be public and the one you verified. A reviewer approves them before anyone sees them.</p>
+      <textarea className="input mono" rows={4} aria-label="Screenshot paths" placeholder="screenshots/coast.png" value={paths} onChange={(e) => setPaths(e.target.value)} />
+      <div className="row-end"><button type="button" className="btn btn-s" disabled={list.length === 0 || list.length > 5}
+        onClick={() => void act(() => backend.workshop.setGallery(ident, list), "Screenshots sent for review").then(load)}>Send for review</button></div>
+    </details>
+  );
+}
+
 export function Workshop() {
   const backend = useBackend();
   const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
@@ -328,6 +349,7 @@ export function Workshop() {
               <section aria-label="Versions" className="ws-card ws-versions">
                 <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
+                <Screenshots ident={project.ident} />
                 {project.versions.length === 0 ? (
                   <p className="ws-help">No versions yet. Follow the steps below to publish the first one.</p>
                 ) : (

@@ -1,13 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Carousel } from "../components/Gallery";
 import { Icon, type IconName } from "../components/icons";
 import { Empty, Segmented } from "../components/ui";
-import type { StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
+import type { StaffGallery, StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { ago, isLate } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 
 type Kind = "application" | "version" | "report";
-type Filter = "all" | Kind;
+type Filter = "all" | Kind | "gallery";
 
 function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; onApprove(): void; onReject(reason: string): void }) {
   const [rejecting, setRejecting] = useState(false);
@@ -44,6 +45,28 @@ function Item({ icon, title, at, meta, children, decision }: { icon: IconName; t
         {decision}
       </div>
     </article>
+  );
+}
+
+/** Screenshots a creator pointed at in their repository. Each is shown as the server read it, so what is approved is what players get. */
+function GalleryReview({ g, onDone }: { g: StaffGallery; onDone(): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [shots, setShots] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    Promise.all(g.images.map((i) => backend.staff.galleryImage(i.id))).then((x) => alive && setShots(x), () => alive && setFailed(true));
+    return () => { alive = false; };
+  }, [backend, g]);
+  const decide = (action: "approve" | "reject", message: string) => act(() => backend.staff.decideGallery(g.ident, action, message), action === "approve" ? "Screenshots published" : "Screenshots rejected").then(onDone);
+  return (
+    <Item icon="image" at={g.createdAt} title={<><span className="mono">{g.ident}</span> {g.images.length} screenshot{g.images.length === 1 ? "" : "s"}</>}
+      meta={<>By <strong>{g.creator}</strong> · from {g.source} <span className="mono">{g.repo}</span> at <span className="mono">{g.commit.slice(0, 8)}</span></>}
+      decision={<Decision approveLabel="Publish" onApprove={() => decide("approve", "")} onReject={(r) => decide("reject", r)} />}>
+      {failed ? <p className="status status-bad" role="alert">The images could not be read from the repository.</p> : <Carousel sources={shots} label={`Screenshots of ${g.ident}`} />}
+      <p className="small muted mono">{g.images.map((i) => i.path).join(", ")}</p>
+    </Item>
   );
 }
 
@@ -106,7 +129,11 @@ export function Staff() {
   const [denied, setDenied] = useState(false);
   const [level, setLevel] = useState<StaffLevel>("");
   const [filter, setFilter] = useState<Filter>("all");
-  const load = useCallback(() => backend.staff.overview().then(setData, () => setDenied(true)), [backend]);
+  const [galleries, setGalleries] = useState<StaffGallery[]>([]);
+  const load = useCallback(() => {
+    void backend.staff.galleries().then(setGalleries, () => setGalleries([]));
+    return backend.staff.overview().then(setData, () => setDenied(true));
+  }, [backend]);
   useEffect(() => {
     backend.workshop.creatorStatus().then((s) => setLevel(s.level), () => {});
     void load();
@@ -123,14 +150,15 @@ export function Staff() {
   const apps = decides ? [...data.applications].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
   const reports = [...data.reports].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const versions = [...data.versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const total = apps.length + reports.length + versions.length;
-  const oldest = [...apps, ...reports, ...versions].map((i) => i.createdAt).sort()[0];
-  const show = (k: Kind) => filter === "all" || filter === k;
+  const total = apps.length + reports.length + versions.length + galleries.length;
+  const oldest = [...apps, ...reports, ...versions, ...galleries].map((i) => i.createdAt).sort()[0];
+  const show = (k: Kind | "gallery") => filter === "all" || filter === k;
   const options: { id: Filter; label: string }[] = [
     { id: "all", label: `All ${total}` },
     ...(decides ? [{ id: "application" as const, label: `Applications ${apps.length}` }] : []),
     { id: "report", label: `Reports ${reports.length}` },
     { id: "version", label: `Versions ${versions.length}` },
+    { id: "gallery", label: `Screenshots ${galleries.length}` },
   ];
 
   return (
@@ -176,6 +204,13 @@ export function Staff() {
               {r.detail && <p className="qi-about">{r.detail}</p>}
             </Item>
           ))}
+        </section>
+      )}
+
+      {show("gallery") && galleries.length > 0 && (
+        <section aria-label="Screenshots in review">
+          <h2 className="qi-group">Screenshots in review ({galleries.length})</h2>
+          {galleries.map((g) => <GalleryReview key={g.ident} g={g} onDone={() => void load()} />)}
         </section>
       )}
 

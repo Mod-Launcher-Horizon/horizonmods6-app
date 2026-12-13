@@ -140,6 +140,25 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    /// Screenshot sources of a mod, ready for an <img>. General mods give their public address (the WebView caches it);
+    /// adult ones need the sign-in, so the bytes are fetched here and handed over as a data address, never written to disk.
+    pub fn catalog_gallery(&self, ident: &str) -> Res<Vec<String>> {
+        require_ident(ident)?;
+        let list = self.gateway_get_json(&format!("mods/{ident}/gallery"))?;
+        let adult = list["adult"].as_bool().unwrap_or(false);
+        let items = list["items"].as_array().cloned().unwrap_or_default();
+        items
+            .iter()
+            .enumerate()
+            .map(|(n, it)| {
+                if !adult {
+                    return it["url"].as_str().map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."));
+                }
+                super::data_url(&self.gateway_get_json(&format!("mods/{ident}/images/{n}/data"))?)
+            })
+            .collect()
+    }
+
     /// Network answer, or the last good one when the network is down.
     fn cached_get(&self, path: &str, cache_key: &str) -> Res<Value> {
         match self.gateway_get_json(path) {

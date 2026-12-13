@@ -291,6 +291,32 @@ impl Backend {
         Ok(())
     }
 
+    /// The screenshots of one of your mods as the server has them (waiting for review or published).
+    pub fn workshop_gallery(&self, ident: &str) -> Res<Value> {
+        let (token, slug) = self.own_slug(ident)?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/projects/{slug}/gallery"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Replaces the waiting screenshots with these files of your verified repository. The server reads them itself, nothing is uploaded from here.
+    pub fn workshop_set_gallery(&self, ident: &str, paths: &[String]) -> Res<Value> {
+        let (token, slug) = self.own_slug(ident)?;
+        let paths: Vec<&str> = paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
+        let req = ApiRequest::json("PUT", String::new(), &json!({ "paths": paths })).with_token(Some(token));
+        let text = self.gateway(req, &format!("creator/projects/{slug}/gallery"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    fn own_slug(&self, ident: &str) -> Res<(String, String)> {
+        let (token, handle) = self.require_member()?;
+        require_ident(ident)?;
+        let (owner, slug) = ident.split_once('/').ok_or_else(|| invalid("The id must be owner/name."))?;
+        if owner != handle {
+            return Err(invalid("You can only change your own mods."));
+        }
+        Ok((token, slug.to_owned()))
+    }
+
     pub fn workshop_creator_apply(&self, about: &str, link: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;
         let body = json!({ "about": about.trim(), "link": link.trim() });
