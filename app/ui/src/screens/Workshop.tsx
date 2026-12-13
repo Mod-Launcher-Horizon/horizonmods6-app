@@ -199,9 +199,10 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
       ) : (
         <form className="ws-new" onSubmit={submit}>
           {req?.status === "rejected" && <p className="ws-note">Your last application was not accepted{req.message ? `: ${req.message}` : "."} You can apply again.</p>}
-          <label className="field">What do you make? (in English)<textarea className="input" rows={5} maxLength={1000} placeholder="Lighting and weather mods for the Gulf Coast. Two finished packs for ViceMods." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
-          <label className="field">Link to your work (optional)<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>
-          <div><button type="submit" className="btn btn-primary" disabled={about.trim().length < 20}>Send application</button><span className="ws-hint"> At least 20 characters.</span></div>
+          <label className="field">Link to your work<input className="input" type="url" required placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>
+          <span className="ws-hint">A repository, a video or a page where we can see what you have made. Reviewers open it.</span>
+          <label className="field">What do you make? (in English)<textarea className="input" rows={4} maxLength={1000} placeholder="Lighting and weather mods for the Gulf Coast. Two finished packs for ViceMods." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
+          <div><button type="submit" className="btn btn-primary" disabled={!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(link.trim()) || about.trim().length < 20}>Send application</button><span className="ws-hint"> A link and at least 20 characters.</span></div>
         </form>
       )}
       </div>

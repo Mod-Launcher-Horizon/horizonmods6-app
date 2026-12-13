@@ -143,6 +143,8 @@ describe("Creator application", () => {
     const send = screen.getByRole("button", { name: "Send application" });
     expect(send).toBeDisabled();
     await user.type(screen.getByLabelText(/What do you make/), "Lighting mods for the Gulf Coast, two finished packs.");
+    expect(send).toBeDisabled(); // the link is required
+    await user.type(screen.getByLabelText("Link to your work"), "https://github.com/marlow/tide-lines");
     await user.click(send);
     expect(await screen.findByText("Your application is waiting for a reviewer.")).toBeInTheDocument();
   });
