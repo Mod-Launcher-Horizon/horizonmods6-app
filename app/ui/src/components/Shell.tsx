@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import type { StaffLevel } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 import { GameIcon } from "./ui";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -102,13 +103,13 @@ export function Shell() {
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
   // Staff accounts get a Review tab; the server decides who is staff.
-  const [staff, setStaff] = useState(false);
+  const [level, setLevel] = useState<StaffLevel>("");
   const member = account.kind === "member" ? account.handle : null;
   useEffect(() => {
-    if (!member) { setStaff(false); return; }
-    backend.workshop.creatorStatus().then((s) => setStaff(s.role === "staff"), () => setStaff(false));
+    if (!member) { setLevel(""); return; }
+    backend.workshop.creatorStatus().then((s) => setLevel(s.role === "staff" ? s.level : ""), () => setLevel(""));
   }, [member, backend]);
-  const items = staff ? [...TABS, { to: "/staff", label: "Review" }] : TABS;
+  const items = level ? [...TABS, { to: "/staff", label: "Review" }, ...(level === "modder" ? [] : [{ to: "/team", label: "Team" }])] : TABS;
 
   // The bright underline slides to the active tab instead of jumping.
   const tabs = useRef<HTMLElement>(null);

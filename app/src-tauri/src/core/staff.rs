@@ -46,6 +46,19 @@ impl Backend {
         self.staff_overview()
     }
 
+    pub fn staff_team(&self) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        Ok(self.staff_get(&token, "staff/team")?.get("items").cloned().unwrap_or_else(|| json!([])))
+    }
+
+    /// `role` is creator, modder, admin or none. The server decides who may grant what.
+    pub fn staff_set_role(&self, handle: &str, role: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let body = json!({ "handle": handle.trim(), "as": role });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "staff/team")?;
+        self.staff_team()
+    }
+
     /// Opens a web address in the default browser (only https or localhost, see `browser::open`).
     pub fn open_url(&self, url: &str) -> Res<()> {
         browser::open(url)

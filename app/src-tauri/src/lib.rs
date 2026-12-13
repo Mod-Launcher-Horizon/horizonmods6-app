@@ -129,6 +129,8 @@ pub fn run() {
             commands::hz_workshop_verify_radicle,
             commands::hz_system_open_url,
             commands::hz_staff_overview,
+            commands::hz_staff_team,
+            commands::hz_staff_set_role,
             commands::hz_staff_decide,
             commands::hz_workshop_build_pack,
             commands::hz_workshop_publish,

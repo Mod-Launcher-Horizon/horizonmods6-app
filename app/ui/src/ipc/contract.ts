@@ -101,6 +101,8 @@ export type Settings = {
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
 export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string };
+export type TeamMember = { handle: string; role: "creator" | "staff"; level: StaffLevel };
+export type TeamRole = "creator" | "modder" | "admin" | "none";
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[] };
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
@@ -220,6 +222,8 @@ export interface Backend {
   /** Review of creator applications and versions. The server answers 403 unless the account is staff. */
   staff: {
     overview(): Promise<StaffOverview>;
+    team(): Promise<TeamMember[]>;
+    setRole(handle: string, role: TeamRole): Promise<TeamMember[]>;
     decide(kind: "application" | "version", id: string, approve: boolean, message: string): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
