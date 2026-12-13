@@ -172,6 +172,13 @@ describe("Workshop details step", () => {
     expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
   });
 
+  it("copies a link that opens the published mod in HorizonMods", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(await navigator.clipboard.readText()).toBe("horizon://mod/marlow/low-tide-traffic");
+  });
+
   it("lets the chosen screenshots be put in order", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
