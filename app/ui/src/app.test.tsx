@@ -200,6 +200,28 @@ describe("Staff review", () => {
   });
 });
 
+describe("Team", () => {
+  it("lets an admin give creator but not admin", async () => {
+    const { user } = setup("/", { role: "staff", level: "admin" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Team" }));
+    expect(await screen.findByText("Everyone with a role (2)")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "admin" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Handle"), "newbie");
+    await user.click(screen.getByRole("button", { name: "Give role" }));
+    expect(await screen.findByText("Everyone with a role (3)")).toBeInTheDocument();
+  });
+
+  it("offers admin to the owner", async () => {
+    const owner = setup("/", { role: "staff", level: "owner" });
+    await owner.user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await owner.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await owner.user.click(await screen.findByRole("link", { name: "Team" }));
+    expect(await screen.findByRole("option", { name: "admin" })).toBeInTheDocument();
+  });
+});
+
 describe("Palette", () => {
   it("opens with Ctrl+K and navigates", async () => {
     const { user } = setup();

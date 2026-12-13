@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, StaffOverview, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -355,8 +355,17 @@ export class MockBackend implements Backend {
     versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z" }],
   };
 
+  private members: TeamMember[] = [{ handle: "ramiel", role: "staff", level: "owner" }, { handle: "marlow", role: "creator", level: "" }];
+
   readonly staff: Backend["staff"] = {
     overview: () => tick(structuredClone(this.review)),
+    team: () => tick(structuredClone(this.members)),
+    setRole: async (handle, role) => {
+      this.members = this.members.filter((m) => m.handle !== handle);
+      if (role === "creator") this.members.push({ handle, role: "creator", level: "" });
+      else if (role !== "none") this.members.push({ handle, role: "staff", level: role });
+      return structuredClone(this.members);
+    },
     decide: async (kind, id) => {
       if (kind === "application") this.review.applications = this.review.applications.filter((a) => a.id !== id);
       else this.review.versions = this.review.versions.filter((v) => v.id !== id);
