@@ -80,6 +80,9 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
 | workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
 | workshop | `hz_workshop_verify_github` | none (opens GitHub sign-in to prove you administer the linked repository) |
+| system | `hz_system_open_url` | `{ url }` (https or localhost only) |
+| staff | `hz_staff_overview` | none (open creator applications and versions in review; the server requires the staff role) |
+| staff | `hz_staff_decide` | `{ kind: "application"\|"version", id, approve, message }` |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
 | workshop | `hz_workshop_publish` | `{ req }` |

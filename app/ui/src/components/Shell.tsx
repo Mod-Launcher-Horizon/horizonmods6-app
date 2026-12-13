@@ -101,6 +101,15 @@ export function Shell() {
   const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in") || pathname.startsWith("/settings");
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
+  // Staff accounts get a Review tab; the server decides who is staff.
+  const [staff, setStaff] = useState(false);
+  const member = account.kind === "member" ? account.handle : null;
+  useEffect(() => {
+    if (!member) { setStaff(false); return; }
+    backend.workshop.creatorStatus().then((s) => setStaff(s.role === "staff"), () => setStaff(false));
+  }, [member, backend]);
+  const items = staff ? [...TABS, { to: "/staff", label: "Review" }] : TABS;
+
   // The bright underline slides to the active tab instead of jumping.
   const tabs = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -116,7 +125,7 @@ export function Shell() {
     window.addEventListener("resize", place);
     void document.fonts?.ready.then(place);
     return () => window.removeEventListener("resize", place);
-  }, [pathname]);
+  }, [pathname, items.length]);
 
   return (
     <div className="shell">
@@ -131,7 +140,7 @@ export function Shell() {
           <button type="button" className="icon-btn" aria-label="Forward" title="Forward (Alt+Right)" onClick={() => navigate(1)}>›</button>
         </div>
         <nav aria-label="Main" className="tabs" ref={tabs}>
-          {TABS.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} className="tab">{n.label}</NavLink>)}
+          {items.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} className="tab">{n.label}</NavLink>)}
           <span className="tab-ink" aria-hidden="true" />
         </nav>
         <div className="grow" data-tauri-drag-region />

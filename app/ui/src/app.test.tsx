@@ -164,6 +164,42 @@ describe("Creator application", () => {
   });
 });
 
+describe("Staff review", () => {
+  it("shows the Review tab to staff only, and decides items", async () => {
+    const plain = setup("/", { role: "creator" });
+    await plain.user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await plain.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await screen.findByRole("link", { name: /Signed in as/ });
+    expect(screen.queryByRole("link", { name: "Review" })).not.toBeInTheDocument();
+  });
+
+  it("shows modders only the versions", async () => {
+    const { user } = setup("/", { role: "staff", level: "modder" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    expect(await screen.findByText("Versions in review (1)")).toBeInTheDocument();
+    expect(screen.queryByText(/Creator applications/)).not.toBeInTheDocument();
+  });
+
+  it("approves an application and rejects a version with a reason", async () => {
+    const { user } = setup("/", { role: "staff" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    expect(await screen.findByText("newcomer")).toBeInTheDocument();
+    expect(screen.getByText(/Verified owner/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Make creator" }));
+    expect(await screen.findByText("Creator applications (0)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reject…" }));
+    const send = screen.getByRole("button", { name: "Send rejection" });
+    expect(send).toBeDisabled();
+    await user.type(screen.getByLabelText("Reason"), "Missing licence");
+    await user.click(send);
+    expect(await screen.findByText("Versions in review (0)")).toBeInTheDocument();
+  });
+});
+
 describe("Palette", () => {
   it("opens with Ctrl+K and navigates", async () => {
     const { user } = setup();

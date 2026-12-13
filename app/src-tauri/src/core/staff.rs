@@ -1,0 +1,66 @@
+//! Staff review: creator applications and versions waiting for review. The server enforces the role; these calls just carry it.
+use super::api::ApiRequest;
+use super::{Backend, Res, browser};
+use crate::error::invalid;
+use serde_json::{Value, json};
+
+/// Ids are UUIDs and go into a URL path, so nothing else may pass.
+fn check_id(id: &str) -> Res<()> {
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(invalid("That item id is not valid."));
+    }
+    Ok(())
+}
+
+impl Backend {
+    fn staff_get(&self, token: &str, path: &str) -> Res<Value> {
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token.to_owned())), path)?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    pub fn staff_overview(&self) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let items = |v: Value| v.get("items").cloned().unwrap_or_else(|| json!([]));
+        // Modders may only review versions; asking for applications would be a 403 for them.
+        let status = self.staff_get(&token, "creator/request")?;
+        let decides = matches!(status.get("level").and_then(Value::as_str), Some("admin" | "owner"));
+        let applications = if decides { items(self.staff_get(&token, "staff/creator-requests")?) } else { json!([]) };
+        Ok(json!({
+            "applications": applications,
+            "versions": items(self.staff_get(&token, "staff/queue")?),
+        }))
+    }
+
+    /// `kind` is "application" or "version". Returns the refreshed overview.
+    pub fn staff_decide(&self, kind: &str, id: &str, approve: bool, message: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        let base = match kind {
+            "application" => "staff/creator-requests",
+            "version" => "staff/versions",
+            _ => return Err(invalid("Unknown kind of item.")),
+        };
+        let action = if approve { "approve" } else { "reject" };
+        let body = json!({ "message": message.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("{base}/{id}/{action}"))?;
+        self.staff_overview()
+    }
+
+    /// Opens a web address in the default browser (only https or localhost, see `browser::open`).
+    pub fn open_url(&self, url: &str) -> Res<()> {
+        browser::open(url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_id;
+
+    #[test]
+    fn only_uuid_like_ids_reach_the_url() {
+        assert!(check_id("00d3ad1b-c7c2-4453-917b-08b652045e36").is_ok());
+        for bad in ["", "../x", "a/b", "a?b=1", "a b", &"a".repeat(65)] {
+            assert!(check_id(bad).is_err(), "{bad}");
+        }
+    }
+}

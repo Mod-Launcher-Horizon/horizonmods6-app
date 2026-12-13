@@ -15,6 +15,7 @@ pub mod loadouts;
 pub mod paths;
 pub mod sequence;
 pub mod settings;
+pub mod staff;
 pub mod time;
 pub mod transfers;
 pub mod updates;
