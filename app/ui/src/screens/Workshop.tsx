@@ -58,11 +58,19 @@ function PackBuilder({ projectId }: { projectId: string }) {
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
   const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
   const setField = (k: string, val: string) => setJson(k, val);
+  /** The description has to name an author, so a new author name goes into an untouched "By ..." opening, or into an empty description. */
+  const setAuthor = (who: string) => {
+    const blurb = String(v.json?.blurb ?? "");
+    const old = credits[0]?.who ?? "";
+    const untouched = blurb.trim() === "" || (old !== "" && blurb === `By ${old}. `);
+    setText(JSON.stringify({ ...(v.json ?? {}), credits: [{ who, role: "author" }, ...credits.slice(1)], ...(untouched ? { blurb: who ? `By ${who}. ` : "" } : {}) }, null, 2));
+    setBuilt(null);
+  };
   const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
   const builds = ((v.json?.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
   const at = !folder ? 0 : v.issues.length > 0 ? 1 : !built ? 2 : 3;
 
-  const load = (scan: { folder: string; files: string[]; draft: unknown }) => { setFolder(scan.folder); setFiles(scan.files); const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }] } : d, null, 2)); setBuilt(null); };
+  const load = (scan: { folder: string; files: string[]; draft: unknown }) => { setFolder(scan.folder); setFiles(scan.files); const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === ""; setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2)); setBuilt(null); };
   const pick = async () => {
     const dir = await backend.system.pickFolder();
     if (!dir) return;
@@ -111,9 +119,9 @@ function PackBuilder({ projectId }: { projectId: string }) {
           {field("title", "Title", "In English, like every mod in Discover.")}
           {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
           {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
-          {field("blurb", "Short description", "One or two sentences, in English.")}
+          {field("blurb", "Short description", "One or two sentences, in English. It must name the author, like “By Marlow. Adds tide lines to the coast.”")}
           <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!folder || !v.json}
-            onChange={(e) => setJson("credits", [{ who: e.target.value, role: "author" }, ...credits.slice(1)])} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
+            onChange={(e) => setAuthor(e.target.value)} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
           <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!folder || !v.json} onChange={(e) => setField("licence", e.target.value)} /></label>
             <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
             <span className="ws-hint">What others may do with your files. Pick one or type its SPDX name.</span></div>
