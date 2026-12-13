@@ -101,7 +101,7 @@ commands! {
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
     hz_workshop_creator_status() -> Value = |b| b.workshop_creator_status();
     hz_workshop_creator_apply(about: String, link: String) -> Value = |b| b.workshop_creator_apply(&about, &link);
-    hz_workshop_verify_github() -> Value = |b| b.workshop_verify_github();
+    hz_workshop_verify_github(link: Option<String>) -> Value = |b| b.workshop_verify_github(link.as_deref());
     hz_workshop_verify_radicle(rid: String, passphrase: String) -> Value = |b| b.workshop_verify_radicle(&rid, &passphrase);
     hz_workshop_build_pack(folder: String, manifest: Value) -> BuiltPack = |b| b.workshop_build_pack(&folder, &manifest);
     hz_workshop_publish(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish(&req);

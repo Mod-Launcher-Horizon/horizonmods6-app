@@ -234,7 +234,7 @@ export interface Backend {
     creatorStatus(): Promise<CreatorStatus>;
     applyCreator(about: string, link: string): Promise<CreatorStatus>;
     /** Opens GitHub's sign-in in the browser to prove you administer the linked repository; re-read the status afterwards. */
-    verifyGithub(): Promise<CreatorStatus>;
+    verifyGithub(link?: string): Promise<CreatorStatus>;
     /** Signs a server challenge with the Radicle key on this computer. The passphrase is only needed for encrypted keys and is never stored. */
     verifyRadicle(rid: string, passphrase: string): Promise<CreatorStatus>;
     buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;

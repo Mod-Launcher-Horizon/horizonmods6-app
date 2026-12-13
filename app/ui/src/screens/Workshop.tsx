@@ -349,19 +349,30 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
 }
 
 /** Proof that the linked repository is yours. Reviewers see the result next to the application. */
-function Ownership({ status, onChange }: { status: CreatorStatus; onChange(s: CreatorStatus): void }) {
+/** `choose`: an approved creator names the repository to prove (an application that is still waiting is proven for the link it was sent with). */
+function Ownership({ status, onChange, choose = false }: { status: CreatorStatus; onChange(s: CreatorStatus): void; choose?: boolean }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [rid, setRid] = useState("");
   const [pass, setPass] = useState("");
+  const [link, setLink] = useState("");
   const proof = status.request?.verified;
+  // The GitHub sign-in finishes in the browser: look again when this window gets the focus back.
+  useEffect(() => {
+    if (!choose || proof) return;
+    const look = () => void backend.workshop.creatorStatus().then(onChange, () => undefined);
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [choose, proof, backend, onChange]);
   if (proof) return <p className="ws-note ws-ok">Verified: you own <span className="mono">{proof.ref}</span> ({proof.kind === "github" ? "GitHub, signed in as " + proof.as : "Radicle"}).</p>;
-  const github = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/i.test(status.request?.link ?? "");
+  const GH = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?$/i;
+  const github = choose || GH.test(status.request?.link ?? "");
   return (
     <div className="ws-verify">
       <h3>Prove the repository is yours</h3>
       <p className="ws-hint">Reviewers see this next to your application. It stops anyone from applying with somebody else's work.</p>
-      {github && <div><button type="button" className="btn" onClick={() => void act(() => backend.workshop.verifyGithub(), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
+      {choose && <label className="field">GitHub repository<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>}
+      {github && <div><button type="button" className="btn" disabled={choose && !GH.test(link.trim())} onClick={() => void act(() => backend.workshop.verifyGithub(choose ? link.trim() : undefined), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
       <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
         <label className="field">Radicle repository id<input className="input mono" placeholder="rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5" value={rid} onChange={(e) => setRid(e.target.value)} /></label>
         <label className="field">Key passphrase (only if your Radicle key has one)<input className="input" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
@@ -476,6 +487,8 @@ export function Workshop() {
           </div>
         </section>
       ) : (
+        <>
+        {creator?.role === "creator" && <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>
@@ -515,6 +528,7 @@ export function Workshop() {
             </div>
           )}
         </div>
+        </>
       )}
       {tour && <Tour steps={WORKSHOP_STEPS} onClose={() => { globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
     </div>

@@ -349,7 +349,12 @@ export class MockBackend implements Backend {
       this.creator.request = { status: "pending", message: "", link, verified: null };
       return structuredClone(this.creator);
     },
-    verifyGithub: async () => structuredClone(this.creator),
+    verifyGithub: async (link) => {
+      const m = /github\.com\/([^/\s]+\/[^/\s]+)/i.exec(link ?? this.creator.request?.link ?? "");
+      if (!this.creator.request && m) this.creator.request = { status: "approved", message: "", link: `https://github.com/${m[1]}`, verified: null };
+      if (m && this.creator.request) this.creator.request.verified = { kind: "github", ref: m[1]!.replace(/\.git$/, ""), as: "marlow" };
+      return structuredClone(this.creator);
+    },
     verifyRadicle: async (rid) => {
       if (this.creator.request) this.creator.request.verified = { kind: "radicle", ref: rid, as: "did:key:z6MkMock" };
       return structuredClone(this.creator);

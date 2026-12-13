@@ -61,9 +61,10 @@ fn sign_challenge(path: &std::path::Path, passphrase: &str, challenge: &str) -> 
 
 impl Backend {
     /// Opens GitHub's sign-in in the browser; the server records the result and the UI re-reads the status.
-    pub fn workshop_verify_github(&self) -> Res<Value> {
+    /// `link` names the repository to prove; only an approved creator can choose one, an application that is still waiting keeps its own link.
+    pub fn workshop_verify_github(&self, link: Option<&str>) -> Res<Value> {
         let (token, _) = self.require_member()?;
-        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "creator/request/github")?;
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "link": link.map(str::trim).filter(|l| !l.is_empty()) })).with_token(Some(token)), "creator/request/github")?;
         let url = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["url"].as_str().map(str::to_owned)).ok_or_else(|| invalid("The server sent something unexpected."))?;
         browser::open(&url)?;
         self.workshop_creator_status()
