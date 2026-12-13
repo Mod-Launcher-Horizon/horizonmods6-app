@@ -105,7 +105,8 @@ export type VersionFiles = { ident: string; rev: string; size: number; sha256: s
 export type TeamMember = { handle: string; role: "creator" | "staff"; level: StaffLevel };
 export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
 export type TeamRole = "creator" | "modder" | "admin" | "none";
-export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[] };
+export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null };
+export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
@@ -229,7 +230,7 @@ export interface Backend {
     setRole(handle: string, role: TeamRole, reason: string): Promise<TeamMember[]>;
     suspend(handle: string, reason: string, lift: boolean): Promise<void>;
     log(actor: string, action: string, before: string): Promise<LogEntry[]>;
-    decide(kind: "application" | "version", id: string, approve: boolean, message: string): Promise<StaffOverview>;
+    decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

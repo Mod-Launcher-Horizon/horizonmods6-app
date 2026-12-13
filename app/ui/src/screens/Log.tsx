@@ -16,8 +16,10 @@ const WHAT: Record<string, string> = {
   "user.suspend": "suspended",
   "user.unsuspend": "lifted the suspension of",
   "comment.delete": "deleted",
+  "report.handled": "marked as handled the report on",
+  "report.dismiss": "dismissed the report on",
 };
-const KINDS = [["", "Everything"], ["application", "Applications"], ["version", "Versions"], ["role", "Roles"], ["user", "Suspensions"], ["comment", "Comments"]] as const;
+const KINDS = [["", "Everything"], ["application", "Applications"], ["version", "Versions"], ["role", "Roles"], ["user", "Suspensions"], ["comment", "Comments"], ["report", "Reports"]] as const;
 
 /** What staff did, newest first. Only admins and the owner can open it; the server refuses everyone else. */
 export function Log() {
