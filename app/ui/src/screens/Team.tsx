@@ -4,21 +4,25 @@ import { Empty } from "../components/ui";
 import type { StaffLevel, TeamMember, TeamRole } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
-type Group = "owner" | "admin" | "modder" | "creator";
-const groupOf = (m: TeamMember): Group => (m.role === "creator" ? "creator" : ((m.level || "admin") as Group));
+type Group = "suspended" | "owner" | "admin" | "modder" | "creator";
+const groupOf = (m: TeamMember): Group => (m.suspended ? "suspended" : m.role === "creator" ? "creator" : ((m.level || "admin") as Group));
+/** The role to show for someone who is suspended: the one they will have again when the suspension ends. */
+const roleOf = (m: TeamMember): Exclude<Group, "suspended"> | "user" => (m.role === "creator" ? "creator" : m.role === "staff" ? ((m.level || "admin") as "owner" | "admin" | "modder") : "user");
 const GROUPS: { id: Group; title: string; what: string }[] = [
+  { id: "suspended", title: "Suspended", what: "Refused everywhere until the suspension is lifted." },
   { id: "owner", title: "Owner", what: "Everything. Changed in the database only." },
   { id: "admin", title: "Admins", what: "Decide applications, manage creators and modders, suspend accounts, read the log." },
   { id: "modder", title: "Modders", what: "Review versions and player reports." },
   { id: "creator", title: "Creators", what: "Publish mods in the Workshop." },
 ];
 
-function Row({ m, me, mine, onChange, onRemove }: { m: TeamMember; me: string; mine: StaffLevel; onChange(role: TeamRole): void; onRemove(reason: string): void }) {
+function Row({ m, me, mine, onChange, onRemove, onLift }: { m: TeamMember; me: string; mine: StaffLevel; onChange(role: TeamRole): void; onRemove(reason: string): void; onLift(reason: string): void }) {
   const [removing, setRemoving] = useState(false);
   const [reason, setReason] = useState("");
   const g = groupOf(m);
+  const real = roleOf(m);
   const isMe = m.handle.toLowerCase() === me.toLowerCase();
-  const lockedBecause = isMe ? "This is you" : g === "owner" ? "The owner is changed in the database only" : g === "admin" && mine !== "owner" ? "Only the owner can change admins" : "";
+  const lockedBecause = isMe ? "This is you" : real === "owner" ? "The owner is changed in the database only" : real === "admin" && mine !== "owner" ? "Only the owner can change admins" : "";
   const roles: TeamRole[] = mine === "owner" ? ["creator", "modder", "admin"] : ["creator", "modder"];
   return (
     <li className="tm-row">
@@ -26,10 +30,22 @@ function Row({ m, me, mine, onChange, onRemove }: { m: TeamMember; me: string; m
       <div className="tm-who">
         <strong>{m.handle}</strong>
         {isMe && <span className="pill">You</span>}
+        {m.suspended && real !== "user" && <span className="pill">{real}</span>}
       </div>
+      {m.suspended && !lockedBecause && (
+        removing ? (
+          <form className="tm-remove" onSubmit={(e) => { e.preventDefault(); onLift(reason.trim()); setRemoving(false); }}>
+            <input className="input grow" aria-label="Reason" placeholder="Why lift it? Kept in the log" value={reason} autoFocus onChange={(e) => setReason(e.target.value)} />
+            <button type="submit" className="btn btn-s" disabled={reason.trim().length < 3}>Lift suspension</button>
+            <button type="button" className="btn btn-s btn-ghost" onClick={() => setRemoving(false)}>Cancel</button>
+          </form>
+        ) : (
+          <div className="toolbar"><span className="muted small tm-why" title={m.suspendedReason}>{m.suspendedReason}</span><button type="button" className="btn btn-s" onClick={() => { setRemoving(true); setReason(""); }}>Lift…</button></div>
+        )
+      )}
       {lockedBecause ? (
         <span className="tm-locked muted small" title={lockedBecause}><Icon name="lock" size={14} /> {lockedBecause}</span>
-      ) : removing ? (
+      ) : m.suspended ? null : removing ? (
         <form className="tm-remove" onSubmit={(e) => { e.preventDefault(); onRemove(reason.trim()); setRemoving(false); }}>
           <input className="input grow" aria-label="Reason" placeholder="Reason (kept in the log)" value={reason} autoFocus onChange={(e) => setReason(e.target.value)} />
           <button type="submit" className="btn btn-s" disabled={reason.trim().length < 3}>Remove</button>
@@ -67,7 +83,8 @@ export function Team() {
 
   const roles: TeamRole[] = mine === "owner" ? ["creator", "modder", "admin"] : ["creator", "modder"];
   const change = (h: string, r: TeamRole, why = "") => void act(() => backend.staff.setRole(h, r, why), r === "none" ? "Role removed" : "Saved").then((m) => m && setMembers(m));
-  const suspend = (lift: boolean) => void act(() => backend.staff.suspend(sHandle.trim(), sReason.trim(), lift), lift ? "Suspension lifted" : "Account suspended").then(() => { setSHandle(""); setSReason(""); });
+  const suspend = (lift: boolean) => void act(() => backend.staff.suspend(sHandle.trim(), sReason.trim(), lift), lift ? "Suspension lifted" : "Account suspended").then(() => { setSHandle(""); setSReason(""); return backend.staff.team().then(setMembers); });
+  const lift = (h: string, why: string) => void act(() => backend.staff.suspend(h, why, true), "Suspension lifted").then(() => backend.staff.team().then(setMembers));
   const shown = useMemo(() => (members ?? []).filter((m) => m.handle.toLowerCase().includes(find.trim().toLowerCase())), [members, find]);
 
   if (mine !== "admin" && mine !== "owner") return <div className="page"><h1>Team</h1><Empty title="Admins only">Only admins and the owner manage the team.</Empty></div>;
@@ -83,7 +100,7 @@ export function Team() {
       <div className="tm-cols">
         <div className="tm-list">
           <div className="row-between">
-            <h2 className="qi-group">Everyone with a role ({members?.length ?? 0})</h2>
+            <h2 className="qi-group">Everyone with a role ({members?.filter((m) => m.role !== "user").length ?? 0})</h2>
             {(members?.length ?? 0) > 6 && (
               <label className="tm-find"><Icon name="search" size={14} /><input className="input" aria-label="Find a person" placeholder="Find a person" value={find} onChange={(e) => setFind(e.target.value)} /></label>
             )}
@@ -97,7 +114,7 @@ export function Team() {
               <section key={g.id} aria-label={g.title} className="tm-group">
                 <h3 className="tm-group-h">{g.title} <span className="muted">{rows.length}</span></h3>
                 <ul className="tm-rows">
-                  {rows.map((m) => <Row key={m.handle} m={m} me={me} mine={mine} onChange={(r) => change(m.handle, r)} onRemove={(why) => change(m.handle, "none", why)} />)}
+                  {rows.map((m) => <Row key={m.handle} m={m} me={me} mine={mine} onChange={(r) => change(m.handle, r)} onRemove={(why) => change(m.handle, "none", why)} onLift={(why) => lift(m.handle, why)} />)}
                 </ul>
               </section>
             );
