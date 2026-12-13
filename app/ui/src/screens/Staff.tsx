@@ -67,6 +67,7 @@ export function Staff() {
         {data.versions.map((v) => (
           <article key={v.id} className="row-card staff-item">
             <div className="staff-head"><strong className="mono">{v.ident}</strong><span className="pill">{v.rev}</span><span className="pill">{v.channel}</span><span className="muted small">{formatBytes(v.size)}</span></div>
+            <p className="small">By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>}</p>
             <p className="small muted mono">sha256 {v.sha256}</p>
             <Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />
           </article>

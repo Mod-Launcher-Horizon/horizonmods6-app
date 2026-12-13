@@ -179,6 +179,7 @@ describe("Staff review", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("link", { name: "Review" }));
     expect(await screen.findByText("Versions in review (1)")).toBeInTheDocument();
+    expect(screen.getByText(/New creator: read the whole pack \(2 of 5 approved\)/)).toBeInTheDocument();
     expect(screen.queryByText(/Creator applications/)).not.toBeInTheDocument();
   });
 
