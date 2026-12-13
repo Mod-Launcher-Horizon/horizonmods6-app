@@ -554,3 +554,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-split .form-grid { grid-template-columns: 1fr; }
 @media (max-width: 1000px) { .ws-split { grid-template-columns: 1fr; } .ws-preview { position: static; } }
 .ws-own { margin-bottom: 16px; }
+.ws-err { color: var(--hz-danger); }
+.ws-fld input[aria-invalid="true"] { border-color: var(--hz-danger); }
+.ws-tabs { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); align-self: flex-start; }
+.ws-tabs button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: calc(var(--hz-radius-m) - 3px); font-size: .82rem; color: var(--hz-muted); }
+.ws-tabs button.on { background: color-mix(in srgb, var(--hz-accent) 16%, transparent); color: var(--hz-text); }
+.ws-tabs button:focus-visible { outline: 2px solid var(--hz-accent); }
+.ws-chips { display: flex; flex-wrap: wrap; gap: 6px; }

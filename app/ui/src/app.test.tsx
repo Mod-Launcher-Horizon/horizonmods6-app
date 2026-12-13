@@ -140,6 +140,51 @@ describe("Workshop", () => {
   });
 });
 
+describe("Workshop details step", () => {
+  async function toDetails() {
+    const ctx = setup("/workshop");
+    await ctx.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await ctx.user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await ctx.user.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByText("Manifest is valid.");
+    return ctx;
+  }
+
+  it("keeps commas while typing a list, marks the field that is wrong and previews the Discover card", async () => {
+    const { user } = await toDetails();
+    const builds = screen.getByLabelText("Game versions");
+    await user.clear(builds);
+    await user.type(builds, "1.0.0.0, 1.0.1.0");
+    expect(builds).toHaveValue("1.0.0.0, 1.0.1.0");
+    const preview = within(screen.getByLabelText("Preview of the mod page"));
+    expect(preview.getByText(/builds 1\.0\.0\.0, 1\.0\.1\.0/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Topics"));
+    await user.type(screen.getByLabelText("Topics"), "Big Waves, night");
+    expect(preview.getByText("big-waves")).toBeInTheDocument();
+    const rev = screen.getByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "nope");
+    expect(rev).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByText(/must be semver/)).toHaveLength(1);
+    await user.click(screen.getByRole("tab", { name: "Discover card" }));
+    expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
+  });
+
+  it("restores unsaved edits when the same folder is chosen again", async () => {
+    const { user } = await toDetails();
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Edited Title");
+    await user.click(screen.getAllByRole("button", { name: "Back" }).at(-1)!);
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByLabelText("Title")).toHaveValue("Edited Title");
+    expect(screen.getByText(/earlier edits for this folder were restored/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start from the folder again" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("Tide Lines");
+  });
+});
+
 describe("Workshop import", () => {
   it("fills the builder from a repository address", async () => {
     const { user } = setup("/workshop");

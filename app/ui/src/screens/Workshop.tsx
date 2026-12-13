@@ -65,6 +65,31 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
+type Draft = { text: string; description: string };
+const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
+function readDraft(project: string, folder: string): Draft | null {
+  try {
+    const d = JSON.parse(globalThis.localStorage?.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
+    return d && typeof d.text === "string" && typeof d.description === "string" ? d : null;
+  } catch { return null; }
+}
+function writeDraft(project: string, folder: string, d: Draft) {
+  try { globalThis.localStorage?.setItem(draftKey(project, folder), JSON.stringify(d)); } catch { /* storage full or blocked: the draft is only a convenience */ }
+}
+
+const parseList = (s: string, norm: (x: string) => string = (x) => x) => s.split(",").map((x) => norm(x.trim())).filter(Boolean);
+
+/** A comma separated list. It keeps what is being typed (a trailing comma, a space) and only hands the parsed list on. */
+function ListField({ label, hint, error, value, placeholder, norm, onChange }: { label: string; hint: string; error?: string | undefined; value: string[]; placeholder?: string; norm?: (x: string) => string; onChange(v: string[]): void }) {
+  const [text, setText] = useState(value.join(", "));
+  const key = value.join("\u0000");
+  useEffect(() => { if (parseList(text, norm).join("\u0000") !== key) setText(value.join(", ")); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="ws-fld"><label className="field">{label}<input className="input" value={text} placeholder={placeholder} aria-invalid={!!error} onChange={(e) => { setText(e.target.value); onChange(parseList(e.target.value, norm)); }} /></label>
+      <span className={error ? "ws-hint ws-err" : "ws-hint"}>{error ?? hint}</span></div>
+  );
+}
+
 /** The mod page as players will see it, drawn from what the form holds right now. */
 function ModPreview({ json, description, sources, adult, ident }: { json: Record<string, unknown> | null; description: string; sources: string[]; adult: boolean; ident: string }) {
   const j = json ?? {};
@@ -73,14 +98,40 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const author = (j.credits as { who: string }[] | undefined)?.[0]?.who || id.split("/")[0];
   const builds = ((j.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
   const paras = description.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const topics = (j.topics as string[] | undefined) ?? [];
+  const needs = (j.needs as { ident: string; range: string }[] | undefined) ?? [];
+  const [tab, setTab] = useState<"page" | "card">("page");
+  const tabs = (
+    <div className="ws-tabs" role="tablist" aria-label="Preview">
+      {(["page", "card"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t === "page" ? "Mod page" : "Discover card"}</button>)}
+    </div>
+  );
+  if (tab === "card") {
+    return (
+      <section className="ws-card ws-prev" aria-label="Preview of the Discover card">
+        {tabs}
+        <article className="card">
+          <div className="card-open"><Cover ident={id} /><span className="card-class">{String(j.class ?? "")}</span>{adult && <span className="card-adult">18+</span>}</div>
+          <div className="card-body">
+            <strong className="card-title">{title}</strong>
+            <p className="card-blurb">{String(j.blurb ?? "")}</p>
+            <div className="row-between card-foot"><span className="muted small">{author}</span><span className="btn btn-primary btn-s" aria-hidden="true">Get</span></div>
+          </div>
+        </article>
+        <span className="ws-hint">This is the tile in Discover. It shows generated artwork, your screenshots appear on the mod page.</span>
+      </section>
+    );
+  }
   return (
     <section className="ws-card ws-prev" aria-label="Preview of the mod page">
-      <span className="ws-prev-tag small muted">Preview of your mod page</span>
+      {tabs}
       {sources.length > 0 ? <Carousel sources={sources} label="Preview screenshots" /> : <Cover ident={id} size="panel" />}
       <strong className="ws-prev-title">{title}{adult && <span className="pill adult-pill">18+</span>}</strong>
       <span className="muted small">by {author} · {String(j.class ?? "")} · {String(j.rev ?? "")}{builds && ` · builds ${builds}`}</span>
       <p>{String(j.blurb ?? "")}</p>
       {paras.map((p, n) => <p key={n}>{p}</p>)}
+      {topics.length > 0 && <div className="ws-chips">{topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
+      {needs.length > 0 && <p className="small">Needs: {needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
       <span className="muted small">Licence: {String(j.licence ?? "not set")}</span>
     </section>
   );
@@ -107,6 +158,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
   const [caps, setCaps] = useState({ packUpload: true, repoPacks: true });
   const [repoPath, setRepoPath] = useState("");
   const [onServer, setOnServer] = useState<GalleryState | null>(null);
+  const [restored, setRestored] = useState<string | null>(null); // the scanned draft, kept while unsaved edits of this folder are shown
   useEffect(() => { backend.workshop.capabilities().then(setCaps, () => undefined); }, [backend]);
   useEffect(() => { backend.workshop.gallery(projectId).then(setOnServer, () => setOnServer(null)); }, [backend, projectId]);
   useEffect(() => { backend.catalog.detail(projectId).then((d) => setDescription((cur) => cur || d.description), () => undefined); }, [backend, projectId]);
@@ -122,7 +174,8 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     setBuilt(null);
   };
   const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
-  const builds = ((v.json?.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
+  const builds = (v.json?.target as { builds?: string[] } | undefined)?.builds ?? [];
+  const topics = (v.json?.topics as string[] | undefined) ?? [];
   const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
   const matches = sameRepo(repo, proof);
   const prefix = repo?.prefix ?? "";
@@ -138,9 +191,14 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     asked.current = new Set(); setThumbs({}); setShots([]);
     setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
-    setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2));
+    const fresh = JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2);
+    const saved = readDraft(projectId, scan.folder);
+    setText(saved?.text ?? fresh); setRestored(saved && saved.text !== fresh ? fresh : null);
+    if (saved?.description) setDescription(saved.description);
     setBuilt(null);
   };
+  // Edits survive leaving the screen: they are kept on this computer, per project and folder.
+  useEffect(() => { if (folder) writeDraft(projectId, folder, { text, description }); }, [projectId, folder, text, description]);
   const pick = async () => {
     const dir = await backend.system.pickFolder();
     if (!dir) return;
@@ -164,9 +222,17 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
-  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint?: string) => (
-    <div className="ws-fld"><label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!folder || !v.json} onChange={(e) => setJson(k, e.target.value)} /></label>{hint && <span className="ws-hint">{hint}</span>}</div>
-  );
+  /** The first problem the validator found for a field (its own path or anything below it). */
+  const err = (p: string) => v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
+  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics"];
+  const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
+  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number) => {
+    const e = err(k), val = String(v.json?.[k] ?? "");
+    return (
+      <div className="ws-fld"><label className="field">{label}<input className="input" value={val} disabled={!folder || !v.json} aria-invalid={!!e} onChange={(ev) => setJson(k, ev.target.value)} /></label>
+        <span className={e ? "ws-hint ws-err" : "ws-hint"}>{e ?? hint}{max && !e ? ` ${val.length}/${max}` : ""}</span></div>
+    );
+  };
   const nav = (back: number | null, next: { label: string; to: number; ok: boolean } | null) => (
     <div className="ws-nav">
       {back !== null ? <button type="button" className="btn btn-ghost" onClick={() => setStep(back)}>Back</button> : <span />}
@@ -233,18 +299,20 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               <h3><i>2</i> Describe your mod</h3>
               <p className="ws-help">Fill this in on the left and watch your mod page take shape on the right. Everything is in English, like every mod in Discover.</p>
               <div className="form-grid">
-                {field("title", "Title")}
+                {field("title", "Title", "The name players search for.", 60)}
                 {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
                 {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
                 <div className="ws-fld"><label className="field">Type<select value={String(v.json?.class ?? "asset")} disabled={!v.json} onChange={(e) => setJson("class", e.target.value)}>
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label></div>
-                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”")}
-                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} onChange={(e) => setAuthor(e.target.value)} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
-                <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} onChange={(e) => setJson("licence", e.target.value)} /></label>
+                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
+                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people in pack.json."}</span></div>
+                <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)} /></label>
                   <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
-                  <span className="ws-hint">What others may do with your files. Pick one or type its SPDX name.</span></div>
-                <div className="ws-fld"><label className="field">Game versions<input className="input" value={builds} disabled={!v.json} placeholder="1.0.0.0"
-                  onChange={(e) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: e.target.value.split(",").map((b) => b.trim()).filter(Boolean) })} /></label><span className="ws-hint">The game build(s) it works with, separated by commas.</span></div>
+                  <span className={err("licence") ? "ws-hint ws-err" : "ws-hint"}>{err("licence") ?? "What others may do with your files. Pick one or type its SPDX name."}</span></div>
+                <ListField label="Game versions" hint="The game build(s) it works with, separated by commas." error={err("target")} value={builds} placeholder="1.0.0.0"
+                  onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: b })} />
+                <ListField label="Topics" hint="Optional tags for search, like lighting, weather. Lowercase, up to 12." error={err("topics")} value={topics} placeholder="lighting, weather" norm={(x) => x.toLowerCase().replace(/\s+/g, "-")}
+                  onChange={(t) => setJson("topics", t)} />
               </div>
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
               <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>
@@ -252,9 +320,10 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
                 <summary>Advanced: edit pack.json by hand</summary>
                 <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
               </details>
+              {restored !== null && <p className="ws-hint">Your earlier edits for this folder were restored. <button type="button" className="btn btn-s btn-ghost" onClick={() => { setText(restored); setRestored(null); setBuilt(null); }}>Start from the folder again</button></p>}
               <div aria-live="polite">
-                {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : (
-                  <ul className="issues">{v.issues.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
+                {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
+                  <ul className="issues">{other.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
                 )}
               </div>
             </div>
