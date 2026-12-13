@@ -131,7 +131,7 @@ export function Staff() {
   const [filter, setFilter] = useState<Filter>("all");
   const [galleries, setGalleries] = useState<StaffGallery[]>([]);
   const load = useCallback(() => {
-    void backend.staff.galleries().then(setGalleries, () => setGalleries([]));
+    void backend.staff.galleries().then((g) => setGalleries(Array.isArray(g) ? g : []), () => setGalleries([]));
     return backend.staff.overview().then(setData, () => setDenied(true));
   }, [backend]);
   useEffect(() => {

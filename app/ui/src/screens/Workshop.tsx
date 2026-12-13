@@ -152,7 +152,7 @@ function PackBuilder({ projectId }: { projectId: string }) {
         {built && <p className="mono muted small ws-path">{built.path}</p>}
       </div>
 
-      <Screenshots ident={projectId} />
+      <Screenshots ident={projectId} found={files.filter((f) => /\.(png|jpe?g)$/i.test(f) && !f.startsWith("."))} />
 
       {built && (
         <div className="ws-card ws-publish">
@@ -296,7 +296,7 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
 }
 
 /** Screenshots are read from the creator's verified repository; nothing is uploaded from here. */
-function Screenshots({ ident }: { ident: string }) {
+function Screenshots({ ident, found }: { ident: string; found: string[] }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [paths, setPaths] = useState("");
@@ -304,11 +304,21 @@ function Screenshots({ ident }: { ident: string }) {
   const load = () => backend.workshop.gallery(ident).then((g) => { setState(g); setPaths(g.items.map((i) => i.path).join("\n")); }, () => setState(null));
   useEffect(() => { void load(); }, [ident]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = paths.split("\n").map((p) => p.trim()).filter(Boolean);
+  const add = (p: string[]) => setPaths([...new Set([...list, ...p])].slice(0, 5).join("\n"));
+  const unused = found.filter((p) => !list.includes(p));
   const waiting = state?.items.some((i) => i.status === "in_review");
   return (
     <div className="ws-card ws-shots">
       <h3>Screenshots <span className="muted small">optional</span>{state && state.items.length > 0 ? " (" + state.items.length + (waiting ? ", waiting for review" : "") + ")" : ""}</h3>
       <p className="ws-help">Put up to 5 PNG or JPEG files (2 MiB each) in your repository and list their paths, one per line, like <span className="mono">screenshots/coast.png</span>. The server reads them from the latest commit, so the repository must be public and the one you verified. A reviewer approves them before anyone sees them.</p>
+      {unused.length > 0 && (
+        <div className="ws-found" role="group" aria-label="Images found in your folder">
+          <span className="small muted">Found in your folder:</span>
+          {unused.slice(0, 12).map((p) => <button key={p} type="button" className="btn btn-s btn-ghost mono" disabled={list.length >= 5} onClick={() => add([p])}>+ {p}</button>)}
+          {unused.length > 1 && <button type="button" className="btn btn-s" disabled={list.length >= 5} onClick={() => add(unused)}>Add all (up to 5)</button>}
+          <span className="ws-hint">Paths are relative to the folder you chose. They must match where the files are in your repository; edit them below if the folder is not the repository root.</span>
+        </div>
+      )}
       <textarea className="input mono" rows={4} aria-label="Screenshot paths" placeholder="screenshots/coast.png" value={paths} onChange={(e) => setPaths(e.target.value)} />
       <div className="row-end"><button type="button" className="btn btn-s" disabled={list.length === 0 || list.length > 5}
         onClick={() => void act(() => backend.workshop.setGallery(ident, list), "Screenshots sent for review").then(load)}>Send for review</button></div>
