@@ -526,3 +526,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-shots { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
 .ws-shots > summary { cursor: pointer; font-weight: 500; }
 .ws-shots textarea { width: 100%; resize: vertical; }
+.crash { white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow: auto; padding: 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); user-select: text; }

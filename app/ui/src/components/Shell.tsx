@@ -8,6 +8,7 @@ import { hzpackPaths } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
 import type { Toast } from "../state/store";
 import { BirthGate } from "./BirthGate";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { Icon } from "./icons";
 import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
@@ -225,7 +226,7 @@ export function Shell() {
         )}
         <div className="content">
           {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached or sample mods.</div>}
-          <main id="main" tabIndex={-1} className="main"><Outlet /></main>
+          <main id="main" tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
         </div>
         <div id="panel-slot" className="panel-slot" />
       </div>
