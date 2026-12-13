@@ -218,13 +218,14 @@ export function Workshop() {
   useEffect(() => {
     if (member) backend.workshop.creatorStatus().then(setCreator, () => setCreator(null));
   }, [member, backend]);
+  const guided = member && creator !== null && creator.role !== "user"; // the tutorial describes the builder, which plain users do not see
   useEffect(() => {
-    if (!member) return;
+    if (!guided) return;
     const open = () => setTour(true);
     window.addEventListener(WORKSHOP_TOUR_EVENT, open);
     const t = globalThis.localStorage?.getItem(WORKSHOP_TOUR_KEY) ? undefined : setTimeout(open, 600);
     return () => { clearTimeout(t); window.removeEventListener(WORKSHOP_TOUR_EVENT, open); };
-  }, [member]);
+  }, [guided]);
   if (account.kind === "guest") return <SignInPanel reason="Publishing needs an account so your mods carry your name. Everything else in HorizonMods works without one." />;
   const project = projects.find((p) => p.id === (sel ?? projects[0]?.id));
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
