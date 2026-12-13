@@ -91,7 +91,7 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
 
 /// Accepts `https://github.com/owner/repo(.git)`, `owner/repo` or a Radicle id (`rad:z...` / `rad://z...`).
 /// Returns the git remote and a folder name; both are built from checked parts, so nothing can be read as a git option.
-fn parse_repo(raw: &str) -> Res<(String, String)> {
+pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
     let s = raw.trim().trim_end_matches('/');
     if let Some(rid) = s.strip_prefix("rad://").or_else(|| s.strip_prefix("rad:")) {
         // Radicle ids are base58 (no 0, O, I, l) and start with z.
@@ -143,8 +143,9 @@ fn tree_size(dir: &Path) -> u64 {
 /// Shallow clone with the creator's own git credentials: a private repository stays private, and nothing is stored by HorizonMods.
 fn git_clone(remote: &str, dest: &Path) -> Res<()> {
     let mut cmd = Command::new("git");
-    // Links are checked out as plain files, and local-path remotes are refused (tests re-allow them for a throwaway repository).
-    let file_proto = if cfg!(test) { "protocol.file.allow=always" } else { "protocol.file.allow=never" };
+    // Links are checked out as plain files, and local-path remotes are refused. Radicle is the exception: git-remote-rad reads the
+    // local Radicle storage through git's file transport, and the remote is a validated rad:// id. Tests re-allow it for a throwaway repository.
+    let file_proto = if cfg!(test) || remote.starts_with("rad://") { "protocol.file.allow=always" } else { "protocol.file.allow=never" };
     cmd.args(["-c", "core.symlinks=false", "-c", file_proto, "clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--", remote])
         .arg(dest)
         .env("GIT_TERMINAL_PROMPT", "0")

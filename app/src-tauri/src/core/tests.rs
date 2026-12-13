@@ -529,6 +529,17 @@ fn importing_a_repository_scans_its_files_without_git_history() {
     assert!(!e.b.dirs.imports.join("gone").exists());
 }
 
+/// Needs Radicle installed and a repository id in HZ_TEST_RID (see the PR); run with --ignored.
+#[test]
+#[ignore]
+fn importing_from_radicle_works() {
+    let rid = std::env::var("HZ_TEST_RID").expect("set HZ_TEST_RID to a rad:z... repository you have");
+    let e = Env::new();
+    let (remote, name) = super::workshop::parse_repo(&rid).unwrap();
+    let scan = e.b.import_from(&remote, &name).unwrap();
+    assert!(!scan.files.is_empty() && scan.files.iter().all(|f| !f.starts_with(".git")), "{:?}", scan.files);
+}
+
 #[test]
 fn signed_in_creator_publishes_and_sees_review_status() {
     let e = Env::new();
