@@ -21,6 +21,7 @@ export function BirthGate() {
     <div className="scrim">
       <form role="dialog" aria-modal="true" aria-labelledby="birth-h" className="dialog birth" onSubmit={save}>
         <div className="dialog-head"><h2 id="birth-h">When were you born?</h2></div>
+        <div className="dialog-body">
         <div className="stack">
           <p>HorizonMods asks once, to know who may open mods marked 18+. Only the month and the year are saved, and nobody else sees them.</p>
           <div className="birth-fields">
@@ -39,6 +40,7 @@ export function BirthGate() {
         <div className="row-end">
           <button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.account.signOut()).then(() => refresh())}>Sign out</button>
           <button type="submit" className="btn btn-primary" disabled={!ok}>Save</button>
+        </div>
         </div>
       </form>
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { coverArt } from "@horizon/ui";
+import { Icon } from "./icons";
 import { type Tone } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -78,21 +79,22 @@ export function Modal({ title, onClose, children, side }: { title: string; onClo
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className={side ? "dialog dialog-side" : "dialog"} onKeyDown={trap}>
-        <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="btn btn-ghost" onClick={onClose}>Close</button></div>
-        {children}
+        <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" size={16} /></button></div>
+        <div className="dialog-body">{children}</div>
       </div>
     </div>,
     document.body,
   );
 }
 
-export function Confirm({ title, children, confirmLabel, onConfirm, onClose }: { title: string; children: ReactNode; confirmLabel: string; onConfirm(): void; onClose(): void }) {
+/** `danger` (the default) is for things that cannot be undone; pass false for an ordinary yes. */
+export function Confirm({ title, children, confirmLabel, onConfirm, onClose, danger = true }: { title: string; children: ReactNode; confirmLabel: string; onConfirm(): void; onClose(): void; danger?: boolean }) {
   return (
     <Modal title={title} onClose={onClose}>
       <div className="stack">{children}</div>
       <div className="row-end">
         <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn-danger" onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>
+        <button type="button" className={danger ? "btn btn-danger" : "btn btn-primary"} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>
       </div>
     </Modal>
   );
