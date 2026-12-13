@@ -74,6 +74,7 @@ export const tauriBackend: Backend = {
     projects: () => call("hz_workshop_projects"),
     createProject: (title, ident) => call("hz_workshop_create_project", { title, ident }),
     scanFolder: (folder) => call("hz_workshop_scan_folder", { folder }),
+    importRepo: (url) => call("hz_workshop_import_repo", { url }),
     buildPack: (folder, manifest) => call("hz_workshop_build_pack", { folder, manifest }),
     publish: (req) => call("hz_workshop_publish", { req }),
   },

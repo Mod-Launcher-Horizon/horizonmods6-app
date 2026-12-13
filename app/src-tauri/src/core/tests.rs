@@ -507,6 +507,40 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
 }
 
 #[test]
+fn importing_a_repository_scans_its_files_without_git_history() {
+    let e = Env::new();
+    let src = e.scratch.path().join("repo");
+    std::fs::create_dir_all(src.join("bin")).unwrap();
+    std::fs::write(src.join("bin/x.dll"), b"dll").unwrap();
+    std::fs::write(src.join("README.md"), b"hi").unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&src).args(args).status().unwrap().success(), "git {args:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]);
+    let url = url::Url::from_file_path(&src).unwrap();
+    let scan = e.b.import_from(url.as_str(), "demo").unwrap();
+    assert_eq!(scan.files, ["README.md", "bin/x.dll"], "no .git files in the pack");
+    assert!(!e.b.dirs.imports.join("demo/.git").exists());
+    // importing again replaces the folder instead of failing on the existing one
+    assert!(e.b.import_from(url.as_str(), "demo").is_ok());
+    // a failed clone leaves nothing behind and explains itself
+    let err = e.b.import_from("file:///no/such/repo", "gone").unwrap_err();
+    assert!(err.message.contains("Could not import"), "{err}");
+    assert!(!e.b.dirs.imports.join("gone").exists());
+}
+
+/// Needs Radicle installed and a repository id in HZ_TEST_RID (see the PR); run with --ignored.
+#[test]
+#[ignore]
+fn importing_from_radicle_works() {
+    let rid = std::env::var("HZ_TEST_RID").expect("set HZ_TEST_RID to a rad:z... repository you have");
+    let e = Env::new();
+    let (remote, name) = super::workshop::parse_repo(&rid).unwrap();
+    let scan = e.b.import_from(&remote, &name).unwrap();
+    assert!(!scan.files.is_empty() && scan.files.iter().all(|f| !f.starts_with(".git")), "{:?}", scan.files);
+}
+
+#[test]
 fn signed_in_creator_publishes_and_sees_review_status() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

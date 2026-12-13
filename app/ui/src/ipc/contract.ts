@@ -192,6 +192,8 @@ export interface Backend {
     projects(): Promise<WorkshopProject[]>;
     createProject(title: string, ident: string): Promise<WorkshopProject>;
     scanFolder(folder: string): Promise<FolderScan>;
+    /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
+    importRepo(url: string): Promise<FolderScan>;
     buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;
     publish(req: PublishRequest): Promise<WorkshopProject>;
   };
