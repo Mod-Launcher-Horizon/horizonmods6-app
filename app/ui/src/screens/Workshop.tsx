@@ -1,5 +1,5 @@
 import { checkPack } from "@horizon/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Cover } from "../components/ui";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import type { BuiltPack, CreatorStatus, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
@@ -185,7 +185,7 @@ function Ownership({ status, onChange }: { status: CreatorStatus; onChange(s: Cr
     <div className="ws-verify">
       <h3>Prove the repository is yours</h3>
       <p className="ws-hint">Reviewers see this next to your application. It stops anyone from applying with somebody else's work.</p>
-      {github && <div><button type="button" className="btn" onClick={() => void act(() => backend.workshop.verifyGithub(), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Press "Check again" afterwards.</span></div>}
+      {github && <div><button type="button" className="btn" onClick={() => void act(() => backend.workshop.verifyGithub(), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
       <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
         <label className="field">Radicle repository id<input className="input mono" placeholder="rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5" value={rid} onChange={(e) => setRid(e.target.value)} /></label>
         <label className="field">Key passphrase (only if your Radicle key has one)<input className="input" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
@@ -203,6 +203,21 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   const [about, setAbout] = useState("");
   const [link, setLink] = useState("");
   const req = status.request;
+  // While the application waits, the server changes underneath us: a GitHub sign-in finishes in the browser, a reviewer decides.
+  // Re-read it every few seconds and when the window regains focus, so nobody has to press a button to see it.
+  const latest = useRef({ status, onChange });
+  latest.current = { status, onChange };
+  const waiting = req?.status === "pending";
+  useEffect(() => {
+    if (!waiting) return;
+    const tick = () => {
+      if (document.hidden) return;
+      backend.workshop.creatorStatus().then((s) => { if (JSON.stringify(s) !== JSON.stringify(latest.current.status)) latest.current.onChange(s); }, () => {});
+    };
+    const timer = setInterval(tick, 3000);
+    window.addEventListener("focus", tick);
+    return () => { clearInterval(timer); window.removeEventListener("focus", tick); };
+  }, [waiting, backend]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void act(() => backend.workshop.applyCreator(about, link), "Application sent").then((s) => s && onChange(s));

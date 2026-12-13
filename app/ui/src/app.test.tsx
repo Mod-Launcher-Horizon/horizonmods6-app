@@ -151,6 +151,17 @@ describe("Creator application", () => {
     await user.click(screen.getByRole("button", { name: "Sign and verify" }));
     expect(await screen.findByText(/Verified: you own/)).toBeInTheDocument();
   });
+
+  it("picks up a verification finished elsewhere, such as a GitHub sign-in in the browser, without a click", async () => {
+    const { backend, user } = setup("/workshop", { role: "user" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.type(await screen.findByLabelText("Link to your work"), "https://github.com/marlow/tide-lines");
+    await user.type(screen.getByLabelText(/What do you make/), "Lighting mods for the Gulf Coast, two finished packs.");
+    await user.click(screen.getByRole("button", { name: "Send application" }));
+    expect(await screen.findByText("Your application is waiting for a reviewer.")).toBeInTheDocument();
+    await backend.workshop.verifyRadicle("rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5", ""); // the server records it while the user is in the browser
+    expect(await screen.findByText(/Verified: you own/, undefined, { timeout: 6000 })).toBeInTheDocument();
+  });
 });
 
 describe("Palette", () => {
