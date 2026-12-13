@@ -87,6 +87,8 @@ export const tauriBackend: Backend = {
     verifyRadicle: (rid, passphrase) => call("hz_workshop_verify_radicle", { rid, passphrase }),
     buildPack: (folder, manifest) => call("hz_workshop_build_pack", { folder, manifest }),
     publish: (req) => call("hz_workshop_publish", { req }),
+    capabilities: () => call("hz_workshop_capabilities"),
+    publishFromRepo: (req) => call("hz_workshop_publish_repo", { req }),
   },
   system: {
     pickFolder: () => call("hz_system_pick_folder"),

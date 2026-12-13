@@ -354,6 +354,16 @@ export class MockBackend implements Backend {
       if (!c.ok) throw new Error(`Manifest is invalid: ${c.issues[0]?.message}`);
       return { path: `${folder}/${c.manifest.ident.split("/")[1]}-${c.manifest.rev}.hzpack`, size: 1_200_000, sha256: SHA, fileCount: 3 };
     },
+    capabilities: async () => ({ packUpload: true, repoPacks: true }),
+    publishFromRepo: async (req: PublishRequest) => {
+      const p = this.projects.find((x) => x.id === req.projectId);
+      if (!p) throw new Error("No such project");
+      const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1] ?? "1.0.0";
+      if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
+      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY });
+      this.emit("workshop", structuredClone(this.projects));
+      return structuredClone(p);
+    },
     publish: async (req: PublishRequest) => {
       const p = this.projects.find((x) => x.id === req.projectId);
       if (!p) throw new Error("No such project");

@@ -47,3 +47,13 @@ describe("issue link", () => {
     expect(u.toString().length).toBeLessThan(6000);
   });
 });
+
+describe("publishing from a repository", () => {
+  it("sends the path inside the repository and the new version waits for review", async () => {
+    const b = new MockBackend({ simulate: false, role: "creator" });
+    const [p] = await b.workshop.projects();
+    const after = await b.workshop.publishFromRepo({ projectId: p!.id, packPath: "packs/low-tide-traffic-1.5.0.hzpack", channel: "release", changelog: "More tide" });
+    expect(after.versions[0]).toMatchObject({ rev: "1.5.0", status: "in_review" });
+    expect(await b.workshop.capabilities()).toMatchObject({ repoPacks: true });
+  });
+});

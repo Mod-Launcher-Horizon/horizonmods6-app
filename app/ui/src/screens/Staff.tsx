@@ -223,6 +223,7 @@ export function Staff() {
               meta={<>By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>} · <span className="muted">{formatBytes(v.size)}</span></>}
               decision={<Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />}>
               <p className="small muted mono qi-hash">sha256 {v.sha256}</p>
+              {v.source === "github" && <p className="small muted">Pack read from GitHub <span className="mono">{v.repo}</span> at <span className="mono">{(v.commitSha ?? "").slice(0, 8)}</span>, file <span className="mono">{v.path}</span></p>}
               <Inspect id={v.id} />
               <AdultMark ident={v.ident} adult={v.adult} onDone={() => void load()} />
             </Item>

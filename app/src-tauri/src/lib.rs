@@ -128,6 +128,8 @@ pub fn run() {
             commands::hz_account_set_birth,
             commands::hz_workshop_mark_adult,
             commands::hz_workshop_gallery,
+            commands::hz_workshop_publish_repo,
+            commands::hz_workshop_capabilities,
             commands::hz_workshop_set_gallery,
             commands::hz_catalog_gallery,
             commands::hz_staff_galleries,
