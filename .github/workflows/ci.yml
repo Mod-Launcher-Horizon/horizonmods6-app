@@ -7,9 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the private shared submodule
-        shell: bash
-        run: git -c "url.https://x-access-token:${{ secrets.SUBMODULE_TOKEN }}@github.com/.insteadOf=https://github.com/" submodule update --init --recursive
+      - name: Fetch the shared submodule
+        run: git submodule update --init --recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -20,9 +19,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the private shared submodule
-        shell: bash
-        run: git -c "url.https://x-access-token:${{ secrets.SUBMODULE_TOKEN }}@github.com/.insteadOf=https://github.com/" submodule update --init --recursive
+      - name: Fetch the shared submodule
+        run: git submodule update --init --recursive
       - uses: dtolnay/rust-toolchain@stable
         with: { components: clippy }
       - uses: Swatinem/rust-cache@v2

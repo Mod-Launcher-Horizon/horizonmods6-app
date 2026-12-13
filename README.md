@@ -2,6 +2,7 @@
 
 HorizonMods desktop launcher for GTA VI: Rust core crates `hz-*`, Tauri 2 shell, React UI.
 Unofficial community project, not affiliated with Rockstar Games or Take-Two Interactive.
+MIT licensed, see [LICENSE](LICENSE).
 
 ```sh
 git clone --recurse-submodules https://github.com/Mod-Launcher-Horizon/horizonmods6-app.git
