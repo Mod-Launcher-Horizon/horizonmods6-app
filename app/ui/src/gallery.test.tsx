@@ -25,6 +25,21 @@ describe("screenshots", () => {
   });
 });
 
+describe("review results", () => {
+  it("are announced when a version leaves review, and not for versions that were already decided", async () => {
+    const b = new MockBackend({ simulate: false });
+    const store = createAppStore(b);
+    const project = (status: "in_review" | "published") => [{ id: "p", ident: "marlow/x", title: "X", folder: null, adult: false, versions: [{ rev: "1.0.0", channel: "release" as const, status, note: null, at: "", size: 1, downloads: 0 }] }];
+    const emit = (p: unknown) => (b as unknown as { emit(e: string, p: unknown): void }).emit("workshop", p);
+    emit(project("in_review"));
+    expect(store.getState().toasts).toHaveLength(0);
+    emit(project("published"));
+    expect(store.getState().toasts.map((t) => t.text)).toEqual(["X 1.0.0 is live in Discover"]);
+    emit(project("published"));
+    expect(store.getState().toasts).toHaveLength(1);
+  });
+});
+
 describe("error boundary", () => {
   it("shows the error instead of an empty window", async () => {
     const { ErrorBoundary } = await import("./components/ErrorBoundary");

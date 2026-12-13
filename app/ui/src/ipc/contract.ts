@@ -119,7 +119,7 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
-export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string };
+export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: "github" | "radicle"; name: string; prefix: string };
@@ -226,6 +226,8 @@ export interface Backend {
     scanFolder(folder: string): Promise<FolderScan>;
     /** One PNG or JPEG of the chosen folder (up to 2 MiB) for the screenshot picker and the live preview. */
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
+    /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
+    recentCommits(folder: string): Promise<string[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
     /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */

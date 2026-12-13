@@ -1,4 +1,4 @@
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -133,10 +133,88 @@ describe("Workshop", () => {
     await user.type(rev, "0.2.0");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
-    await user.type(await screen.findByLabelText("Changelog"), "First cut");
+    await user.click(await screen.findByRole("button", { name: "Add recent commits" }));
+    expect(((await screen.findByLabelText("Changelog")) as HTMLTextAreaElement).value).toContain("- Smoother tide lines near the pier");
+    await user.type(screen.getByLabelText("Changelog"), "\nFirst cut");
     await user.click(screen.getByRole("button", { name: "Publish version" }));
-    expect(await screen.findByText("Uploading")).toBeInTheDocument();
+    expect((await screen.findAllByText("Uploading")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
+  });
+});
+
+describe("Workshop details step", () => {
+  async function toDetails() {
+    const ctx = setup("/workshop");
+    await ctx.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await ctx.user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await ctx.user.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByText("Manifest is valid.");
+    return ctx;
+  }
+
+  it("keeps commas while typing a list, marks the field that is wrong and previews the Discover card", async () => {
+    const { user } = await toDetails();
+    const builds = screen.getByLabelText("Game versions");
+    await user.clear(builds);
+    await user.type(builds, "1.0.0.0, 1.0.1.0");
+    expect(builds).toHaveValue("1.0.0.0, 1.0.1.0");
+    const preview = within(screen.getByLabelText("Preview of the mod page"));
+    expect(preview.getByText(/builds 1\.0\.0\.0, 1\.0\.1\.0/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Topics"));
+    await user.type(screen.getByLabelText("Topics"), "Big Waves, night");
+    expect(preview.getByText("big-waves")).toBeInTheDocument();
+    const rev = screen.getByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "nope");
+    expect(rev).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByText(/must be semver/)).toHaveLength(1);
+    await user.click(screen.getByRole("tab", { name: "Discover card" }));
+    expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
+  });
+
+  it("copies a link that opens the published mod in HorizonMods", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(await navigator.clipboard.readText()).toBe("horizon://mod/marlow/low-tide-traffic");
+  });
+
+  it("offers the folder used last time for the same project", async () => {
+    const first = setup("/workshop");
+    await first.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await first.user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await screen.findByText(/files found/);
+    cleanup();
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Use again" }));
+    expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
+  });
+
+  it("lets the chosen screenshots be put in order", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
+    await user.click(screen.getByRole("button", { name: /screenshots\/night\.png/ }));
+    const order = within(screen.getByRole("list", { name: "Order of the screenshots" }));
+    expect(order.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("1. coast.png"), expect.stringContaining("2. night.png")]);
+    await user.click(screen.getByRole("button", { name: "Move screenshots/night.png earlier" }));
+    expect(order.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("1. night.png"), expect.stringContaining("2. coast.png")]);
+  });
+
+  it("restores unsaved edits when the same folder is chosen again", async () => {
+    const { user } = await toDetails();
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Edited Title");
+    await user.click(screen.getAllByRole("button", { name: "Back" }).at(-1)!);
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByLabelText("Title")).toHaveValue("Edited Title");
+    expect(screen.getByText(/earlier edits for this folder were restored/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start from the folder again" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("Tide Lines");
   });
 });
 

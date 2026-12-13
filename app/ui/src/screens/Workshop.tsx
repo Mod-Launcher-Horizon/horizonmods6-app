@@ -21,6 +21,52 @@ const STATUS_HINT: Record<WorkshopStatus, string> = {
   rejected: "This version was not accepted. The note says why.",
 };
 
+const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "published"];
+const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+const count = (n: number) => new Intl.NumberFormat().format(n);
+
+/** Where a version is on its way to Discover. Only shown while it is still moving. */
+function Track({ status }: { status: WorkshopStatus }) {
+  const at = STAGES.indexOf(status);
+  return (
+    <ol className="ws-track" aria-label="Review progress">
+      {STAGES.map((st, n) => <li key={st} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}>{STATUS_LABEL[st]}</li>)}
+    </ol>
+  );
+}
+
+/** The long text of the mod page, editable at any time without publishing a version. */
+function PageText({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [saved, setSaved] = useState("");
+  const [text, setText] = useState("");
+  useEffect(() => { backend.catalog.detail(ident).then((d) => { setSaved(d.description); setText(d.description); }, () => undefined); }, [backend, ident]);
+  return (
+    <section className="ws-card ws-pagetext" aria-label="Mod page text">
+      <h3>Mod page text</h3>
+      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time; it does not need a new version.</p>
+      <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <div className="row-end"><button type="button" className="btn btn-s" disabled={text.trim() === saved.trim()}
+        onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setSaved(text.trim()); return true; }, "Page text saved")}>Save text</button></div>
+    </section>
+  );
+}
+
+/** What a new creator still has to do, so the empty project is not a dead end. */
+function FirstSteps({ verified }: { verified: boolean }) {
+  const items: [boolean, string][] = [
+    [verified, verified ? "Your repository is verified." : "Verify your repository in the Repository card above, so players can download from it."],
+    [false, "Keep the finished files in a folder of a clone of that repository, with the game's folder layout."],
+    [false, "Follow the three steps below: choose the folder and screenshots, describe the mod, build and publish."],
+  ];
+  return (
+    <ol className="ws-first-steps" aria-label="Before your first version">
+      {items.map(([done, text], n) => <li key={n} className={done ? "done" : ""}><i aria-hidden="true">{done ? "✓" : n + 1}</i><span>{text}</span></li>)}
+    </ol>
+  );
+}
+
 /** Parses the editor text and runs the shared manifest validator on it. */
 export function validateManifest(text: string): { json: Record<string, unknown> | null; issues: { path: string; message: string }[] } {
   let json: unknown;
@@ -65,6 +111,31 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
+type Draft = { text: string; description: string };
+const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
+function readDraft(project: string, folder: string): Draft | null {
+  try {
+    const d = JSON.parse(globalThis.localStorage?.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
+    return d && typeof d.text === "string" && typeof d.description === "string" ? d : null;
+  } catch { return null; }
+}
+function writeDraft(project: string, folder: string, d: Draft) {
+  try { globalThis.localStorage?.setItem(draftKey(project, folder), JSON.stringify(d)); } catch { /* storage full or blocked: the draft is only a convenience */ }
+}
+
+const parseList = (s: string, norm: (x: string) => string = (x) => x) => s.split(",").map((x) => norm(x.trim())).filter(Boolean);
+
+/** A comma separated list. It keeps what is being typed (a trailing comma, a space) and only hands the parsed list on. */
+function ListField({ label, hint, error, value, placeholder, norm, onChange }: { label: string; hint: string; error?: string | undefined; value: string[]; placeholder?: string; norm?: (x: string) => string; onChange(v: string[]): void }) {
+  const [text, setText] = useState(value.join(", "));
+  const key = value.join("\u0000");
+  useEffect(() => { if (parseList(text, norm).join("\u0000") !== key) setText(value.join(", ")); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="ws-fld"><label className="field">{label}<input className="input" value={text} placeholder={placeholder} aria-invalid={!!error} onChange={(e) => { setText(e.target.value); onChange(parseList(e.target.value, norm)); }} /></label>
+      <span className={error ? "ws-hint ws-err" : "ws-hint"}>{error ?? hint}</span></div>
+  );
+}
+
 /** The mod page as players will see it, drawn from what the form holds right now. */
 function ModPreview({ json, description, sources, adult, ident }: { json: Record<string, unknown> | null; description: string; sources: string[]; adult: boolean; ident: string }) {
   const j = json ?? {};
@@ -73,20 +144,48 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const author = (j.credits as { who: string }[] | undefined)?.[0]?.who || id.split("/")[0];
   const builds = ((j.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
   const paras = description.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const topics = (j.topics as string[] | undefined) ?? [];
+  const needs = (j.needs as { ident: string; range: string }[] | undefined) ?? [];
+  const place = ((j.place as { src: string; dest: string | null }[] | undefined) ?? []).filter((p) => p.dest);
+  const [tab, setTab] = useState<"page" | "card">("page");
+  const tabs = (
+    <div className="ws-tabs" role="tablist" aria-label="Preview">
+      {(["page", "card"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t === "page" ? "Mod page" : "Discover card"}</button>)}
+    </div>
+  );
+  if (tab === "card") {
+    return (
+      <section className="ws-card ws-prev" aria-label="Preview of the Discover card">
+        {tabs}
+        <article className="card">
+          <div className="card-open"><Cover ident={id} /><span className="card-class">{String(j.class ?? "")}</span>{adult && <span className="card-adult">18+</span>}</div>
+          <div className="card-body">
+            <strong className="card-title">{title}</strong>
+            <p className="card-blurb">{String(j.blurb ?? "")}</p>
+            <div className="row-between card-foot"><span className="muted small">{author}</span><span className="btn btn-primary btn-s" aria-hidden="true">Get</span></div>
+          </div>
+        </article>
+        <span className="ws-hint">This is the tile in Discover. It shows generated artwork, your screenshots appear on the mod page.</span>
+      </section>
+    );
+  }
   return (
     <section className="ws-card ws-prev" aria-label="Preview of the mod page">
-      <span className="ws-prev-tag small muted">Preview of your mod page</span>
+      {tabs}
       {sources.length > 0 ? <Carousel sources={sources} label="Preview screenshots" /> : <Cover ident={id} size="panel" />}
       <strong className="ws-prev-title">{title}{adult && <span className="pill adult-pill">18+</span>}</strong>
       <span className="muted small">by {author} · {String(j.class ?? "")} · {String(j.rev ?? "")}{builds && ` · builds ${builds}`}</span>
       <p>{String(j.blurb ?? "")}</p>
       {paras.map((p, n) => <p key={n}>{p}</p>)}
+      {topics.length > 0 && <div className="ws-chips">{topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
+      {place.length > 0 && <details className="small"><summary>What it installs ({place.length})</summary><ul className="ws-installs mono">{place.slice(0, 8).map((p) => <li key={p.src}>{p.dest}</li>)}{place.length > 8 && <li>and {place.length - 8} more</li>}</ul></details>}
+      {needs.length > 0 && <p className="small">Needs: {needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
       <span className="muted small">Licence: {String(j.licence ?? "not set")}</span>
     </section>
   );
 }
 
-function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: boolean; proof: Proof }) {
+function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; ident: string; adult: boolean; proof: Proof }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
@@ -107,6 +206,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
   const [caps, setCaps] = useState({ packUpload: true, repoPacks: true });
   const [repoPath, setRepoPath] = useState("");
   const [onServer, setOnServer] = useState<GalleryState | null>(null);
+  const [restored, setRestored] = useState<string | null>(null); // the scanned draft, kept while unsaved edits of this folder are shown
   useEffect(() => { backend.workshop.capabilities().then(setCaps, () => undefined); }, [backend]);
   useEffect(() => { backend.workshop.gallery(projectId).then(setOnServer, () => setOnServer(null)); }, [backend, projectId]);
   useEffect(() => { backend.catalog.detail(projectId).then((d) => setDescription((cur) => cur || d.description), () => undefined); }, [backend, projectId]);
@@ -122,7 +222,8 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     setBuilt(null);
   };
   const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
-  const builds = ((v.json?.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
+  const builds = (v.json?.target as { builds?: string[] } | undefined)?.builds ?? [];
+  const topics = (v.json?.topics as string[] | undefined) ?? [];
   const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
   const matches = sameRepo(repo, proof);
   const prefix = repo?.prefix ?? "";
@@ -133,19 +234,33 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     asked.current.add(p);
     backend.workshop.image(folder, p).then((i) => setThumbs((t) => ({ ...t, [p]: `data:${i.mime};base64,${i.data}` })), () => undefined);
   };
+  const move = (p: string, d: -1 | 1) => setShots((cur) => { const i = cur.indexOf(p), j = i + d; if (i < 0 || j < 0 || j >= cur.length) return cur; const out = [...cur]; [out[i], out[j]] = [out[j]!, out[i]!]; return out; });
   const toggle = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
   const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null }) => {
     asked.current = new Set(); setThumbs({}); setShots([]);
     setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
-    setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2));
+    const fresh = JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2);
+    // A version always belongs to the project it is published to, so its identifier is not a free choice.
+    const pin = (t: string) => { try { return JSON.stringify({ ...JSON.parse(t), ident }, null, 2); } catch { return t; } };
+    const saved = readDraft(projectId, scan.folder);
+    setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
+    if (saved?.description) setDescription(saved.description);
     setBuilt(null);
+  };
+  // Edits survive leaving the screen: they are kept on this computer, per project and folder.
+  useEffect(() => { if (folder) writeDraft(projectId, folder, { text, description }); }, [projectId, folder, text, description]);
+  const lastKey = `hz.folder.${projectId}`;
+  const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
+  const open = async (dir: string) => {
+    const scan = await act(() => backend.workshop.scanFolder(dir));
+    if (!scan) return;
+    load({ ...scan, folder: dir });
+    try { globalThis.localStorage?.setItem(lastKey, dir); setLast(dir); } catch { /* remembering the folder is only a convenience */ }
   };
   const pick = async () => {
     const dir = await backend.system.pickFolder();
-    if (!dir) return;
-    const scan = await act(() => backend.workshop.scanFolder(dir));
-    if (scan) load({ ...scan, folder: dir });
+    if (dir) await open(dir);
   };
   const importRepo = async () => {
     setImporting(true);
@@ -164,9 +279,17 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
-  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint?: string) => (
-    <div className="ws-fld"><label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!folder || !v.json} onChange={(e) => setJson(k, e.target.value)} /></label>{hint && <span className="ws-hint">{hint}</span>}</div>
-  );
+  /** The first problem the validator found for a field (its own path or anything below it). */
+  const err = (p: string) => v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
+  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics"];
+  const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
+  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number, locked = false) => {
+    const e = err(k), val = String(v.json?.[k] ?? "");
+    return (
+      <div className="ws-fld"><label className="field">{label}<input className="input" value={val} disabled={!folder || !v.json} readOnly={locked} aria-invalid={!!e} onChange={(ev) => setJson(k, ev.target.value)} /></label>
+        <span className={e ? "ws-hint ws-err" : "ws-hint"}>{e ?? hint}{max && !e ? ` ${val.length}/${max}` : ""}</span></div>
+    );
+  };
   const nav = (back: number | null, next: { label: string; to: number; ok: boolean } | null) => (
     <div className="ws-nav">
       {back !== null ? <button type="button" className="btn btn-ghost" onClick={() => setStep(back)}>Back</button> : <span />}
@@ -188,6 +311,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
               <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
             </div>
+            {!folder && last && <div className="toolbar"><span className="small muted">Last time:</span><span className="mono small ws-path">{last}</span><button type="button" className="btn btn-s" onClick={() => void open(last)}>Use again</button></div>}
             <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
               <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, or rad:z..." value={repoAddress} onChange={(e) => setRepoAddress(e.target.value)} /></label>
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
@@ -216,6 +340,15 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               : (
                 <>
                   <p className="ws-help">Click the pictures players should see, in the order you want them. {shots.length} of {MAX_SHOTS} chosen. A reviewer approves them before anyone sees them, and the server reads them from your repository, so they have to be committed and pushed.</p>
+                  {shots.length > 1 && (
+                    <ol className="ws-order" aria-label="Order of the screenshots">
+                      {shots.map((p, n) => (
+                        <li key={p}><span className="mono small">{n + 1}. {p.split("/").pop()}</span>
+                          <button type="button" className="icon-btn" aria-label={`Move ${p} earlier`} disabled={n === 0} onClick={() => move(p, -1)}>↑</button>
+                          <button type="button" className="icon-btn" aria-label={`Move ${p} later`} disabled={n === shots.length - 1} onClick={() => move(p, 1)}>↓</button></li>
+                      ))}
+                    </ol>
+                  )}
                   <div className="ws-tiles">
                     {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
                   </div>
@@ -233,18 +366,20 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               <h3><i>2</i> Describe your mod</h3>
               <p className="ws-help">Fill this in on the left and watch your mod page take shape on the right. Everything is in English, like every mod in Discover.</p>
               <div className="form-grid">
-                {field("title", "Title")}
+                {field("title", "Title", "The name players search for.", 60)}
                 {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
-                {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
+                {field("ident", "Identifier (author/slug)", "The permanent address of this project. It is fixed; create another project for another mod.", undefined, true)}
                 <div className="ws-fld"><label className="field">Type<select value={String(v.json?.class ?? "asset")} disabled={!v.json} onChange={(e) => setJson("class", e.target.value)}>
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label></div>
-                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”")}
-                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} onChange={(e) => setAuthor(e.target.value)} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
-                <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} onChange={(e) => setJson("licence", e.target.value)} /></label>
+                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
+                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people in pack.json."}</span></div>
+                <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)} /></label>
                   <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
-                  <span className="ws-hint">What others may do with your files. Pick one or type its SPDX name.</span></div>
-                <div className="ws-fld"><label className="field">Game versions<input className="input" value={builds} disabled={!v.json} placeholder="1.0.0.0"
-                  onChange={(e) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: e.target.value.split(",").map((b) => b.trim()).filter(Boolean) })} /></label><span className="ws-hint">The game build(s) it works with, separated by commas.</span></div>
+                  <span className={err("licence") ? "ws-hint ws-err" : "ws-hint"}>{err("licence") ?? "What others may do with your files. Pick one or type its SPDX name."}</span></div>
+                <ListField label="Game versions" hint="The game build(s) it works with, separated by commas." error={err("target")} value={builds} placeholder="1.0.0.0"
+                  onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: b })} />
+                <ListField label="Topics" hint="Optional tags for search, like lighting, weather. Lowercase, up to 12." error={err("topics")} value={topics} placeholder="lighting, weather" norm={(x) => x.toLowerCase().replace(/\s+/g, "-")}
+                  onChange={(t) => setJson("topics", t)} />
               </div>
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
               <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>
@@ -252,13 +387,14 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
                 <summary>Advanced: edit pack.json by hand</summary>
                 <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
               </details>
+              {restored !== null && <p className="ws-hint">Your earlier edits for this folder were restored. <button type="button" className="btn btn-s btn-ghost" onClick={() => { setText(restored); setRestored(null); setBuilt(null); }}>Start from the folder again</button></p>}
               <div aria-live="polite">
-                {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : (
-                  <ul className="issues">{v.issues.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
+                {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
+                  <ul className="issues">{other.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
                 )}
               </div>
             </div>
-            <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={projectId} /></aside>
+            <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={ident} /></aside>
           </div>
           {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 })}
         </>
@@ -287,8 +423,10 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
               <div className="form-grid">
                 <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
-                <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span></div>
+                <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span>
+                  {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
+              {!changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
               {caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
               {caps.repoPacks && (
                 <div className="ws-repo">
@@ -369,8 +507,8 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   const github = choose || GH.test(status.request?.link ?? "");
   return (
     <div className="ws-verify">
-      <h3>Prove the repository is yours</h3>
-      <p className="ws-hint">Reviewers see this next to your application. It stops anyone from applying with somebody else's work.</p>
+      {!choose && <h3>Prove the repository is yours</h3>}
+      <p className="ws-hint">{choose ? "Players download your packs from this repository, so the server needs proof that it is yours. You can do this once; it is kept for all your mods." : "Reviewers see this next to your application. It stops anyone from applying with somebody else's work."}</p>
       {choose && <label className="field">GitHub repository<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>}
       {github && <div><button type="button" className="btn" disabled={choose && !GH.test(link.trim())} onClick={() => void act(() => backend.workshop.verifyGithub(choose ? link.trim() : undefined), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
       <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
@@ -488,7 +626,9 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator?.role === "creator" && <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>}
+        {creator?.role === "creator" && (creator.request?.verified
+          ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
+          : <details className="ws-card ws-own" aria-label="Repository"><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>
@@ -510,21 +650,29 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
+                <dl className="ws-stats">
+                  <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>
+                  <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
+                  <div><dt>Live version</dt><dd className="mono">{project.versions.find((v) => v.status === "published")?.rev ?? "none yet"}</dd></div>
+                </dl>
                 {project.versions.length === 0 ? (
-                  <p className="ws-help">No versions yet. Follow the steps below to publish the first one.</p>
+                  <FirstSteps verified={!!creator?.request?.verified} />
                 ) : (
                   <ul className="ws-timeline">{project.versions.map((v) => (
                     <li key={v.rev}>
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span></div>
+                      <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
+                      {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
                       <p className="small muted">{STATUS_HINT[v.status]}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
                     </li>
                   ))}</ul>
                 )}
               </section>
-              <PackBuilder key={project.id} projectId={project.id} adult={project.adult} proof={creator?.request?.verified ?? null} />
+              <PageText key={`text-${project.id}`} ident={project.ident} />
+              <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} proof={creator?.request?.verified ?? null} />
             </div>
           )}
         </div>

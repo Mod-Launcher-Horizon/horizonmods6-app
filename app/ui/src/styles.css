@@ -554,3 +554,32 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-split .form-grid { grid-template-columns: 1fr; }
 @media (max-width: 1000px) { .ws-split { grid-template-columns: 1fr; } .ws-preview { position: static; } }
 .ws-own { margin-bottom: 16px; }
+.ws-err { color: var(--hz-danger); }
+.ws-fld input[aria-invalid="true"] { border-color: var(--hz-danger); }
+.ws-tabs { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); align-self: flex-start; }
+.ws-tabs button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: calc(var(--hz-radius-m) - 3px); font-size: .82rem; color: var(--hz-muted); }
+.ws-tabs button.on { background: color-mix(in srgb, var(--hz-accent) 16%, transparent); color: var(--hz-text); }
+.ws-tabs button:focus-visible { outline: 2px solid var(--hz-accent); }
+.ws-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Workshop overview: numbers, review track, first steps */
+.ws-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.ws-stats > div { padding: 10px 12px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); }
+.ws-stats dt { font-size: .78rem; color: var(--hz-muted); }
+.ws-stats dd { margin: 2px 0 0; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.ws-track { list-style: none; margin: 4px 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: .75rem; color: var(--hz-muted); }
+.ws-track li { padding-top: 6px; border-top: 3px solid var(--hz-line); }
+.ws-track li.done { border-top-color: var(--hz-ok); color: var(--hz-text-2); }
+.ws-track li.on { border-top-color: var(--hz-accent); color: var(--hz-text); }
+.ws-first-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ws-first-steps li { display: flex; gap: 10px; align-items: flex-start; color: var(--hz-text-2); }
+.ws-first-steps i { font-style: normal; flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px var(--hz-font-mono); border: 1px solid var(--hz-line); }
+.ws-first-steps li.done i { background: var(--hz-ok); border-color: var(--hz-ok); color: #06210f; }
+@media (max-width: 600px) { .ws-stats { grid-template-columns: 1fr; } .ws-track { grid-template-columns: repeat(2, 1fr); } }
+details.ws-own > summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; font-weight: 500; }
+details.ws-own[open] > summary { margin-bottom: 12px; }
+
+.ws-installs { margin: 6px 0 0; padding-left: 18px; color: var(--hz-text-2); }
+.ws-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ws-order li { display: flex; align-items: center; gap: 6px; }
+.ws-order li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
