@@ -248,10 +248,12 @@ impl Backend {
     pub fn workshop_projects(&self) -> Res<Vec<WorkshopProject>> {
         let local = self.local_projects();
         let mut remote = Vec::new();
+        let mut fresh = false; // the server answered just now, so it knows every project that exists
         if let Some(token) = self.token() {
             let fetched = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/projects").ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
             match fetched {
                 Some(v) => {
+                    fresh = v.get("items").is_some_and(Value::is_array);
                     remote = parse_remote(&v);
                     self.set_kv(REMOTE_CACHE_KEY, &v.to_string())?;
                 }
@@ -260,6 +262,7 @@ impl Backend {
         }
         let mut out: Vec<WorkshopProject> = local
             .iter()
+            .filter(|l| !fresh || remote.iter().any(|r| r.ident == l.ident)) // a project the server no longer has (deleted) is not shown
             .map(|l| {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();

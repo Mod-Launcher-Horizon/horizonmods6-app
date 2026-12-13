@@ -541,6 +541,20 @@ fn importing_from_radicle_works() {
 }
 
 #[test]
+fn a_project_the_server_no_longer_has_is_not_listed_but_offline_keeps_it() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/gone"}).to_string()));
+    e.b.workshop_create_project("Gone", "ann/gone", false).unwrap();
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/kept", "title": "Kept", "versions": []}]}).to_string()));
+    assert_eq!(e.b.workshop_projects().unwrap().iter().map(|p| p.ident.as_str()).collect::<Vec<_>>(), ["ann/kept"], "deleted on the server: not shown");
+    e.api.on("creator/projects", Err(crate::error::invalid("offline")));
+    assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/gone"), "no answer from the server: keep what is known");
+}
+
+#[test]
 fn signed_in_creator_publishes_and_sees_review_status() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
