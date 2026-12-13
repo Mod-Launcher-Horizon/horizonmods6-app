@@ -55,10 +55,14 @@ function PackBuilder({ projectId }: { projectId: string }) {
   const [repo, setRepo] = useState("");
   const [importing, setImporting] = useState(false);
   const v = useMemo(() => validateManifest(text), [text]);
-  const setField = (k: string, val: string) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
+  const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
+  const setField = (k: string, val: string) => setJson(k, val);
+  const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
+  const builds = ((v.json?.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
   const at = !folder ? 0 : v.issues.length > 0 ? 1 : !built ? 2 : 3;
 
-  const load = (scan: { folder: string; files: string[]; draft: unknown }) => { setFolder(scan.folder); setFiles(scan.files); setText(JSON.stringify(scan.draft, null, 2)); setBuilt(null); };
+  const load = (scan: { folder: string; files: string[]; draft: unknown }) => { setFolder(scan.folder); setFiles(scan.files); const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }] } : d, null, 2)); setBuilt(null); };
   const pick = async () => {
     const dir = await backend.system.pickFolder();
     if (!dir) return;
@@ -108,6 +112,13 @@ function PackBuilder({ projectId }: { projectId: string }) {
           {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
           {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
           {field("blurb", "Short description", "One or two sentences, in English.")}
+          <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!folder || !v.json}
+            onChange={(e) => setJson("credits", [{ who: e.target.value, role: "author" }, ...credits.slice(1)])} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
+          <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!folder || !v.json} onChange={(e) => setField("licence", e.target.value)} /></label>
+            <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
+            <span className="ws-hint">What others may do with your files. Pick one or type its SPDX name.</span></div>
+          <div className="ws-fld"><label className="field">Game versions<input className="input" value={builds} disabled={!folder || !v.json} placeholder="1.0.0.0"
+            onChange={(e) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: e.target.value.split(",").map((b) => b.trim()).filter(Boolean) })} /></label><span className="ws-hint">The game build(s) it works with, separated by commas. Your installed build is filled in when it is known.</span></div>
         </div>
         <details className="ws-adv">
           <summary>Advanced: edit pack.json by hand</summary>
