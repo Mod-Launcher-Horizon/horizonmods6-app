@@ -152,6 +152,18 @@ describe("Workshop import", () => {
   });
 });
 
+describe("Repository proof for an approved creator", () => {
+  it("asks for the repository, then shows it as verified", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    const verify = await screen.findByRole("button", { name: "Verify with GitHub" });
+    expect(verify).toBeDisabled();
+    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/LocalTorrent");
+    await user.click(verify);
+    expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/LocalTorrent");
+  });
+});
+
 describe("Creator application", () => {
   it("asks a plain user to apply, then shows the application as waiting", async () => {
     const { user } = setup("/workshop", { role: "user" });
