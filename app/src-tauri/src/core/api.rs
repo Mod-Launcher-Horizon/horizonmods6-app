@@ -76,8 +76,10 @@ impl Api for ReqwestApi {
             return Ok(text);
         }
         let msg = server_message(&text).unwrap_or_else(|| format!("The server answered {status}."));
-        if error_code(&text).as_deref() == Some("adult_only") {
-            return Err(invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it."));
+        match error_code(&text).as_deref() {
+            Some("adult_only") => return Err(invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it.")),
+            Some("suspended") => return Err(invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake.")),
+            _ => {}
         }
         Err(match status.as_u16() {
             404 => not_found(msg),
@@ -96,5 +98,7 @@ mod tests {
     fn extracts_gateway_error_message() {
         assert_eq!(server_message(r#"{"error":{"code":"x","message":"no such project"}}"#).as_deref(), Some("no such project"));
         assert_eq!(server_message("<html>"), None);
+        assert_eq!(error_code(r#"{"error":{"code":"suspended","message":"x"}}"#).as_deref(), Some("suspended"));
+        assert_eq!(error_code("nope"), None);
     }
 }
