@@ -172,6 +172,30 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   );
 }
 
+/** Proof that the linked repository is yours. Reviewers see the result next to the application. */
+function Ownership({ status, onChange }: { status: CreatorStatus; onChange(s: CreatorStatus): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [rid, setRid] = useState("");
+  const [pass, setPass] = useState("");
+  const proof = status.request?.verified;
+  if (proof) return <p className="ws-note ws-ok">Verified: you own <span className="mono">{proof.ref}</span> ({proof.kind === "github" ? "GitHub, signed in as " + proof.as : "Radicle"}).</p>;
+  const github = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/i.test(status.request?.link ?? "");
+  return (
+    <div className="ws-verify">
+      <h3>Prove the repository is yours</h3>
+      <p className="ws-hint">Reviewers see this next to your application. It stops anyone from applying with somebody else's work.</p>
+      {github && <div><button type="button" className="btn" onClick={() => void act(() => backend.workshop.verifyGithub(), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Press "Check again" afterwards.</span></div>}
+      <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
+        <label className="field">Radicle repository id<input className="input mono" placeholder="rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5" value={rid} onChange={(e) => setRid(e.target.value)} /></label>
+        <label className="field">Key passphrase (only if your Radicle key has one)<input className="input" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+        <span className="ws-hint">Your key signs a short code on this computer. The key and the passphrase never leave it.</span>
+        <div><button type="submit" className="btn" disabled={!/^rad:[1-9A-HJ-NP-Za-km-z]{20,64}$/.test(rid.trim())}>Sign and verify</button></div>
+      </form>
+    </div>
+  );
+}
+
 /** Shown instead of the Workshop while the server still lists the account as a plain user. */
 function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s: CreatorStatus): void }) {
   const backend = useBackend();
@@ -194,6 +218,7 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
       {req?.status === "pending" ? (
         <>
           <p className="ws-note">Your application is waiting for a reviewer.</p>
+          <Ownership status={status} onChange={onChange} />
           <div><button type="button" className="btn" onClick={recheck}>Check again</button></div>
         </>
       ) : (

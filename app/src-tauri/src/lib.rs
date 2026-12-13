@@ -125,6 +125,8 @@ pub fn run() {
             commands::hz_workshop_import_repo,
             commands::hz_workshop_creator_status,
             commands::hz_workshop_creator_apply,
+            commands::hz_workshop_verify_github,
+            commands::hz_workshop_verify_radicle,
             commands::hz_workshop_build_pack,
             commands::hz_workshop_publish,
             commands::hz_system_pick_folder,

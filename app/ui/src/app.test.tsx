@@ -147,6 +147,9 @@ describe("Creator application", () => {
     await user.type(screen.getByLabelText("Link to your work"), "https://github.com/marlow/tide-lines");
     await user.click(send);
     expect(await screen.findByText("Your application is waiting for a reviewer.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Radicle repository id"), "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5");
+    await user.click(screen.getByRole("button", { name: "Sign and verify" }));
+    expect(await screen.findByText(/Verified: you own/)).toBeInTheDocument();
   });
 });
 
