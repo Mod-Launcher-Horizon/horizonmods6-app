@@ -1,8 +1,9 @@
 import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Carousel } from "../components/Gallery";
 import { Confirm, Cover } from "../components/ui";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
-import type { BuiltPack, CreatorStatus, GalleryState, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -32,35 +33,86 @@ export function validateManifest(text: string): { json: Record<string, unknown> 
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
-const STEPS = ["Choose folder", "Describe", "Build", "Publish"];
-function Stepper({ at }: { at: number }) {
+const STEPS = ["Source and screenshots", "Details", "Publish"];
+const MAX_SHOTS = 5;
+const MAX_SHOT_BYTES = 2 * 1024 * 1024;
+const KIND_LABEL = { github: "GitHub", radicle: "Radicle" } as const;
+type Proof = { kind: "github" | "radicle"; ref: string } | null;
+const sameRepo = (r: RepoRef | null, p: Proof) => !!r && !!p && r.kind === p.kind && r.name.toLowerCase() === p.ref.toLowerCase();
+
+function Stepper({ at, reach, go }: { at: number; reach: number; go(n: number): void }) {
   return (
     <ol className="ws-steps" aria-label="Progress">
       {STEPS.map((label, n) => (
-        <li key={label} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}><i>{n < at ? "✓" : n + 1}</i>{label}</li>
+        <li key={label} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}>
+          <button type="button" className="ws-step" disabled={n > reach} onClick={() => go(n)}><i>{n < at ? "✓" : n + 1}</i>{label}</button>
+        </li>
       ))}
     </ol>
   );
 }
 
-function PackBuilder({ projectId }: { projectId: string }) {
+/** One picture of the chosen folder. The first bytes are read by the app; nothing is uploaded. */
+function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; order: number; full: boolean; src: string | undefined; ask(path: string): void; onToggle(): void }) {
+  const big = file.size > MAX_SHOT_BYTES;
+  useEffect(() => { if (!big) ask(file.path); }, [big, file.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <button type="button" className={order > 0 ? "ws-tile on" : "ws-tile"} aria-pressed={order > 0} disabled={big || (full && order === 0)} onClick={onToggle} title={file.path}>
+      {src ? <img src={src} alt="" /> : <span className="ws-tile-ph small muted">{big ? "Over 2 MiB" : "Loading"}</span>}
+      {order > 0 && <b className="ws-tile-n" aria-label={`Screenshot ${order}`}>{order}</b>}
+      <span className="ws-tile-name mono small">{file.path}</span>
+    </button>
+  );
+}
+
+/** The mod page as players will see it, drawn from what the form holds right now. */
+function ModPreview({ json, description, sources, adult, ident }: { json: Record<string, unknown> | null; description: string; sources: string[]; adult: boolean; ident: string }) {
+  const j = json ?? {};
+  const id = String(j.ident ?? "") || ident;
+  const title = String(j.title ?? "").trim() || "Untitled mod";
+  const author = (j.credits as { who: string }[] | undefined)?.[0]?.who || id.split("/")[0];
+  const builds = ((j.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
+  const paras = description.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  return (
+    <section className="ws-card ws-prev" aria-label="Preview of the mod page">
+      <span className="ws-prev-tag small muted">Preview of your mod page</span>
+      {sources.length > 0 ? <Carousel sources={sources} label="Preview screenshots" /> : <Cover ident={id} size="panel" />}
+      <strong className="ws-prev-title">{title}{adult && <span className="pill adult-pill">18+</span>}</strong>
+      <span className="muted small">by {author} · {String(j.class ?? "")} · {String(j.rev ?? "")}{builds && ` · builds ${builds}`}</span>
+      <p>{String(j.blurb ?? "")}</p>
+      {paras.map((p, n) => <p key={n}>{p}</p>)}
+      <span className="muted small">Licence: {String(j.licence ?? "not set")}</span>
+    </section>
+  );
+}
+
+function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: boolean; proof: Proof }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
+  const [step, setStep] = useState(0);
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
+  const [images, setImages] = useState<ImageFile[]>([]);
+  const [repo, setRepoRef] = useState<RepoRef | null>(null);
+  const [shots, setShots] = useState<string[]>([]);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const asked = useRef(new Set<string>());
   const [text, setText] = useState("{}");
+  const [description, setDescription] = useState("");
   const [built, setBuilt] = useState<BuiltPack | null>(null);
   const [channel, setChannel] = useState<ReleaseChannel>("release");
   const [changelog, setChangelog] = useState("");
-  const [repo, setRepo] = useState("");
+  const [repoAddress, setRepoAddress] = useState("");
   const [importing, setImporting] = useState(false);
   const [caps, setCaps] = useState({ packUpload: true, repoPacks: true });
   const [repoPath, setRepoPath] = useState("");
+  const [onServer, setOnServer] = useState<GalleryState | null>(null);
   useEffect(() => { backend.workshop.capabilities().then(setCaps, () => undefined); }, [backend]);
+  useEffect(() => { backend.workshop.gallery(projectId).then(setOnServer, () => setOnServer(null)); }, [backend, projectId]);
+  useEffect(() => { backend.catalog.detail(projectId).then((d) => setDescription((cur) => cur || d.description), () => undefined); }, [backend, projectId]);
   const v = useMemo(() => validateManifest(text), [text]);
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
   const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
-  const setField = (k: string, val: string) => setJson(k, val);
   /** The description has to name an author, so a new author name goes into an untouched "By ..." opening, or into an empty description. */
   const setAuthor = (who: string) => {
     const blurb = String(v.json?.blurb ?? "");
@@ -71,9 +123,24 @@ function PackBuilder({ projectId }: { projectId: string }) {
   };
   const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
   const builds = ((v.json?.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
-  const at = !folder ? 0 : v.issues.length > 0 ? 1 : !built ? 2 : 3;
+  const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
+  const matches = sameRepo(repo, proof);
+  const prefix = repo?.prefix ?? "";
+  const sources = useMemo(() => shots.map((p) => thumbs[p]).filter((s): s is string => !!s), [shots, thumbs]);
 
-  const load = (scan: { folder: string; files: string[]; draft: unknown }) => { setFolder(scan.folder); setFiles(scan.files); const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === ""; setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2)); setBuilt(null); };
+  const ask = (p: string) => {
+    if (!folder || asked.current.has(p)) return;
+    asked.current.add(p);
+    backend.workshop.image(folder, p).then((i) => setThumbs((t) => ({ ...t, [p]: `data:${i.mime};base64,${i.data}` })), () => undefined);
+  };
+  const toggle = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
+  const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null }) => {
+    asked.current = new Set(); setThumbs({}); setShots([]);
+    setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
+    const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
+    setText(JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2));
+    setBuilt(null);
+  };
   const pick = async () => {
     const dir = await backend.system.pickFolder();
     if (!dir) return;
@@ -82,104 +149,168 @@ function PackBuilder({ projectId }: { projectId: string }) {
   };
   const importRepo = async () => {
     setImporting(true);
-    const scan = await act(() => backend.workshop.importRepo(repo));
+    const scan = await act(() => backend.workshop.importRepo(repoAddress));
     setImporting(false);
     if (scan) load(scan);
   };
+  const build = async () => {
+    const b = await act(() => backend.workshop.buildPack(folder as string, v.json));
+    if (b) { setBuilt(b); setRepoPath(b.repoPath ?? ""); }
+  };
+  /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
+  const send = async (publish: () => Promise<unknown>, done: string) => {
+    if (description.trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
+    const sent = await act(publish, done);
+    if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
+    void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
+  };
   const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint?: string) => (
-    <div className="ws-fld"><label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!folder || !v.json} onChange={(e) => setField(k, e.target.value)} /></label>{hint && <span className="ws-hint">{hint}</span>}</div>
+    <div className="ws-fld"><label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!folder || !v.json} onChange={(e) => setJson(k, e.target.value)} /></label>{hint && <span className="ws-hint">{hint}</span>}</div>
+  );
+  const nav = (back: number | null, next: { label: string; to: number; ok: boolean } | null) => (
+    <div className="ws-nav">
+      {back !== null ? <button type="button" className="btn btn-ghost" onClick={() => setStep(back)}>Back</button> : <span />}
+      {next && <button type="button" className="btn btn-primary" disabled={!next.ok} onClick={() => setStep(next.to)}>{next.label}</button>}
+    </div>
   );
 
   return (
     <section className="ws-build" aria-label="Pack builder">
       <div className="sec-head"><h2>New version</h2></div>
-      <Stepper at={at} />
+      <Stepper at={step} reach={reach} go={setStep} />
 
-      <div className="ws-card ws-folder">
-        <h3><i>1</i> Choose the folder with your mod</h3>
-        <p className="ws-help">Pick the folder that holds your finished files. Lay it out the way the game expects it: the pack keeps the same folders.</p>
-        <div className="toolbar">
-          <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
-          <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
-        </div>
-        <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
-          <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, or rad:z..." value={repo} onChange={(e) => setRepo(e.target.value)} /></label>
-          <button type="submit" className="btn" disabled={!repo.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
-        </form>
-        <p className="ws-hint">Private repositories work too: Git uses your own sign-in, and only the pack you build and publish ever leaves your computer.</p>
-        {files.length > 0 && (
-          <p className="ws-files small">
-            <strong>{files.length} files found</strong>
-            <span className="mono">{files.slice(0, 6).join("  ·  ")}{files.length > 6 ? `  ·  +${files.length - 6} more` : ""}</span>
-          </p>
-        )}
-      </div>
-
-      <div className={folder ? "ws-card ws-details" : "ws-card ws-details ws-idle"}>
-        <h3><i>2</i> Describe your mod</h3>
-        <p className="ws-help">{folder ? "We filled in what we could. Check the name and version: players see them in Discover." : "Available after you choose a folder. We read it and fill in what we can."}</p>
-        <div className="form-grid">
-          {field("title", "Title", "In English, like every mod in Discover.")}
-          {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
-          {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
-          {field("blurb", "Short description", "One or two sentences, in English. It must name the author, like “By Marlow. Adds tide lines to the coast.”")}
-          <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!folder || !v.json}
-            onChange={(e) => setAuthor(e.target.value)} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
-          <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!folder || !v.json} onChange={(e) => setField("licence", e.target.value)} /></label>
-            <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
-            <span className="ws-hint">What others may do with your files. Pick one or type its SPDX name.</span></div>
-          <div className="ws-fld"><label className="field">Game versions<input className="input" value={builds} disabled={!folder || !v.json} placeholder="1.0.0.0"
-            onChange={(e) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: e.target.value.split(",").map((b) => b.trim()).filter(Boolean) })} /></label><span className="ws-hint">The game build(s) it works with, separated by commas. Your installed build is filled in when it is known.</span></div>
-        </div>
-        <details className="ws-adv">
-          <summary>Advanced: edit pack.json by hand</summary>
-          <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
-        </details>
-        <div aria-live="polite">
-          {!folder ? null : v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : (
-            <ul className="issues">{v.issues.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
-          )}
-        </div>
-      </div>
-
-      <div className={at >= 2 ? "ws-card" : "ws-card ws-idle"}>
-        <h3><i>3</i> Build the pack</h3>
-        <p className="ws-help">Packs your files into one .hzpack file you can publish. Nothing leaves your computer yet.</p>
-        <div className="toolbar">
-          <button type="button" className="btn btn-primary" disabled={!folder || v.issues.length > 0} onClick={() => void act(() => backend.workshop.buildPack(folder as string, v.json)).then((b) => b && setBuilt(b))}>Build pack</button>
-          {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
-        </div>
-        {built && <p className="mono muted small ws-path">{built.path}</p>}
-      </div>
-
-      <Screenshots ident={projectId} found={files.filter((f) => /\.(png|jpe?g)$/i.test(f) && !f.startsWith("."))} />
-
-      {built && (
-        <div className="ws-card ws-publish">
-          <h3><i>4</i> Publish</h3>
-          <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
-          <div className="form-grid">
-            <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
-            <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span></div>
+      {step === 0 && (
+        <>
+          <div className="ws-card ws-folder">
+            <h3><i>1</i> Choose the folder with your mod</h3>
+            <p className="ws-help">Pick the folder that holds your finished files, laid out the way the game expects them. If it is a clone of your GitHub or Radicle repository, HorizonMods finds the repository and the screenshot paths on its own.</p>
+            <div className="toolbar">
+              <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
+              <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
+            </div>
+            <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
+              <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, or rad:z..." value={repoAddress} onChange={(e) => setRepoAddress(e.target.value)} /></label>
+              <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
+            </form>
+            <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
+            {files.length > 0 && (
+              <p className="ws-files small">
+                <strong>{files.length} files found</strong>
+                <span className="mono">{files.slice(0, 6).join("  ·  ")}{files.length > 6 ? `  ·  +${files.length - 6} more` : ""}</span>
+              </p>
+            )}
+            {folder && (repo ? (
+              <p className={matches ? "status-ok small" : "status-warn small"}>
+                {KIND_LABEL[repo.kind]} repository <span className="mono">{repo.name}</span>
+                {matches ? ", the one you verified." : proof ? `. You verified ${proof.ref}, so publishing from this one will be refused.` : ". Your account has no verified repository yet; verify it above before publishing."}
+              </p>
+            ) : (
+              <p className="status-warn small">No GitHub or Radicle remote found for this folder. You can still build a pack, but publishing reads it from your verified repository.</p>
+            ))}
           </div>
-          {caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void act(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
-          {caps.repoPacks && (
-            <div className="ws-repo">
-              <h4>{caps.packUpload ? "Or publish from your repository" : "Publish from your repository"}</h4>
-              <ol className="ws-help">
-                <li>Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your GitHub or Radicle repository (any folder, like <span className="mono">packs/</span>), then commit and push. For Radicle, also run <span className="mono">rad sync</span> so the public seed has the commit.</li>
-                <li>Enter its path below. HorizonMods reads the file from your repository at its latest commit and stores only the address and the hash.</li>
-              </ol>
-              <p className="ws-hint">The repository must be public and the one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there.</p>
-              <div className="toolbar">
-                <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
-                  <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
-                <button type="button" className={caps.packUpload ? "btn" : "btn btn-primary"} disabled={!changelog.trim() || !repoPath.trim()}
-                  onClick={() => void act(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog }), "Sent for review")}>Publish from repository</button>
+
+          <div className="ws-card ws-shots">
+            <h3>Screenshots <span className="muted small">optional, up to {MAX_SHOTS}</span></h3>
+            {!folder ? <p className="ws-help">Choose a folder to see its PNG and JPEG pictures here.</p>
+              : images.length === 0 ? <p className="ws-help">No PNG or JPEG pictures in this folder. Add some (2 MiB each at most), commit them, and choose the folder again.</p>
+              : (
+                <>
+                  <p className="ws-help">Click the pictures players should see, in the order you want them. {shots.length} of {MAX_SHOTS} chosen. A reviewer approves them before anyone sees them, and the server reads them from your repository, so they have to be committed and pushed.</p>
+                  <div className="ws-tiles">
+                    {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
+                  </div>
+                </>
+              )}
+          </div>
+          {nav(null, { label: "Continue", to: 1, ok: !!folder })}
+        </>
+      )}
+
+      {step === 1 && (
+        <>
+          <div className="ws-split">
+            <div className="ws-card ws-details">
+              <h3><i>2</i> Describe your mod</h3>
+              <p className="ws-help">Fill this in on the left and watch your mod page take shape on the right. Everything is in English, like every mod in Discover.</p>
+              <div className="form-grid">
+                {field("title", "Title")}
+                {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
+                {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
+                <div className="ws-fld"><label className="field">Type<select value={String(v.json?.class ?? "asset")} disabled={!v.json} onChange={(e) => setJson("class", e.target.value)}>
+                  <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label></div>
+                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”")}
+                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} onChange={(e) => setAuthor(e.target.value)} /></label><span className="ws-hint">Who made it. Shown as the credit; add more people in pack.json.</span></div>
+                <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} onChange={(e) => setJson("licence", e.target.value)} /></label>
+                  <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
+                  <span className="ws-hint">What others may do with your files. Pick one or type its SPDX name.</span></div>
+                <div className="ws-fld"><label className="field">Game versions<input className="input" value={builds} disabled={!v.json} placeholder="1.0.0.0"
+                  onChange={(e) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: e.target.value.split(",").map((b) => b.trim()).filter(Boolean) })} /></label><span className="ws-hint">The game build(s) it works with, separated by commas.</span></div>
+              </div>
+              <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+              <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>
+              <details className="ws-adv">
+                <summary>Advanced: edit pack.json by hand</summary>
+                <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
+              </details>
+              <div aria-live="polite">
+                {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : (
+                  <ul className="issues">{v.issues.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
+                )}
               </div>
             </div>
+            <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={projectId} /></aside>
+          </div>
+          {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 })}
+        </>
+      )}
+
+      {step === 2 && (
+        <>
+          <div className="ws-card">
+            <h3><i>3</i> Build the pack</h3>
+            <ul className="ws-check small">
+              <li className="status-ok">Manifest is valid.</li>
+              <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, the one you verified.` : repo ? `Repository ${repo.name} is not the one you verified.` : "No repository found for this folder."}</li>
+              <li className="muted">{shots.length === 0 ? "No screenshots chosen." : `${shots.length} screenshot${shots.length === 1 ? "" : "s"} will be sent for review.`}</li>
+              {onServer && onServer.items.length > 0 && <li className="muted">On the server now: {onServer.items.length} ({onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "approved"}). Sending new ones replaces them.</li>}
+            </ul>
+            <div className="toolbar">
+              <button type="button" className="btn btn-primary" disabled={!folder || v.issues.length > 0} onClick={() => void build()}>Build pack</button>
+              {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
+            </div>
+            {built && <p className="mono muted small ws-path">{built.path}</p>}
+          </div>
+
+          {built && (
+            <div className="ws-card ws-publish">
+              <h3>Publish</h3>
+              <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
+              <div className="form-grid">
+                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
+                <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span></div>
+              </div>
+              {caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
+              {caps.repoPacks && (
+                <div className="ws-repo">
+                  <h4>{caps.packUpload ? "Or publish from your repository" : "Publish from your repository"}</h4>
+                  {built.repoPath ? (
+                    <p className="ws-help">The pack is saved in your repository as <span className="mono">{built.repoPath}</span>. Commit and push it{shots.length > 0 ? ` and your ${shots.length === 1 ? "screenshot" : "screenshots"}` : ""}{repo?.kind === "radicle" ? ", run rad sync" : ""}, wait a few minutes so GitHub and the seeds catch up, then publish.</p>
+                  ) : (
+                    <p className="ws-help">Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your repository (any folder, like <span className="mono">packs/</span>), commit and push it{repo?.kind === "radicle" ? ", run rad sync," : ""} and enter its path below.</p>
+                  )}
+                  <p className="ws-hint">The repository must be public and the one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there.</p>
+                  <div className="toolbar">
+                    <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
+                      <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
+                    <button type="button" className={caps.packUpload ? "btn" : "btn btn-primary"} disabled={!changelog.trim() || !repoPath.trim()}
+                      onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog }), "Sent for review")}>Publish from repository</button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
-        </div>
+          {nav(1, null)}
+        </>
       )}
     </section>
   );
@@ -295,37 +426,6 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   );
 }
 
-/** Screenshots are read from the creator's verified repository; nothing is uploaded from here. */
-function Screenshots({ ident, found }: { ident: string; found: string[] }) {
-  const backend = useBackend();
-  const act = useApp((s) => s.act);
-  const [paths, setPaths] = useState("");
-  const [state, setState] = useState<GalleryState | null>(null);
-  const load = () => backend.workshop.gallery(ident).then((g) => { setState(g); setPaths(g.items.map((i) => i.path).join("\n")); }, () => setState(null));
-  useEffect(() => { void load(); }, [ident]); // eslint-disable-line react-hooks/exhaustive-deps
-  const list = paths.split("\n").map((p) => p.trim()).filter(Boolean);
-  const add = (p: string[]) => setPaths([...new Set([...list, ...p])].slice(0, 5).join("\n"));
-  const unused = found.filter((p) => !list.includes(p));
-  const waiting = state?.items.some((i) => i.status === "in_review");
-  return (
-    <div className="ws-card ws-shots">
-      <h3>Screenshots <span className="muted small">optional</span>{state && state.items.length > 0 ? " (" + state.items.length + (waiting ? ", waiting for review" : "") + ")" : ""}</h3>
-      <p className="ws-help">Put up to 5 PNG or JPEG files (2 MiB each) in your repository and list their paths, one per line, like <span className="mono">screenshots/coast.png</span>. The server reads them from the latest commit, so the repository must be public and the one you verified. A reviewer approves them before anyone sees them.</p>
-      {unused.length > 0 && (
-        <div className="ws-found" role="group" aria-label="Images found in your folder">
-          <span className="small muted">Found in your folder:</span>
-          {unused.slice(0, 12).map((p) => <button key={p} type="button" className="btn btn-s btn-ghost mono" disabled={list.length >= 5} onClick={() => add([p])}>+ {p}</button>)}
-          {unused.length > 1 && <button type="button" className="btn btn-s" disabled={list.length >= 5} onClick={() => add(unused)}>Add all (up to 5)</button>}
-          <span className="ws-hint">Paths are relative to the folder you chose. They must match where the files are in your repository; edit them below if the folder is not the repository root.</span>
-        </div>
-      )}
-      <textarea className="input mono" rows={4} aria-label="Screenshot paths" placeholder="screenshots/coast.png" value={paths} onChange={(e) => setPaths(e.target.value)} />
-      <div className="row-end"><button type="button" className="btn btn-s" disabled={list.length === 0 || list.length > 5}
-        onClick={() => void act(() => backend.workshop.setGallery(ident, list), "Screenshots sent for review").then(load)}>Send for review</button></div>
-    </div>
-  );
-}
-
 export function Workshop() {
   const backend = useBackend();
   const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
@@ -411,7 +511,7 @@ export function Workshop() {
                   ))}</ul>
                 )}
               </section>
-              <PackBuilder key={project.id} projectId={project.id} />
+              <PackBuilder key={project.id} projectId={project.id} adult={project.adult} proof={creator?.request?.verified ?? null} />
             </div>
           )}
         </div>

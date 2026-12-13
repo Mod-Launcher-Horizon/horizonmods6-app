@@ -19,6 +19,10 @@ fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, std::path::PathBuf)>
         let name = e.file_name().into_string().map_err(|_| AppError::new(ErrorCode::Invalid, "non-UTF-8 file name"))?;
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
+        // History and earlier packs are not content: without this a repository root would pack its own .git and packs/.
+        if (ty.is_dir() && name == ".git") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+            continue;
+        }
         if ty.is_symlink() {
             return Err(AppError::new(ErrorCode::Unsafe, "symlinks are not allowed in a pack").with("path", rel));
         }

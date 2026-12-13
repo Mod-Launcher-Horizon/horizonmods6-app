@@ -1,6 +1,6 @@
 //! Workshop (creators): local project list merged with the server's view, pack building and publishing.
 use super::api::ApiRequest;
-use super::dto::{BuiltPack, FolderScan, PublishRequest, WorkshopProject, WorkshopStatus, WorkshopVersion};
+use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
@@ -74,6 +74,9 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
         let name = e.file_name().into_string().map_err(|_| invalid("A file name is not valid text."))?;
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
+        if (ty.is_dir() && name == ".git") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+            continue; // not part of a pack, see hz_pack::build
+        }
         if ty.is_symlink() {
             return Err(invalid(format!("{rel} is a link; packs cannot contain links.")));
         }
@@ -87,6 +90,58 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
         }
     }
     Ok(())
+}
+
+/// The GitHub or Radicle repository a git remote address points to: (kind, name).
+pub(super) fn remote_ref(url: &str) -> Option<(&'static str, String)> {
+    let u = url.trim();
+    if let Some(r) = u.strip_prefix("rad://").or_else(|| u.strip_prefix("rad:")) {
+        let rid = format!("rad:{}", r.split('/').next()?);
+        return parse_repo(&rid).ok().map(|_| ("radicle", rid));
+    }
+    let p = u.strip_prefix("https://github.com/").or_else(|| u.strip_prefix("git@github.com:")).or_else(|| u.strip_prefix("ssh://git@github.com/"))?;
+    let p = p.trim_end_matches('/');
+    let p = p.strip_suffix(".git").unwrap_or(p);
+    parse_repo(p).ok().map(|_| ("github", p.to_owned()))
+}
+
+/// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub or Radicle remote makes the folder part of that repository.
+fn detect_repo(folder: &Path) -> Option<(RepoRef, std::path::PathBuf)> {
+    let root = folder.ancestors().take(16).find(|d| d.join(".git").is_dir())?;
+    let config = std::fs::read_to_string(root.join(".git").join("config")).ok()?;
+    let mut remotes: Vec<(String, String)> = Vec::new();
+    let mut section = String::new();
+    for line in config.lines().map(str::trim) {
+        if let Some(h) = line.strip_prefix('[') {
+            section = h.trim_end_matches(']').to_owned();
+        } else if let (Some(name), Some(url)) = (section.strip_prefix("remote \""), line.strip_prefix("url")) {
+            remotes.push((name.trim_end_matches('"').to_owned(), url.trim_start().trim_start_matches('=').trim().to_owned()));
+        }
+    }
+    remotes.sort_by_key(|(n, _)| n != "origin"); // origin first, stable otherwise
+    let (kind, name) = remotes.iter().find_map(|(_, u)| remote_ref(u))?;
+    let rel = folder.strip_prefix(root).ok()?;
+    let prefix = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+    let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
+    Some((RepoRef { kind: kind.to_owned(), name, prefix }, root.to_path_buf()))
+}
+
+const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_IMAGES_LISTED: usize = 60;
+
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else {
+        None
+    }
+}
+
+fn is_image_name(rel: &str) -> bool {
+    let l = rel.to_ascii_lowercase();
+    (l.ends_with(".png") || l.ends_with(".jpg") || l.ends_with(".jpeg")) && !rel.split('/').any(|p| p.starts_with('.'))
 }
 
 /// Accepts `https://github.com/owner/repo(.git)`, `owner/repo` or a Radicle id (`rad:z...` / `rad://z...`).
@@ -262,7 +317,9 @@ impl Backend {
                 "topics": [], "target": { "game": "gta6", "builds": build.into_iter().collect::<Vec<_>>() }, "place": [], "entry": []
             })
         });
-        Ok(FolderScan { folder: folder.display().to_string(), files, draft })
+        let images = files.iter().filter(|f| is_image_name(f)).take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
+        let repo = detect_repo(&folder).map(|(r, _)| r);
+        Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
     }
 
     /// Imports a creator's repository (GitHub or Radicle) and scans it like a chosen folder. The repository itself is never
@@ -337,7 +394,35 @@ impl Backend {
             let _ = remove_tree(&dest);
             return Err(invalid("The repository is larger than 500 MiB. Import a smaller one, or choose a folder with just the finished files."));
         }
-        self.workshop_scan_folder(&dest.display().to_string())
+        let mut scan = self.workshop_scan_folder(&dest.display().to_string())?;
+        // The clone has no history left, so the repository is the one that was asked for.
+        scan.repo = remote_ref(remote).map(|(kind, name)| RepoRef { kind: kind.to_owned(), name, prefix: String::new() });
+        Ok(scan)
+    }
+
+    /// One image of the chosen folder for the screenshot picker: PNG or JPEG by its first bytes, up to 2 MiB, inside the folder.
+    pub fn workshop_image(&self, raw: &str, rel: &str) -> Res<Value> {
+        let folder = existing_dir(raw)?;
+        if !is_image_name(rel) || rel.starts_with('/') || rel.contains('\\') || rel.split('/').any(|p| p == "..") {
+            return Err(invalid("That is not an image path inside the folder."));
+        }
+        let file = folder.join(rel).canonicalize().map_err(|_| not_found("That image is gone."))?;
+        if !file.starts_with(&folder) || !file.is_file() {
+            return Err(invalid("That image is not inside the folder."));
+        }
+        if std::fs::metadata(&file)?.len() > MAX_IMAGE_BYTES {
+            return Err(invalid("Screenshots can be at most 2 MiB."));
+        }
+        let bytes = std::fs::read(&file)?;
+        let mime = image_mime(&bytes).ok_or_else(|| invalid("Screenshots must be PNG or JPEG files."))?;
+        Ok(json!({ "mime": mime, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) }))
+    }
+
+    /// Sets the long description shown on the mod's page.
+    pub fn workshop_set_description(&self, ident: &str, text: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "description": text })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
     }
 
     /// Validates the manifest with the same rules the server applies, writes it into the folder as
@@ -354,9 +439,16 @@ impl Backend {
         let slug = m.ident.rsplit('/').next().unwrap_or("pack");
         let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
         write_atomic(&out, &bytes)?;
+        // In a local repository the pack is also saved there, so only commit and push are left.
+        let repo_path = detect_repo(&folder).and_then(|(_, root)| {
+            let name = format!("{slug}-{}.hzpack", m.rev);
+            std::fs::create_dir_all(root.join("packs")).ok()?;
+            write_atomic(&root.join("packs").join(&name), &bytes).ok()?;
+            Some(format!("packs/{name}"))
+        });
         let mut files = Vec::new();
         walk(&folder, "", 0, &mut files)?;
-        Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: files.len() })
+        Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: files.len(), repo_path })
     }
 
     /// What the server can do right now: uploading a pack needs its storage, reading one from your repository does not.

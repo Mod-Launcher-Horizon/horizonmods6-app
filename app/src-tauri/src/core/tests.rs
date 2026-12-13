@@ -582,6 +582,41 @@ fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() 
 }
 
 #[test]
+fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it() {
+    let e = Env::new();
+    let root = e.scratch.path().join("repo");
+    let folder = root.join("mods/tide");
+    std::fs::create_dir_all(folder.join("bin")).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/config"), "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = https://example.com/x/y.git\n[remote \"origin\"]\n\turl = git@github.com:Ann/Tide-Lines.git\n").unwrap();
+    std::fs::write(folder.join("bin/x.dll"), b"dll").unwrap();
+    let png = [&b"\x89PNG\r\n\x1a\n"[..], &[0u8; 8][..]].concat();
+    std::fs::write(folder.join("shot.png"), &png).unwrap();
+    std::fs::write(folder.join("fake.jpg"), b"not an image").unwrap();
+    std::fs::write(folder.join("old.hzpack"), b"zip").unwrap();
+
+    let scan = e.b.workshop_scan_folder(folder.to_str().unwrap()).unwrap();
+    assert_eq!(scan.files, ["bin/x.dll", "fake.jpg", "shot.png"], "history and earlier packs are not content");
+    let repo = scan.repo.expect("origin is on GitHub");
+    assert_eq!((repo.kind.as_str(), repo.name.as_str(), repo.prefix.as_str()), ("github", "Ann/Tide-Lines", "mods/tide/"));
+    assert_eq!(scan.images.iter().map(|i| i.path.as_str()).collect::<Vec<_>>(), ["fake.jpg", "shot.png"]);
+
+    let f = folder.to_str().unwrap();
+    assert_eq!(e.b.workshop_image(f, "shot.png").unwrap()["mime"], "image/png");
+    assert!(e.b.workshop_image(f, "fake.jpg").is_err(), "the first bytes decide, not the name");
+    assert!(e.b.workshop_image(f, "../x.png").is_err() && e.b.workshop_image(f, "bin/x.dll").is_err());
+
+    let manifest = PackFolder::new("ann/tide", "1.0.0").file("bin/x.dll", b"").place("bin/x.dll", Some("game:/horizon/x.dll")).manifest();
+    let built = e.b.workshop_build_pack(f, &manifest).unwrap();
+    assert_eq!(built.repo_path.as_deref(), Some("packs/tide-1.0.0.hzpack"));
+    assert!(root.join("packs/tide-1.0.0.hzpack").is_file());
+    let again = e.b.workshop_build_pack(f, &manifest).unwrap();
+    assert_eq!(built.sha256, again.sha256, "a pack saved earlier does not change the next one");
+    assert!(super::workshop::remote_ref("rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5/z6MkAbc").is_some_and(|(k, n)| k == "radicle" && n == "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5"));
+    assert!(super::workshop::remote_ref("https://gitlab.com/a/b.git").is_none());
+}
+
+#[test]
 fn review_lists_are_handed_to_the_ui_as_plain_lists() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
