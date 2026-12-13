@@ -310,6 +310,7 @@ export class MockBackend implements Backend {
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
+    importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     buildPack: async (folder, manifest): Promise<BuiltPack> => {
       const c = checkPack(manifest);
       if (!c.ok) throw new Error(`Manifest is invalid: ${c.issues[0]?.message}`);

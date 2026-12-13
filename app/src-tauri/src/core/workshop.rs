@@ -6,11 +6,16 @@ use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::io::Read;
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const MAX_SCAN_FILES: usize = 20_000;
 const MAX_SCAN_DEPTH: usize = 16;
 const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
+const MAX_IMPORT: u64 = 500 * 1024 * 1024;
+const CLONE_TIMEOUT: Duration = Duration::from_secs(180);
 const PROJECTS_KEY: &str = "workshop.projects";
 const REMOTE_CACHE_KEY: &str = "cache.workshop";
 
@@ -82,6 +87,100 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
         }
     }
     Ok(())
+}
+
+/// Accepts `https://github.com/owner/repo(.git)`, `owner/repo` or a Radicle id (`rad:z...` / `rad://z...`).
+/// Returns the git remote and a folder name; both are built from checked parts, so nothing can be read as a git option.
+fn parse_repo(raw: &str) -> Res<(String, String)> {
+    let s = raw.trim().trim_end_matches('/');
+    if let Some(rid) = s.strip_prefix("rad://").or_else(|| s.strip_prefix("rad:")) {
+        // Radicle ids are base58 (no 0, O, I, l) and start with z.
+        let ok = (20..=60).contains(&rid.len()) && rid.starts_with('z') && rid.bytes().all(|b| b.is_ascii_alphanumeric() && !b"0OIl".contains(&b));
+        if !ok {
+            return Err(invalid("That is not a valid Radicle repository id. It starts with z."));
+        }
+        return Ok((format!("rad://{rid}"), format!("rad-{}", &rid[1..9])));
+    }
+    let path = s.strip_prefix("https://github.com/").or_else(|| s.strip_prefix("github.com/")).unwrap_or(s);
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let name_ok = |p: &str, max: usize| (1..=max).contains(&p.len()) && !p.starts_with(['-', '.']) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    match path.split_once('/') {
+        Some((owner, repo)) if name_ok(owner, 39) && !owner.contains(['_', '.']) && name_ok(repo, 100) => {
+            Ok((format!("https://github.com/{owner}/{repo}.git"), repo.to_lowercase()))
+        }
+        _ => Err(invalid("Use a GitHub address like github.com/you/your-mod, owner/repo, or a Radicle id (rad:z...).")),
+    }
+}
+
+fn clear_readonly(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let Ok(md) = e.metadata() else { continue };
+        if md.is_dir() {
+            clear_readonly(&e.path());
+        } else {
+            let mut perm = md.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(false);
+            let _ = std::fs::set_permissions(e.path(), perm);
+        }
+    }
+}
+
+/// Git marks its object files read-only, which makes a plain delete fail on Windows.
+fn remove_tree(dir: &Path) -> Res<()> {
+    if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
+        return Ok(());
+    }
+    clear_readonly(dir);
+    std::fs::remove_dir_all(dir).map_err(|e| invalid(format!("Could not clear the old import folder: {e}")))
+}
+
+fn tree_size(dir: &Path) -> u64 {
+    std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.metadata().map(|m| if m.is_dir() { tree_size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()).unwrap_or(0)
+}
+
+/// Shallow clone with the creator's own git credentials: a private repository stays private, and nothing is stored by HorizonMods.
+fn git_clone(remote: &str, dest: &Path) -> Res<()> {
+    let mut cmd = Command::new("git");
+    // Links are checked out as plain files, and local-path remotes are refused (tests re-allow them for a throwaway repository).
+    let file_proto = if cfg!(test) { "protocol.file.allow=always" } else { "protocol.file.allow=never" };
+    cmd.args(["-c", "core.symlinks=false", "-c", file_proto, "clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--", remote])
+        .arg(dest)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    let mut child = cmd.spawn().map_err(|_| invalid("Git is not installed. Install Git for Windows (git-scm.com) and try again."))?;
+    let stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut s) = stderr {
+            let _ = s.read_to_string(&mut text);
+        }
+        text
+    });
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait()? {
+            Some(s) => break s,
+            None if start.elapsed() > CLONE_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(invalid("Importing took too long. Check your connection and sign-in, then try again."));
+            }
+            None => std::thread::sleep(Duration::from_millis(200)),
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let why = reader.join().unwrap_or_default();
+    let why = why.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("git stopped without a message");
+    let hint = if remote.starts_with("rad://") { " For Radicle, install Radicle and run rad auth first." } else { " For a private repository, sign in to GitHub in Git first." };
+    Err(invalid(format!("Could not import the repository: {}.{hint}", why.chars().take(200).collect::<String>())))
 }
 
 impl Backend {
@@ -164,6 +263,29 @@ impl Backend {
         Ok(FolderScan { folder: folder.display().to_string(), files, draft })
     }
 
+    /// Imports a creator's repository (GitHub or Radicle) and scans it like a chosen folder. The repository itself is never
+    /// uploaded or made public: only the pack the creator builds and publishes leaves the computer.
+    pub fn workshop_import_repo(&self, url: &str) -> Res<FolderScan> {
+        let (remote, name) = parse_repo(url)?;
+        self.import_from(&remote, &name)
+    }
+
+    pub(super) fn import_from(&self, remote: &str, name: &str) -> Res<FolderScan> {
+        let dest = self.dirs.imports.join(name);
+        remove_tree(&dest)?;
+        if let Err(e) = git_clone(remote, &dest) {
+            let _ = remove_tree(&dest);
+            return Err(e);
+        }
+        remove_tree(&dest.join(".git"))?; // history is not part of a pack
+        // shortcut: the size is checked after the download, so a huge repository is fetched before it is refused; use a partial clone filter if that matters.
+        if tree_size(&dest) > MAX_IMPORT {
+            let _ = remove_tree(&dest);
+            return Err(invalid("The repository is larger than 500 MiB. Import a smaller one, or choose a folder with just the finished files."));
+        }
+        self.workshop_scan_folder(&dest.display().to_string())
+    }
+
     /// Validates the manifest with the same rules the server applies, writes it into the folder as
     /// `pack.json`, and builds a reproducible `.hzpack` in the app's builds folder.
     pub fn workshop_build_pack(&self, raw: &str, manifest: &Value) -> Res<BuiltPack> {
@@ -213,6 +335,19 @@ impl Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repository_addresses_are_parsed_strictly() {
+        for ok in ["github.com/ann/Tide-Lines", "https://github.com/ann/tide.lines.git", "ann/tide_lines", " https://github.com/ann/x/ "] {
+            assert!(parse_repo(ok).unwrap().0.starts_with("https://github.com/ann/"), "{ok}");
+        }
+        assert_eq!(parse_repo("ann/Tide-Lines").unwrap(), ("https://github.com/ann/Tide-Lines.git".to_owned(), "tide-lines".to_owned()));
+        let rid = "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5";
+        assert_eq!(parse_repo(rid).unwrap().0, "rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5");
+        for bad in ["", "ann", "--upload-pack=x/y", "ann/--evil", "-ann/x", "ann/x/tree/main", "https://evil.com/ann/x", "file:///c/x", "ann/..", "ann/x y", "rad:abc", "rad:z0OIl0OIl0OIl0OIl0OIl0OIl", "a_b/x"] {
+            assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
 
     #[test]
     fn statuses_map_to_the_ui_set() {

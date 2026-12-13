@@ -52,15 +52,24 @@ function PackBuilder({ projectId }: { projectId: string }) {
   const [built, setBuilt] = useState<BuiltPack | null>(null);
   const [channel, setChannel] = useState<ReleaseChannel>("release");
   const [changelog, setChangelog] = useState("");
+  const [repo, setRepo] = useState("");
+  const [importing, setImporting] = useState(false);
   const v = useMemo(() => validateManifest(text), [text]);
   const setField = (k: string, val: string) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
   const at = !folder ? 0 : v.issues.length > 0 ? 1 : !built ? 2 : 3;
 
+  const load = (scan: { folder: string; files: string[]; draft: unknown }) => { setFolder(scan.folder); setFiles(scan.files); setText(JSON.stringify(scan.draft, null, 2)); setBuilt(null); };
   const pick = async () => {
     const dir = await backend.system.pickFolder();
     if (!dir) return;
     const scan = await act(() => backend.workshop.scanFolder(dir));
-    if (scan) { setFolder(dir); setFiles(scan.files); setText(JSON.stringify(scan.draft, null, 2)); setBuilt(null); }
+    if (scan) load({ ...scan, folder: dir });
+  };
+  const importRepo = async () => {
+    setImporting(true);
+    const scan = await act(() => backend.workshop.importRepo(repo));
+    setImporting(false);
+    if (scan) load(scan);
   };
   const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint?: string) => (
     <div className="ws-fld"><label className="field">{label}<input className="input" value={String(v.json?.[k] ?? "")} disabled={!folder || !v.json} onChange={(e) => setField(k, e.target.value)} /></label>{hint && <span className="ws-hint">{hint}</span>}</div>
@@ -78,6 +87,11 @@ function PackBuilder({ projectId }: { projectId: string }) {
           <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
           <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
         </div>
+        <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
+          <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, or rad:z..." value={repo} onChange={(e) => setRepo(e.target.value)} /></label>
+          <button type="submit" className="btn" disabled={!repo.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
+        </form>
+        <p className="ws-hint">Private repositories work too: Git uses your own sign-in, and only the pack you build and publish ever leaves your computer.</p>
         {files.length > 0 && (
           <p className="ws-files small">
             <strong>{files.length} files found</strong>

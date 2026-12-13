@@ -123,6 +123,17 @@ describe("Workshop", () => {
   });
 });
 
+describe("Workshop import", () => {
+  it("fills the builder from a repository address", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.type(await screen.findByLabelText("Repository address"), "github.com/marlow/tide-lines");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    expect(screen.getByText(/3 files found/)).toBeInTheDocument();
+  });
+});
+
 describe("Palette", () => {
   it("opens with Ctrl+K and navigates", async () => {
     const { user } = setup();

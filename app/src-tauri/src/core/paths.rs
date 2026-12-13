@@ -12,6 +12,8 @@ pub struct Dirs {
     pub staging: PathBuf,
     pub downloads: PathBuf,
     pub builds: PathBuf,
+    /// Repositories cloned by the Workshop import; each one is replaced on the next import.
+    pub imports: PathBuf,
 }
 
 impl Dirs {
@@ -24,8 +26,9 @@ impl Dirs {
             staging: root.join("staging"),
             downloads: root.join("downloads"),
             builds: root.join("builds"),
+            imports: root.join("imports"),
         };
-        for dir in [&d.root, &d.state, &d.staging, &d.downloads, &d.builds] {
+        for dir in [&d.root, &d.state, &d.staging, &d.downloads, &d.builds, &d.imports] {
             std::fs::create_dir_all(dir)?;
         }
         Ok(d)
