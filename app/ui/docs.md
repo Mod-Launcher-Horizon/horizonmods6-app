@@ -79,6 +79,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_import_repo` | `{ url }` (GitHub or Radicle; cloned with the creator's own git sign-in) |
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
 | workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
+| workshop | `hz_workshop_verify_github` | none (opens GitHub sign-in to prove you administer the linked repository) |
+| workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
 | workshop | `hz_workshop_publish` | `{ req }` |
 | system | `hz_system_pick_folder` | |

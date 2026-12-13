@@ -18,6 +18,7 @@ pub mod settings;
 pub mod time;
 pub mod transfers;
 pub mod updates;
+pub mod verify;
 pub mod workshop;
 
 use crate::error::invalid;

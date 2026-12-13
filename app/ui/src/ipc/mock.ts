@@ -315,9 +315,14 @@ export class MockBackend implements Backend {
     }),
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     creatorStatus: () => tick(structuredClone(this.creator)),
-    applyCreator: async () => {
+    applyCreator: async (_about, link) => {
       this.requireOnline();
-      this.creator.request = { status: "pending", message: "" };
+      this.creator.request = { status: "pending", message: "", link, verified: null };
+      return structuredClone(this.creator);
+    },
+    verifyGithub: async () => structuredClone(this.creator),
+    verifyRadicle: async (rid) => {
+      if (this.creator.request) this.creator.request.verified = { kind: "radicle", ref: rid, as: "did:key:z6MkMock" };
       return structuredClone(this.creator);
     },
     buildPack: async (folder, manifest): Promise<BuiltPack> => {

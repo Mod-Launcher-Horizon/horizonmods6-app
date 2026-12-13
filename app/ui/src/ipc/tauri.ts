@@ -77,6 +77,8 @@ export const tauriBackend: Backend = {
     importRepo: (url) => call("hz_workshop_import_repo", { url }),
     creatorStatus: () => call("hz_workshop_creator_status"),
     applyCreator: (about, link) => call("hz_workshop_creator_apply", { about, link }),
+    verifyGithub: () => call("hz_workshop_verify_github"),
+    verifyRadicle: (rid, passphrase) => call("hz_workshop_verify_radicle", { rid, passphrase }),
     buildPack: (folder, manifest) => call("hz_workshop_build_pack", { folder, manifest }),
     publish: (req) => call("hz_workshop_publish", { req }),
   },
