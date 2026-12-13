@@ -24,6 +24,7 @@ function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; o
       <button type="button" className="card-open" onClick={onOpen} aria-label={`Open ${mod.title}`}>
         <Cover ident={mod.ident} />
         <span className="card-class">{mod.class}</span>
+        {mod.nsfw && <span className="card-adult" title="For people aged 18 and over">18+</span>}
         {fits === false && <span className="card-flag">Other build</span>}
       </button>
       <div className="card-body">
@@ -74,7 +75,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {d && (
         <div className="stack">
           <Cover ident={d.ident} size="panel" />
-          <span className="muted small">by {d.owner} · {d.class} · latest {d.latestRev} · builds {d.builds.join(", ")}</span>
+          <span className="muted small">by {d.owner} · {d.class} · latest {d.latestRev} · builds {d.builds.join(", ")}{d.nsfw && <> · <span className="pill">18+</span></>}</span>
           {d.description.split("\n\n").map((p) => <p key={p}>{p}</p>)}
           {d.needs.length > 0 && <p className="small">Needs: {d.needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
           <h3>Versions</h3>

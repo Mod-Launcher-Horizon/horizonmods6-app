@@ -129,6 +129,24 @@ impl Backend {
         Ok(Account::Guest)
     }
 
+    /// Whether the signed-in account has given a date of birth and is 18 or older, as the server sees it. Guests are not asked.
+    pub fn account_age(&self) -> Res<serde_json::Value> {
+        let Ok((token, _)) = self.require_member() else { return Ok(json!({ "adult": false, "birthSet": true })) };
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me")?;
+        let me: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        Ok(json!({ "adult": me["adult"].as_bool().unwrap_or(false), "birthSet": me["birthSet"].as_bool().unwrap_or(false) }))
+    }
+
+    /// Given once, right after signing in: only the year and month leave this computer's form, the server keeps nothing more.
+    pub fn account_set_birth(&self, year: i32, month: u32) -> Res<serde_json::Value> {
+        let (token, _) = self.require_member()?;
+        if !(1900..=3000).contains(&year) || !(1..=12).contains(&month) {
+            return Err(invalid("Choose the month and the year you were born."));
+        }
+        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "year": year, "month": month })).with_token(Some(token)), "me/birth")?;
+        self.account_age()
+    }
+
     pub(crate) fn require_member(&self) -> Res<(String, String)> {
         match (self.token(), self.handle(), self.account_get()) {
             (Some(t), Some(h), Account::Member { .. }) => Ok((t, h)),

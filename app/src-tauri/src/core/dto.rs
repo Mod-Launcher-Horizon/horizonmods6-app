@@ -315,6 +315,8 @@ pub struct WorkshopProject {
     pub title: String,
     pub folder: Option<String>,
     pub versions: Vec<WorkshopVersion>,
+    /// Marked 18+ on the server.
+    pub adult: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

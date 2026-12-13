@@ -48,6 +48,11 @@ impl ReqwestApi {
     }
 }
 
+fn error_code(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    v.pointer("/error/code")?.as_str().map(str::to_owned)
+}
+
 /// The gateway always answers errors as `{"error":{"code","message"}}`.
 fn server_message(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
@@ -71,6 +76,9 @@ impl Api for ReqwestApi {
             return Ok(text);
         }
         let msg = server_message(&text).unwrap_or_else(|| format!("The server answered {status}."));
+        if error_code(&text).as_deref() == Some("adult_only") {
+            return Err(invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it."));
+        }
         Err(match status.as_u16() {
             404 => not_found(msg),
             401 | 403 => AppError::new(ErrorCode::Invalid, format!("{msg} Sign in and try again.")),

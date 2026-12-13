@@ -73,8 +73,11 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_get` | |
 | account | `hz_account_sign_in` | |
 | account | `hz_account_sign_out` | |
+| account | `hz_account_age` | |
+| account | `hz_account_set_birth` | `{ year, month }` |
 | workshop | `hz_workshop_projects` | |
-| workshop | `hz_workshop_create_project` | `{ title, ident }` |
+| workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
+| workshop | `hz_workshop_mark_adult` | `{ ident }` |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_import_repo` | `{ url }` (GitHub or Radicle; cloned with the creator's own git sign-in) |
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
@@ -86,6 +89,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_team` | none (accounts with a special role; admin or owner) |
 | staff | `hz_staff_set_role` | `{ handle, role: "creator"\|"modder"\|"admin"\|"none", reason }` (removal needs a reason) |
 | staff | `hz_staff_suspend` | `{ handle, reason, lift }` |
+| staff | `hz_staff_mark_adult` | `{ ident, adult, reason }` |
+| staff | `hz_staff_fix_birth` | `{ handle, year, month, reason }` |
 | staff | `hz_staff_log` | `{ actor, action, before }` (audit log, admin or owner; empty strings mean no filter) |
 | staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message }` (a report is handled or dismissed; a dismissal needs the note) |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |

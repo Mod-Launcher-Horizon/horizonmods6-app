@@ -24,3 +24,5 @@ export function dayLabel(iso: string, now = Date.now()): string {
   if (diff === 1) return "Yesterday";
   return new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
+
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

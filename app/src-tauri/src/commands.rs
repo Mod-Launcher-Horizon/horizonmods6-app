@@ -1,4 +1,4 @@
-//! The 59 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 64 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -86,9 +86,12 @@ commands! {
     hz_account_get() -> Account = |b| Ok(b.account_get());
     hz_account_sign_in() -> Account = |b| b.account_sign_in();
     hz_account_sign_out() -> Account = |b| b.account_sign_out();
+    hz_account_age() -> Value = |b| b.account_age();
+    hz_account_set_birth(year: i32, month: u32) -> Value = |b| b.account_set_birth(year, month);
 
     hz_workshop_projects() -> Vec<WorkshopProject> = |b| b.workshop_projects();
-    hz_workshop_create_project(title: String, ident: String) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident);
+    hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
+    hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
     hz_workshop_creator_status() -> Value = |b| b.workshop_creator_status();
@@ -101,6 +104,8 @@ commands! {
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
+    hz_staff_mark_adult(ident: String, adult: bool, reason: String) -> () = |b| b.staff_mark_adult(&ident, adult, &reason);
+    hz_staff_fix_birth(handle: String, year: i32, month: u32, reason: String) -> () = |b| b.staff_fix_birth(&handle, year, month, &reason);
     hz_staff_team() -> Value = |b| b.staff_team();
     hz_staff_set_role(handle: String, role: String, reason: String) -> Value = |b| b.staff_set_role(&handle, &role, &reason);
     hz_staff_suspend(handle: String, reason: String, lift: bool) -> () = |b| b.staff_suspend(&handle, &reason, lift);

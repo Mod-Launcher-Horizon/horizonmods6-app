@@ -11,13 +11,14 @@ export function Settings() {
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
   const game = useApp((s) => s.game);
+  const age = useApp((s) => s.age);
   const [theme, setTheme] = useState<Theme>(getTheme);
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const refresh = useApp((s) => s.refresh);
   if (!settings) return null;
-  const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string) => (
-    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
+  const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
   );
   return (
     <div className="page settings">
@@ -56,7 +57,7 @@ export function Settings() {
       <section className="stack card-section"><h2>Privacy and content</h2>
         {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}
         {flag("crashReports", "Send crash reports", "File paths are scrubbed before sending.")}
-        {flag("nsfw", "Show adult content in Discover", "Hidden unless you opt in.")}
+        {flag("nsfw", "Show adult content in Discover", age?.adult ? "Mods marked 18+. Hidden unless you opt in." : "Needs a signed-in account whose date of birth shows you are 18 or older.", !age?.adult)}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>
       <section className="stack card-section"><h2>Keyboard</h2>

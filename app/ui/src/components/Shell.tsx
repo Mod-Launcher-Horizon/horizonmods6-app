@@ -6,6 +6,7 @@ import { GameIcon } from "./ui";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { hzpackPaths } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
+import { BirthGate } from "./BirthGate";
 import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 
@@ -119,6 +120,12 @@ export function Shell() {
     window.addEventListener("focus", look);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", look); };
   }, [level, backend, pathname]);
+  const age = useApp((s) => s.age);
+  const setAge = useApp((s) => s.setAge);
+  useEffect(() => {
+    if (!member) { setAge(null); return; }
+    backend.account.age().then(setAge, () => {}); // offline: asked again the next time
+  }, [member, backend, setAge]);
   const items: { to: string; label: string; badge?: number }[] = level ? [...TABS, { to: "/staff", label: "Review", badge: waiting }, ...(level === "modder" ? [] : [{ to: "/team", label: "Team" }, { to: "/log", label: "Log" }])] : [...TABS];
 
   // The bright underline slides to the active tab instead of jumping.
@@ -142,6 +149,7 @@ export function Shell() {
     <div className="shell">
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
+      {member && age && !age.birthSet && <BirthGate />}
       <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
           <span>Horizon<b>Mods</b></span>

@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
-import type {
+import type { AgeStatus,
   Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject,
 } from "../ipc/contract";
 
@@ -16,6 +16,9 @@ export type AppState = {
   transfers: Transfer[];
   settings: Settings | null;
   account: Account;
+  /** Set once the signed-in account has been asked; null for guests and until known. */
+  age: AgeStatus | null;
+  setAge(age: AgeStatus | null): void;
   launch: LaunchState;
   projects: WorkshopProject[];
   toasts: Toast[];
@@ -62,7 +65,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       toast: (kind, text) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text }] })),

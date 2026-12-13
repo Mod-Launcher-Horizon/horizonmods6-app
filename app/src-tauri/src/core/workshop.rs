@@ -56,7 +56,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false) })
         })
         .collect()
 }
@@ -206,8 +206,9 @@ impl Backend {
         let mut out: Vec<WorkshopProject> = local
             .iter()
             .map(|l| {
-                let versions = remote.iter().find(|r| r.ident == l.ident).map(|r| r.versions.clone()).unwrap_or_default();
-                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions }
+                let theirs = remote.iter().find(|r| r.ident == l.ident);
+                let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
+                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.is_some_and(|r| r.adult) }
             })
             .collect();
         out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
@@ -225,7 +226,7 @@ impl Backend {
         }
     }
 
-    pub fn workshop_create_project(&self, title: &str, ident: &str) -> Res<WorkshopProject> {
+    pub fn workshop_create_project(&self, title: &str, ident: &str, adult: bool) -> Res<WorkshopProject> {
         let (token, handle) = self.require_member()?;
         require_ident(ident)?;
         let title = title.trim();
@@ -237,12 +238,12 @@ impl Backend {
             return Err(invalid(format!("Project ids start with your handle: {handle}/...")));
         }
         // The server refills title, blurb and class from the first uploaded pack; these only satisfy its form.
-        let body = json!({ "slug": slug, "title": title, "blurb": title, "class": "asset" });
+        let body = json!({ "slug": slug, "title": title, "blurb": title, "class": "asset", "nsfw": adult });
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "creator/projects")?;
         let mut all = self.local_projects();
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![] };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -276,6 +277,18 @@ impl Backend {
         let (token, _) = self.require_member()?;
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/request")?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Marks one of your mods 18+. Only staff can take the mark off again.
+    pub fn workshop_mark_adult(&self, ident: &str) -> Res<()> {
+        let (token, handle) = self.require_member()?;
+        require_ident(ident)?;
+        let (owner, slug) = ident.split_once('/').ok_or_else(|| invalid("The id must be owner/name."))?;
+        if owner != handle {
+            return Err(invalid("You can only mark your own mods."));
+        }
+        self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "nsfw": true })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
     }
 
     pub fn workshop_creator_apply(&self, about: &str, link: &str) -> Res<Value> {

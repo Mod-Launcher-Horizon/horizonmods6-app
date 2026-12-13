@@ -47,6 +47,22 @@ function Item({ icon, title, at, meta, children, decision }: { icon: IconName; t
   );
 }
 
+/** A reviewer can mark a mod 18+ or take the mark off; the reason goes into the log. */
+function AdultMark({ ident, adult, onDone }: { ident: string; adult: boolean; onDone(): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  if (!open) return <div className="inspect-wrap"><button type="button" className="btn btn-s btn-ghost" onClick={() => setOpen(true)}>{adult ? "Remove the 18+ mark…" : "Mark as 18+…"}</button></div>;
+  return (
+    <form className="tm-remove" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.markAdult(ident, !adult, reason.trim()), adult ? "18+ mark removed" : "Marked as 18+").then(() => { setOpen(false); setReason(""); onDone(); }); }}>
+      <input className="input grow" aria-label="Reason for the 18+ mark" placeholder="Why? Kept in the log" value={reason} autoFocus onChange={(e) => setReason(e.target.value)} />
+      <button type="submit" className="btn btn-s" disabled={reason.trim().length < 3}>{adult ? "Remove mark" : "Mark 18+"}</button>
+      <button type="button" className="btn btn-s btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
+    </form>
+  );
+}
+
 /** What is inside a version: manifest facts and every file, with the code the game loads first. */
 function Inspect({ id }: { id: string }) {
   const backend = useBackend();
@@ -168,11 +184,12 @@ export function Staff() {
           <h2 className="qi-group">Versions in review ({versions.length})</h2>
           {versions.length === 0 && <Empty title="Nothing to review">Versions that creators submit wait here before they go public.</Empty>}
           {versions.map((v) => (
-            <Item key={v.id} icon="package" at={v.createdAt} title={<><span className="mono">{v.ident}</span> <span className="pill">{v.rev}</span> <span className="pill">{v.channel}</span></>}
+            <Item key={v.id} icon="package" at={v.createdAt} title={<><span className="mono">{v.ident}</span> <span className="pill">{v.rev}</span> <span className="pill">{v.channel}</span>{v.adult && <span className="pill adult-pill">18+</span>}</>}
               meta={<>By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>} · <span className="muted">{formatBytes(v.size)}</span></>}
               decision={<Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />}>
               <p className="small muted mono qi-hash">sha256 {v.sha256}</p>
               <Inspect id={v.id} />
+              <AdultMark ident={v.ident} adult={v.adult} onDone={() => void load()} />
             </Item>
           ))}
         </section>

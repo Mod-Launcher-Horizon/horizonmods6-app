@@ -1,6 +1,6 @@
 import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Cover } from "../components/ui";
+import { Confirm, Cover } from "../components/ui";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import type { BuiltPack, CreatorStatus, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
@@ -151,12 +151,13 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   const [title, setTitle] = useState("");
   const [ident, setIdent] = useState("");
   const [touched, setTouched] = useState(false);
+  const [adult, setAdult] = useState(false);
   const shown = touched ? ident : title.trim() ? `${owner}/${slug(title)}` : "";
   const ok = IDENT.test(shown) && title.trim().length > 0;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.workshop.createProject(title, shown), "Project created").then((p) => {
-      if (p) { setTitle(""); setIdent(""); setTouched(false); onDone(); }
+    void act(() => backend.workshop.createProject(title, shown, adult), "Project created").then((p) => {
+      if (p) { setTitle(""); setIdent(""); setTouched(false); setAdult(false); onDone(); }
       return refresh();
     });
   };
@@ -166,6 +167,10 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
       <div className="ws-fld">
         <label className="field">Identifier (author/slug)<input className="input mono" placeholder={`${owner}/gulf-coast-dusk`} value={shown} onChange={(e) => { setTouched(true); setIdent(e.target.value.toLowerCase()); }} /></label>
         <span className={shown && !ok ? "ws-hint status-warn" : "ws-hint"}>{shown && !ok ? "Use lowercase letters, digits and hyphens: author/name." : "The permanent address of your mod. Filled in from the name."}</span>
+      </div>
+      <div className="ws-fld">
+        <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> This mod is for adults (18+)</label>
+        <span className="ws-hint">Mark it if it has nudity, sexual content or strong violence. Only players aged 18 and over can see and install it. Reviewers can add or remove the mark.</span>
       </div>
       <div><button type="submit" className="btn btn-primary" disabled={!ok}>Create project</button></div>
     </form>
@@ -257,6 +262,8 @@ export function Workshop() {
   const [creator, setCreator] = useState<CreatorStatus | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
   const member = account.kind !== "guest";
   // If the server cannot be reached the form stays hidden; publishing then fails with its own message.
@@ -319,7 +326,8 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}</h2><span className="mono muted small">{project.ident}</span></div></div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
+                {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
                 {project.versions.length === 0 ? (
                   <p className="ws-help">No versions yet. Follow the steps below to publish the first one.</p>
                 ) : (
