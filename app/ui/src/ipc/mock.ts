@@ -364,21 +364,23 @@ export class MockBackend implements Backend {
     { id: "l1", at: "2026-12-12T11:20:00Z", actor: "tessa", level: "admin", action: "application.reject", target: "freshface", reason: "No work to look at behind the link." },
     { id: "l0", at: "2026-12-11T12:00:00Z", actor: "ramiel", level: "owner", action: "application.approve", target: "marlow", reason: "" },
   ];
-  private members: TeamMember[] = [{ handle: "ramiel", role: "staff", level: "owner" }, { handle: "marlow", role: "creator", level: "" }, { handle: "kestrel", role: "creator", level: "" }];
+  private members: TeamMember[] = [{ handle: "ramiel", role: "staff", level: "owner", suspended: null, suspendedReason: "" }, { handle: "marlow", role: "creator", level: "", suspended: null, suspendedReason: "" }, { handle: "kestrel", role: "creator", level: "", suspended: null, suspendedReason: "" }, { handle: "copycut", role: "user", level: "", suspended: "2026-12-12T18:05:00Z", suspendedReason: "Re-uploaded another creator's pack as their own." }];
 
   readonly staff: Backend["staff"] = {
     overview: () => tick(structuredClone(this.review)),
     versionFiles: () => tick({ ident: "marlow/tide-lines", rev: "0.2.0", size: 5_300_000, sha256: "ab12".repeat(16), manifest: { licence: "MIT", class: "plugin", credits: [{ who: "Marlow", role: "author" }], needs: [], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] }, files: [{ path: "pack.json", size: 1200, entry: false, code: false }, { path: "plugin/tide.dll", size: 880_000, entry: true, code: true }, { path: "assets/tide.ytd", size: 4_200_000, entry: false, code: false }], contents: false }),
     team: () => tick(structuredClone(this.members)),
     suspend: async (handle, reason, lift) => {
+      this.members = lift ? this.members.filter((m) => !(m.handle === handle && m.role === "user")).map((m) => (m.handle === handle ? { ...m, suspended: null, suspendedReason: "" } : m)) : this.members.some((m) => m.handle === handle) ? this.members.map((m) => (m.handle === handle ? { ...m, suspended: "2026-12-13T15:00:00Z", suspendedReason: reason } : m)) : [...this.members, { handle, role: "user" as const, level: "" as const, suspended: "2026-12-13T15:00:00Z", suspendedReason: reason }];
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: lift ? "user.unsuspend" : "user.suspend", target: handle, reason });
     },
     log: async (actor, action, before) => structuredClone(this.logEntries.filter((e) => (!actor || e.actor === actor) && e.action.startsWith(action) && (!before || e.at < before))),
     setRole: async (handle, role, reason) => {
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: `role.${role === "none" ? "remove" : role}`, target: handle, reason });
       this.members = this.members.filter((m) => m.handle !== handle);
-      if (role === "creator") this.members.push({ handle, role: "creator", level: "" });
-      else if (role !== "none") this.members.push({ handle, role: "staff", level: role });
+      const base = { suspended: null, suspendedReason: "" };
+      if (role === "creator") this.members.push({ handle, role: "creator", level: "", ...base });
+      else if (role !== "none") this.members.push({ handle, role: "staff", level: role, ...base });
       return structuredClone(this.members);
     },
     decide: async (kind, id) => {

@@ -287,6 +287,18 @@ describe("Staff screens, polish", () => {
     expect(screen.getByText("You")).toBeInTheDocument();
   });
 
+  it("lists suspended accounts and lifts a suspension with a reason", async () => {
+    const user = await signedIn("admin", "Team");
+    const suspended = await screen.findByRole("region", { name: "Suspended" });
+    expect(within(suspended).getByText("copycut")).toBeInTheDocument();
+    await user.click(within(suspended).getByRole("button", { name: "Lift…" }));
+    const lift = within(suspended).getByRole("button", { name: "Lift suspension" });
+    expect(lift).toBeDisabled();
+    await user.type(within(suspended).getByLabelText("Reason"), "Appeal accepted");
+    await user.click(lift);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Suspended" })).not.toBeInTheDocument());
+  });
+
   it("filters the log by kind", async () => {
     const user = await signedIn("admin", "Log");
     expect((await screen.findAllByText(/rejected/, { selector: "p" })).length).toBeGreaterThan(0);

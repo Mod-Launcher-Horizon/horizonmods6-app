@@ -490,3 +490,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .tab-badge { margin-left: 8px; min-width: 18px; padding: 1px 5px; border-radius: 999px; background: var(--hz-accent); color: var(--hz-on-accent); font: 700 10.5px var(--hz-font-mono); text-align: center; letter-spacing: 0; line-height: 1.4; }
 .staff .segmented { align-self: flex-start; }
 .inspect-wrap .btn-ghost { margin-left: -12px; }
+.tm-why { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
