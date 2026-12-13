@@ -75,7 +75,10 @@ export class MockBackend implements Backend {
   private cfg: Settings;
   private acct: Account = { kind: "guest" };
   private born: AgeStatus = { adult: false, birthSet: false };
-  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, versions: [{ rev: "1.4.2", channel: "release", status: "published", note: null, at: DAY }] }];
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, versions: [
+    { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0 },
+    { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
+    { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
   private policies = new Map<string, UpdatePolicy>();
 
   private creator: CreatorStatus = { role: "creator", level: "", request: null };
@@ -370,7 +373,7 @@ export class MockBackend implements Backend {
       if (!p) throw new Error("No such project");
       const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1] ?? "1.0.0";
       if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
-      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY });
+      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY, size: 1_200_000, downloads: 0 });
       this.emit("workshop", structuredClone(this.projects));
       return structuredClone(p);
     },
@@ -380,7 +383,7 @@ export class MockBackend implements Backend {
       const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1];
       if (!rev) throw new Error("Build the pack first.");
       if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
-      p.versions.unshift({ rev, channel: req.channel, status: "uploading", note: null, at: DAY });
+      p.versions.unshift({ rev, channel: req.channel, status: "uploading", note: null, at: DAY, size: 1_200_000, downloads: 0 });
       this.emit("workshop", structuredClone(this.projects));
       return structuredClone(p);
     },

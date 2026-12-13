@@ -119,7 +119,7 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
-export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string };
+export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: "github" | "radicle"; name: string; prefix: string };

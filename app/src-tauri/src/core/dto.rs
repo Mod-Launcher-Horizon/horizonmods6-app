@@ -306,6 +306,8 @@ pub struct WorkshopVersion {
     pub status: WorkshopStatus,
     pub note: Option<String>,
     pub at: String,
+    pub size: u64,
+    pub downloads: u64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

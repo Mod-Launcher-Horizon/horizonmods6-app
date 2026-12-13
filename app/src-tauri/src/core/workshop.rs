@@ -53,7 +53,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     let (status, forced_note) = status_of(v.get("status")?.as_str()?);
                     let note = forced_note.map(str::to_owned).or_else(|| v.get("statusMessage").and_then(Value::as_str).map(str::to_owned));
                     let at = v.get("createdAt").or_else(|| v.get("publishedAt")).and_then(Value::as_str).unwrap_or_default().to_owned();
-                    Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at })
+                    Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at, size: v.get("size").and_then(Value::as_u64).unwrap_or(0), downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0) })
                 })
                 .collect();
             Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false) })

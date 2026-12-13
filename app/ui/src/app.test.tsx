@@ -135,7 +135,7 @@ describe("Workshop", () => {
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
     await user.click(screen.getByRole("button", { name: "Publish version" }));
-    expect(await screen.findByText("Uploading")).toBeInTheDocument();
+    expect((await screen.findAllByText("Uploading")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
   });
 });

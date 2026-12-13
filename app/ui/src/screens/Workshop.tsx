@@ -21,6 +21,52 @@ const STATUS_HINT: Record<WorkshopStatus, string> = {
   rejected: "This version was not accepted. The note says why.",
 };
 
+const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "published"];
+const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+const count = (n: number) => new Intl.NumberFormat().format(n);
+
+/** Where a version is on its way to Discover. Only shown while it is still moving. */
+function Track({ status }: { status: WorkshopStatus }) {
+  const at = STAGES.indexOf(status);
+  return (
+    <ol className="ws-track" aria-label="Review progress">
+      {STAGES.map((st, n) => <li key={st} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}>{STATUS_LABEL[st]}</li>)}
+    </ol>
+  );
+}
+
+/** The long text of the mod page, editable at any time without publishing a version. */
+function PageText({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [saved, setSaved] = useState("");
+  const [text, setText] = useState("");
+  useEffect(() => { backend.catalog.detail(ident).then((d) => { setSaved(d.description); setText(d.description); }, () => undefined); }, [backend, ident]);
+  return (
+    <section className="ws-card ws-pagetext" aria-label="Mod page text">
+      <h3>Mod page text</h3>
+      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time; it does not need a new version.</p>
+      <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <div className="row-end"><button type="button" className="btn btn-s" disabled={text.trim() === saved.trim()}
+        onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setSaved(text.trim()); return true; }, "Page text saved")}>Save text</button></div>
+    </section>
+  );
+}
+
+/** What a new creator still has to do, so the empty project is not a dead end. */
+function FirstSteps({ verified }: { verified: boolean }) {
+  const items: [boolean, string][] = [
+    [verified, verified ? "Your repository is verified." : "Verify your repository in the Repository card above, so players can download from it."],
+    [false, "Keep the finished files in a folder of a clone of that repository, with the game's folder layout."],
+    [false, "Follow the three steps below: choose the folder and screenshots, describe the mod, build and publish."],
+  ];
+  return (
+    <ol className="ws-first-steps" aria-label="Before your first version">
+      {items.map(([done, text], n) => <li key={n} className={done ? "done" : ""}><i aria-hidden="true">{done ? "✓" : n + 1}</i><span>{text}</span></li>)}
+    </ol>
+  );
+}
+
 /** Parses the editor text and runs the shared manifest validator on it. */
 export function validateManifest(text: string): { json: Record<string, unknown> | null; issues: { path: string; message: string }[] } {
   let json: unknown;
@@ -438,8 +484,8 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   const github = choose || GH.test(status.request?.link ?? "");
   return (
     <div className="ws-verify">
-      <h3>Prove the repository is yours</h3>
-      <p className="ws-hint">Reviewers see this next to your application. It stops anyone from applying with somebody else's work.</p>
+      {!choose && <h3>Prove the repository is yours</h3>}
+      <p className="ws-hint">{choose ? "Players download your packs from this repository, so the server needs proof that it is yours. You can do this once; it is kept for all your mods." : "Reviewers see this next to your application. It stops anyone from applying with somebody else's work."}</p>
       {choose && <label className="field">GitHub repository<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>}
       {github && <div><button type="button" className="btn" disabled={choose && !GH.test(link.trim())} onClick={() => void act(() => backend.workshop.verifyGithub(choose ? link.trim() : undefined), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
       <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
@@ -557,7 +603,9 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator?.role === "creator" && <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>}
+        {creator?.role === "creator" && (creator.request?.verified
+          ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
+          : <details className="ws-card ws-own" aria-label="Repository"><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>
@@ -581,18 +629,26 @@ export function Workshop() {
               <section aria-label="Versions" className="ws-card ws-versions">
                 <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
+                <dl className="ws-stats">
+                  <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>
+                  <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
+                  <div><dt>Live version</dt><dd className="mono">{project.versions.find((v) => v.status === "published")?.rev ?? "none yet"}</dd></div>
+                </dl>
                 {project.versions.length === 0 ? (
-                  <p className="ws-help">No versions yet. Follow the steps below to publish the first one.</p>
+                  <FirstSteps verified={!!creator?.request?.verified} />
                 ) : (
                   <ul className="ws-timeline">{project.versions.map((v) => (
                     <li key={v.rev}>
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span></div>
+                      <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
+                      {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
                       <p className="small muted">{STATUS_HINT[v.status]}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
                     </li>
                   ))}</ul>
                 )}
               </section>
+              <PageText key={`text-${project.id}`} ident={project.ident} />
               <PackBuilder key={project.id} projectId={project.id} adult={project.adult} proof={creator?.request?.verified ?? null} />
             </div>
           )}
