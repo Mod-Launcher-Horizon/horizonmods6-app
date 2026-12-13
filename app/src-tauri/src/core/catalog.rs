@@ -123,8 +123,13 @@ impl Backend {
         result
     }
 
+    /// The signed-in account rides along, so adult mods can be shown to adults. A session that has run out must not break what is public: that is retried as a guest.
     pub(crate) fn gateway_get_text(&self, path: &str) -> Res<String> {
-        self.gateway(ApiRequest::get(String::new()), path)
+        let Some(token) = self.token() else { return self.gateway(ApiRequest::get(String::new()), path) };
+        match self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), path) {
+            Err(e) if crate::error::user_message(&e).contains("invalid or expired token") => self.gateway(ApiRequest::get(String::new()), path),
+            other => other,
+        }
     }
 
     pub(crate) fn gateway_get_json(&self, path: &str) -> Res<Value> {

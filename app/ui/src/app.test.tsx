@@ -302,9 +302,75 @@ describe("Staff screens, polish", () => {
   it("filters the log by kind", async () => {
     const user = await signedIn("admin", "Log");
     expect((await screen.findAllByText(/rejected/, { selector: "p" })).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("radio", { name: "Suspensions" }));
+    await user.click(screen.getByRole("radio", { name: "Accounts" }));
     expect(await screen.findByText(/suspended/)).toBeInTheDocument();
     expect(screen.queryByText(/dismissed the report/)).not.toBeInTheDocument();
+  });
+});
+
+describe("18+", () => {
+  const signIn = async (opts: Parameters<typeof setup>[1] = {}) => {
+    const { user, backend } = setup("/", opts);
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    return { user, backend };
+  };
+  const giveBirth = async (user: Awaited<ReturnType<typeof signIn>>["user"], month: string, year: string) => {
+    const dialog = await screen.findByRole("dialog", { name: "When were you born?" });
+    await user.selectOptions(within(dialog).getByLabelText("Month"), month);
+    await user.type(within(dialog).getByLabelText("Year"), year);
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  };
+
+  it("asks for the month and year right after sign-in, and cannot be dismissed", async () => {
+    const { user } = await signIn();
+    const dialog = await screen.findByRole("dialog", { name: "When were you born?" });
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "When were you born?" })).toBeInTheDocument();
+    await giveBirth(user, "March", String(new Date().getFullYear() - 30));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument());
+  });
+
+  it("does not accept a month that has not happened yet", async () => {
+    const { user } = await signIn();
+    const dialog = await screen.findByRole("dialog", { name: "When were you born?" });
+    await user.selectOptions(within(dialog).getByLabelText("Month"), "December");
+    await user.type(within(dialog).getByLabelText("Year"), String(new Date().getFullYear() + 1));
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("keeps the adult-content switch off for a minor and lets an adult turn it on", async () => {
+    const { user } = await signIn();
+    await giveBirth(user, "January", String(new Date().getFullYear() - 15));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("switch", { name: "Show adult content in Discover" })).toBeDisabled();
+  });
+
+  it("lets an adult see 18+ mods once they opt in", async () => {
+    const { user, backend } = await signIn();
+    await giveBirth(user, "January", String(new Date().getFullYear() - 30));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument());
+    await backend.settings.update({ nsfw: true });
+    await user.click(screen.getByRole("link", { name: "Discover" }));
+    expect((await screen.findAllByText("18+")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("18+ for staff", () => {
+  it("lets a reviewer mark a mod 18+ with a reason, and logs it", async () => {
+    const { user, backend } = setup("/", { role: "staff", level: "owner" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    await user.click(await screen.findByRole("button", { name: "Mark as 18+…" }));
+    const send = screen.getByRole("button", { name: "Mark 18+" });
+    expect(send).toBeDisabled();
+    await user.type(screen.getByLabelText("Reason for the 18+ mark"), "Shows nudity");
+    await user.click(send);
+    expect(await screen.findByRole("button", { name: "Remove the 18+ mark…" })).toBeInTheDocument();
+    expect((await backend.staff.log("", "mod", ""))[0]).toMatchObject({ action: "mod.adult", target: "marlow/tide-lines", reason: "Shows nudity" });
   });
 });
 

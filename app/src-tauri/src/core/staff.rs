@@ -82,6 +82,26 @@ impl Backend {
         Ok(())
     }
 
+    /// Marks a mod 18+ or takes the mark off (a reviewer's call, with a reason that goes into the log).
+    pub fn staff_mark_adult(&self, ident: &str, adult: bool, reason: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        super::require_ident(ident)?;
+        let body = json!({ "ident": ident, "adult": adult, "reason": reason.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "staff/mods/adult")?;
+        Ok(())
+    }
+
+    /// Corrects a wrong date of birth. The log records that it happened and why, never the date.
+    pub fn staff_fix_birth(&self, handle: &str, year: i32, month: u32, reason: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        if !(1900..=3000).contains(&year) || !(1..=12).contains(&month) {
+            return Err(invalid("Choose the month and the year."));
+        }
+        let body = json!({ "handle": handle.trim(), "year": year, "month": month, "reason": reason.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "staff/users/birth")?;
+        Ok(())
+    }
+
     /// The audit log, newest first. The server shows it to admins and the owner only.
     pub fn staff_log(&self, actor: &str, action: &str, before: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;

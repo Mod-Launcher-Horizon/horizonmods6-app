@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -69,7 +69,8 @@ export class MockBackend implements Backend {
   };
   private cfg: Settings;
   private acct: Account = { kind: "guest" };
-  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, versions: [{ rev: "1.4.2", channel: "release", status: "published", note: null, at: DAY }] }];
+  private born: AgeStatus = { adult: false, birthSet: false };
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, versions: [{ rev: "1.4.2", channel: "release", status: "published", note: null, at: DAY }] }];
   private policies = new Map<string, UpdatePolicy>();
 
   private creator: CreatorStatus = { role: "creator", level: "", request: null };
@@ -159,14 +160,14 @@ export class MockBackend implements Backend {
   readonly catalog: Backend["catalog"] = {
     discover: async () => {
       this.requireOnline();
-      const shown = CATALOG.filter((m) => !m.nsfw || this.cfg.nsfw);
+      const shown = CATALOG.filter((m) => !m.nsfw || this.mayShowAdult());
       const d: Discover = { sections: [{ id: "featured", title: "Featured", items: shown.slice(0, 3) }, { id: "trending", title: "Trending", items: shown.slice(2, 6) }, { id: "new", title: "New this week", items: shown.slice(-3) }] };
       return d;
     },
     search: async (q: Partial<SearchQuery>) => {
       this.requireOnline();
       const needle = (q.q ?? "").trim().toLowerCase();
-      const base = CATALOG.filter((m) => (!m.nsfw || this.cfg.nsfw) && (!q.build || m.builds.includes(q.build)) && (!needle || `${m.title} ${m.owner} ${m.topics.join(" ")}`.toLowerCase().includes(needle)));
+      const base = CATALOG.filter((m) => (!m.nsfw || this.mayShowAdult()) && (!q.build || m.builds.includes(q.build)) && (!needle || `${m.title} ${m.owner} ${m.topics.join(" ")}`.toLowerCase().includes(needle)));
       const count = (vals: string[]) => [...new Set(vals)].map((value) => ({ value, count: vals.filter((v) => v === value).length }));
       let items = base.filter((m) => (!q.class || m.class === q.class) && (!q.topic || m.topics.includes(q.topic)));
       const sorters: Record<string, (a: ModSummary, b: ModSummary) => number> = {
@@ -293,6 +294,9 @@ export class MockBackend implements Backend {
     setPolicy: async (ident, policy) => { this.policies.set(ident, policy); },
   };
 
+  /** The server shows adult mods only to a signed-in adult who asked for them. */
+  private mayShowAdult = () => this.cfg.nsfw && this.acct.kind === "member" && this.born.adult;
+
   readonly settings: Backend["settings"] = {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
@@ -301,15 +305,24 @@ export class MockBackend implements Backend {
     get: () => tick(this.acct),
     signIn: async () => { this.requireOnline(); this.acct = { kind: "member", handle: "marlow", offlineUntil: null }; return this.acct; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
+    age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),
+    setBirth: async (year, month) => {
+      if (this.born.birthSet) throw new Error("Your date of birth is already set; ask an admin to change it.");
+      const now = new Date();
+      if (year * 12 + month > now.getFullYear() * 12 + now.getMonth() + 1) throw new Error("That month has not happened yet.");
+      this.born = { birthSet: true, adult: now.getFullYear() * 12 + now.getMonth() + 1 - (year * 12 + month) > 216 };
+      return { ...this.born };
+    },
   };
 
   readonly workshop: Backend["workshop"] = {
     projects: () => tick(structuredClone(this.projects)),
-    createProject: async (title, ident) => {
-      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [] };
+    createProject: async (title, ident, adult = false) => {
+      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult };
       this.projects.push(p);
       return structuredClone(p);
     },
+    markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
@@ -353,7 +366,7 @@ export class MockBackend implements Backend {
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
     reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor" }],
-    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false }],
+    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false, adult: false }],
   };
 
   private logEntries: LogEntry[] = [
@@ -370,6 +383,13 @@ export class MockBackend implements Backend {
     overview: () => tick(structuredClone(this.review)),
     versionFiles: () => tick({ ident: "marlow/tide-lines", rev: "0.2.0", size: 5_300_000, sha256: "ab12".repeat(16), manifest: { licence: "MIT", class: "plugin", credits: [{ who: "Marlow", role: "author" }], needs: [], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] }, files: [{ path: "pack.json", size: 1200, entry: false, code: false }, { path: "plugin/tide.dll", size: 880_000, entry: true, code: true }, { path: "assets/tide.ytd", size: 4_200_000, entry: false, code: false }], contents: false }),
     team: () => tick(structuredClone(this.members)),
+    markAdult: async (ident, adult, reason) => {
+      this.review.versions = this.review.versions.map((v) => (v.ident === ident ? { ...v, adult } : v));
+      this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:30:00Z", actor: "ramiel", level: "owner", action: adult ? "mod.adult" : "mod.general", target: ident, reason });
+    },
+    fixBirth: async (handle, _year, _month, reason) => {
+      this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:40:00Z", actor: "ramiel", level: "owner", action: "user.birth", target: handle, reason });
+    },
     suspend: async (handle, reason, lift) => {
       this.members = lift ? this.members.filter((m) => !(m.handle === handle && m.role === "user")).map((m) => (m.handle === handle ? { ...m, suspended: null, suspendedReason: "" } : m)) : this.members.some((m) => m.handle === handle) ? this.members.map((m) => (m.handle === handle ? { ...m, suspended: "2026-12-13T15:00:00Z", suspendedReason: reason } : m)) : [...this.members, { handle, role: "user" as const, level: "" as const, suspended: "2026-12-13T15:00:00Z", suspendedReason: reason }];
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:00:00Z", actor: "ramiel", level: "owner", action: lift ? "user.unsuspend" : "user.suspend", target: handle, reason });

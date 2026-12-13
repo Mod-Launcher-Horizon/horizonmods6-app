@@ -500,7 +500,7 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new() };
     let err = e.b.workshop_publish(&req).unwrap_err();
     assert!(err.message.contains("Sign in"), "{err}");
-    assert!(e.b.workshop_create_project("Proj", "ann/proj").is_err());
+    assert!(e.b.workshop_create_project("Proj", "ann/proj", false).is_err());
     // starting a browser sign-in alone does not sign anyone in
     assert!(matches!(e.b.account_sign_in().unwrap(), super::dto::Account::Guest));
     assert_eq!(e.b.workshop_projects().unwrap().len(), 0);
@@ -548,8 +548,8 @@ fn signed_in_creator_publishes_and_sees_review_status() {
     }
     assert!(matches!(e.b.account_get(), super::dto::Account::Member { .. }));
     e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/proj"}).to_string()));
-    e.b.workshop_create_project("Proj", "ann/proj").unwrap();
-    assert!(e.b.workshop_create_project("Other", "bob/proj").is_err(), "ids must start with your handle");
+    e.b.workshop_create_project("Proj", "ann/proj", false).unwrap();
+    assert!(e.b.workshop_create_project("Other", "bob/proj", false).is_err(), "ids must start with your handle");
 
     let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
     let listing = json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": [{"rev": "1.0.0", "channel": "release", "status": "in_review", "createdAt": "2026-12-01T00:00:00Z"}]}]});
@@ -563,6 +563,22 @@ fn signed_in_creator_publishes_and_sees_review_status() {
     let wrong = e.pack(PackFolder::new("ann/else", "1.0.0"), "else.hzpack");
     assert!(e.b.workshop_publish(&super::dto::PublishRequest { pack_path: wrong.display().to_string(), ..req.clone() }).is_err());
     assert!(e.b.workshop_publish(&super::dto::PublishRequest { channel: "nightly".into(), ..req }).is_err());
+}
+
+#[test]
+fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() {
+    let e = Env::new();
+    assert_eq!(e.b.account_age().unwrap(), json!({"adult": false, "birthSet": true}), "guests are not asked");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/birth", Ok(json!({"adult": true}).to_string()));
+    e.api.on("me", Ok(json!({"handle": "ann", "adult": true, "birthSet": true, "role": "user"}).to_string()));
+    assert_eq!(e.b.account_set_birth(1990, 5).unwrap(), json!({"adult": true, "birthSet": true}));
+    assert!(e.b.account_set_birth(1800, 5).is_err());
+    assert!(e.b.account_set_birth(1990, 13).is_err());
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("me/birth")));
+    assert!(e.b.workshop_mark_adult("bob/proj").is_err(), "only your own mods");
 }
 
 #[test]

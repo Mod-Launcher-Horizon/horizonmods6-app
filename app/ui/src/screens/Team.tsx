@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/icons";
 import { Empty } from "../components/ui";
 import type { StaffLevel, TeamMember, TeamRole } from "../ipc/contract";
+import { MONTHS } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 
 type Group = "suspended" | "owner" | "admin" | "modder" | "creator";
@@ -74,6 +75,10 @@ export function Team() {
   const [handle, setHandle] = useState("");
   const [role, setRole] = useState<TeamRole>("creator");
   const [find, setFind] = useState("");
+  const [bHandle, setBHandle] = useState("");
+  const [bMonth, setBMonth] = useState("");
+  const [bYear, setBYear] = useState("");
+  const [bReason, setBReason] = useState("");
   const [sHandle, setSHandle] = useState("");
   const [sReason, setSReason] = useState("");
   useEffect(() => {
@@ -136,6 +141,23 @@ export function Team() {
             <dl className="tm-what">
               {GROUPS.filter((g) => g.id !== "owner").map((g) => <div key={g.id}><dt>{g.title}</dt><dd>{g.what}</dd></div>)}
             </dl>
+          </section>
+
+          <section aria-label="Correct a date of birth" className="tm-card">
+            <h2 className="qi-group">Correct a date of birth</h2>
+            <form className="stack" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.fixBirth(bHandle.trim(), Number(bYear), Number(bMonth), bReason.trim()), "Date of birth corrected").then((r) => { if (r !== undefined || true) { setBHandle(""); setBYear(""); setBReason(""); } }); }}>
+              <input className="input" aria-label="Person" placeholder="Handle" value={bHandle} onChange={(e) => setBHandle(e.target.value)} />
+              <div className="birth-fields">
+                <select className="input" aria-label="Birth month" value={bMonth} onChange={(e) => setBMonth(e.target.value)}>
+                  <option value="" disabled>Month</option>
+                  {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </select>
+                <input className="input" aria-label="Birth year" inputMode="numeric" maxLength={4} placeholder="Year" value={bYear} onChange={(e) => setBYear(e.target.value.replace(/\D/g, ""))} />
+              </div>
+              <input className="input" aria-label="Reason for the correction" placeholder="Why? Kept in the log, without the date" value={bReason} onChange={(e) => setBReason(e.target.value)} />
+              <button type="submit" className="btn btn-s" disabled={bHandle.trim().length < 3 || bMonth === "" || !/^\d{4}$/.test(bYear) || bReason.trim().length < 3}>Correct</button>
+            </form>
+            <p className="muted small">For a mistake made at sign-in. Only the month and year are stored; the log shows who changed it and why, never the date.</p>
           </section>
 
           <section aria-label="Suspend an account" className="tm-card tm-danger">

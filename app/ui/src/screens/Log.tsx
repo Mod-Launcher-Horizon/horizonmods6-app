@@ -19,11 +19,15 @@ const WHAT: Record<string, { verb: string; icon: IconName; tone: Tone }> = {
   "role.remove": { verb: "removed the role of", icon: "user-minus", tone: "bad" },
   "user.suspend": { verb: "suspended", icon: "ban", tone: "bad" },
   "user.unsuspend": { verb: "lifted the suspension of", icon: "check", tone: "good" },
+  "mod.adult": { verb: "marked as 18+", icon: "lock", tone: "plain" },
+  "mod.general": { verb: "removed the 18+ mark from", icon: "lock", tone: "plain" },
+  "user.birth": { verb: "corrected the date of birth of", icon: "user-plus", tone: "plain" },
   "comment.delete": { verb: "deleted", icon: "message", tone: "bad" },
   "report.handled": { verb: "marked as handled the report on", icon: "flag", tone: "good" },
   "report.dismiss": { verb: "dismissed the report on", icon: "flag", tone: "plain" },
 };
-const KINDS = [["", "Everything"], ["application", "Applications"], ["version", "Versions"], ["role", "Roles"], ["user", "Suspensions"], ["report", "Reports"], ["comment", "Comments"]] as const;
+const KINDS = [["", "Everything"], ["application", "Applications"], ["version", "Versions"], ["role", "Roles"], ["user", "Accounts"],
+  ["mod", "18+ marks"], ["report", "Reports"], ["comment", "Comments"]] as const;
 const PAGE = 100; // the server's page size
 
 /** What staff did, newest first. Only admins and the owner can open it; the server refuses everyone else. */

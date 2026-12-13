@@ -491,3 +491,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .staff .segmented { align-self: flex-start; }
 .inspect-wrap .btn-ghost { margin-left: -12px; }
 .tm-why { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- 18+ ---- */
+.card-adult { position: absolute; top: 8px; left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--hz-bg); border: 1px solid var(--hz-line); color: var(--hz-text); font: 700 10.5px var(--hz-font-mono); letter-spacing: .02em; }
+.adult-pill { margin-left: 8px; font-size: .72rem; }
+.birth { width: min(440px, calc(100vw - 32px)); }
+.birth-fields { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }

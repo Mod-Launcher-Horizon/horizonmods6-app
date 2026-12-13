@@ -100,7 +100,7 @@ export type Settings = {
   onboarded: boolean;
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
-export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean };
+export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean };
 export type VersionFiles = { ident: string; rev: string; size: number; sha256: string; manifest: { licence?: string; class?: string; credits?: { who: string; role: string }[]; needs?: { ident: string; range: string }[]; entry?: { file: string; kind: string }[] } | null; files: { path: string; size: number; entry: boolean; code: boolean }[]; contents: boolean };
 export type TeamMember = { handle: string; role: "user" | "creator" | "staff"; level: StaffLevel; suspended: string | null; suspendedReason: string };
 export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
@@ -110,12 +110,14 @@ export type StaffOverview = { applications: StaffApplication[]; versions: StaffV
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
+/** adult: 18 or older by the month the account gave. birthSet: it has been given. */
+export type AgeStatus = { adult: boolean; birthSet: boolean };
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
 export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string };
-export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[] };
+export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean };
 export type FolderScan = { folder: string; files: string[]; draft: unknown };
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number };
 export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string };
@@ -198,10 +200,16 @@ export interface Backend {
     /** Opens the browser to sign in with Fluxer. The account arrives later on the "account" event. */
     signIn(): Promise<Account>;
     signOut(): Promise<Account>;
+    /** Whether this account has given a date of birth, and whether it makes them 18 or older. Guests are not asked. */
+    age(): Promise<AgeStatus>;
+    /** Given once, right after signing in. Only the month and year are kept. */
+    setBirth(year: number, month: number): Promise<AgeStatus>;
   };
   workshop: {
     projects(): Promise<WorkshopProject[]>;
-    createProject(title: string, ident: string): Promise<WorkshopProject>;
+    createProject(title: string, ident: string, adult?: boolean): Promise<WorkshopProject>;
+    /** Marks one of your mods 18+. Only staff can take the mark off. */
+    markAdult(ident: string): Promise<void>;
     scanFolder(folder: string): Promise<FolderScan>;
     /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
@@ -229,6 +237,8 @@ export interface Backend {
     team(): Promise<TeamMember[]>;
     setRole(handle: string, role: TeamRole, reason: string): Promise<TeamMember[]>;
     suspend(handle: string, reason: string, lift: boolean): Promise<void>;
+    markAdult(ident: string, adult: boolean, reason: string): Promise<void>;
+    fixBirth(handle: string, year: number, month: number, reason: string): Promise<void>;
     log(actor: string, action: string, before: string): Promise<LogEntry[]>;
     decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string): Promise<StaffOverview>;
   };
