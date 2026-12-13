@@ -578,3 +578,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 @media (max-width: 600px) { .ws-stats { grid-template-columns: 1fr; } .ws-track { grid-template-columns: repeat(2, 1fr); } }
 details.ws-own > summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; font-weight: 500; }
 details.ws-own[open] > summary { margin-bottom: 12px; }
+
+.ws-installs { margin: 6px 0 0; padding-left: 18px; color: var(--hz-text-2); }
+.ws-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ws-order li { display: flex; align-items: center; gap: 6px; }
+.ws-order li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

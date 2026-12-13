@@ -170,6 +170,18 @@ describe("Workshop details step", () => {
     expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
   });
 
+  it("lets the chosen screenshots be put in order", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
+    await user.click(screen.getByRole("button", { name: /screenshots\/night\.png/ }));
+    const order = within(screen.getByRole("list", { name: "Order of the screenshots" }));
+    expect(order.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("1. coast.png"), expect.stringContaining("2. night.png")]);
+    await user.click(screen.getByRole("button", { name: "Move screenshots/night.png earlier" }));
+    expect(order.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("1. night.png"), expect.stringContaining("2. coast.png")]);
+  });
+
   it("restores unsaved edits when the same folder is chosen again", async () => {
     const { user } = await toDetails();
     const title = screen.getByLabelText("Title");

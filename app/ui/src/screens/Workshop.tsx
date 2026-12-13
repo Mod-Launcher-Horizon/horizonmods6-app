@@ -146,6 +146,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const paras = description.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const topics = (j.topics as string[] | undefined) ?? [];
   const needs = (j.needs as { ident: string; range: string }[] | undefined) ?? [];
+  const place = ((j.place as { src: string; dest: string | null }[] | undefined) ?? []).filter((p) => p.dest);
   const [tab, setTab] = useState<"page" | "card">("page");
   const tabs = (
     <div className="ws-tabs" role="tablist" aria-label="Preview">
@@ -177,6 +178,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
       <p>{String(j.blurb ?? "")}</p>
       {paras.map((p, n) => <p key={n}>{p}</p>)}
       {topics.length > 0 && <div className="ws-chips">{topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
+      {place.length > 0 && <details className="small"><summary>What it installs ({place.length})</summary><ul className="ws-installs mono">{place.slice(0, 8).map((p) => <li key={p.src}>{p.dest}</li>)}{place.length > 8 && <li>and {place.length - 8} more</li>}</ul></details>}
       {needs.length > 0 && <p className="small">Needs: {needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
       <span className="muted small">Licence: {String(j.licence ?? "not set")}</span>
     </section>
@@ -232,6 +234,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     asked.current.add(p);
     backend.workshop.image(folder, p).then((i) => setThumbs((t) => ({ ...t, [p]: `data:${i.mime};base64,${i.data}` })), () => undefined);
   };
+  const move = (p: string, d: -1 | 1) => setShots((cur) => { const i = cur.indexOf(p), j = i + d; if (i < 0 || j < 0 || j >= cur.length) return cur; const out = [...cur]; [out[i], out[j]] = [out[j]!, out[i]!]; return out; });
   const toggle = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
   const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null }) => {
     asked.current = new Set(); setThumbs({}); setShots([]);
@@ -328,6 +331,15 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               : (
                 <>
                   <p className="ws-help">Click the pictures players should see, in the order you want them. {shots.length} of {MAX_SHOTS} chosen. A reviewer approves them before anyone sees them, and the server reads them from your repository, so they have to be committed and pushed.</p>
+                  {shots.length > 1 && (
+                    <ol className="ws-order" aria-label="Order of the screenshots">
+                      {shots.map((p, n) => (
+                        <li key={p}><span className="mono small">{n + 1}. {p.split("/").pop()}</span>
+                          <button type="button" className="icon-btn" aria-label={`Move ${p} earlier`} disabled={n === 0} onClick={() => move(p, -1)}>↑</button>
+                          <button type="button" className="icon-btn" aria-label={`Move ${p} later`} disabled={n === shots.length - 1} onClick={() => move(p, 1)}>↓</button></li>
+                      ))}
+                    </ol>
+                  )}
                   <div className="ws-tiles">
                     {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
                   </div>
@@ -404,6 +416,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
                 <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
                 <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span></div>
               </div>
+              {!changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
               {caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
               {caps.repoPacks && (
                 <div className="ws-repo">
