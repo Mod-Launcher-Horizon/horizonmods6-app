@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Account, ApplyPreview, Backend, BuiltPack, Events, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -49,7 +49,7 @@ const CATALOG: ModSummary[] = [
 const DAY = "2026-12-01T10:00:00Z";
 const tick = <T>(v: T) => Promise.resolve(v);
 
-export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean };
+export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"] };
 
 export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set() };
@@ -72,7 +72,10 @@ export class MockBackend implements Backend {
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, versions: [{ rev: "1.4.2", channel: "release", status: "published", note: null, at: DAY }] }];
   private policies = new Map<string, UpdatePolicy>();
 
+  private creator: CreatorStatus = { role: "creator", request: null };
+
   constructor(opts: MockOptions = {}) {
+    this.creator.role = opts.role ?? "creator";
     this.online = opts.online ?? true;
     this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", channel: "stable", telemetry: false, crashReports: true, nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
     this.lo = [this.mkLoadout("Daily Drive", true), this.mkLoadout("Clean Screens", false, ["nova-ridge/gulf-coast-dusk"]), this.mkLoadout("Audio Only", false, ["tern/everglade-ambience"])];
@@ -311,6 +314,12 @@ export class MockBackend implements Backend {
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
+    creatorStatus: () => tick(structuredClone(this.creator)),
+    applyCreator: async () => {
+      this.requireOnline();
+      this.creator.request = { status: "pending", message: "" };
+      return structuredClone(this.creator);
+    },
     buildPack: async (folder, manifest): Promise<BuiltPack> => {
       const c = checkPack(manifest);
       if (!c.ok) throw new Error(`Manifest is invalid: ${c.issues[0]?.message}`);

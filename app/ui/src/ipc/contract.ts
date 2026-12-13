@@ -99,6 +99,7 @@ export type Settings = {
   updatePolicy: UpdatePolicy;
   onboarded: boolean;
 };
+export type CreatorStatus = { role: "user" | "creator" | "staff"; request: { status: "pending" | "approved" | "rejected"; message: string } | null };
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
@@ -194,6 +195,9 @@ export interface Backend {
     scanFolder(folder: string): Promise<FolderScan>;
     /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
+    /** Role on the server and the latest application for the creator role (publishing needs "creator"). */
+    creatorStatus(): Promise<CreatorStatus>;
+    applyCreator(about: string, link: string): Promise<CreatorStatus>;
     buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;
     publish(req: PublishRequest): Promise<WorkshopProject>;
   };

@@ -77,6 +77,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_create_project` | `{ title, ident }` |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_import_repo` | `{ url }` (GitHub or Radicle; cloned with the creator's own git sign-in) |
+| workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
+| workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
 | workshop | `hz_workshop_publish` | `{ req }` |
 | system | `hz_system_pick_folder` | |

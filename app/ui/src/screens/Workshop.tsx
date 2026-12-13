@@ -2,7 +2,7 @@ import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { Cover } from "../components/ui";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
-import type { BuiltPack, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, ReleaseChannel, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -172,19 +172,65 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   );
 }
 
+/** Shown instead of the Workshop while the server still lists the account as a plain user. */
+function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s: CreatorStatus): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [about, setAbout] = useState("");
+  const [link, setLink] = useState("");
+  const req = status.request;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void act(() => backend.workshop.applyCreator(about, link), "Application sent").then((s) => s && onChange(s));
+  };
+  const recheck = () => void act(() => backend.workshop.creatorStatus()).then((s) => s && onChange(s));
+  return (
+    <section className="ws-first" aria-label="Creator application">
+      <Cover ident="horizonmods/workshop" size="panel" />
+      <div className="ws-first-body">
+      <h2>Become a creator</h2>
+      <p>Every mod in Discover has a person behind it. Tell us what you make and a reviewer answers here, in the app.</p>
+      <p className="ws-flow"><b>1</b> Apply <i aria-hidden="true">›</i> <b>2</b> A reviewer decides <i aria-hidden="true">›</i> <b>3</b> Publish</p>
+      {req?.status === "pending" ? (
+        <>
+          <p className="ws-note">Your application is waiting for a reviewer.</p>
+          <div><button type="button" className="btn" onClick={recheck}>Check again</button></div>
+        </>
+      ) : (
+        <form className="ws-new" onSubmit={submit}>
+          {req?.status === "rejected" && <p className="ws-note">Your last application was not accepted{req.message ? `: ${req.message}` : "."} You can apply again.</p>}
+          <label className="field">Link to your work<input className="input" type="url" required placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>
+          <span className="ws-hint">A repository, a video or a page where we can see what you have made. Reviewers open it.</span>
+          <label className="field">What do you make? (in English)<textarea className="input" rows={4} maxLength={1000} placeholder="Lighting and weather mods for the Gulf Coast. Two finished packs for ViceMods." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
+          <div><button type="submit" className="btn btn-primary" disabled={!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(link.trim()) || about.trim().length < 20}>Send application</button><span className="ws-hint"> A link and at least 20 characters.</span></div>
+        </form>
+      )}
+      </div>
+    </section>
+  );
+}
+
 export function Workshop() {
+  const backend = useBackend();
   const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
+  const refresh = useApp((s) => s.refresh);
+  const [creator, setCreator] = useState<CreatorStatus | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [tour, setTour] = useState(false);
   const member = account.kind !== "guest";
+  // If the server cannot be reached the form stays hidden; publishing then fails with its own message.
   useEffect(() => {
-    if (!member) return;
+    if (member) backend.workshop.creatorStatus().then(setCreator, () => setCreator(null));
+  }, [member, backend]);
+  const guided = member && creator !== null && creator.role !== "user"; // the tutorial describes the builder, which plain users do not see
+  useEffect(() => {
+    if (!guided) return;
     const open = () => setTour(true);
     window.addEventListener(WORKSHOP_TOUR_EVENT, open);
     const t = globalThis.localStorage?.getItem(WORKSHOP_TOUR_KEY) ? undefined : setTimeout(open, 600);
     return () => { clearTimeout(t); window.removeEventListener(WORKSHOP_TOUR_EVENT, open); };
-  }, [member]);
+  }, [guided]);
   if (account.kind === "guest") return <SignInPanel reason="Publishing needs an account so your mods carry your name. Everything else in HorizonMods works without one." />;
   const project = projects.find((p) => p.id === (sel ?? projects[0]?.id));
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
@@ -197,10 +243,12 @@ export function Workshop() {
           <h1>Workshop</h1>
           <p>Share your mods with the community. Create a project, build a pack from your files and publish it.</p>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>
+        {guided && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>}
       </header>
 
-      {projects.length === 0 ? (
+      {creator?.role === "user" ? (
+        <CreatorApply status={creator} onChange={(s) => { setCreator(s); if (s.role !== "user") void refresh(); }} />
+      ) : projects.length === 0 ? (
         <section className="ws-first" aria-label="First project">
           <Cover ident="horizonmods/workshop" size="panel" />
           <div className="ws-first-body">
