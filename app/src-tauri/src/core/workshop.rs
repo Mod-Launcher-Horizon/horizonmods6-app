@@ -271,6 +271,20 @@ impl Backend {
         self.import_from(&remote, &name)
     }
 
+    /// The caller's role and latest creator application; the Workshop shows the application form while the role is still "user".
+    pub fn workshop_creator_status(&self) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/request")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    pub fn workshop_creator_apply(&self, about: &str, link: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let body = json!({ "about": about.trim(), "link": link.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "creator/request")?;
+        self.workshop_creator_status()
+    }
+
     pub(super) fn import_from(&self, remote: &str, name: &str) -> Res<FolderScan> {
         let dest = self.dirs.imports.join(name);
         remove_tree(&dest)?;

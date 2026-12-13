@@ -134,6 +134,20 @@ describe("Workshop import", () => {
   });
 });
 
+describe("Creator application", () => {
+  it("asks a plain user to apply, then shows the application as waiting", async () => {
+    const { user } = setup("/workshop", { role: "user" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByRole("heading", { name: "Become a creator" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Start your first project" })).not.toBeInTheDocument();
+    const send = screen.getByRole("button", { name: "Send application" });
+    expect(send).toBeDisabled();
+    await user.type(screen.getByLabelText(/What do you make/), "Lighting mods for the Gulf Coast, two finished packs.");
+    await user.click(send);
+    expect(await screen.findByText("Your application is waiting for a reviewer.")).toBeInTheDocument();
+  });
+});
+
 describe("Palette", () => {
   it("opens with Ctrl+K and navigates", async () => {
     const { user } = setup();
