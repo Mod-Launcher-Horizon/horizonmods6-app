@@ -99,6 +99,9 @@ export type Settings = {
   updatePolicy: UpdatePolicy;
   onboarded: boolean;
 };
+export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
+export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string };
+export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[] };
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
 export type CreatorStatus = { role: "user" | "creator" | "staff"; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
@@ -210,6 +213,13 @@ export interface Backend {
     pickFolder(): Promise<string | null>;
     pickFile(filters: string[]): Promise<string | null>;
     isOnline(): Promise<boolean>;
+    /** Opens a web address in the default browser. */
+    openUrl(url: string): Promise<void>;
+  };
+  /** Review of creator applications and versions. The server answers 403 unless the account is staff. */
+  staff: {
+    overview(): Promise<StaffOverview>;
+    decide(kind: "application" | "version", id: string, approve: boolean, message: string): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

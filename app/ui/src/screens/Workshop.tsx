@@ -281,7 +281,7 @@ export function Workshop() {
       <header className="ws-head">
         <div>
           <h1>Workshop</h1>
-          <p>Share your mods with the community. Create a project, build a pack from your files and publish it.</p>
+          <p>{creator?.role === "user" ? "Apply to publish your mods. Once a reviewer approves you, you can build packs from your files and share them with the community." : "Share your mods with the community. Create a project, build a pack from your files and publish it."}</p>
         </div>
         {guided && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>}
       </header>

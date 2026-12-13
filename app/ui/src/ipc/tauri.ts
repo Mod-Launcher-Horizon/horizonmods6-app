@@ -86,6 +86,11 @@ export const tauriBackend: Backend = {
     pickFolder: () => call("hz_system_pick_folder"),
     pickFile: (filters) => call("hz_system_pick_file", { filters }),
     isOnline: () => call("hz_system_is_online"),
+    openUrl: (url) => call("hz_system_open_url", { url }),
+  },
+  staff: {
+    overview: () => call("hz_staff_overview"),
+    decide: (kind, id, approve, message) => call("hz_staff_decide", { kind, id, approve, message }),
   },
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe {
     const pending = listen<Events[E]>(`hz://${event}`, (e) => handler(e.payload));

@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffOverview, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -346,5 +346,20 @@ export class MockBackend implements Backend {
     pickFolder: () => tick("C:/Projects/tide-lines"),
     pickFile: (filters) => tick(filters.includes("hzloadout") ? "C:/Downloads/friends.hzloadout" : "C:/Downloads/tide-lines.hzpack"),
     isOnline: () => tick(this.online),
+    openUrl: async () => {},
+  };
+
+  private review: StaffOverview = {
+    applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
+    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z" }],
+  };
+
+  readonly staff: Backend["staff"] = {
+    overview: () => tick(structuredClone(this.review)),
+    decide: async (kind, id) => {
+      if (kind === "application") this.review.applications = this.review.applications.filter((a) => a.id !== id);
+      else this.review.versions = this.review.versions.filter((v) => v.id !== id);
+      return structuredClone(this.review);
+    },
   };
 }
