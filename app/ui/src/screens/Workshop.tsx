@@ -185,7 +185,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: boolean; proof: Proof }) {
+function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; ident: string; adult: boolean; proof: Proof }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
@@ -241,8 +241,10 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
     setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
     const fresh = JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2);
+    // A version always belongs to the project it is published to, so its identifier is not a free choice.
+    const pin = (t: string) => { try { return JSON.stringify({ ...JSON.parse(t), ident }, null, 2); } catch { return t; } };
     const saved = readDraft(projectId, scan.folder);
-    setText(saved?.text ?? fresh); setRestored(saved && saved.text !== fresh ? fresh : null);
+    setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
     if (saved?.description) setDescription(saved.description);
     setBuilt(null);
   };
@@ -275,10 +277,10 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
   const err = (p: string) => v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
   const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics"];
   const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
-  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number) => {
+  const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number, locked = false) => {
     const e = err(k), val = String(v.json?.[k] ?? "");
     return (
-      <div className="ws-fld"><label className="field">{label}<input className="input" value={val} disabled={!folder || !v.json} aria-invalid={!!e} onChange={(ev) => setJson(k, ev.target.value)} /></label>
+      <div className="ws-fld"><label className="field">{label}<input className="input" value={val} disabled={!folder || !v.json} readOnly={locked} aria-invalid={!!e} onChange={(ev) => setJson(k, ev.target.value)} /></label>
         <span className={e ? "ws-hint ws-err" : "ws-hint"}>{e ?? hint}{max && !e ? ` ${val.length}/${max}` : ""}</span></div>
     );
   };
@@ -359,7 +361,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
               <div className="form-grid">
                 {field("title", "Title", "The name players search for.", 60)}
                 {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
-                {field("ident", "Identifier (author/slug)", "The permanent address of the mod.")}
+                {field("ident", "Identifier (author/slug)", "The permanent address of this project. It is fixed; create another project for another mod.", undefined, true)}
                 <div className="ws-fld"><label className="field">Type<select value={String(v.json?.class ?? "asset")} disabled={!v.json} onChange={(e) => setJson("class", e.target.value)}>
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label></div>
                 {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
@@ -385,7 +387,7 @@ function PackBuilder({ projectId, adult, proof }: { projectId: string; adult: bo
                 )}
               </div>
             </div>
-            <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={projectId} /></aside>
+            <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={ident} /></aside>
           </div>
           {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 })}
         </>
@@ -662,7 +664,7 @@ export function Workshop() {
                 )}
               </section>
               <PageText key={`text-${project.id}`} ident={project.ident} />
-              <PackBuilder key={project.id} projectId={project.id} adult={project.adult} proof={creator?.request?.verified ?? null} />
+              <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} proof={creator?.request?.verified ?? null} />
             </div>
           )}
         </div>
