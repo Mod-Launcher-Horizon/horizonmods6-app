@@ -109,7 +109,17 @@ export function Shell() {
     if (!member) { setLevel(""); return; }
     backend.workshop.creatorStatus().then((s) => setLevel(s.role === "staff" ? s.level : ""), () => setLevel(""));
   }, [member, backend]);
-  const items = level ? [...TABS, { to: "/staff", label: "Review" }, ...(level === "modder" ? [] : [{ to: "/team", label: "Team" }, { to: "/log", label: "Log" }])] : TABS;
+  // How much waits in Review, so staff see it without opening the tab. Looked up again on focus and every minute.
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (!level) { setWaiting(0); return; }
+    const look = () => backend.staff.overview().then((o) => setWaiting((level === "modder" ? 0 : o.applications.length) + o.reports.length + o.versions.length), () => {});
+    void look();
+    const timer = window.setInterval(look, 60_000);
+    window.addEventListener("focus", look);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", look); };
+  }, [level, backend, pathname]);
+  const items: { to: string; label: string; badge?: number }[] = level ? [...TABS, { to: "/staff", label: "Review", badge: waiting }, ...(level === "modder" ? [] : [{ to: "/team", label: "Team" }, { to: "/log", label: "Log" }])] : [...TABS];
 
   // The bright underline slides to the active tab instead of jumping.
   const tabs = useRef<HTMLElement>(null);
@@ -141,7 +151,7 @@ export function Shell() {
           <button type="button" className="icon-btn" aria-label="Forward" title="Forward (Alt+Right)" onClick={() => navigate(1)}>›</button>
         </div>
         <nav aria-label="Main" className="tabs" ref={tabs}>
-          {items.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} className="tab">{n.label}</NavLink>)}
+          {items.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} className="tab" aria-label={n.label} title={n.badge ? `${n.badge} waiting` : undefined}>{n.label}{!!n.badge && <span className="tab-badge" aria-hidden="true">{n.badge > 9 ? "9+" : n.badge}</span>}</NavLink>)}
           <span className="tab-ink" aria-hidden="true" />
         </nav>
         <div className="grow" data-tauri-drag-region />
