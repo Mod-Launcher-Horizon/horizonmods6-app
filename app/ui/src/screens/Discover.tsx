@@ -62,7 +62,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   return (
     <Modal title="Mod details" onClose={onClose} wide>
       {err && <p role="alert" className="status-bad">{err}</p>}
-      {!d && !err && <p className="muted">Loading</p>}
+      {!d && !err && <div className="gallery-stage mv-skel" role="status" aria-label="Loading" />}
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots} />

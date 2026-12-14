@@ -625,3 +625,6 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .lightbox > img { max-width: 96vw; max-height: 94vh; object-fit: contain; border-radius: 8px; }
 .lightbox .gallery-nav.close { top: 16px; right: 16px; transform: none; }
 .mv-actions { display: flex; gap: 8px; }
+.mv-skel { border-style: dashed; }
+.mv-vname { display: inline-flex; align-items: center; gap: 8px; }
+.ws-bigbtn { align-self: flex-end; }

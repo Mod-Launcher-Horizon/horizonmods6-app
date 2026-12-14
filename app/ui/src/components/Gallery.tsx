@@ -11,7 +11,7 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
   const many = sources.length > 1;
   const go = (d: number) => setI((n) => (n + d + sources.length) % sources.length);
   return (
-    <div className="gallery" role="group" aria-label={label} tabIndex={0}
+    <div className="gallery" role="group" aria-label={label} tabIndex={0} data-autofocus
       onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}>
       <div className="gallery-stage">
         <button type="button" className="gallery-open" aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>

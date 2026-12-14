@@ -96,7 +96,7 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
       {mod.versions && mod.versions.length > 0 && (
         <section><h4>Versions</h4>
           <ol className="mv-versions">{mod.versions.map((v) => (
-            <li key={v.rev}><div className="row-between"><strong className="mono">{v.rev}</strong><span className="muted small">{v.channel} · {formatBytes(v.size)}</span></div>{v.changelog && <p className="small">{v.changelog}</p>}</li>
+            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)}</span></div>{v.changelog && <p className="small">{v.changelog}</p>}</li>
           ))}</ol>
         </section>
       )}
