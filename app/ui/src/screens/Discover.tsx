@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, type ModLook } from "../components/ModView";
+import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 const look = (m: ModSummary): ModLook => ({ ident: m.ident, title: m.title, blurb: m.blurb, class: m.class, nsfw: m.nsfw, owner: m.owner, rev: m.latestRev, builds: m.builds, topics: m.topics, installs: m.installs, rating: m.rating, cover: m.cover });
@@ -51,23 +52,28 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
 function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const backend = useBackend();
   const install = useApp((s) => s.installFromCatalog);
+  const act = useApp((s) => s.act);
   const state = useInstallState()(ident);
   const [d, setD] = useState<ModDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [shots, setShots] = useState<string[]>([]);
   useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
-  useEffect(() => { backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
+  useEffect(() => { setD(null); setErr(null); backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
   return (
-    <Modal title={d?.title ?? "Mod"} onClose={onClose} wide>
+    <Modal title="Mod details" onClose={onClose} wide>
       {err && <p role="alert" className="status-bad">{err}</p>}
       {!d && !err && <p className="muted">Loading</p>}
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots} />
           <div className="mv-action">
+            <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
+            <span className="mv-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             <button type="button" className="btn btn-primary" disabled={state !== "available"} onClick={() => void install(d.ident)}>
               {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : "Get"}
             </button>
+            </span>
           </div>
         </div>
       )}

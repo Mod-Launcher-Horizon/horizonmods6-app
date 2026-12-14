@@ -70,17 +70,19 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
   ];
   if (mod.licence !== undefined) facts.splice(2, 0, ["Licence", mod.licence || "not set"]);
   if (mod.installs !== undefined) facts.push(["Installs", compact(mod.installs)]);
+  if (mod.rating != null) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
   return (
     <div className="mv">
       {sources.length > 0 ? <Carousel sources={sources} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
       <header className="mv-head">
         <h3>{mod.title || "Untitled mod"}{mod.nsfw && <span className="pill adult-pill">18+</span>}</h3>
         <span className="muted small">by {mod.owner}</span>
+        {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
       </header>
-      {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
+      <div className="mv-cols">
+      <div className="mv-aside">
       <dl className="mv-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {children}
-      {paras.length > 0 ? <section><h4>About</h4>{paras.map((p, n) => <p key={n}>{p}</p>)}</section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
       {mod.topics.length > 0 && <div className="ws-chips">{mod.topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
       {mod.needs && mod.needs.length > 0 && <section><h4>Needs</h4><ul className="mv-list mono">{mod.needs.map((n) => <li key={n.ident}>{n.ident} <span className="muted">{n.range}</span></li>)}</ul></section>}
       {mod.installsTo && mod.installsTo.length > 0 && (
@@ -88,6 +90,9 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
           <ul className="mv-list mono">{mod.installsTo.slice(0, 8).map((p) => <li key={p}>{p}</li>)}{mod.installsTo.length > 8 && <li className="muted">and {mod.installsTo.length - 8} more</li>}</ul>
         </details>
       )}
+      </div>
+      <div className="mv-main">
+      {paras.length > 0 ? <section><h4>About</h4>{paras.map((p, n) => <p key={n}>{p}</p>)}</section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
       {mod.versions && mod.versions.length > 0 && (
         <section><h4>Versions</h4>
           <ol className="mv-versions">{mod.versions.map((v) => (
@@ -95,6 +100,8 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
           ))}</ol>
         </section>
       )}
+      </div>
+      </div>
     </div>
   );
 }

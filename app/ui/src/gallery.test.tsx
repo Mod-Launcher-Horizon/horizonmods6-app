@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Carousel } from "./components/Gallery";
@@ -24,6 +24,26 @@ describe("screenshots", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next screenshot" }));
     expect(screen.getByRole("img").getAttribute("src")).toContain("BB");
     expect(screen.getByText("2 / 2")).toBeTruthy();
+  });
+});
+
+describe("carousel", () => {
+  const two = ["data:image/png;base64,AA", "data:image/png;base64,BB"];
+  it("jumps to a picture from the strip of small ones", async () => {
+    render(<Carousel sources={two} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show screenshot 2" }));
+    expect(screen.getByRole("img", { name: /2 of 2/ }).getAttribute("src")).toContain("BB");
+  });
+  it("opens the picture large, steps in it, and Esc closes only the large view", async () => {
+    render(<Carousel sources={two} />);
+    await userEvent.click(screen.getByRole("button", { name: "View larger" }));
+    const big = screen.getByRole("dialog", { name: "Screenshots, large" });
+    expect(within(big).getByRole("img").getAttribute("src")).toContain("AA");
+    await userEvent.click(within(big).getByRole("button", { name: "Next screenshot" }));
+    expect(within(big).getByRole("img").getAttribute("src")).toContain("BB");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("img", { name: /2 of 2/ })).toBeTruthy();
   });
 });
 
