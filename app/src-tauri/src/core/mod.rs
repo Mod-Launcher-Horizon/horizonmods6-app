@@ -71,17 +71,21 @@ impl GameProcess for StdProcess {
 
 impl Spawner for StdSpawner {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
+        // The game is a Windows program: Linux cannot run it by itself, so say what to do instead of "Exec format error".
+        if cfg!(not(windows)) && plan.exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+            return Err(std::io::Error::other("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
+        }
         Ok(Box::new(StdProcess(plan.to_command().spawn()?)))
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn system_processes() -> Arc<dyn ProcessList + Send + Sync> {
     Arc::new(hz_locate::process::SystemProcesses)
 }
 
-/// Without a process snapshot nothing counts as running (the product targets Windows).
-#[cfg(not(windows))]
+/// Without a process list nothing counts as running (macOS is not supported).
+#[cfg(not(any(windows, target_os = "linux")))]
 fn system_processes() -> Arc<dyn ProcessList + Send + Sync> {
     struct None_;
     impl ProcessList for None_ {

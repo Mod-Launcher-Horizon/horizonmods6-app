@@ -84,7 +84,30 @@ fn gpu_names() -> Vec<String> {
     out.map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect()).unwrap_or_default()
 }
 
-#[cfg(not(windows))]
+/// Linux: the kernel lists each card's PCI vendor under /sys/class/drm, no tool needed. shortcut: vendor only, no model name.
+#[cfg(target_os = "linux")]
+fn gpu_names() -> Vec<String> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("card") || name.contains('-') {
+            continue; // card0-HDMI-A-1 and the like are connectors, not cards
+        }
+        let vendor = std::fs::read_to_string(entry.path().join("device/vendor")).unwrap_or_default();
+        let label = match vendor.trim() {
+            "0x10de" => "NVIDIA GPU",
+            "0x1002" => "AMD Radeon GPU",
+            "0x8086" => "Intel GPU",
+            _ => continue,
+        };
+        if !names.iter().any(|n| n == label) {
+            names.push(label.to_owned());
+        }
+    }
+    names
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn gpu_names() -> Vec<String> {
     Vec::new()
 }

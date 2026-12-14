@@ -7,8 +7,31 @@ pub fn is_game_running(list: &dyn ProcessList, exe_name: &str) -> bool {
     list.running_exes().iter().any(|n| n.eq_ignore_ascii_case(exe_name))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub struct SystemProcesses;
+
+/// Linux: the game is a Windows program under Proton or Wine, so the name is the program in the command line (the kernel's
+/// own process name is cut at 15 characters). Processes of other users are skipped silently.
+#[cfg(target_os = "linux")]
+impl ProcessList for SystemProcesses {
+    fn running_exes(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+            if !entry.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(raw) = std::fs::read(entry.path().join("cmdline")) else { continue };
+            // every argument of Wine/Proton processes may hold the exe (wine GTA6.exe), so list them all by their file name
+            for arg in raw.split(|b| *b == 0).filter(|a| !a.is_empty()) {
+                let arg = String::from_utf8_lossy(arg);
+                if let Some(file) = arg.rsplit(['/', '\\']).next().filter(|f| f.to_lowercase().ends_with(".exe")) {
+                    names.push(file.to_owned());
+                }
+            }
+        }
+        names
+    }
+}
 
 #[cfg(windows)]
 impl ProcessList for SystemProcesses {

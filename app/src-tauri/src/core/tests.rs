@@ -913,6 +913,8 @@ fn startup_recovery_leaves_a_complete_apply_alone() {
     assert!(b.vault().notices(false).unwrap().iter().all(|n| n.kind != "recovery"));
 }
 
+// Windows only: it needs a real exe with an icon, and icons are read on Windows only.
+#[cfg(windows)]
 #[test]
 fn picking_a_game_folder_adds_it_with_its_icon() {
     let e = Env::new();

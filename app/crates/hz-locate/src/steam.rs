@@ -5,10 +5,17 @@ use hz_pack::SafePath;
 use std::path::{Path, PathBuf};
 
 fn steam_root(probe: &dyn Probe) -> Option<PathBuf> {
-    probe
-        .registry_string(r"HKCU\Software\Valve\Steam", "SteamPath")
-        .map(PathBuf::from)
-        .or_else(|| probe.env_var("ProgramFiles(x86)").map(|p| Path::new(&p).join("Steam")))
+    probe.registry_string(r"HKCU\Software\Valve\Steam", "SteamPath").map(PathBuf::from).or_else(|| {
+        if let Some(p) = probe.env_var("ProgramFiles(x86)") {
+            return Some(Path::new(&p).join("Steam"));
+        }
+        // Linux: the usual places of a native and a Flatpak Steam; the one that holds a library list wins
+        let home = PathBuf::from(probe.env_var("HOME")?);
+        [".local/share/Steam", ".steam/steam", ".steam/root", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
+            .iter()
+            .map(|d| home.join(d))
+            .find(|r| probe.is_file(&r.join("steamapps/libraryfolders.vdf")))
+    })
 }
 
 fn libraries(probe: &dyn Probe, root: &Path) -> Vec<PathBuf> {
@@ -73,6 +80,17 @@ mod tests {
         let r = find(&p, &spec());
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].root, Path::new("/lib2/steamapps/common/Grand Game"));
+    }
+
+    #[test]
+    fn finds_the_game_in_a_linux_steam_folder_and_prefers_the_one_that_exists() {
+        let p = FakeProbe::default()
+            .env("HOME", "/home/me")
+            .file("/home/me/.steam/steam/steamapps/libraryfolders.vdf", "\"libraryfolders\" { \"0\" { \"path\" \"/home/me/.steam/steam\" } }")
+            .file("/home/me/.steam/steam/steamapps/appmanifest_123.acf", "\"AppState\" { \"installdir\" \"Grand Game\" }")
+            .file("/home/me/.steam/steam/steamapps/common/Grand Game/Game.exe", "");
+        assert_eq!(find(&p, &spec()).len(), 1);
+        assert!(find(&FakeProbe::default().env("HOME", "/home/me"), &spec()).is_empty());
     }
 
     #[test]
