@@ -98,13 +98,18 @@ function Stepper({ at, reach, go }: { at: number; reach: number; go(n: number): 
   );
 }
 
+/** The server only accepts these file names for screenshots (no @, accents or other symbols), so a tile for any other name cannot be chosen. */
+export const SHOT_NAME = /^[A-Za-z0-9][A-Za-z0-9._ \-/]{0,198}\.(png|jpe?g)$/i;
+
 /** One picture of the chosen folder. The first bytes are read by the app; nothing is uploaded. */
 function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; order: number; full: boolean; src: string | undefined; ask(path: string): void; onToggle(): void }) {
   const big = file.size > MAX_SHOT_BYTES;
+  const badName = !SHOT_NAME.test(file.path);
   useEffect(() => { if (!big) ask(file.path); }, [big, file.path]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <button type="button" className={order > 0 ? "ws-tile on" : "ws-tile"} aria-pressed={order > 0} disabled={big || (full && order === 0)} onClick={onToggle} title={file.path}>
+    <button type="button" className={order > 0 ? "ws-tile on" : "ws-tile"} aria-pressed={order > 0} disabled={((big || badName) || full) && order === 0} onClick={onToggle} title={badName ? `${file.path}: rename it to use letters, digits, space . _ - only` : file.path}>
       {src ? <img src={src} alt="" /> : <span className="ws-tile-ph small muted">{big ? "Over 2 MiB" : "Loading"}</span>}
+      {badName && <span className="ws-tile-warn small">Rename the file</span>}
       {order > 0 && <b className="ws-tile-n" aria-label={`Screenshot ${order}`}>{order}</b>}
       <span className="ws-tile-name mono small">{file.path}</span>
     </button>
