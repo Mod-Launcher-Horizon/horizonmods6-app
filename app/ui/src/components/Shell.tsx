@@ -12,6 +12,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Icon } from "./icons";
 import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
+import { LOADER_EVENT, LoaderPicker } from "./LoaderPicker";
 
 const TABS = [
   { to: "/", label: "Home" },
@@ -81,6 +82,14 @@ export function Shell() {
     return () => window.removeEventListener(TOUR_EVENT, open);
   }, []);
   const backend = useBackend();
+  const [loaders, setLoaders] = useState(false);
+  // the setup asked for a mod loader choice: show it once; Settings can open it again
+  useEffect(() => {
+    void backend.system.loaderWanted().then((w) => w && setLoaders(true), () => undefined);
+    const open = () => setLoaders(true);
+    window.addEventListener(LOADER_EVENT, open);
+    return () => window.removeEventListener(LOADER_EVENT, open);
+  }, [backend]);
   const act = useApp((s) => s.act);
   const refresh = useApp((s) => s.refresh);
   const [dragging, setDragging] = useState(false);
@@ -176,6 +185,7 @@ export function Shell() {
 
   return (
     <div className="shell">
+      {loaders && <LoaderPicker onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
       {member && age && !age.birthSet && <BirthGate />}

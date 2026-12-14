@@ -84,6 +84,7 @@ impl Probe for DiskProbe {
 struct FakeSpawner {
     crash_when_exists: Mutex<Option<String>>,
     started: Mutex<Vec<PathBuf>>,
+    args: Mutex<Vec<Vec<String>>>,
 }
 
 struct FakeProc(bool);
@@ -97,6 +98,7 @@ impl GameProcess for FakeProc {
 impl Spawner for FakeSpawner {
     fn spawn(&self, plan: &hz_locate::LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
         lock(&self.started).push(plan.exe.clone());
+        lock(&self.args).push(plan.args.clone());
         let crash = lock(&self.crash_when_exists).as_ref().is_some_and(|f| plan.cwd.join(f).exists());
         Ok(Box::new(FakeProc(!crash)))
     }
@@ -143,7 +145,7 @@ impl Env {
         let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
-        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default() });
+        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default() });
         let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
         b.rescan().unwrap();
         Self { root, game, scratch, rec, api, http, procs, spawner, b }
@@ -232,6 +234,36 @@ fn modded_launch_applies_and_stock_launch_restores_byte_exact() {
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
     assert_eq!(e.snapshot(), stock);
+}
+
+#[test]
+fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_blames_it() {
+    let e = Env::new();
+    let loader = PackFolder::new("ann/loader", "1.0.0").file("ld.exe", b"loader").place("ld.exe", Some("game:/horizon/loader/")).loader("ld.exe", &["--quiet"]);
+    e.b.library_install_from_file(e.pack(loader, "ann_loader-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/loader", true).unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let exe = lock(&e.spawner.started).last().cloned().unwrap();
+    assert_eq!(exe, e.game.join("horizon/loader/ld.exe"));
+    let args = lock(&e.spawner.args).last().cloned().unwrap();
+    assert_eq!(args[0], "--quiet");
+    assert!(args.last().unwrap().ends_with(".exe") && args.len() == 2, "{args:?}");
+
+    // Safe launch tests only the other mod; the loader is applied every round
+    e.b.launch(LaunchMode::Safe).unwrap();
+    wait_idle(&e.b);
+    assert!(e.game.join("horizon/loader/ld.exe").exists());
+    assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("horizon/loader/ld.exe"));
+
+    // two loaders: refused with both names
+    let second = PackFolder::new("bob/other-loader", "1.0.0").file("o.exe", b"x").place("o.exe", Some("game:/horizon/o.exe")).loader("o.exe", &[]);
+    e.b.library_install_from_file(e.pack(second, "bob_other-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/other-loader", true).unwrap();
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("only one can start the game"), "{}", crate::error::user_message(&err));
 }
 
 #[test]

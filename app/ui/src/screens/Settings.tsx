@@ -4,6 +4,7 @@ import { useState } from "react";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
+import { LOADER_EVENT } from "../components/LoaderPicker";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
 
@@ -49,6 +50,7 @@ export function Settings() {
       <section className="stack card-section"><h2>Tutorial</h2>
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
+        <div className="setting"><strong>Mod loader</strong><br /><span className="muted small">A mod loader starts the game with your mods. Only one can be switched on.</span><div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(LOADER_EVENT))}>Choose a mod loader</button></div></div>
       </section>
       <section className="stack card-section"><h2>Demo</h2>
         <p className="muted small">Adds placeholder mods so you can see how the Garage looks. They contain one text file and change no game files.</p>

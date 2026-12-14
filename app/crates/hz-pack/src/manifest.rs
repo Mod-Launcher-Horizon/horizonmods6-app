@@ -78,6 +78,15 @@ pub struct Tunable {
     pub kind: TunableKind,
 }
 
+/// How a `hook` pack (a mod loader or launcher) starts the game: `exe` is a placed file of the pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Launch {
+    pub exe: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
@@ -101,6 +110,8 @@ pub struct PackManifest {
     pub entry: Vec<Entry>,
     #[serde(default)]
     pub tunables: Vec<Tunable>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<Launch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -201,6 +212,14 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
             bad(format!("entry.{i}.file"), "must be a safe relative path");
         }
     }
+    if let Some(l) = &m.launch {
+        if !is_safe_rel_path(&l.exe) {
+            bad("launch.exe".into(), "must be a safe relative path");
+        }
+        if l.args.len() > 16 || l.args.iter().any(|a| !len_ok(a, 200)) {
+            bad("launch.args".into(), "at most 16 arguments of 1-200 characters");
+        }
+    }
     for (i, t) in m.tunables.iter().enumerate() {
         if !KEY_RE.is_match(&t.key) || !len_ok(&t.label, 60) {
             bad(format!("tunables.{i}"), "invalid key or label");
@@ -253,6 +272,14 @@ fn semantic_issues(m: &PackManifest) -> Vec<PackIssue> {
     }
     if m.tunables.iter().map(|t| &t.key).collect::<BTreeSet<_>>().len() != m.tunables.len() {
         out.push(issue("dup_tunable", "tunables", "duplicate tunable key"));
+    }
+    if let Some(l) = &m.launch {
+        if m.class != PackClass::Hook {
+            out.push(issue("launch_class", "launch", "only a hook pack can declare launch"));
+        }
+        if !m.place.iter().any(|p| p.dest.is_some() && p.src == l.exe) {
+            out.push(issue("launch_unplaced", "launch.exe", format!("{} must be a file listed in place with a game destination", l.exe)));
+        }
     }
     if m.class == PackClass::Plugin && m.entry.is_empty() {
         out.push(issue("plugin_entry", "entry", "a plugin pack needs at least one entry"));

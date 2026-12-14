@@ -163,6 +163,7 @@ pub fn run() {
             commands::hz_system_pick_folder,
             commands::hz_system_pick_file,
             commands::hz_system_is_online,
+            commands::hz_system_loader_wanted,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

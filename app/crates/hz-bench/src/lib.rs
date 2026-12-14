@@ -90,11 +90,12 @@ pub struct PackFolder {
     files: Vec<(String, Vec<u8>)>,
     place: Vec<(String, Option<String>)>,
     needs: Vec<(String, String)>,
+    launch: Option<(String, Vec<String>)>,
 }
 
 impl PackFolder {
     pub fn new(ident: &str, rev: &str) -> Self {
-        Self { ident: ident.into(), rev: rev.into(), files: vec![], place: vec![], needs: vec![] }
+        Self { ident: ident.into(), rev: rev.into(), files: vec![], place: vec![], needs: vec![], launch: None }
     }
     pub fn file(mut self, path: &str, bytes: &[u8]) -> Self {
         self.files.push((path.into(), bytes.to_vec()));
@@ -105,6 +106,11 @@ impl PackFolder {
         self.place.push((src.into(), dest.map(Into::into)));
         self
     }
+    /// Makes this a mod loader (class `hook`) that starts the game with `exe` (a placed file) and `args`.
+    pub fn loader(mut self, exe: &str, args: &[&str]) -> Self {
+        self.launch = Some((exe.into(), args.iter().map(|a| (*a).to_owned()).collect()));
+        self
+    }
     pub fn needs(mut self, ident: &str, range: &str) -> Self {
         self.needs.push((ident.into(), range.into()));
         self
@@ -112,7 +118,7 @@ impl PackFolder {
 
     pub fn manifest(&self) -> serde_json::Value {
         let author = self.ident.split('/').next().unwrap_or("author");
-        serde_json::json!({
+        let mut m = serde_json::json!({
             "ident": self.ident, "title": "Test pack", "rev": self.rev,
             "blurb": format!("By {author}"),
             "credits": [{"who": author, "role": "author"}],
@@ -120,7 +126,12 @@ impl PackFolder {
             "target": {"game": "gta6", "builds": ["1.0"]},
             "needs": self.needs.iter().map(|(i, r)| serde_json::json!({"ident": i, "range": r})).collect::<Vec<_>>(),
             "place": self.place.iter().map(|(s, d)| serde_json::json!({"src": s, "dest": d})).collect::<Vec<_>>(),
-        })
+        });
+        if let Some((exe, args)) = &self.launch {
+            m["class"] = "hook".into();
+            m["launch"] = serde_json::json!({"exe": exe, "args": args});
+        }
+        m
     }
 
     pub fn write_dir(&self, dir: &Path) {

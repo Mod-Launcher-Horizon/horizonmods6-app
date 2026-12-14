@@ -39,6 +39,9 @@
   .check { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; background: #46d6a022; color: var(--ok); border: 1px solid #46d6a066; }
   .err .check { background: #ff6b8722; color: var(--bad); border-color: #ff6b8766; }
   .note { font-size: 12.5px; color: #7f78ad; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer; }
+  .opt input { margin-top: 3px; accent-color: var(--accent); }
+  .opt b { display: block; font-weight: 600; color: var(--text); } .opt span { color: var(--muted); font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -56,6 +59,7 @@
       <h1 data-t="welcomeTitle"></h1>
       <p data-t="welcomeText"></p>
       <div class="loc"><code id="loc"></code><button class="btn s" id="change" data-t="change"></button></div>
+      <label class="opt"><input type="checkbox" id="loader" checked><div><b data-t="loaderTitle"></b><span data-t="loaderText"></span></div></label>
       <p class="note" data-t="note"></p>
       <div class="row"><button class="btn primary" id="install" data-t="install"></button><button class="btn" id="cancel" data-t="cancel"></button></div>
     </section>
@@ -84,10 +88,10 @@
 </div>
 <script>
 const T = {
-  en: { tag: "Mod launcher for GTA VI", welcomeTitle: "Welcome to HorizonMods", welcomeText: "This installs HorizonMods on your computer. It does not touch your game files, and it needs no administrator rights.", change: "Change", note: "You can remove HorizonMods any time from Windows Settings.", install: "Install", cancel: "Cancel",
+  en: { tag: "Mod launcher for GTA VI", welcomeTitle: "Welcome to HorizonMods", welcomeText: "This installs HorizonMods on your computer. It does not touch your game files, and it needs no administrator rights.", change: "Change", note: "You can remove HorizonMods any time from Windows Settings.", install: "Install", loaderTitle: "Choose a mod loader", loaderText: "A mod loader starts the game with your mods. HorizonMods will show the available ones when it first opens.", cancel: "Cancel",
     installingTitle: "Installing", installingText: "Setting things up in the background. This takes a moment.", stages: ["Preparing", "Copying files", "Creating shortcuts", "Finishing"],
     doneTitle: "HorizonMods is ready", doneText: "Everything is installed. Open it to add your game and your first mods.", launch: "Open HorizonMods", close: "Close", errorTitle: "Setup did not finish", retry: "Try again" },
-  pl: { tag: "Launcher modów do GTA VI", welcomeTitle: "Witaj w HorizonMods", welcomeText: "Ta instalacja doda HorizonMods na Twój komputer. Nie rusza plików gry i nie wymaga uprawnień administratora.", change: "Zmień", note: "HorizonMods możesz usunąć w dowolnej chwili w Ustawieniach Windows.", install: "Zainstaluj", cancel: "Anuluj",
+  pl: { tag: "Launcher modów do GTA VI", welcomeTitle: "Witaj w HorizonMods", welcomeText: "Ta instalacja doda HorizonMods na Twój komputer. Nie rusza plików gry i nie wymaga uprawnień administratora.", change: "Zmień", note: "HorizonMods możesz usunąć w dowolnej chwili w Ustawieniach Windows.", install: "Zainstaluj", loaderTitle: "Wybierz mod loader", loaderText: "Mod loader uruchamia grę z Twoimi modami. HorizonMods pokaże dostępne przy pierwszym uruchomieniu.", cancel: "Anuluj",
     installingTitle: "Instalowanie", installingText: "Konfigurujemy wszystko w tle. To chwilę potrwa.", stages: ["Przygotowanie", "Kopiowanie plików", "Tworzenie skrótów", "Kończenie"],
     doneTitle: "HorizonMods jest gotowy", doneText: "Wszystko zainstalowane. Otwórz aplikację, aby dodać grę i pierwsze mody.", launch: "Otwórz HorizonMods", close: "Zamknij", errorTitle: "Instalacja nie została ukończona", retry: "Spróbuj ponownie" },
 };
@@ -121,7 +125,7 @@ async function begin() {
   $("fill").style.width = "0%"; $("pct").textContent = "0%"; $("stage").textContent = t.stages[0];
   show("progress");
   installing = true;
-  try { await invoke("start_install", { location: location_ }); } catch (e) { showError(String(e)); }
+  try { await invoke("start_install", { location: location_, loader: $("loader").checked }); } catch (e) { showError(String(e)); }
 }
 function showError(msg) { installing = false; $("errmsg").textContent = msg; show("error"); }
 $("install").onclick = begin;
