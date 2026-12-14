@@ -38,6 +38,7 @@ describe("installing a port", () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith("Port A", "https://github.com/someone/port-a"));
     await waitFor(async () => expect((await backend.launcher.get()).exe).toMatch(/port-a.*port\.exe$/));
     expect((await backend.ports.followed()).map((x) => x.name)).toEqual(["Port A"]);
+    expect(await screen.findByText(/Installed · your launcher/)).toBeInTheDocument();
   });
 
   it("does nothing when the question is closed", async () => {
