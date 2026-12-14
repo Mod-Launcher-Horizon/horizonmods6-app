@@ -385,6 +385,22 @@ describe("Staff review", () => {
     expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
   });
 
+  it("lets an admin delete the reported comment and closes the report", async () => {
+    const { backend, user } = setup("/", { role: "staff" });
+    const base = await backend.staff.overview();
+    const open = { ...base, reports: [{ id: "rep-9", kind: "comment", target: "c-9", reason: "abuse", detail: "", createdAt: "2026-12-13T10:00:00Z", reporter: "visitor" }] };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue(open);
+    const decide = vi.spyOn(backend.staff, "decide").mockResolvedValue({ ...open, reports: [] });
+    const del = vi.spyOn(backend.catalog, "deleteComment").mockResolvedValue(undefined);
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    await user.click(await within(await screen.findByRole("region", { name: "Reports" })).findByRole("button", { name: "Delete comment" }));
+    expect(del).toHaveBeenCalledWith("c-9");
+    expect(decide).toHaveBeenCalledWith("report", "rep-9", true, "");
+    expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
+  });
+
   it("approves an application and rejects a version with a reason", async () => {
     const { user } = setup("/", { role: "staff" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
