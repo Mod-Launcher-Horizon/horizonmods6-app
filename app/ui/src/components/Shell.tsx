@@ -138,7 +138,8 @@ export function Shell() {
   // A horizon:// link opened the app (for example the end of a repository proof in the browser).
   useEffect(() => backend.on("deeplink", (l) => {
     if (l.kind === "workshop") navigate("/workshop");
-    else if (l.kind === "mod" && l.ident) navigate(`/discover?mod=${l.ident}`);
+    // an install link only opens the mod page: installing is the person's own click there
+    else if ((l.kind === "mod" || l.kind === "install") && l.ident) navigate(`/discover?mod=${l.ident}`);
   }), [backend, navigate]);
   const [q, setQ] = useState("");
   const live = transfers.filter((t) => t.state !== "done" && t.state !== "cancelled" && t.state !== "failed");

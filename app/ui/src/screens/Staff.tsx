@@ -203,6 +203,9 @@ export function Staff() {
               meta={<span className="muted small">{r.kind} reported by {r.reporter ?? "a deleted account"}</span>}
               decision={<Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />}>
               {r.detail && <p className="qi-about">{r.detail}</p>}
+              {r.kind === "comment" && decides && (
+                <button type="button" className="btn btn-s" onClick={() => void act(async () => { await backend.catalog.deleteComment(r.target); return backend.staff.decide("report", r.id, true, ""); }, "Comment deleted").then((d) => d && setData(d))}>Delete comment</button>
+              )}
             </Item>
           ))}
         </section>

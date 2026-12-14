@@ -191,6 +191,15 @@ describe("Workshop details step", () => {
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
   });
 
+  it("an install link opens the mod page and installs nothing by itself", async () => {
+    const { backend } = setup("/");
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    const install = vi.spyOn(backend.library, "installFromFile");
+    act(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("deeplink", { kind: "install", ident: "marlow/low-tide-traffic" }));
+    expect(await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("heading", { name: "Low Tide Traffic" })).toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+  });
+
   it("follows a horizon:// link: the Workshop after a proof, a mod page from a shared link", async () => {
     const { backend } = setup("/");
     await screen.findByRole("heading", { name: "Ready to drive" });
@@ -373,6 +382,22 @@ describe("Staff review", () => {
     expect(send).toBeDisabled();
     await user.type(within(reports).getByLabelText("Reason"), "Original work");
     await user.click(send);
+    expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
+  });
+
+  it("lets an admin delete the reported comment and closes the report", async () => {
+    const { backend, user } = setup("/", { role: "staff" });
+    const base = await backend.staff.overview();
+    const open = { ...base, reports: [{ id: "rep-9", kind: "comment", target: "c-9", reason: "abuse", detail: "", createdAt: "2026-12-13T10:00:00Z", reporter: "visitor" }] };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue(open);
+    const decide = vi.spyOn(backend.staff, "decide").mockResolvedValue({ ...open, reports: [] });
+    const del = vi.spyOn(backend.catalog, "deleteComment").mockResolvedValue(undefined);
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    await user.click(await within(await screen.findByRole("region", { name: "Reports" })).findByRole("button", { name: "Delete comment" }));
+    expect(del).toHaveBeenCalledWith("c-9");
+    expect(decide).toHaveBeenCalledWith("report", "rep-9", true, "");
     expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
   });
 
