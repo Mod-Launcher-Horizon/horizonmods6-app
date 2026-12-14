@@ -2,16 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 
-/** A few screenshots: one large picture with arrows on it, and a strip of small ones to jump to. Arrow keys work while it has focus. */
+const AUTOPLAY_MS = 5000;
+
+/** Focus from the keyboard holds the carousel; focus the window gave it when opened by a click does not. */
+const keyboardFocus = (el: HTMLElement) => { try { return el.matches(":focus-visible"); } catch { return true; } };
+
+/** A few screenshots: one large picture with arrows on it, and a strip of small ones to jump to. Arrow keys work while it has focus.
+ *  It moves on by itself every 5 seconds, except while the pointer or keyboard focus is on it, the large view is open, or the system asks for less motion. */
 export function Carousel({ sources, label = "Screenshots" }: { sources: string[]; label?: string }) {
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState(false);
+  const [held, setHeld] = useState(false);
+  const many = sources.length > 1;
+  // Depends on `i`, so any move (its own or a click) starts the 5 seconds again.
+  useEffect(() => {
+    if (!many || held || zoom || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setTimeout(() => setI((n) => (n + 1) % sources.length), AUTOPLAY_MS);
+    return () => clearTimeout(t);
+  }, [i, many, held, zoom, sources.length]);
   useEffect(() => setI(0), [sources]);
   if (sources.length === 0) return null;
-  const many = sources.length > 1;
   const go = (d: number) => setI((n) => (n + d + sources.length) % sources.length);
   return (
     <div className="gallery" role="group" aria-label={label} tabIndex={0} data-autofocus
+      onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={(e) => setHeld(keyboardFocus(e.currentTarget))} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false); }}
       onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}>
       <div className="gallery-stage" style={{ ["--shot" as string]: `url("${sources[i]}")` }}>
         <button type="button" className="gallery-open" aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>
