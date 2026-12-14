@@ -55,7 +55,7 @@ CATALOG[1]!.cover = SAMPLE_SHOT; // one tile shows a real picture, the rest keep
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 
 export class MockBackend implements Backend {
-  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set() };
+  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   private waitingGalleries: StaffGallery[] = [];
   private descriptions = new Map<string, string>();

@@ -11,6 +11,8 @@ pub enum DeepLink {
     Install { ident: String, rev: Option<String> },
     Bundle { code: String },
     Auth { code: String, state: String },
+    /// Where the browser sends you back after proving a repository: the Workshop.
+    Workshop,
 }
 
 fn token_ok(s: &str, max: usize) -> bool {
@@ -43,6 +45,7 @@ pub fn parse(raw: &str) -> Res<DeepLink> {
             [code] if code.len() == 6 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) => Ok(DeepLink::Bundle { code: (*code).to_owned() }),
             _ => Err(invalid("A bundle link needs a 6-character code.")),
         },
+        Some("workshop") => Ok(DeepLink::Workshop),
         Some("auth") => match (query("code"), query("state")) {
             (Some(code), Some(state)) if token_ok(&code, 512) && token_ok(&state, 128) => Ok(DeepLink::Auth { code, state }),
             _ => Err(invalid("The sign-in link is incomplete.")),
@@ -60,6 +63,7 @@ mod tests {
         assert_eq!(parse("horizon://mod/marlow/low-tide").unwrap(), DeepLink::Mod { ident: "marlow/low-tide".into() });
         assert_eq!(parse("horizon://install/marlow/low-tide?rev=1.2.0").unwrap(), DeepLink::Install { ident: "marlow/low-tide".into(), rev: Some("1.2.0".into()) });
         assert_eq!(parse("horizon://bundle/AB12CD").unwrap(), DeepLink::Bundle { code: "AB12CD".into() });
+        assert_eq!(parse("horizon://workshop").unwrap(), DeepLink::Workshop);
         assert_eq!(parse("horizon://auth?code=abc.def&state=xyz").unwrap(), DeepLink::Auth { code: "abc.def".into(), state: "xyz".into() });
     }
 
