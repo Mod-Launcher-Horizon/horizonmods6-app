@@ -1,6 +1,6 @@
 import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Carousel } from "../components/Gallery";
+import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { Confirm, Cover } from "../components/ui";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import type { BuiltPack, CreatorStatus, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
@@ -140,47 +140,27 @@ function ListField({ label, hint, error, value, placeholder, norm, onChange }: {
 function ModPreview({ json, description, sources, adult, ident }: { json: Record<string, unknown> | null; description: string; sources: string[]; adult: boolean; ident: string }) {
   const j = json ?? {};
   const id = String(j.ident ?? "") || ident;
-  const title = String(j.title ?? "").trim() || "Untitled mod";
   const author = (j.credits as { who: string }[] | undefined)?.[0]?.who || id.split("/")[0];
-  const builds = ((j.target as { builds?: string[] } | undefined)?.builds ?? []).join(", ");
-  const paras = description.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const topics = (j.topics as string[] | undefined) ?? [];
   const needs = (j.needs as { ident: string; range: string }[] | undefined) ?? [];
   const place = ((j.place as { src: string; dest: string | null }[] | undefined) ?? []).filter((p) => p.dest);
+  const look: ModLook = { ident: id, title: String(j.title ?? "").trim() || "Untitled mod", blurb: String(j.blurb ?? ""), class: String(j.class ?? ""), nsfw: adult, owner: author ?? "", rev: String(j.rev ?? ""),
+    builds: ((j.target as { builds?: string[] } | undefined)?.builds ?? []), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest as string) };
   const [tab, setTab] = useState<"page" | "card">("page");
   const tabs = (
     <div className="ws-tabs" role="tablist" aria-label="Preview">
       {(["page", "card"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t === "page" ? "Mod page" : "Discover card"}</button>)}
     </div>
   );
-  if (tab === "card") {
-    return (
-      <section className="ws-card ws-prev" aria-label="Preview of the Discover card">
-        {tabs}
-        <article className="card">
-          <div className="card-open"><Cover ident={id} /><span className="card-class">{String(j.class ?? "")}</span>{adult && <span className="card-adult">18+</span>}</div>
-          <div className="card-body">
-            <strong className="card-title">{title}</strong>
-            <p className="card-blurb">{String(j.blurb ?? "")}</p>
-            <div className="row-between card-foot"><span className="muted small">{author}</span><span className="btn btn-primary btn-s" aria-hidden="true">Get</span></div>
-          </div>
-        </article>
-        <span className="ws-hint">This is the tile in Discover. It shows generated artwork, your screenshots appear on the mod page.</span>
-      </section>
-    );
-  }
   return (
-    <section className="ws-card ws-prev" aria-label="Preview of the mod page">
+    <section className="ws-card ws-prev" aria-label={tab === "card" ? "Preview of the Discover card" : "Preview of the mod page"}>
       {tabs}
-      {sources.length > 0 ? <Carousel sources={sources} label="Preview screenshots" /> : <Cover ident={id} size="panel" />}
-      <strong className="ws-prev-title">{title}{adult && <span className="pill adult-pill">18+</span>}</strong>
-      <span className="muted small">by {author} · {String(j.class ?? "")} · {String(j.rev ?? "")}{builds && ` · builds ${builds}`}</span>
-      <p>{String(j.blurb ?? "")}</p>
-      {paras.map((p, n) => <p key={n}>{p}</p>)}
-      {topics.length > 0 && <div className="ws-chips">{topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
-      {place.length > 0 && <details className="small"><summary>What it installs ({place.length})</summary><ul className="ws-installs mono">{place.slice(0, 8).map((p) => <li key={p.src}>{p.dest}</li>)}{place.length > 8 && <li>and {place.length - 8} more</li>}</ul></details>}
-      {needs.length > 0 && <p className="small">Needs: {needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
-      <span className="muted small">Licence: {String(j.licence ?? "not set")}</span>
+      {tab === "card" ? (
+        <>
+          <div className="ws-tilebox"><ModTile mod={look} foot={<span className="btn btn-primary btn-s" aria-hidden="true">Get</span>} /></div>
+          <span className="ws-hint">This is the tile in Discover. It shows generated artwork; your screenshots appear on the mod page.</span>
+        </>
+      ) : <ModView mod={look} sources={sources} emptyAbout="Your mod page text goes here. Write it in the Mod page text box above." />}
     </section>
   );
 }

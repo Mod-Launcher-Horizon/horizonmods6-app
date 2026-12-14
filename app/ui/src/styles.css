@@ -358,7 +358,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 @media (prefers-reduced-motion: reduce) { .tour-hole, .tour-card { transition: none; } }
 
 /* ---- Workshop ---- */
-.ws { display: flex; flex-direction: column; gap: 20px; max-width: 1080px; margin: 0 auto; padding-bottom: 32px; }
+.ws { display: flex; flex-direction: column; gap: 20px; max-width: 1240px; margin: 0 auto; padding-bottom: 32px; }
 .ws-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
 .ws-head h1 { margin: 0 0 4px; }
 .ws-head p { margin: 0; color: var(--hz-text-2); max-width: 60ch; }
@@ -545,7 +545,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-tile img, .ws-tile-ph { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--hz-radius-s, 6px); background: var(--hz-line-soft); display: grid; place-items: center; }
 .ws-tile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-tile-n { position: absolute; top: 10px; left: 10px; min-width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; font: 600 12px var(--hz-font-mono); background: var(--hz-accent); color: var(--hz-on-accent); }
-.ws-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.ws-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 20px; align-items: start; }
 .ws-preview { position: sticky; top: 12px; }
 .ws-prev-tag { letter-spacing: 0; }
 .ws-prev-title { font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
@@ -583,3 +583,21 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .ws-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ws-order li { display: flex; align-items: center; gap: 6px; }
 .ws-order li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Mod page and tile: one look in Discover and in the Workshop preview */
+.mv { display: flex; flex-direction: column; gap: 14px; }
+.mv h3 { margin: 0; font-size: 1.25rem; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+.mv h4 { margin: 0 0 6px; font-size: .78rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--hz-muted); }
+.mv p { margin: 0 0 8px; line-height: 1.55; } .mv p:last-child { margin-bottom: 0; }
+.mv-head { display: flex; flex-direction: column; gap: 2px; }
+.mv-lead { font-size: .98rem; color: var(--hz-text); }
+.mv-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); overflow: hidden; background: var(--hz-line-soft); }
+.mv-facts > div { background: var(--hz-panel); padding: 8px 12px; min-width: 0; }
+.mv-facts dt { font-size: .72rem; color: var(--hz-muted); margin-bottom: 2px; }
+.mv-facts dd { margin: 0; font-size: .86rem; overflow-wrap: anywhere; }
+.mv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: .8rem; }
+.mv-more summary { cursor: pointer; font-size: .85rem; color: var(--hz-text-2); } .mv-more .mv-list { margin-top: 8px; }
+.mv-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mv-versions li { padding: 10px 12px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); background: var(--hz-panel); }
+.mv-versions p { margin: 4px 0 0; color: var(--hz-text-2); }
+.mv-action { position: sticky; bottom: 0; display: flex; flex-direction: column; padding: 14px 0 4px; background: linear-gradient(to bottom, transparent, var(--hz-panel) 28%); }
