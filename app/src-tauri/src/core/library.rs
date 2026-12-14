@@ -137,6 +137,7 @@ impl Backend {
             load_after: vec![],
             tunables: vec![],
             host_note: None,
+            starts_game: false,
         };
         let Some(m) = self.manifest_of(&e.ident, &rev) else { return base };
         let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
@@ -167,6 +168,7 @@ impl Backend {
             clashes: m.clashes,
             files,
             tunables,
+            starts_game: m.launch.is_some(),
             host_note: m.requires.as_ref().and_then(|r| super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os())),
             ..base
         }

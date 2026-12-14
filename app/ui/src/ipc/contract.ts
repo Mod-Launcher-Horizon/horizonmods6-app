@@ -49,6 +49,8 @@ export type LibraryMod = {
   tunables: Tunable[];
   /** Set when this computer's graphics card or system is not what the pack was made for. A warning, never a block. */
   hostNote: string | null;
+  /** A mod loader: the pack says how to start the game. */
+  startsGame: boolean;
 };
 
 // ---- loadouts / sequence ----
