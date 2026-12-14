@@ -913,6 +913,8 @@ fn startup_recovery_leaves_a_complete_apply_alone() {
     assert!(b.vault().notices(false).unwrap().iter().all(|n| n.kind != "recovery"));
 }
 
+// Windows only: it needs a real exe with an icon, and icons are read on Windows only.
+#[cfg(windows)]
 #[test]
 fn picking_a_game_folder_adds_it_with_its_icon() {
     let e = Env::new();
@@ -922,12 +924,7 @@ fn picking_a_game_folder_adds_it_with_its_icon() {
 
     let mine = e.scratch.path().join("mine");
     std::fs::create_dir_all(&mine).unwrap();
-    // A real executable so the icon can be read; any Windows exe with an icon will do. Icons are read on Windows only.
-    #[cfg(not(windows))]
-    {
-        return; // shortcut: Linux has no exe icon reader, so the rest of this test would only repeat other tests
-    }
-    #[cfg(windows)]
+    // A real executable so the icon can be read; any Windows exe with an icon will do.
     std::fs::copy(r"C:\Windows\System32\notepad.exe", mine.join("GTA6.exe")).unwrap();
     let s = e.b.add_game_folder(mine.to_str().unwrap()).unwrap();
     let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
