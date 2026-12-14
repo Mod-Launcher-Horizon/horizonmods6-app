@@ -11,6 +11,8 @@ pub struct GameInstall {
     pub build: Option<String>,
     /// The game icon (PNG data URL) read from its executable.
     pub icon: Option<String>,
+    /// The Xbox Series build, which needs a port or launcher to start on a PC.
+    pub console_build: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
