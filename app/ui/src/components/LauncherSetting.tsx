@@ -5,32 +5,34 @@ import { useApp, useBackend } from "../state/store";
 export function LauncherSetting() {
   const backend = useBackend();
   const act = useApp((s) => s.act);
-  const [saved, setSaved] = useState<{ exe: string; args: string } | null>(null);
+  const [saved, setSaved] = useState<{ exe: string; args: string; standalone: boolean } | null>(null);
   const [exe, setExe] = useState("");
   const [args, setArgs] = useState("");
+  const [standalone, setStandalone] = useState(false);
   useEffect(() => {
-    backend.launcher.get().then((l) => { setSaved(l); setExe(l.exe); setArgs(l.args); }, () => undefined);
+    backend.launcher.get().then((l) => { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); }, () => undefined);
   }, [backend]);
 
   const pick = async () => { const p = await backend.system.pickFile(["exe"]); if (p) setExe(p); };
-  const save = async (e: string, a: string) => {
-    const l = await act(() => backend.launcher.set(e, a), e.trim() ? "Launcher saved" : "Launcher removed");
-    if (l) { setSaved(l); setExe(l.exe); setArgs(l.args); }
+  const save = async (e: string, a: string, s: boolean) => {
+    const l = await act(() => backend.launcher.set(e, a, s), e.trim() ? "Launcher saved" : "Launcher removed");
+    if (l) { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); }
   };
-  const changed = saved !== null && (exe.trim() !== saved.exe || args.trim() !== saved.args);
+  const changed = saved !== null && (exe.trim() !== saved.exe || args.trim() !== saved.args || standalone !== saved.standalone);
 
   return (
     <div className="setting stack-s">
       <strong>Launcher</strong>
-      <span className="muted small">Some games need a program to start them, such as a compatibility runtime. Choose it here and HorizonMods starts the game through it every time, with the game&apos;s file added after your arguments. Leave empty to start the game directly.</span>
+      <span className="muted small">Some games need a program to start them, such as a compatibility runtime. Choose it here and HorizonMods starts the game through it every time, with the game&apos;s file added after your arguments, unless the program starts the game by itself (tick the box below). Leave empty to start the game directly.</span>
       <div className="row-between">
         <input className="input grow" aria-label="Launcher program" placeholder="Path to the launcher .exe" value={exe} onChange={(e) => setExe(e.target.value)} />
         <button type="button" className="btn" onClick={() => void pick()}>Browse</button>
       </div>
       <input className="input" aria-label="Launcher arguments" placeholder="Arguments, for example: launch" value={args} onChange={(e) => setArgs(e.target.value)} />
+      <label className="check"><input type="checkbox" checked={standalone} onChange={(e) => setStandalone(e.target.checked)} /> This program starts the game by itself (a port with its own launcher): do not add the game&apos;s file</label>
       <div className="row-end">
-        {saved?.exe && <button type="button" className="btn btn-ghost" onClick={() => void save("", "")}>Remove</button>}
-        <button type="button" className="btn btn-primary" disabled={!changed} onClick={() => void save(exe, args)}>Save</button>
+        {saved?.exe && <button type="button" className="btn btn-ghost" onClick={() => void save("", "", false)}>Remove</button>}
+        <button type="button" className="btn btn-primary" disabled={!changed} onClick={() => void save(exe, args, standalone)}>Save</button>
       </div>
     </div>
   );

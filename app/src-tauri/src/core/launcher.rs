@@ -1,5 +1,6 @@
 //! A launcher chosen by the person: a program that starts the game for them (for example a console compatibility
-//! runtime). It is used for every launch, stock included, and gets the game executable as its last argument.
+//! runtime). It is used for every launch, stock included. Normally it gets the game executable as its last argument; a
+//! `standalone` one (a port with its own launcher that finds the game itself) gets nothing about the game.
 use super::{Backend, Res};
 use crate::error::invalid;
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,9 @@ const KEY: &str = "launcher";
 pub struct Launcher {
     pub exe: String,
     pub args: String,
+    /// The program starts the game itself, so the game's file is not added to its arguments.
+    #[serde(default)]
+    pub standalone: bool,
 }
 
 /// Splits on spaces; text inside double quotes stays together.
@@ -41,11 +45,17 @@ pub(crate) fn split_args(text: &str) -> Vec<String> {
 
 impl Backend {
     pub fn launcher_get(&self) -> Launcher {
-        self.kv_json(KEY).unwrap_or_default()
+        let raw: Option<serde_json::Value> = self.kv_json(KEY);
+        let mut l: Launcher = raw.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        // a launcher saved before the option existed that sits in a port HorizonMods installed is one of those
+        if raw.as_ref().is_some_and(|v| v.get("standalone").is_none()) && std::path::Path::new(&l.exe).starts_with(self.dirs.root.join("ports")) {
+            l.standalone = true;
+        }
+        l
     }
 
     /// An empty `exe` removes the launcher.
-    pub fn launcher_set(&self, exe: &str, args: &str) -> Res<Launcher> {
+    pub fn launcher_set(&self, exe: &str, args: &str, standalone: bool) -> Res<Launcher> {
         let exe = exe.trim();
         let l = if exe.is_empty() {
             Launcher::default()
@@ -58,14 +68,14 @@ impl Backend {
             if parts.len() > 16 || parts.iter().any(|a| a.chars().count() > 200) {
                 return Err(invalid("At most 16 arguments of up to 200 characters."));
             }
-            Launcher { exe: exe.to_owned(), args: args.trim().to_owned() }
+            Launcher { exe: exe.to_owned(), args: args.trim().to_owned(), standalone }
         };
         self.set_kv_json(KEY, &l)?;
         Ok(l)
     }
 
     /// The program and arguments to start the game through, if one is set and still exists.
-    pub(crate) fn chosen_launcher(&self) -> Res<Option<(std::path::PathBuf, Vec<String>)>> {
+    pub(crate) fn chosen_launcher(&self) -> Res<Option<(std::path::PathBuf, Vec<String>, bool)>> {
         let l = self.launcher_get();
         if l.exe.is_empty() {
             return Ok(None);
@@ -74,7 +84,7 @@ impl Backend {
         if !exe.is_file() {
             return Err(invalid(format!("The launcher {} was not found. Choose it again in Settings, or remove it.", l.exe)));
         }
-        Ok(Some((exe, split_args(&l.args))))
+        Ok(Some((exe, split_args(&l.args), l.standalone)))
     }
 }
 

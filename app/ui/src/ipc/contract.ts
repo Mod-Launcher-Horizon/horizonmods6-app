@@ -126,7 +126,8 @@ export type RatingState = { average: number | null; count: number; mine: number 
 export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
 
 /** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
-export type Launcher = { exe: string; args: string };
+/** `standalone`: the program starts the game by itself (a port with its own launcher), so the game's file is not added to its arguments. */
+export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
@@ -134,8 +135,8 @@ export type Port = { name: string; authors: string; url: string; nvidia: boolean
 export type FollowedPort = { name: string; url: string; seen: string };
 /** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
 export type PortPlan = { asset: string; size: number; tag: string; verified: boolean };
-/** `launcher` is null when HorizonMods could not tell which program starts the port. */
-export type PortInstalled = { folder: string; tag: string; launcher: Launcher | null };
+/** `launcher` is the installed program, now the launcher. */
+export type PortInstalled = { folder: string; tag: string; launcher: Launcher };
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
@@ -292,11 +293,11 @@ export interface Backend {
     unfollow(url: string): Promise<FollowedPort[]>;
     /** The person has updated: the newest commit becomes what they have. */
     markUpdated(url: string): Promise<FollowedPort[]>;
-    /** Which release file Install would take for this PC, so the person can confirm it. */
+    /** Which .exe of the port's latest release Install would take for this PC, so the person can confirm it. */
     plan(url: string): Promise<PortPlan>;
     /**
-     * Downloads that release file, checks it against its checksum, unpacks it into the HorizonMods folder and, when the program that
-     * starts the port is clear, sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
+     * Downloads that program (a ready-to-run .exe from the port's latest release), checks it against its checksum, keeps it in the
+     * HorizonMods folder and sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
      */
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
@@ -305,7 +306,7 @@ export interface Backend {
   launcher: {
     get(): Promise<Launcher>;
     /** An empty `exe` removes the launcher. Refuses a path that is not an existing .exe. */
-    set(exe: string, args: string): Promise<Launcher>;
+    set(exe: string, args: string, standalone: boolean): Promise<Launcher>;
   };
   system: {
     pickFolder(): Promise<string | null>;

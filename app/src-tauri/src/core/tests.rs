@@ -267,13 +267,33 @@ fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_bla
 }
 
 #[test]
+fn a_standalone_launcher_gets_no_game_file_and_an_old_one_inside_an_installed_port_counts_as_standalone() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "--fast", true).unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.args).last().cloned().unwrap(), ["--fast"]);
+
+    // saved by an earlier version (no standalone field), inside a port HorizonMods installed
+    let inside = e.root.join("ports/ann__port/v1");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::write(inside.join("p.exe"), b"x").unwrap();
+    e.b.set_kv_json("launcher", &serde_json::json!({"exe": inside.join("p.exe").display().to_string(), "args": ""})).unwrap();
+    assert!(e.b.launcher_get().standalone);
+    e.b.set_kv_json("launcher", &serde_json::json!({"exe": tool.display().to_string(), "args": ""})).unwrap();
+    assert!(!e.b.launcher_get().standalone, "a launcher the person chose keeps getting the game file");
+}
+
+#[test]
 fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loader() {
     let e = Env::new();
     let tool = e.scratch.path().join("runtime.exe");
     std::fs::write(&tool, b"x").unwrap();
-    assert!(e.b.launcher_set("relative.exe", "").is_err());
-    assert!(e.b.launcher_set(e.scratch.path().join("missing.exe").to_str().unwrap(), "").is_err());
-    e.b.launcher_set(tool.to_str().unwrap(), "launch --res \"a b\"").unwrap();
+    assert!(e.b.launcher_set("relative.exe", "", false).is_err());
+    assert!(e.b.launcher_set(e.scratch.path().join("missing.exe").to_str().unwrap(), "", false).is_err());
+    e.b.launcher_set(tool.to_str().unwrap(), "launch --res \"a b\"", false).unwrap();
 
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
@@ -291,7 +311,7 @@ fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loade
     assert!(!e.game.join("horizon").exists());
 
     // removing it goes back to starting the game directly
-    e.b.launcher_set("", "").unwrap();
+    e.b.launcher_set("", "", false).unwrap();
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
     assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("GTA6.exe"));
@@ -321,16 +341,6 @@ fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_mark
     assert!(e.b.ports_followed().is_empty());
 }
 
-fn zip_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
-    use std::io::Write;
-    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (n, b) in files {
-        w.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
-        w.write_all(b).unwrap();
-    }
-    w.finish().unwrap().into_inner()
-}
-
 /// A fake GitHub with one release of repository ann/port holding `assets` (name, bytes, digest); returns the repository address.
 fn fake_release(e: &Env, assets: &[(&str, Vec<u8>, Option<String>)]) -> String {
     let list: Vec<String> = assets
@@ -354,24 +364,23 @@ fn sha(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn a_port_installs_from_a_checked_release_becomes_the_launcher_and_is_followed() {
+fn a_port_exe_installs_from_a_checked_release_becomes_a_standalone_launcher_and_is_followed() {
     let e = Env::new();
-    let zip = zip_bytes(&[("Port 1.0/Port-Launcher.exe", b"program"), ("Port 1.0/bin/larp.exe", b"engine")]);
-    let url = fake_release(&e, &[("port-1.2.zip", zip.clone(), Some(sha(&zip)))]);
+    let exe = b"program".to_vec();
+    let url = fake_release(&e, &[("Port-Launcher.exe", exe.clone(), Some(sha(&exe))), ("Port-Setup.exe", b"installer".to_vec(), None)]);
     let plan = e.b.ports_plan(&url).unwrap();
-    assert!(plan.verified && plan.tag == "v1.2" && plan.asset == "port-1.2.zip");
+    assert!(plan.verified && plan.tag == "v1.2" && plan.asset == "Port-Launcher.exe");
     let done = e.b.ports_install("Ann Port", &url, false).unwrap();
-    let l = done.launcher.unwrap();
-    assert!(std::path::Path::new(&l.exe).is_file() && l.exe.ends_with("Port-Launcher.exe"), "{}", l.exe);
-    assert_eq!(e.b.launcher_get(), l);
+    assert!(std::path::Path::new(&done.launcher.exe).is_file() && done.launcher.exe.ends_with("Port-Launcher.exe"));
+    assert!(done.launcher.standalone);
+    assert_eq!(e.b.launcher_get(), done.launcher);
     assert_eq!(e.b.ports_followed().len(), 1);
 }
 
 #[test]
 fn a_download_that_does_not_match_its_checksum_is_thrown_away() {
     let e = Env::new();
-    let zip = zip_bytes(&[("port.exe", b"program")]);
-    let url = fake_release(&e, &[("port-1.2.zip", zip, Some("0".repeat(64)))]);
+    let url = fake_release(&e, &[("port.exe", b"program".to_vec(), Some("0".repeat(64)))]);
     let err = e.b.ports_install("Ann Port", &url, true).unwrap_err();
     assert!(crate::error::user_message(&err).contains("does not match"));
     assert!(e.b.launcher_get().exe.is_empty());
@@ -381,44 +390,30 @@ fn a_download_that_does_not_match_its_checksum_is_thrown_away() {
 #[test]
 fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
     let e = Env::new();
-    let zip = zip_bytes(&[("port.exe", b"program")]);
-    let url = fake_release(&e, &[("port-1.2.zip", zip, None)]);
+    let url = fake_release(&e, &[("port.exe", b"program".to_vec(), None)]);
     assert!(!e.b.ports_plan(&url).unwrap().verified);
     assert!(crate::error::user_message(&e.b.ports_install("Ann Port", &url, false).unwrap_err()).contains("no checksum"));
     assert!(e.b.launcher_get().exe.is_empty());
-    let done = e.b.ports_install("Ann Port", &url, true).unwrap();
-    assert!(done.launcher.unwrap().exe.ends_with("port.exe"));
+    assert!(e.b.ports_install("Ann Port", &url, true).unwrap().launcher.exe.ends_with("port.exe"));
 }
 
 #[test]
 fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
     let e = Env::new();
-    let zip = zip_bytes(&[("port.exe", b"program")]);
-    let sums = format!("{}  port-1.2.zip\n", sha(&zip)).into_bytes();
-    let url = fake_release(&e, &[("port-1.2.zip", zip, None), ("SHA256SUMS.txt", sums, None)]);
+    let exe = b"program".to_vec();
+    let sums = format!("{}  port.exe\n", sha(&exe)).into_bytes();
+    let url = fake_release(&e, &[("port.exe", exe, None), ("SHA256SUMS.txt", sums, None)]);
     assert!(e.b.ports_plan(&url).unwrap().verified);
-    assert!(e.b.ports_install("Ann Port", &url, false).unwrap().launcher.is_some());
+    e.b.ports_install("Ann Port", &url, false).unwrap();
 }
 
 #[test]
-fn a_port_whose_start_program_is_unclear_is_installed_without_touching_the_launcher() {
+fn a_port_without_a_ready_to_run_exe_says_so_and_changes_nothing() {
     let e = Env::new();
-    e.b.launcher_set(&e.game.join("GTA6.exe").display().to_string(), "").unwrap();
-    let zip = zip_bytes(&[("bin/engine.exe", b"x"), ("configure.cmd", b"x")]);
-    let url = fake_release(&e, &[("port-1.2.zip", zip.clone(), Some(sha(&zip)))]);
-    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
-    assert!(done.launcher.is_none() && std::path::Path::new(&done.folder).join("configure.cmd").is_file());
-    assert!(e.b.launcher_get().exe.ends_with("GTA6.exe"), "the person's own launcher stays");
-}
-
-#[test]
-fn every_shipped_recipe_is_well_formed() {
-    let all = super::port_install::recipes();
-    assert!(!all.is_empty());
-    for r in &all {
-        assert!(r.repo.starts_with("https://github.com/") && !r.repo.ends_with('/'));
-        assert!(hz_pack::safe_path::is_safe_rel_path(&r.exe) && r.exe.ends_with(".exe"));
-    }
+    let url = fake_release(&e, &[("port-1.2.zip", b"z".to_vec(), None), ("Port-Setup.exe", b"i".to_vec(), None)]);
+    assert!(crate::error::user_message(&e.b.ports_plan(&url).unwrap_err()).contains("no ready-to-run .exe"));
+    assert!(e.b.ports_install("Ann Port", &url, true).is_err());
+    assert!(e.b.launcher_get().exe.is_empty());
 }
 
 #[test]
