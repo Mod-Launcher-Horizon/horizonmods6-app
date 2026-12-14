@@ -47,7 +47,7 @@ fn fail(app: &AppHandle, msg: &str) {
 }
 
 #[tauri::command]
-fn start_install(app: AppHandle, location: String) -> Result<(), String> {
+fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), String> {
     if PAYLOAD.is_empty() {
         return Err("This setup file was built without the installer inside it.".into());
     }
@@ -78,6 +78,10 @@ fn start_install(app: AppHandle, location: String) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         match result {
             Ok(()) => {
+                // the app reads this once on its first start and offers the list of mod loaders
+                if loader {
+                    let _ = std::fs::write(dir.join("setup.json"), r#"{"loader":true}"#);
+                }
                 let _ = app.emit("setup://progress", Progress { fraction: 1.0, done: true, error: None });
             }
             Err(e) => {

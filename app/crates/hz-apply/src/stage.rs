@@ -23,12 +23,27 @@ pub struct PlaceRule {
     pub dest_dir: bool,
 }
 
+/// A hook pack's way to start the game: the installed (game-relative) file to run and its arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub exe: SafePath,
+    pub args: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     pub ident: String,
     pub rev: Version,
     pub needs: Vec<String>,
     pub place: Vec<PlaceRule>,
+    pub launch: Option<Launch>,
+}
+
+#[derive(Deserialize)]
+struct RawLaunch {
+    exe: String,
+    #[serde(default)]
+    args: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +65,8 @@ struct RawManifest {
     needs: Vec<RawNeed>,
     #[serde(default)]
     place: Vec<RawPlace>,
+    #[serde(default)]
+    launch: Option<RawLaunch>,
 }
 
 fn valid_ident(s: &str) -> bool {
@@ -90,7 +107,18 @@ impl Manifest {
             };
             place.push(PlaceRule { src, dest, dest_dir });
         }
-        Ok(Self { ident: raw.ident, rev, needs, place })
+        let launch = match raw.launch {
+            None => None,
+            Some(l) => {
+                let src = SafePath::parse(&l.exe)?;
+                // shortcut: the loader is one named file, not a file inside a placed folder
+                let rule = place.iter().find(|r| r.src == src && r.dest.is_some()).ok_or_else(|| ApplyError::Invalid(format!("launch.exe {:?} is not placed", l.exe)))?;
+                let dest = rule.dest.clone().ok_or_else(|| ApplyError::Invalid("launch.exe has no destination".into()))?;
+                let exe = if rule.dest_dir { dest.join(&SafePath::parse(src.file_name())?) } else { dest };
+                Some(Launch { exe, args: l.args })
+            }
+        };
+        Ok(Self { ident: raw.ident, rev, needs, place, launch })
     }
 }
 

@@ -269,6 +269,8 @@ export interface Backend {
     pickFolder(): Promise<string | null>;
     pickFile(filters: string[]): Promise<string | null>;
     isOnline(): Promise<boolean>;
+    /** True once after a setup in which the person asked to choose a mod loader. */
+    loaderWanted(): Promise<boolean>;
     /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
   };

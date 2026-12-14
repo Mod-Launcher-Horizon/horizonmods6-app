@@ -59,8 +59,11 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Account sign-in: the browser PKCE flow needs an identity provider. Only the gateway's dev session works (env vars above).
 - App updater (`hz_updates_apply_app`) returns "not available"; `UpdateReport.app.available` is always null. Scheduled checks every 6 h
   and the `auto` policy are not run in the background; policy is stored and reported.
-- Launch starts the game exe directly (hz-locate `LaunchPlan::direct`). Store-specific start methods and pack-declared loaders
-  (`via_wrapper`) are not wired because pack manifests do not declare a loader yet.
+- Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that
+  installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused; Safe launch never blames the loader;
+  Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
+- Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
+  (catalog packs of class hook). No loader is bundled or hardcoded.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`

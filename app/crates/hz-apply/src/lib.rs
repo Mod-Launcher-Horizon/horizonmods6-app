@@ -12,7 +12,7 @@ pub use fsops::{Fs, RealFs};
 pub use ledger::{LEDGER_FILE, Record};
 pub use plan::{Conflict, PlanMod, Plan, PlannedFile, plan};
 pub use safe::SafePath;
-pub use stage::{Manifest, PlaceRule, StagedPack, stage};
+pub use stage::{Launch, Manifest, PlaceRule, StagedPack, stage};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApplyError {

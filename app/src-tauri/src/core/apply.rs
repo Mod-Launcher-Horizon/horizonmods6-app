@@ -4,7 +4,7 @@ use super::dto::{ApplyPreview, Compat, LaunchMode, LaunchPhase, LaunchState, Ove
 use super::game::Install;
 use super::{Backend, GameProcess, Res, lock};
 use crate::error::{invalid, user_message};
-use hz_apply::{Deployer, LedgerState, Plan, PlanMod, RealFs};
+use hz_apply::{Deployer, Launch, LedgerState, Plan, PlanMod, RealFs, StagedPack};
 use hz_kernel::{AppError, CancelToken, EventSink, Progress};
 use hz_locate::LaunchPlan;
 use std::sync::Arc;
@@ -142,6 +142,7 @@ impl Backend {
         step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
         let deployer = self.deployer(&install);
         let mut round = None;
+        let mut loader: Option<(String, Launch)> = None;
         match mode {
             LaunchMode::Stock => {
                 deployer.reset_to_stock()?;
@@ -151,9 +152,16 @@ impl Backend {
                 if mods.is_empty() {
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
+                loader = Self::the_loader(&mods)?;
                 if mode == LaunchMode::Safe {
-                    let (keep, r) = self.next_safe_trial(&mods)?;
-                    mods.retain(|m| keep.contains(&m.ident));
+                    // the loader starts the game, so it is never one of the suspects
+                    let loader_id = loader.as_ref().map(|(id, _)| id.as_str());
+                    let suspects: Vec<PlanMod> = mods.iter().filter(|m| Some(m.ident.as_str()) != loader_id).cloned().collect();
+                    if suspects.is_empty() {
+                        return Err(invalid("Safe launch needs at least one mod besides the mod loader."));
+                    }
+                    let (keep, r) = self.next_safe_trial(&suspects)?;
+                    mods.retain(|m| keep.contains(&m.ident) || Some(m.ident.as_str()) == loader_id);
                     round = Some(r);
                 } else {
                     lock(&self.launch).bisect = None;
@@ -162,8 +170,18 @@ impl Backend {
                 self.apply_plan(&deployer, &plan, mode)?;
             }
         }
-        step(LaunchPhase::Starting, "Starting the game");
-        let proc = self.deps.spawner.spawn(&LaunchPlan::direct(&install.raw)).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {e}")))?;
+        let plan = match &loader {
+            None => LaunchPlan::direct(&install.raw),
+            Some((id, l)) => {
+                let exe = l.exe.join_to(&install.raw.root);
+                if !exe.is_file() {
+                    return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));
+                }
+                LaunchPlan::via_wrapper(&install.raw, exe, l.args.clone())
+            }
+        };
+        step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
+        let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {e}")))?;
         Ok((proc, round))
     }
 
@@ -177,6 +195,19 @@ impl Backend {
     }
 
     /// Idents to keep for this Safe trial, and (round, count).
+    /// The one switched-on pack that declares how to start the game (a mod loader), if any.
+    fn the_loader(mods: &[PlanMod]) -> Res<Option<(String, Launch)>> {
+        let mut found: Vec<(String, Launch)> = mods
+            .iter()
+            .filter_map(|m| StagedPack::open(&m.staged).ok().and_then(|s| s.manifest.launch.map(|l| (m.ident.clone(), l))))
+            .collect();
+        if found.len() > 1 {
+            let names: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+            return Err(invalid(format!("{} are all mod loaders and only one can start the game. Switch all but one off in the Garage.", names.join(", "))));
+        }
+        Ok(found.pop())
+    }
+
     fn next_safe_trial(&self, enabled: &[PlanMod]) -> Res<(Vec<String>, (u32, usize))> {
         let order = hz_apply::plan(enabled)?.order;
         let mut lc = lock(&self.launch);

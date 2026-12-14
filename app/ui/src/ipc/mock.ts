@@ -424,6 +424,7 @@ export class MockBackend implements Backend {
     pickFolder: () => tick("C:/Projects/tide-lines"),
     pickFile: (filters) => tick(filters.includes("hzloadout") ? "C:/Downloads/friends.hzloadout" : "C:/Downloads/tide-lines.hzpack"),
     isOnline: () => tick(this.online),
+    loaderWanted: async () => false,
     openUrl: async () => {},
   };
 

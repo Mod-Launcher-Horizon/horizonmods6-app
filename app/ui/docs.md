@@ -117,3 +117,4 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
 | system | `hz_system_is_online` | |
+| system | `hz_system_loader_wanted` | |
