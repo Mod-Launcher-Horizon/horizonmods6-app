@@ -15,6 +15,7 @@ pub mod loadouts;
 pub mod paths;
 pub mod sequence;
 pub mod settings;
+pub mod social;
 pub mod staff;
 pub mod time;
 pub mod transfers;
@@ -250,6 +251,7 @@ impl Backend {
             let _ = self.refresh_atlas();
         }
         self.poll_workshop();
+        self.count_playtime();
     }
 }
 

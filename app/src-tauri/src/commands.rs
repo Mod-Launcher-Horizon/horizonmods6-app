@@ -1,4 +1,4 @@
-//! The 76 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 82 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -54,6 +54,12 @@ commands! {
     hz_catalog_search(query: Value) -> Value = |b| b.catalog_search(query);
     hz_catalog_detail(ident: String) -> Value = |b| b.catalog_detail(&ident);
     hz_catalog_gallery(ident: String, limit: Option<usize>) -> Vec<String> = |b| b.catalog_gallery(&ident, limit);
+    hz_catalog_rating(ident: String) -> Value = |b| b.catalog_rating(&ident);
+    hz_catalog_rate(ident: String, stars: u8) -> Value = |b| b.catalog_rate(&ident, stars);
+    hz_catalog_comments(ident: String) -> Value = |b| b.catalog_comments(&ident);
+    hz_catalog_comment_add(ident: String, body: String) -> Value = |b| b.catalog_comment_add(&ident, &body);
+    hz_catalog_comment_delete(id: String) -> () = |b| b.catalog_comment_delete(&id);
+    hz_catalog_report(kind: String, target: String, reason: String, detail: String) -> () = |b| b.catalog_report(&kind, &target, &reason, &detail);
     hz_catalog_install(ident: String, rev: Option<String>) -> Transfer = |b| b.catalog_install(&ident, rev.as_deref());
 
     hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();

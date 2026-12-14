@@ -28,6 +28,12 @@ export const tauriBackend: Backend = {
     search: (query) => call("hz_catalog_search", { query }),
     detail: (ident) => call("hz_catalog_detail", { ident }),
     gallery: (ident, limit) => call("hz_catalog_gallery", { ident, limit: limit ?? null }),
+    rating: (ident) => call("hz_catalog_rating", { ident }),
+    rate: (ident, stars) => call("hz_catalog_rate", { ident, stars }),
+    comments: (ident) => call("hz_catalog_comments", { ident }),
+    addComment: (ident, body) => call("hz_catalog_comment_add", { ident, body }),
+    deleteComment: async (id) => { await call("hz_catalog_comment_delete", { id }); },
+    report: async (kind, target, reason, detail) => { await call("hz_catalog_report", { kind, target, reason, detail }); },
     install: (ident, rev) => call("hz_catalog_install", { ident, rev: rev ?? null }),
   },
   loadouts: {
