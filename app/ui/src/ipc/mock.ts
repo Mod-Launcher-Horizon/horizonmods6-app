@@ -26,7 +26,7 @@ const SEEDS: Seed[] = [
 
 const mkMod = ([ident, title, owner, topic, rev, enabled, files, extra]: Seed): LibraryMod => ({
   ident, title, owner, topic, rev, enabled, files, otherRevs: [], pinnedRev: null, compat: "compatible", scan: "clean", verifiedCreator: false,
-  class: "asset", blurb: `By ${owner}. ${title} for GTA VI.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false,
+  class: "asset", blurb: `By ${owner}. ${title} for GTA VI.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false, damaged: false,
   tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5 }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
   ...extra,
 });
@@ -157,6 +157,7 @@ export class MockBackend implements Backend {
       this.mods.push(m); this.order.push(m.ident);
       return structuredClone(m);
     },
+    repair: async (ident) => { this.find(ident); return { id: "repair-" + ident, ident, rev: "1.0.0", state: "queued", bytesDone: 0, bytesTotal: 1, bytesPerSec: 0, error: null }; },
     uninstall: async (ident) => { this.find(ident); this.mods = this.mods.filter((m) => m.ident !== ident); this.order = this.order.filter((i) => i !== ident); },
     setEnabled: async (ident, enabled) => {
       const m = this.find(ident);

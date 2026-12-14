@@ -98,6 +98,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       {mine.length > 0
         ? <button type="button" className="btn btn-primary" onClick={() => navigate("/sequence")}>Resolve clash</button>
         : <button type="button" className="btn btn-primary" onClick={() => void setEnabled(mod.ident, !mod.enabled)}>{mod.enabled ? "Turn off" : "Turn on"}</button>}
+      {mod.damaged && <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.repair(mod.ident), "Downloading the files again")}>Repair</button>}
       <button type="button" className="btn" onClick={() => setConfirm(true)}>Uninstall</button>
       {confirm && (
         <Confirm title={`Uninstall ${mod.title}?`} confirmLabel="Uninstall" onConfirm={() => void uninstall(mod.ident)} onClose={() => setConfirm(false)}>

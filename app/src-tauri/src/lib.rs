@@ -85,6 +85,7 @@ pub fn run() {
             commands::hz_library_list,
             commands::hz_library_install_from_file,
             commands::hz_library_uninstall,
+            commands::hz_library_repair,
             commands::hz_library_set_enabled,
             commands::hz_library_pin_version,
             commands::hz_library_set_tunable,

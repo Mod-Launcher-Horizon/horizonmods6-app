@@ -79,6 +79,8 @@ pub struct LibraryMod {
     pub host_note: Option<String>,
     /// A mod loader: the pack says how to start the game.
     pub starts_game: bool,
+    /// The files kept for this mod are gone or unreadable: Repair downloads them again.
+    pub damaged: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

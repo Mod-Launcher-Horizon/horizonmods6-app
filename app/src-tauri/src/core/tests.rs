@@ -549,6 +549,27 @@ fn catalog_install_queues_downloads_verifies_and_never_enables() {
 }
 
 #[test]
+fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert!(!e.b.library_list().unwrap()[0].damaged);
+    assert!(e.b.library_repair("ann/one").is_err(), "a healthy mod is left alone");
+
+    std::fs::remove_dir_all(e.b.staged_dir("ann/one", "1.0.0")).unwrap();
+    assert!(e.b.library_list().unwrap()[0].damaged);
+    e.b.library_repair("ann/one").unwrap();
+    wait_until("the second transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert!(!e.b.library_list().unwrap()[0].damaged, "the files are back");
+
+    e.mod_on("ann/mine", "1.0.0", "b.cfg");
+    std::fs::remove_dir_all(e.b.staged_dir("ann/mine", "1.0.0")).unwrap();
+    assert!(e.b.library_repair("ann/mine").is_err(), "a mod from a file has no server copy");
+}
+
+#[test]
 fn a_download_that_is_not_what_was_promised_fails() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/other", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "swap.hzpack");
