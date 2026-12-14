@@ -13,6 +13,8 @@ import { Icon } from "./icons";
 import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { LOADER_EVENT, LoaderPicker } from "./LoaderPicker";
+import { PortUpdates } from "./PortUpdates";
+import type { PortUpdate } from "../ipc/contract";
 
 const TABS = [
   { to: "/", label: "Home" },
@@ -83,6 +85,12 @@ export function Shell() {
   }, []);
   const backend = useBackend();
   const [loaders, setLoaders] = useState(false);
+  const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
+  // at start: have the ports the person follows changed? (a few seconds in, so start-up is not slowed)
+  useEffect(() => {
+    const t = setTimeout(() => void backend.ports.check().then((u) => u.length && setPortUpdates(u), () => undefined), 4000);
+    return () => clearTimeout(t);
+  }, [backend]);
   // the setup asked for a mod loader choice: show it once; Settings can open it again
   useEffect(() => {
     void backend.system.loaderWanted().then((w) => w && setLoaders(true), () => undefined);
@@ -185,6 +193,7 @@ export function Shell() {
 
   return (
     <div className="shell">
+      {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       {loaders && <LoaderPicker onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>

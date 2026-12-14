@@ -40,6 +40,7 @@ pub struct ReqwestApi {
 impl ReqwestApi {
     pub fn new() -> Result<Self, AppError> {
         let client = reqwest::blocking::Client::builder()
+            .user_agent("HorizonMods")
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(60))
             .build()

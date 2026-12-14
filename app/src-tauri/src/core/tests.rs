@@ -298,6 +298,30 @@ fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loade
 }
 
 #[test]
+fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_marked_updated() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    assert!(e.b.ports_follow("Ann Port", "https://evil.example/ann/port").is_err());
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.b.ports_follow("Ann Port", url).unwrap();
+    assert!(e.b.ports_check().is_empty());
+
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    let up = e.b.ports_check();
+    assert_eq!(up, [super::ports::PortUpdate { name: "Ann Port".into(), url: url.into() }]);
+    assert_eq!(e.b.ports_check().len(), 1, "asking again does not forget it");
+
+    e.b.ports_mark_updated(url).unwrap();
+    assert!(e.b.ports_check().is_empty());
+
+    // an unreachable host is skipped, not reported
+    e.api.on("api.github.com/repos/ann/port/commits", Err(crate::error::offline("down")));
+    assert!(e.b.ports_check().is_empty());
+    e.b.ports_unfollow(url).unwrap();
+    assert!(e.b.ports_followed().is_empty());
+}
+
+#[test]
 fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     let e = Env::new();
     let stock = e.snapshot();

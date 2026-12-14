@@ -2,8 +2,9 @@
 //! opens their repository page: it never downloads or starts them, and it sends no account data to that site.
 use super::api::ApiRequest;
 use super::{Backend, Res};
+use crate::error::invalid;
 use hz_pack::manifest::Requires;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const LIST_URL: &str = "https://portradar.net/api/builds";
@@ -117,7 +118,91 @@ pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str) -> Option<String> {
     (!notes.is_empty()).then(|| notes.join("; "))
 }
 
+const FOLLOW_KEY: &str = "ports.followed";
+
+/// A port the person downloaded and wants to hear about. `seen` is the newest commit of its repository when they followed it
+/// or last said they had updated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Followed {
+    pub name: String,
+    pub url: String,
+    pub seen: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PortUpdate {
+    pub name: String,
+    pub url: String,
+}
+
+fn segment_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The address that answers "what is the newest commit" for a repository on a host we know how to ask. Other hosts: None.
+/// shortcut: GitHub and Forgejo-style hosts only; add Radicle when it has a plain web API.
+pub(crate) fn newest_commit_url(repo: &str) -> Option<String> {
+    let rest = repo.strip_prefix("https://")?;
+    let (host, path) = rest.split_once('/')?;
+    let mut parts = path.split(['/', '?', '#']);
+    let owner = parts.next().filter(|p| segment_ok(p))?;
+    let name = parts.next().map(|n| n.strip_suffix(".git").unwrap_or(n)).filter(|p| segment_ok(p))?;
+    match host {
+        "github.com" => Some(format!("https://api.github.com/repos/{owner}/{name}/commits?per_page=1")),
+        "codeberg.org" | "git.gtahub.st" => Some(format!("https://{host}/api/v1/repos/{owner}/{name}/commits?limit=1&stat=false&verification=false&files=false")),
+        _ => None,
+    }
+}
+
 impl Backend {
+    fn newest_commit(&self, repo: &str) -> Res<String> {
+        let api = newest_commit_url(repo).ok_or_else(|| invalid("HorizonMods cannot check this host for updates. Open the repository yourself now and then."))?;
+        let body = self.deps.api.call(ApiRequest::get(api))?;
+        let v: Value = serde_json::from_str(&body).map_err(|_| invalid("The repository host sent something unexpected."))?;
+        v[0]["sha"].as_str().filter(|s| !s.is_empty() && s.len() <= 64).map(str::to_owned).ok_or_else(|| invalid("That repository has no commits to follow."))
+    }
+
+    pub fn ports_followed(&self) -> Vec<Followed> {
+        self.kv_json(FOLLOW_KEY).unwrap_or_default()
+    }
+
+    /// Remembers the repository's newest commit as what the person has now.
+    pub fn ports_follow(&self, name: &str, url: &str) -> Res<Vec<Followed>> {
+        let seen = self.newest_commit(url)?;
+        let mut all = self.ports_followed();
+        all.retain(|f| f.url != url);
+        all.push(Followed { name: name.chars().take(60).collect(), url: url.to_owned(), seen });
+        self.set_kv_json(FOLLOW_KEY, &all)?;
+        Ok(all)
+    }
+
+    pub fn ports_unfollow(&self, url: &str) -> Res<Vec<Followed>> {
+        let mut all = self.ports_followed();
+        all.retain(|f| f.url != url);
+        self.set_kv_json(FOLLOW_KEY, &all)?;
+        Ok(all)
+    }
+
+    /// The person says they have updated: the newest commit becomes what they have.
+    pub fn ports_mark_updated(&self, url: &str) -> Res<Vec<Followed>> {
+        let seen = self.newest_commit(url)?;
+        let mut all = self.ports_followed();
+        for f in all.iter_mut().filter(|f| f.url == url) {
+            f.seen.clone_from(&seen);
+        }
+        self.set_kv_json(FOLLOW_KEY, &all)?;
+        Ok(all)
+    }
+
+    /// Followed ports whose repository has a newer commit. A host that cannot be reached is skipped, not reported.
+    pub fn ports_check(&self) -> Vec<PortUpdate> {
+        self.ports_followed()
+            .into_iter()
+            .filter(|f| self.newest_commit(&f.url).is_ok_and(|now| now != f.seen))
+            .map(|f| PortUpdate { name: f.name, url: f.url })
+            .collect()
+    }
+
     pub fn ports_list(&self) -> Res<Ports> {
         let body = self.deps.api.call(ApiRequest::get(LIST_URL.to_owned()))?;
         Ok(Ports { gpu: host_gpu().clone(), items: parse_ports(&body, host_os()) })
@@ -157,6 +242,18 @@ mod tests {
         // unknown card: no guess
         assert!(host_note(&nv, &vendors(&[]), "windows").is_none());
         assert!(host_note(&Requires::default(), &amd, "linux").is_none());
+    }
+
+    #[test]
+    fn only_known_hosts_and_clean_repository_names_are_asked() {
+        assert_eq!(newest_commit_url("https://github.com/a/b").unwrap(), "https://api.github.com/repos/a/b/commits?per_page=1");
+        assert!(newest_commit_url("https://github.com/a/b.git/releases").unwrap().contains("/repos/a/b/"));
+        assert!(newest_commit_url("https://codeberg.org/a/b").unwrap().starts_with("https://codeberg.org/api/v1/repos/a/b/"));
+        assert!(newest_commit_url("https://evil.example/a/b").is_none());
+        assert!(newest_commit_url("http://github.com/a/b").is_none());
+        assert!(newest_commit_url("https://github.com/a").is_none());
+        assert!(newest_commit_url("https://github.com/a/b c").is_none());
+        assert!(newest_commit_url("https://radicle.network/nodes/x").is_none());
     }
 
     #[test]
