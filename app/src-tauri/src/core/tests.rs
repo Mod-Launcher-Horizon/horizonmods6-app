@@ -267,7 +267,7 @@ fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_bla
 }
 
 #[test]
-fn a_standalone_launcher_gets_no_game_file_and_an_old_one_inside_an_installed_port_counts_as_standalone() {
+fn a_standalone_launcher_gets_no_game_file() {
     let e = Env::new();
     let tool = e.scratch.path().join("port-launcher.exe");
     std::fs::write(&tool, b"x").unwrap();
@@ -276,14 +276,6 @@ fn a_standalone_launcher_gets_no_game_file_and_an_old_one_inside_an_installed_po
     wait_idle(&e.b);
     assert_eq!(lock(&e.spawner.args).last().cloned().unwrap(), ["--fast"]);
 
-    // saved by an earlier version (no standalone field), inside a port HorizonMods installed
-    let inside = e.root.join("ports/ann__port/v1");
-    std::fs::create_dir_all(&inside).unwrap();
-    std::fs::write(inside.join("p.exe"), b"x").unwrap();
-    e.b.set_kv_json("launcher", &serde_json::json!({"exe": inside.join("p.exe").display().to_string(), "args": ""})).unwrap();
-    assert!(e.b.launcher_get().standalone);
-    e.b.set_kv_json("launcher", &serde_json::json!({"exe": tool.display().to_string(), "args": ""})).unwrap();
-    assert!(!e.b.launcher_get().standalone, "a launcher the person chose keeps getting the game file");
 }
 
 #[test]
@@ -315,105 +307,6 @@ fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loade
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
     assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("GTA6.exe"));
-}
-
-#[test]
-fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_marked_updated() {
-    let e = Env::new();
-    let url = "https://github.com/ann/port";
-    assert!(e.b.ports_follow("Ann Port", "https://evil.example/ann/port").is_err());
-    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
-    e.b.ports_follow("Ann Port", url).unwrap();
-    assert!(e.b.ports_check().is_empty());
-
-    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
-    let up = e.b.ports_check();
-    assert_eq!(up, [super::ports::PortUpdate { name: "Ann Port".into(), url: url.into(), installable: true }]);
-    assert_eq!(e.b.ports_check().len(), 1, "asking again does not forget it");
-
-    e.b.ports_mark_updated(url).unwrap();
-    assert!(e.b.ports_check().is_empty());
-
-    // an unreachable host is skipped, not reported
-    e.api.on("api.github.com/repos/ann/port/commits", Err(crate::error::offline("down")));
-    assert!(e.b.ports_check().is_empty());
-    e.b.ports_unfollow(url).unwrap();
-    assert!(e.b.ports_followed().is_empty());
-}
-
-/// A fake GitHub with one release of repository ann/port holding `assets` (name, bytes, digest); returns the repository address.
-fn fake_release(e: &Env, assets: &[(&str, Vec<u8>, Option<String>)]) -> String {
-    let list: Vec<String> = assets
-        .iter()
-        .map(|(n, b, d)| {
-            let digest = d.as_ref().map_or(String::new(), |h| format!(r#","digest":"sha256:{h}""#));
-            format!(r#"{{"name":"{n}","size":{},"browser_download_url":"https://github.com/ann/port/releases/download/v1.2/{n}"{digest}}}"#, b.len())
-        })
-        .collect();
-    e.api.on("api.github.com/repos/ann/port/releases", Ok(format!(r#"[{{"tag_name":"v1.2","draft":false,"assets":[{}]}}]"#, list.join(","))));
-    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"c0ffee"}]"#.into()));
-    for (n, b, _) in assets {
-        lock(&e.http.0).insert(format!("https://github.com/ann/port/releases/download/v1.2/{n}"), b.clone());
-    }
-    "https://github.com/ann/port".into()
-}
-
-fn sha(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(bytes))
-}
-
-#[test]
-fn a_port_exe_installs_from_a_checked_release_becomes_a_standalone_launcher_and_is_followed() {
-    let e = Env::new();
-    let exe = b"program".to_vec();
-    let url = fake_release(&e, &[("Port-Launcher.exe", exe.clone(), Some(sha(&exe))), ("Port-Setup.exe", b"installer".to_vec(), None)]);
-    let plan = e.b.ports_plan(&url).unwrap();
-    assert!(plan.verified && plan.tag == "v1.2" && plan.asset == "Port-Launcher.exe");
-    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
-    assert!(std::path::Path::new(&done.launcher.exe).is_file() && done.launcher.exe.ends_with("Port-Launcher.exe"));
-    assert!(done.launcher.standalone);
-    assert_eq!(e.b.launcher_get(), done.launcher);
-    assert_eq!(e.b.ports_followed().len(), 1);
-}
-
-#[test]
-fn a_download_that_does_not_match_its_checksum_is_thrown_away() {
-    let e = Env::new();
-    let url = fake_release(&e, &[("port.exe", b"program".to_vec(), Some("0".repeat(64)))]);
-    let err = e.b.ports_install("Ann Port", &url, true).unwrap_err();
-    assert!(crate::error::user_message(&err).contains("does not match"));
-    assert!(e.b.launcher_get().exe.is_empty());
-    assert!(!e.root.join("ports/ann__port/download.part").exists());
-}
-
-#[test]
-fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
-    let e = Env::new();
-    let url = fake_release(&e, &[("port.exe", b"program".to_vec(), None)]);
-    assert!(!e.b.ports_plan(&url).unwrap().verified);
-    assert!(crate::error::user_message(&e.b.ports_install("Ann Port", &url, false).unwrap_err()).contains("no checksum"));
-    assert!(e.b.launcher_get().exe.is_empty());
-    assert!(e.b.ports_install("Ann Port", &url, true).unwrap().launcher.exe.ends_with("port.exe"));
-}
-
-#[test]
-fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
-    let e = Env::new();
-    let exe = b"program".to_vec();
-    let sums = format!("{}  port.exe\n", sha(&exe)).into_bytes();
-    let url = fake_release(&e, &[("port.exe", exe, None), ("SHA256SUMS.txt", sums, None)]);
-    assert!(e.b.ports_plan(&url).unwrap().verified);
-    e.b.ports_install("Ann Port", &url, false).unwrap();
-}
-
-#[test]
-fn a_port_without_a_ready_to_run_exe_says_so_and_changes_nothing() {
-    let e = Env::new();
-    let url = fake_release(&e, &[("port-1.2.zip", b"z".to_vec(), None), ("Port-Setup.exe", b"i".to_vec(), None)]);
-    assert!(crate::error::user_message(&e.b.ports_plan(&url).unwrap_err()).contains("no ready-to-run .exe"));
-    assert!(e.b.ports_install("Ann Port", &url, true).is_err());
-    assert!(e.b.launcher_get().exe.is_empty());
 }
 
 #[test]

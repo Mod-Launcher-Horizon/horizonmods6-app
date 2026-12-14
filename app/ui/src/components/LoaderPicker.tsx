@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ModSummary } from "@horizon/contracts";
-import type { FollowedPort, Port, PortInstalled, PortList, PortPlan } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
-import { Confirm, Modal } from "./ui";
+import { Modal } from "./ui";
 
 export const LOADER_EVENT = "hz:loader";
 
@@ -19,16 +18,6 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
   const [failed, setFailed] = useState(false);
   const [rows, setRows] = useState<Record<string, Row>>({});
   const waiting = useRef(new Set<string>());
-  const [ports, setPorts] = useState<PortList | null>(null);
-  const [all, setAll] = useState(false);
-  const [followed, setFollowed] = useState<FollowedPort[]>([]);
-  const [launcherExe, setLauncherExe] = useState("");
-  const [asking, setAsking] = useState<{ port: Port; plan: PortPlan } | null>(null);
-  const [done, setDone] = useState<{ name: string; result: PortInstalled } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  useEffect(() => { backend.launcher.get().then((l) => setLauncherExe(l.exe), () => undefined); }, [backend]);
-  useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
-  useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
 
   useEffect(() => {
     backend.catalog.search({ class: "hook", sort: "trending", page: 1 }).then((r) => setItems(r.items), () => setFailed(true));
@@ -68,70 +57,8 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             ))}
           </ul>
         )}
-      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} launcherExe={launcherExe} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
-      {asking && (
-        <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
-          const { port: p, plan } = asking;
-          setAsking(null);
-          setBusy(p.url);
-          void act(() => backend.ports.install(p.name, p.url, !plan.verified), `${p.name} installed`).then((result) => {
-            if (!result) return;
-            setDone({ name: p.name, result });
-            setLauncherExe(result.launcher.exe);
-            backend.ports.followed().then(setFollowed, () => undefined);
-          }).finally(() => setBusy(null));
-        }}>
-          <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, keep it in its own folder and set it as your launcher. It starts the game by itself, with your mods already in place.</p>
-          {asking.plan.verified
-            ? <p>The file will be checked against its published checksum, which proves it was not damaged or swapped on the way.</p>
-            : <p><strong>This release has no checksum, so HorizonMods cannot check the file.</strong></p>}
-          <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
-        </Confirm>
-      )}
-      {done && <p className="small" role="status">{done.name} is installed and set as your launcher. Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it.</p>}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
   );
 }
 
-/** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
-function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy, launcherExe }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null; launcherExe: string }) {
-  const { gpu } = ports;
-  // a port installed by HorizonMods lives in <data>/ports/<owner>__<name>/<tag>; the launcher points inside it
-  const isLauncher = (url: string) => { const m = /github\.com\/([^/]+)\/([^/#?]+)/i.exec(url); return !!m && launcherExe.replace(/\\/g, "/").toLowerCase().includes(`/ports/${m[1]}__${m[2]!.replace(/\.git$/i, "")}/`.toLowerCase()); };
-  const known = gpu.nvidia || gpu.amd;
-  const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
-  const matching = all || !known ? ports.items : ports.items.filter(fits);
-  // ports that can be installed here come first
-  const shown = [...matching].sort((a, b) => Number(b.installable) - Number(a.installable));
-  const card = gpu.nvidia && gpu.amd ? "NVIDIA and AMD" : gpu.nvidia ? "NVIDIA" : gpu.amd ? "AMD" : null;
-  return (
-    <section className="fb" aria-label="Game ports">
-      <h4>Game ports</h4>
-      <p className="muted small">
-        {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
-        {" "}Install is for ports that publish a ready-to-run .exe in their latest release: it downloads that program, checks it when the release has a checksum and sets it as your launcher. These are other people&apos;s programs, so install only ones you trust. If a port has no such .exe, open the repository and point Settings &rarr; Launcher at its program yourself. Follow updates tells you at start when a repository has changed.
-      </p>
-      {busy !== null && <p className="muted small" role="status">Downloading and checking the port. This can take a few minutes; keep this window open.</p>}
-      {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
-      {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
-        <ul className="fb-list">
-          {shown.map((p) => (
-            <li key={p.url}>
-              <div className="row-between">
-                <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
-                <span className="fb-actions">
-                  {p.installable && isLauncher(p.url) && <span className="muted small">Installed · your launcher</span>}
-                  {p.installable && <button type="button" className={`btn btn-s ${isLauncher(p.url) ? "" : "btn-primary"}`} disabled={busy !== null} aria-label={`Install ${p.name}`} onClick={() => install(p)}>{busy === p.url ? "Installing" : isLauncher(p.url) ? "Reinstall" : "Install"}</button>}
-                  <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>
-                  <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>Open repository</button>
-                </span>
-              </div>
-              {p.notes && <p className="muted small" style={{ margin: "4px 0 0" }}>{p.notes}</p>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}

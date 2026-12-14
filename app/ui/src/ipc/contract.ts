@@ -129,16 +129,6 @@ export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" |
 /** `standalone`: the program starts the game by itself (a port with its own launcher), so the game's file is not added to its arguments. */
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
-/** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
-export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
-/** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
-export type FollowedPort = { name: string; url: string; seen: string };
-/** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
-export type PortPlan = { asset: string; size: number; tag: string; verified: boolean };
-/** `launcher` is the installed program, now the launcher. */
-export type PortInstalled = { folder: string; tag: string; launcher: Launcher };
-export type PortUpdate = { name: string; url: string; installable: boolean };
-export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
@@ -283,25 +273,6 @@ export interface Backend {
     capabilities(): Promise<{ packUpload: boolean; repoPacks: boolean }>;
     /** Publishes a pack you committed to your verified GitHub repository. `packPath` is its path inside the repository. */
     publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
-  };
-  /** Listed only: HorizonMods never downloads or starts a port. */
-  ports: {
-    list(): Promise<PortList>;
-    followed(): Promise<FollowedPort[]>;
-    /** Remembers the repository's newest commit as what the person has. Refused for hosts that cannot be checked. */
-    follow(name: string, url: string): Promise<FollowedPort[]>;
-    unfollow(url: string): Promise<FollowedPort[]>;
-    /** The person has updated: the newest commit becomes what they have. */
-    markUpdated(url: string): Promise<FollowedPort[]>;
-    /** Which .exe of the port's latest release Install would take for this PC, so the person can confirm it. */
-    plan(url: string): Promise<PortPlan>;
-    /**
-     * Downloads that program (a ready-to-run .exe from the port's latest release), checks it against its checksum, keeps it in the
-     * HorizonMods folder and sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
-     */
-    install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
-    /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
-    check(): Promise<PortUpdate[]>;
   };
   launcher: {
     get(): Promise<Launcher>;

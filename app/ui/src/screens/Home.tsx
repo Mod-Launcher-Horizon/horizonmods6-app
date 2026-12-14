@@ -56,7 +56,7 @@ export function Home() {
   // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
   const [launcherSet, setLauncherSet] = useState(true);
   useEffect(() => { backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined); }, [backend, install?.id]);
-  const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
+  const needsLauncher = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
@@ -67,11 +67,11 @@ export function Home() {
   return (
     <div className="home">
       <div className="home-main">
-        {needsPort && (
-          <section className="notice" aria-label="Port needed">
+        {needsLauncher && (
+          <section className="notice" aria-label="Launcher needed">
             <strong>This is the Xbox Series build of the game.</strong>
-            <p className="muted small">Windows cannot start it by itself. Choose a game port that matches your graphics card, set your own launcher in Settings, or switch on a mod loader.</p>
-            <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(LOADER_EVENT))}>Choose a game port</button>
+            <p className="muted small">Windows cannot start it by itself. Set your own launcher in Settings, or switch on a mod loader.</p>
+            <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(LOADER_EVENT))}>Choose a mod loader</button>
           </section>
         )}
         <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">

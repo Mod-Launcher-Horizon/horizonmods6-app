@@ -169,7 +169,7 @@ impl Backend {
             files,
             tunables,
             starts_game: m.launch.is_some(),
-            host_note: m.requires.as_ref().and_then(|r| super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os())),
+            host_note: m.requires.as_ref().and_then(|r| super::host::host_note(r, super::host::host_gpu(), super::host::host_os())),
             ..base
         }
     }

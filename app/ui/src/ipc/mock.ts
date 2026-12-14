@@ -341,38 +341,6 @@ export class MockBackend implements Backend {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
   };
-  private follows: { name: string; url: string; seen: string }[] = [];
-  readonly ports: Backend["ports"] = {
-    followed: async () => [...this.follows],
-    follow: async (name, url) => {
-      if (!/^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
-      this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
-      return [...this.follows];
-    },
-    unfollow: async (url) => { this.follows = this.follows.filter((f) => f.url !== url); return [...this.follows]; },
-    markUpdated: async () => [...this.follows],
-    plan: async (url) => {
-      if (!url.includes("port-")) throw new Error("The latest releases of this port have no ready-to-run .exe for Windows and your graphics card. Open the repository and install it yourself.");
-      return { asset: "port-launcher.exe", size: 48_000_000, tag: "v1", verified: !url.includes("port-c") };
-    },
-    install: async (name, url, allowUnverified) => {
-      if (url.includes("port-c") && !allowUnverified) throw new Error("This release has no checksum, so the download cannot be checked. Confirm that you want to install it anyway.");
-      this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
-      const folder = "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__" + url.split("/").pop() + "\\v1";
-      this.launcherSet = { exe: folder + "\\port-launcher.exe", args: "", standalone: true };
-      return { folder, tag: "v1", launcher: { ...this.launcherSet } };
-    },
-    check: async () => [],
-    list: async () => ({
-      gpu: { nvidia: false, amd: true, names: ["AMD Radeon RX 9060 XT"] },
-      items: [
-        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true },
-        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false },
-        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true },
-      ],
-    }),
-  };
-
   readonly launcher: Backend["launcher"] = {
     get: async () => ({ ...this.launcherSet }),
     set: async (exe, args, standalone) => {

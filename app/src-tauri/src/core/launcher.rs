@@ -45,13 +45,7 @@ pub(crate) fn split_args(text: &str) -> Vec<String> {
 
 impl Backend {
     pub fn launcher_get(&self) -> Launcher {
-        let raw: Option<serde_json::Value> = self.kv_json(KEY);
-        let mut l: Launcher = raw.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-        // a launcher saved before the option existed that sits in a port HorizonMods installed is one of those
-        if raw.as_ref().is_some_and(|v| v.get("standalone").is_none()) && std::path::Path::new(&l.exe).starts_with(self.dirs.root.join("ports")) {
-            l.standalone = true;
-        }
-        l
+        self.kv_json(KEY).unwrap_or_default()
     }
 
     /// An empty `exe` removes the launcher.

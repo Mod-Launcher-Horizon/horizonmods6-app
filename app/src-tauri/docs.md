@@ -64,19 +64,9 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
-- `hz_ports_list` reads the public PortRadar list (ports for this operating system only (Windows, macOS or Linux), https addresses only, no token sent) and the adapter names
-  from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
-- Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
-  `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
-  "Port update is ready". Other hosts are refused. Any commit counts as an update.
-- `hz_ports_plan` / `hz_ports_install`: only ports whose latest releases (10 newest, GitHub, Codeberg, git.gtahub.st) publish a ready-to-run `.exe` (a port launcher like any single-file
-  program). The `.exe` is chosen by rules (not setup/install/update, not linux/mac, not made for another card than the detected one; launcher/windows names preferred, then the
-  smaller file). The SHA-256 is the one GitHub shows for the file, else the release checksum file; with neither, install only with the person's explicit `allowUnverified`.
-  Streamed to disk, kept as `<data>/ports/<owner>__<repo>/<tag>/<file>.exe`, set as a standalone Launcher, and the port is followed. Nothing is run by HorizonMods; the checksum
-  proves integrity, not trust, so the person confirms first. shortcut: zip ports, `.cmd` launchers and installers are not handled (open the repository instead).
 - Hand-off: when a launcher or mod loader starts the game, its process may end while the game goes on. The launch then stays `running` until the game exe has appeared (up to 25 s) and gone again, so play time is counted and "closed" is not shown early.
 - Dependents: `library_set_enabled(false)` and `library_uninstall` refuse while a switched-on mod `needs` that mod, naming it, instead of failing at the next launch.
-- Launcher `standalone`: ports ship their own launcher that finds the game by itself and rejects extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument. Ports installed by `hz_ports_install` are standalone; a launcher saved before the option existed inside `<data>/ports` counts as standalone.
+- Launcher `standalone`: some programs find the game by themselves and reject extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`

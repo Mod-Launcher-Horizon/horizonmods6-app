@@ -100,16 +100,6 @@ export const tauriBackend: Backend = {
     capabilities: () => call("hz_workshop_capabilities"),
     publishFromRepo: (req) => call("hz_workshop_publish_repo", { req }),
   },
-  ports: {
-    list: () => call("hz_ports_list"),
-    followed: () => call("hz_ports_followed"),
-    follow: (name, url) => call("hz_ports_follow", { name, url }),
-    unfollow: (url) => call("hz_ports_unfollow", { url }),
-    markUpdated: (url) => call("hz_ports_mark_updated", { url }),
-    plan: (url) => call("hz_ports_plan", { url }),
-    install: (name, url, allowUnverified) => call("hz_ports_install", { name, url, allowUnverified }),
-    check: () => call("hz_ports_check"),
-  },
   launcher: {
     get: () => call("hz_launcher_get"),
     set: (exe, args, standalone) => call("hz_launcher_set", { exe, args, standalone }),
