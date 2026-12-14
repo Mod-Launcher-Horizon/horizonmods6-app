@@ -106,6 +106,7 @@ export const tauriBackend: Backend = {
     follow: (name, url) => call("hz_ports_follow", { name, url }),
     unfollow: (url) => call("hz_ports_unfollow", { url }),
     markUpdated: (url) => call("hz_ports_mark_updated", { url }),
+    install: (name, url) => call("hz_ports_install", { name, url }),
     check: () => call("hz_ports_check"),
   },
   launcher: {

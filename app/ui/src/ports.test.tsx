@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { LoaderPicker } from "./components/LoaderPicker";
@@ -24,8 +24,33 @@ describe("following ports", () => {
   });
 });
 
+describe("installing a port", () => {
+  it("offers Install only where there is a recipe, asks first, then sets the launcher", async () => {
+    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "Install Port A" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install Port C" })).toBeNull();
+    const install = vi.spyOn(backend.ports, "install");
+    await user.click(screen.getByRole("button", { name: "Install Port A" }));
+    const dialog = await screen.findByRole("dialog", { name: "Install Port A?" });
+    expect(dialog).toHaveTextContent(/written by someone else/);
+    expect(install).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith("Port A", "https://github.com/someone/port-a"));
+    await waitFor(async () => expect((await backend.launcher.get()).exe).toMatch(/port-a.*port\.exe$/));
+    expect((await backend.ports.followed()).map((x) => x.name)).toEqual(["Port A"]);
+  });
+
+  it("does nothing when the question is closed", async () => {
+    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    const install = vi.spyOn(backend.ports, "install");
+    await user.click(await screen.findByRole("button", { name: "Install Port A" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(install).not.toHaveBeenCalled();
+  });
+});
+
 describe("Port update is ready", () => {
-  const updates = [{ name: "Port A", url: "https://github.com/someone/port-a" }];
+  const updates = [{ name: "Port A", url: "https://github.com/someone/port-a", installable: false }];
 
   it("names the port, opens its repository and marks it as updated", async () => {
     const onClose = vi.fn();
@@ -38,6 +63,13 @@ describe("Port update is ready", () => {
     await user.click(screen.getByRole("button", { name: "Mark Port A as updated" }));
     await waitFor(() => expect(marked).toHaveBeenCalledWith("https://github.com/someone/port-a"));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("offers Install update only for a port that has a recipe", async () => {
+    const { backend, user } = mounted(() => <PortUpdates updates={[{ ...updates[0]!, installable: true }]} onClose={vi.fn()} />);
+    const install = vi.spyOn(backend.ports, "install");
+    await user.click(screen.getByRole("button", { name: "Install the update of Port A" }));
+    await waitFor(() => expect(install).toHaveBeenCalled());
   });
 
   it("can be put off with Later without marking anything", async () => {

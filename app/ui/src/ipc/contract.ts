@@ -127,10 +127,10 @@ export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" |
 export type Launcher = { exe: string; args: string };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
-export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string };
+export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
 export type FollowedPort = { name: string; url: string; seen: string };
-export type PortUpdate = { name: string; url: string };
+export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
@@ -286,6 +286,11 @@ export interface Backend {
     unfollow(url: string): Promise<FollowedPort[]>;
     /** The person has updated: the newest commit becomes what they have. */
     markUpdated(url: string): Promise<FollowedPort[]>;
+    /**
+     * Downloads the port's latest release, checks it against the checksum file in that release, unpacks it into the HorizonMods
+     * folder and sets it as the launcher. Only for ports with an install recipe (`installable`); the person confirms first.
+     */
+    install(name: string, url: string): Promise<Launcher>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
     check(): Promise<PortUpdate[]>;
   };

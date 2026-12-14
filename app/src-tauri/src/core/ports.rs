@@ -1,5 +1,6 @@
 //! Community "ports" that let the game run on a PC, as listed by the public PortRadar site. HorizonMods only lists them and
-//! opens their repository page: it never downloads or starts them, and it sends no account data to that site.
+//! opens their repository page; a port with an install recipe can also be installed (see `port_install`). Nothing is started
+//! by HorizonMods itself, and no account data goes to that site.
 use super::api::ApiRequest;
 use super::{Backend, Res};
 use crate::error::invalid;
@@ -18,6 +19,8 @@ pub struct Port {
     pub nvidia: bool,
     pub amd: bool,
     pub notes: String,
+    /// True when HorizonMods has a recipe to install this port in one click.
+    pub installable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -55,10 +58,11 @@ pub(crate) fn parse_ports(body: &str, os: &str) -> Vec<Port> {
             (ok && !name.is_empty()).then(|| Port {
                 name,
                 authors: text(b, "authors", 80),
-                url,
+                url: url.clone(),
                 nvidia: b["nvidia"] == true,
                 amd: b["amd"] == true,
                 notes: text(b, "notes", 200),
+                installable: super::port_install::recipe_for(&url).is_some(),
             })
         })
         .collect()
@@ -133,6 +137,7 @@ pub struct Followed {
 pub struct PortUpdate {
     pub name: String,
     pub url: String,
+    pub installable: bool,
 }
 
 fn segment_ok(s: &str) -> bool {
@@ -199,7 +204,7 @@ impl Backend {
         self.ports_followed()
             .into_iter()
             .filter(|f| self.newest_commit(&f.url).is_ok_and(|now| now != f.seen))
-            .map(|f| PortUpdate { name: f.name, url: f.url })
+            .map(|f| PortUpdate { installable: super::port_install::recipe_for(&f.url).is_some(), name: f.name, url: f.url })
             .collect()
     }
 

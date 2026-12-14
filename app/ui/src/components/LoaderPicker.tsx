@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ModSummary } from "@horizon/contracts";
-import type { FollowedPort, PortList } from "../ipc/contract";
+import type { FollowedPort, Port, PortList } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
-import { Modal } from "./ui";
+import { Confirm, Modal } from "./ui";
 
 export const LOADER_EVENT = "hz:loader";
 
@@ -22,6 +22,8 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
   const [ports, setPorts] = useState<PortList | null>(null);
   const [all, setAll] = useState(false);
   const [followed, setFollowed] = useState<FollowedPort[]>([]);
+  const [asking, setAsking] = useState<Port | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
   useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
 
@@ -63,14 +65,25 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             ))}
           </ul>
         )}
-      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} install={setAsking} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {asking && (
+        <Confirm title={`Install ${asking.name}?`} confirmLabel="Install" danger={false} onClose={() => setAsking(null)} onConfirm={() => {
+          const p = asking;
+          setAsking(null);
+          setBusy(p.url);
+          void act(() => backend.ports.install(p.name, p.url), `${p.name} installed and set as your launcher`).then((l) => { if (l) backend.ports.followed().then(setFollowed, () => undefined); }).finally(() => setBusy(null));
+        }}>
+          <p>HorizonMods will download the latest release of {asking.name} by {asking.authors} from GitHub, check it against the checksum file in that release, unpack it into its own folder and set it as your launcher.</p>
+          <p>This is a program written by someone else and HorizonMods cannot check what it does. The checksum only proves the file was not damaged or swapped on the way. Continue only if you trust the author. The download can be large and may take a few minutes.</p>
+        </Confirm>
+      )}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
   );
 }
 
 /** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
-function PortsSection({ ports, all, onAll, open, followed, toggle }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void }) {
+function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null }) {
   const { gpu } = ports;
   const known = gpu.nvidia || gpu.amd;
   const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
@@ -81,7 +94,7 @@ function PortsSection({ ports, all, onAll, open, followed, toggle }: { ports: Po
       <h4>Game ports</h4>
       <p className="muted small">
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
-        {" "}These are other people&apos;s projects: HorizonMods only lists them from PortRadar and never downloads or starts them. Read the repository first, download it yourself, then point Settings &rarr; Launcher at it. After downloading, choose Follow updates and HorizonMods will tell you at start when its repository has changed.
+        {" "}These are other people&apos;s projects: HorizonMods only lists them from PortRadar and never downloads or starts them. Where HorizonMods has an install recipe, Install downloads and sets the port up for you. For the others, read the repository, download it yourself and point Settings &rarr; Launcher at it. Follow updates and HorizonMods will tell you at start when a repository has changed.
       </p>
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
       {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
@@ -91,6 +104,7 @@ function PortsSection({ ports, all, onAll, open, followed, toggle }: { ports: Po
               <div className="row-between">
                 <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
                 <span className="fb-actions">
+                  {p.installable && <button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Install ${p.name}`} onClick={() => install(p)}>{busy === p.url ? "Installing" : "Install"}</button>}
                   <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>
                   <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>Open repository</button>
                 </span>
