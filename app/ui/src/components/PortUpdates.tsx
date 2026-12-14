@@ -7,7 +7,7 @@ export function PortUpdates({ updates, onClose }: { updates: PortUpdate[]; onClo
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const update = async (u: PortUpdate) => {
-    if (await act(() => backend.ports.install(u.name, u.url), `${u.name} updated`)) onClose();
+    if (await act(() => backend.ports.install(u.name, u.url, false), `${u.name} updated`)) onClose();
   };
   const done = async (u: PortUpdate) => {
     if (await act(async () => { await backend.ports.markUpdated(u.url); return true; }, `${u.name} marked as updated`)) onClose();

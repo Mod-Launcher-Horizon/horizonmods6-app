@@ -308,7 +308,7 @@ fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_mark
 
     e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
     let up = e.b.ports_check();
-    assert_eq!(up, [super::ports::PortUpdate { name: "Ann Port".into(), url: url.into(), installable: false }]);
+    assert_eq!(up, [super::ports::PortUpdate { name: "Ann Port".into(), url: url.into(), installable: true }]);
     assert_eq!(e.b.ports_check().len(), 1, "asking again does not forget it");
 
     e.b.ports_mark_updated(url).unwrap();
@@ -331,61 +331,84 @@ fn zip_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
-#[test]
-fn a_port_is_installed_from_its_release_only_when_the_checksum_matches_and_becomes_the_launcher() {
-    use sha2::{Digest, Sha256};
-    let e = Env::new();
-    let recipe = super::port_install::Recipe { repo: "https://github.com/ann/port".into(), asset: "port-*.zip".into(), sums: "SHA256SUMS.txt".into(), exe: "bin/port.exe".into(), args: "play --fast".into() };
-    let url = "https://github.com/ann/port";
-    let zip = zip_bytes(&[("bin/port.exe", b"program"), ("readme.txt", b"hi")]);
-    let good = hex::encode(Sha256::digest(&zip));
-    let release = |size: usize| format!(r#"{{"tag_name":"v1.2","assets":[{{"name":"port-1.2.zip","size":{size},"browser_download_url":"https://github.com/ann/port/releases/download/v1.2/port-1.2.zip"}},{{"name":"SHA256SUMS.txt","size":90,"browser_download_url":"https://github.com/ann/port/releases/download/v1.2/SHA256SUMS.txt"}}]}}"#);
-    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(zip.len())));
+/// A fake GitHub with one release of repository ann/port holding `assets` (name, bytes, digest); returns the repository address.
+fn fake_release(e: &Env, assets: &[(&str, Vec<u8>, Option<String>)]) -> String {
+    let list: Vec<String> = assets
+        .iter()
+        .map(|(n, b, d)| {
+            let digest = d.as_ref().map_or(String::new(), |h| format!(r#","digest":"sha256:{h}""#));
+            format!(r#"{{"name":"{n}","size":{},"browser_download_url":"https://github.com/ann/port/releases/download/v1.2/{n}"{digest}}}"#, b.len())
+        })
+        .collect();
+    e.api.on("api.github.com/repos/ann/port/releases", Ok(format!(r#"[{{"tag_name":"v1.2","draft":false,"assets":[{}]}}]"#, list.join(","))));
     e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"c0ffee"}]"#.into()));
-    lock(&e.http.0).insert("https://github.com/ann/port/releases/download/v1.2/port-1.2.zip".into(), zip.clone());
+    for (n, b, _) in assets {
+        lock(&e.http.0).insert(format!("https://github.com/ann/port/releases/download/v1.2/{n}"), b.clone());
+    }
+    "https://github.com/ann/port".into()
+}
 
-    // the checksum file lists another hash: thrown away, nothing becomes the launcher
-    lock(&e.http.0).insert("https://github.com/ann/port/releases/download/v1.2/SHA256SUMS.txt".into(), format!("{}  port-1.2.zip\n", "0".repeat(64)).into_bytes());
-    let err = e.b.install_with(&recipe, "Ann Port", url).unwrap_err();
-    assert!(crate::error::user_message(&err).contains("does not match"));
-    assert!(e.b.launcher_get().exe.is_empty());
-    assert!(!e.root.join("ports/ann__port/download.part").exists());
-
-    // no checksum file in the release: refused
-    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(zip.len()).replace("SHA256SUMS.txt", "notes.txt")));
-    assert!(crate::error::user_message(&e.b.install_with(&recipe, "Ann Port", url).unwrap_err()).contains("checksum"));
-
-    // the right sum: unpacked, set as the launcher with its arguments, and followed
-    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(zip.len())));
-    lock(&e.http.0).insert("https://github.com/ann/port/releases/download/v1.2/SHA256SUMS.txt".into(), format!("{good}  port-1.2.zip\n").into_bytes());
-    let (l, tag) = e.b.install_with(&recipe, "Ann Port", url).unwrap();
-    assert_eq!(tag, "v1.2");
-    assert!(std::path::Path::new(&l.exe).is_file() && l.exe.ends_with("bin\\port.exe") || l.exe.ends_with("bin/port.exe"));
-    assert_eq!(l.args, "play --fast");
-    assert_eq!(e.b.launcher_get(), l);
-    assert_eq!(e.b.ports_followed().len(), 1);
-
-    // a recipe whose program is not in the archive is refused
-    let wrong = super::port_install::Recipe { exe: "missing.exe".into(), ..recipe };
-    assert!(e.b.install_with(&wrong, "Ann Port", url).is_err());
+fn sha(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
 }
 
 #[test]
-fn a_port_uses_the_checksum_github_shows_and_loses_a_single_wrapping_folder() {
-    use sha2::{Digest, Sha256};
+fn a_port_installs_from_a_checked_release_becomes_the_launcher_and_is_followed() {
     let e = Env::new();
-    let recipe = super::port_install::Recipe { repo: "https://github.com/ann/port".into(), asset: "port-*.zip".into(), sums: String::new(), exe: "bin/port.exe".into(), args: String::new() };
-    let zip = zip_bytes(&[("Port 1.0/bin/port.exe", b"program"), ("Port 1.0/readme.txt", b"hi")]);
-    let sum = hex::encode(Sha256::digest(&zip));
-    let size = zip.len();
-    let release = |digest: &str| format!(r#"{{"tag_name":"v1","assets":[{{"name":"port-1.zip","size":{size},"digest":"sha256:{digest}","browser_download_url":"https://github.com/ann/port/releases/download/v1/port-1.zip"}}]}}"#);
-    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(&"0".repeat(64))));
-    lock(&e.http.0).insert("https://github.com/ann/port/releases/download/v1/port-1.zip".into(), zip);
-    assert!(e.b.install_with(&recipe, "Ann Port", "https://github.com/ann/port").is_err());
-    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(&sum)));
-    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"c0ffee"}]"#.into()));
-    let (l, _) = e.b.install_with(&recipe, "Ann Port", "https://github.com/ann/port").unwrap();
-    assert!(std::path::Path::new(&l.exe).is_file());
+    let zip = zip_bytes(&[("Port 1.0/Port-Launcher.exe", b"program"), ("Port 1.0/bin/larp.exe", b"engine")]);
+    let url = fake_release(&e, &[("port-1.2.zip", zip.clone(), Some(sha(&zip)))]);
+    let plan = e.b.ports_plan(&url).unwrap();
+    assert!(plan.verified && plan.tag == "v1.2" && plan.asset == "port-1.2.zip");
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    let l = done.launcher.unwrap();
+    assert!(std::path::Path::new(&l.exe).is_file() && l.exe.ends_with("Port-Launcher.exe"), "{}", l.exe);
+    assert_eq!(e.b.launcher_get(), l);
+    assert_eq!(e.b.ports_followed().len(), 1);
+}
+
+#[test]
+fn a_download_that_does_not_match_its_checksum_is_thrown_away() {
+    let e = Env::new();
+    let zip = zip_bytes(&[("port.exe", b"program")]);
+    let url = fake_release(&e, &[("port-1.2.zip", zip, Some("0".repeat(64)))]);
+    let err = e.b.ports_install("Ann Port", &url, true).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("does not match"));
+    assert!(e.b.launcher_get().exe.is_empty());
+    assert!(!e.root.join("ports/ann__port/download.part").exists());
+}
+
+#[test]
+fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
+    let e = Env::new();
+    let zip = zip_bytes(&[("port.exe", b"program")]);
+    let url = fake_release(&e, &[("port-1.2.zip", zip, None)]);
+    assert!(!e.b.ports_plan(&url).unwrap().verified);
+    assert!(crate::error::user_message(&e.b.ports_install("Ann Port", &url, false).unwrap_err()).contains("no checksum"));
+    assert!(e.b.launcher_get().exe.is_empty());
+    let done = e.b.ports_install("Ann Port", &url, true).unwrap();
+    assert!(done.launcher.unwrap().exe.ends_with("port.exe"));
+}
+
+#[test]
+fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
+    let e = Env::new();
+    let zip = zip_bytes(&[("port.exe", b"program")]);
+    let sums = format!("{}  port-1.2.zip\n", sha(&zip)).into_bytes();
+    let url = fake_release(&e, &[("port-1.2.zip", zip, None), ("SHA256SUMS.txt", sums, None)]);
+    assert!(e.b.ports_plan(&url).unwrap().verified);
+    assert!(e.b.ports_install("Ann Port", &url, false).unwrap().launcher.is_some());
+}
+
+#[test]
+fn a_port_whose_start_program_is_unclear_is_installed_without_touching_the_launcher() {
+    let e = Env::new();
+    e.b.launcher_set(&e.game.join("GTA6.exe").display().to_string(), "").unwrap();
+    let zip = zip_bytes(&[("bin/engine.exe", b"x"), ("configure.cmd", b"x")]);
+    let url = fake_release(&e, &[("port-1.2.zip", zip.clone(), Some(sha(&zip)))]);
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert!(done.launcher.is_none() && std::path::Path::new(&done.folder).join("configure.cmd").is_file());
+    assert!(e.b.launcher_get().exe.ends_with("GTA6.exe"), "the person's own launcher stays");
 }
 
 #[test]
