@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ModSummary } from "@horizon/contracts";
-import type { PortList } from "../ipc/contract";
+import type { FollowedPort, PortList } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 import { Modal } from "./ui";
 
@@ -21,6 +21,8 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
   const waiting = useRef(new Set<string>());
   const [ports, setPorts] = useState<PortList | null>(null);
   const [all, setAll] = useState(false);
+  const [followed, setFollowed] = useState<FollowedPort[]>([]);
+  useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
   useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
 
   useEffect(() => {
@@ -61,14 +63,14 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             ))}
           </ul>
         )}
-      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} />}
+      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
   );
 }
 
 /** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
-function PortsSection({ ports, all, onAll, open }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void }) {
+function PortsSection({ ports, all, onAll, open, followed, toggle }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void }) {
   const { gpu } = ports;
   const known = gpu.nvidia || gpu.amd;
   const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
@@ -79,7 +81,7 @@ function PortsSection({ ports, all, onAll, open }: { ports: PortList; all: boole
       <h4>Game ports</h4>
       <p className="muted small">
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
-        {" "}These are other people&apos;s projects: HorizonMods only lists them from PortRadar and never downloads or starts them. Read the repository first, download it yourself, then point Settings &rarr; Launcher at it.
+        {" "}These are other people&apos;s projects: HorizonMods only lists them from PortRadar and never downloads or starts them. Read the repository first, download it yourself, then point Settings &rarr; Launcher at it. After downloading, choose Follow updates and HorizonMods will tell you at start when its repository has changed.
       </p>
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
       {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
@@ -88,7 +90,10 @@ function PortsSection({ ports, all, onAll, open }: { ports: PortList; all: boole
             <li key={p.url}>
               <div className="row-between">
                 <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
-                <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>Open repository</button>
+                <span className="fb-actions">
+                  <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>
+                  <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>Open repository</button>
+                </span>
               </div>
               {p.notes && <p className="muted small" style={{ margin: "4px 0 0" }}>{p.notes}</p>}
             </li>

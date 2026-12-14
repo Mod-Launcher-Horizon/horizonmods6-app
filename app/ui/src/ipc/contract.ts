@@ -128,6 +128,9 @@ export type Launcher = { exe: string; args: string };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string };
+/** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
+export type FollowedPort = { name: string; url: string; seen: string };
+export type PortUpdate = { name: string; url: string };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
@@ -275,7 +278,17 @@ export interface Backend {
     publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
   };
   /** Listed only: HorizonMods never downloads or starts a port. */
-  ports: { list(): Promise<PortList> };
+  ports: {
+    list(): Promise<PortList>;
+    followed(): Promise<FollowedPort[]>;
+    /** Remembers the repository's newest commit as what the person has. Refused for hosts that cannot be checked. */
+    follow(name: string, url: string): Promise<FollowedPort[]>;
+    unfollow(url: string): Promise<FollowedPort[]>;
+    /** The person has updated: the newest commit becomes what they have. */
+    markUpdated(url: string): Promise<FollowedPort[]>;
+    /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
+    check(): Promise<PortUpdate[]>;
+  };
   launcher: {
     get(): Promise<Launcher>;
     /** An empty `exe` removes the launcher. Refuses a path that is not an existing .exe. */

@@ -117,6 +117,11 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
 | ports | `hz_ports_list` | |
+| ports | `hz_ports_followed` | |
+| ports | `hz_ports_follow` | `{ name, url }` |
+| ports | `hz_ports_unfollow` | `{ url }` |
+| ports | `hz_ports_mark_updated` | `{ url }` |
+| ports | `hz_ports_check` | |
 | launcher | `hz_launcher_get` | |
 | launcher | `hz_launcher_set` | `{ exe, args }` |
 | system | `hz_system_is_online` | |

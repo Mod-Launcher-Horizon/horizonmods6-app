@@ -341,7 +341,17 @@ export class MockBackend implements Backend {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
   };
+  private follows: { name: string; url: string; seen: string }[] = [];
   readonly ports: Backend["ports"] = {
+    followed: async () => [...this.follows],
+    follow: async (name, url) => {
+      if (!/^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
+      this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
+      return [...this.follows];
+    },
+    unfollow: async (url) => { this.follows = this.follows.filter((f) => f.url !== url); return [...this.follows]; },
+    markUpdated: async () => [...this.follows],
+    check: async () => [],
     list: async () => ({
       gpu: { nvidia: false, amd: true, names: ["AMD Radeon RX 9060 XT"] },
       items: [

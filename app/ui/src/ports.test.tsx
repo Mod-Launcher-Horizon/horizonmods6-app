@@ -1,0 +1,51 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { LoaderPicker } from "./components/LoaderPicker";
+import { PortUpdates } from "./components/PortUpdates";
+import { MockBackend } from "./ipc/mock";
+import { StoreContext, createAppStore } from "./state/store";
+
+function mounted(ui: (backend: MockBackend) => React.ReactNode) {
+  const backend = new MockBackend({ simulate: false });
+  vi.spyOn(backend.catalog, "search").mockResolvedValue({ items: [], total: 0, facets: { class: [], topic: [] } });
+  const store = createAppStore(backend);
+  render(<StoreContext.Provider value={{ store, backend }}>{ui(backend)}</StoreContext.Provider>);
+  return { backend, user: userEvent.setup() };
+}
+
+describe("following ports", () => {
+  it("follows a port from the list and stops again", async () => {
+    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Follow updates of Port A" }));
+    await waitFor(async () => expect((await backend.ports.followed()).map((f) => f.name)).toEqual(["Port A"]));
+    await user.click(await screen.findByRole("button", { name: "Stop following Port A" }));
+    await waitFor(async () => expect(await backend.ports.followed()).toEqual([]));
+  });
+});
+
+describe("Port update is ready", () => {
+  const updates = [{ name: "Port A", url: "https://github.com/someone/port-a" }];
+
+  it("names the port, opens its repository and marks it as updated", async () => {
+    const onClose = vi.fn();
+    const { backend, user } = mounted(() => <PortUpdates updates={updates} onClose={onClose} />);
+    const open = vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);
+    const marked = vi.spyOn(backend.ports, "markUpdated");
+    expect(screen.getByRole("dialog", { name: "Port update is ready" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open the repository of Port A" }));
+    expect(open).toHaveBeenCalledWith("https://github.com/someone/port-a");
+    await user.click(screen.getByRole("button", { name: "Mark Port A as updated" }));
+    await waitFor(() => expect(marked).toHaveBeenCalledWith("https://github.com/someone/port-a"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("can be put off with Later without marking anything", async () => {
+    const onClose = vi.fn();
+    const { backend, user } = mounted(() => <PortUpdates updates={updates} onClose={onClose} />);
+    const marked = vi.spyOn(backend.ports, "markUpdated");
+    await user.click(screen.getByRole("button", { name: "Later" }));
+    expect(onClose).toHaveBeenCalled();
+    expect(marked).not.toHaveBeenCalled();
+  });
+});

@@ -66,6 +66,9 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   (catalog packs of class hook). No loader is bundled or hardcoded.
 - `hz_ports_list` reads the public PortRadar list (ports for this operating system only (Windows, macOS or Linux), https addresses only, no token sent) and the adapter names
   from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
+- Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
+  `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
+  "Port update is ready". Other hosts are refused. Any commit counts as an update. Nothing is downloaded.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
