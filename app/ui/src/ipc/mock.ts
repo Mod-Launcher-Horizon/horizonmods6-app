@@ -351,13 +351,19 @@ export class MockBackend implements Backend {
     },
     unfollow: async (url) => { this.follows = this.follows.filter((f) => f.url !== url); return [...this.follows]; },
     markUpdated: async () => [...this.follows],
+    install: async (name, url) => {
+      if (!url.includes("port-a")) throw new Error("There is no install recipe for this port yet. Open its repository and install it yourself.");
+      this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
+      this.launcherSet = { exe: "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__port-a\\v1\\port.exe", args: "" };
+      return { ...this.launcherSet };
+    },
     check: async () => [],
     list: async () => ({
       gpu: { nvidia: false, amd: true, names: ["AMD Radeon RX 9060 XT"] },
       items: [
-        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "" },
-        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only" },
-        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "" },
+        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true },
+        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false },
+        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: false },
       ],
     }),
   };

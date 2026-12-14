@@ -68,7 +68,11 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
-  "Port update is ready". Other hosts are refused. Any commit counts as an update. Nothing is downloaded.
+  "Port update is ready". Other hosts are refused. Any commit counts as an update.
+- `hz_ports_install` (recipes in `app/src-tauri/ports.recipes.json`, shipped empty: a recipe is added only after reading the port's README): GitHub
+  release file by name pattern, SHA-256 from the checksum file of the same release (no checksum file = no install), streamed to disk,
+  unpacked with path/link checks into `<data>/ports/<owner>__<repo>/<tag>`, set as the Launcher, followed. Nothing in the archive is run by
+  HorizonMods; the checksum proves integrity, not trust, so the person confirms first. shortcut: one recipe per port, release layout changes break it.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
