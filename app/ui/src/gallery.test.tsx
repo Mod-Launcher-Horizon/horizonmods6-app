@@ -54,6 +54,13 @@ describe("carousel", () => {
       vi.useRealTimers();
     }
   });
+  it("slides the strip of pictures to the next one instead of swapping it", async () => {
+    const { container } = render(<Carousel sources={two} />);
+    const track = container.querySelector<HTMLElement>(".gallery-track")!;
+    expect(track.style.transform).toBe("translateX(-0%)");
+    await userEvent.click(screen.getByRole("button", { name: "Next screenshot" }));
+    expect(track.style.transform).toBe("translateX(-100%)");
+  });
   it("opens the picture large, steps in it, and Esc closes only the large view", async () => {
     render(<Carousel sources={two} />);
     await userEvent.click(screen.getByRole("button", { name: "View larger" }));
