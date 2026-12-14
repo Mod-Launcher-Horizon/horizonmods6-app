@@ -201,6 +201,12 @@ describe("Workshop details step", () => {
     expect(await screen.findByRole("dialog", { name: "Low Tide Traffic" })).toBeInTheDocument();
   });
 
+  it("shows the repository proof to staff who publish too, not only to creators", async () => {
+    const { user } = setup("/workshop", { role: "staff", level: "admin" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByText("Verify your repository")).toBeInTheDocument();
+  });
+
   it("lets the chosen screenshots be put in order", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));

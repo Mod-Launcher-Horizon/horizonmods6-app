@@ -609,7 +609,7 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator?.role === "creator" && (creator.request?.verified
+        {creator && (creator.request?.verified
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
           : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
