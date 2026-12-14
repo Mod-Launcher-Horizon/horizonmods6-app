@@ -102,6 +102,7 @@ function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
         {" "}Install downloads the port from its GitHub release, checks it and sets it as your launcher. These are other people&apos;s programs, so install only ones you trust. Ports without Install need a manual download: open the repository, then point Settings &rarr; Launcher at it. Follow updates tells you at start when a repository has changed.
       </p>
+      {busy !== null && <p className="muted small" role="status">Downloading and checking the port. This can take a few minutes; keep this window open.</p>}
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
       {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
         <ul className="fb-list">
