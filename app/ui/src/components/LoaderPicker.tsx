@@ -77,24 +77,18 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
           void act(() => backend.ports.install(p.name, p.url, !plan.verified), `${p.name} installed`).then((result) => {
             if (!result) return;
             setDone({ name: p.name, result });
-            if (result.launcher) setLauncherExe(result.launcher.exe);
+            setLauncherExe(result.launcher.exe);
             backend.ports.followed().then(setFollowed, () => undefined);
           }).finally(() => setBusy(null));
         }}>
-          <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, unpack it into its own folder and set it up as your launcher when it can tell which program starts it.</p>
+          <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, keep it in its own folder and set it as your launcher. It starts the game by itself, with your mods already in place.</p>
           {asking.plan.verified
             ? <p>The file will be checked against its published checksum, which proves it was not damaged or swapped on the way.</p>
             : <p><strong>This release has no checksum, so HorizonMods cannot check the file.</strong></p>}
           <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
         </Confirm>
       )}
-      {done && (
-        <p className="small" role="status">
-          {done.result.launcher
-            ? `${done.name} is installed and set as your launcher.`
-            : `${done.name} is installed in ${done.result.folder}. HorizonMods could not tell which program starts it: read its page, then choose that program in Settings, Launcher.`}
-        </p>
-      )}
+      {done && <p className="small" role="status">{done.name} is installed and set as your launcher. Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it.</p>}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
   );
@@ -116,7 +110,7 @@ function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy
       <h4>Game ports</h4>
       <p className="muted small">
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
-        {" "}Install downloads the port from its latest release, checks it when the release has a checksum and sets it as your launcher when it can tell which program starts it. These are other people&apos;s programs, so install only ones you trust. If Install is not offered or does not fit, open the repository and point Settings &rarr; Launcher at the program yourself. Follow updates tells you at start when a repository has changed.
+        {" "}Install is for ports that publish a ready-to-run .exe in their latest release: it downloads that program, checks it when the release has a checksum and sets it as your launcher. These are other people&apos;s programs, so install only ones you trust. If a port has no such .exe, open the repository and point Settings &rarr; Launcher at its program yourself. Follow updates tells you at start when a repository has changed.
       </p>
       {busy !== null && <p className="muted small" role="status">Downloading and checking the port. This can take a few minutes; keep this window open.</p>}
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
