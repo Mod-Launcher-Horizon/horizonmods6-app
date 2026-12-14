@@ -161,7 +161,6 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* overlays */
 .scrim { position: fixed; inset: 0; background: rgba(6,4,14,.7); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 20; }
 .dialog { width: min(520px, 92vw); max-height: 76vh; overflow: auto; background: var(--hz-panel); border: 1px solid var(--hz-line); border-radius: var(--hz-radius-l); padding: 18px; }
-.dialog-side { margin-left: auto; margin-right: 0; height: 100%; max-height: none; width: 420px; border-radius: 0; margin-top: -12vh; padding-top: 18px; }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .palette-list { margin-top: 8px; } .palette-list li { display: flex; justify-content: space-between; padding: 8px 10px; border-radius: var(--hz-radius-s); cursor: pointer; }
 .palette-list li.on { background: var(--hz-panel-2); }
@@ -242,8 +241,6 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .side, .dialog, .main, .table-wrap, textarea, select { scrollbar-gutter: stable; }
 
 /* detail drawer: full height between the title bar and the status bar, never over the window buttons */
-.scrim:has(.dialog-side) { top: 52px; bottom: 32px; padding-top: 0; align-items: stretch; }
-.scrim:has(.dialog-side) .dialog-side { margin-top: 0; height: auto; border-width: 0 0 0 1px; }
 
 /* Garage table: fit the middle column, scroll sideways only if it still cannot */
 .table-wrap { overflow-x: auto; }
@@ -287,8 +284,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
   .panel-side { animation: panel-in .26s cubic-bezier(.2, .7, .2, 1) both; }
   @keyframes panel-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
   .scrim { animation: fade-in .18s ease-out both; }
-  .dialog-side { animation: panel-in .26s cubic-bezier(.2, .7, .2, 1) both; }
-  .dialog:not(.dialog-side) { animation: pop-in .18s ease-out both; }
+  .dialog { animation: pop-in .18s ease-out both; }
   @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 }
@@ -502,7 +498,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 /* ---- pop-ups: dialogs and notifications ---- */
 .scrim { background: rgba(6, 4, 14, .62); backdrop-filter: blur(3px); }
 .dialog { padding: 0; box-shadow: 0 28px 70px -24px rgba(0, 0, 0, .7); }
-.dialog-side { padding-top: 0; margin-top: -12vh; }
 .dialog-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 14px 14px 14px 20px; background: var(--hz-panel); border-bottom: 1px solid var(--hz-line-soft); }
 .dialog-head h2 { font-size: 1.05rem; }
 .dialog-body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
@@ -609,3 +604,8 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .ws-tile { position: relative; } .ws-tile:disabled img { opacity: .45; }
 .ws-tile-warn { position: absolute; left: 6px; right: 6px; top: 6px; padding: 2px 6px; border-radius: 6px; background: var(--hz-bg); border: 1px solid var(--hz-line); color: var(--hz-amber); text-align: center; }
 .cover-thumb.cover-img { width: 44px; height: 44px; }
+
+/* A mod's page: a window in the middle, the carousel on top, then the facts, text and versions. */
+.scrim:has(.dialog-wide) { align-items: center; padding: 4vh 0; }
+.dialog-wide { width: min(980px, 94vw); max-height: 92vh; }
+.dialog-wide .gallery-img { max-height: 520px; }

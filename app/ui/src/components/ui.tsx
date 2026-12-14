@@ -63,7 +63,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 /** Modal with Escape to close, focus moved in on open and restored on close. */
-export function Modal({ title, onClose, children, side }: { title: string; onClose(): void; children: ReactNode; side?: boolean }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -82,7 +82,7 @@ export function Modal({ title, onClose, children, side }: { title: string; onClo
   // Rendered on <body>: a fixed overlay inside an animated page would be sized by that page, not by the window.
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className={side ? "dialog dialog-side" : "dialog"} onKeyDown={trap}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className={wide ? "dialog dialog-wide" : "dialog"} onKeyDown={trap}>
         <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" size={16} /></button></div>
         <div className="dialog-body">{children}</div>
       </div>

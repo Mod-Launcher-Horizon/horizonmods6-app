@@ -58,7 +58,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
   useEffect(() => { backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
   return (
-    <Modal title={d?.title ?? "Mod"} onClose={onClose} side>
+    <Modal title={d?.title ?? "Mod"} onClose={onClose} wide>
       {err && <p role="alert" className="status-bad">{err}</p>}
       {!d && !err && <p className="muted">Loading</p>}
       {d && (
