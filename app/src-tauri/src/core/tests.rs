@@ -371,6 +371,34 @@ fn a_port_is_installed_from_its_release_only_when_the_checksum_matches_and_becom
 }
 
 #[test]
+fn a_port_uses_the_checksum_github_shows_and_loses_a_single_wrapping_folder() {
+    use sha2::{Digest, Sha256};
+    let e = Env::new();
+    let recipe = super::port_install::Recipe { repo: "https://github.com/ann/port".into(), asset: "port-*.zip".into(), sums: String::new(), exe: "bin/port.exe".into(), args: String::new() };
+    let zip = zip_bytes(&[("Port 1.0/bin/port.exe", b"program"), ("Port 1.0/readme.txt", b"hi")]);
+    let sum = hex::encode(Sha256::digest(&zip));
+    let size = zip.len();
+    let release = |digest: &str| format!(r#"{{"tag_name":"v1","assets":[{{"name":"port-1.zip","size":{size},"digest":"sha256:{digest}","browser_download_url":"https://github.com/ann/port/releases/download/v1/port-1.zip"}}]}}"#);
+    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(&"0".repeat(64))));
+    lock(&e.http.0).insert("https://github.com/ann/port/releases/download/v1/port-1.zip".into(), zip);
+    assert!(e.b.install_with(&recipe, "Ann Port", "https://github.com/ann/port").is_err());
+    e.api.on("api.github.com/repos/ann/port/releases/latest", Ok(release(&sum)));
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"c0ffee"}]"#.into()));
+    let (l, _) = e.b.install_with(&recipe, "Ann Port", "https://github.com/ann/port").unwrap();
+    assert!(std::path::Path::new(&l.exe).is_file());
+}
+
+#[test]
+fn every_shipped_recipe_is_well_formed() {
+    let all = super::port_install::recipes();
+    assert!(!all.is_empty());
+    for r in &all {
+        assert!(r.repo.starts_with("https://github.com/") && !r.repo.ends_with('/'));
+        assert!(hz_pack::safe_path::is_safe_rel_path(&r.exe) && r.exe.ends_with(".exe"));
+    }
+}
+
+#[test]
 fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     let e = Env::new();
     let stock = e.snapshot();
