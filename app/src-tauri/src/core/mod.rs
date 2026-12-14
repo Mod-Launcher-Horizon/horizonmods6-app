@@ -71,6 +71,10 @@ impl GameProcess for StdProcess {
 
 impl Spawner for StdSpawner {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
+        // The game is a Windows program: Linux cannot run it by itself, so say what to do instead of "Exec format error".
+        if cfg!(not(windows)) && plan.exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+            return Err(std::io::Error::other("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
+        }
         Ok(Box::new(StdProcess(plan.to_command().spawn()?)))
     }
 }

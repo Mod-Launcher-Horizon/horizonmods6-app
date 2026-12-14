@@ -190,11 +190,6 @@ impl Backend {
             (None, None) if is_console_build(&install.raw.exe) => {
                 return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Mod loader, or set a Launcher in Settings."));
             }
-            #[cfg(not(windows))]
-            (None, None) => {
-                return Err(invalid("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
-            }
-            #[cfg(windows)]
             (None, None) => LaunchPlan::direct(&install.raw),
             (None, Some((id, l))) => {
                 let exe = l.exe.join_to(&install.raw.root);
