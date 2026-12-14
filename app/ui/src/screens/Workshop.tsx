@@ -145,7 +145,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const needs = (j.needs as { ident: string; range: string }[] | undefined) ?? [];
   const place = ((j.place as { src: string; dest: string | null }[] | undefined) ?? []).filter((p) => p.dest);
   const look: ModLook = { ident: id, title: String(j.title ?? "").trim() || "Untitled mod", blurb: String(j.blurb ?? ""), class: String(j.class ?? ""), nsfw: adult, owner: author ?? "", rev: String(j.rev ?? ""),
-    builds: ((j.target as { builds?: string[] } | undefined)?.builds ?? []), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest as string) };
+    builds: ((j.target as { builds?: string[] } | undefined)?.builds ?? []), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest as string), cover: sources[0] ?? null };
   const [tab, setTab] = useState<"page" | "card">("page");
   const tabs = (
     <div className="ws-tabs" role="tablist" aria-label="Preview">
@@ -381,7 +381,8 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
       )}
 
       {step === 2 && (
-        <>
+        <div className="ws-split">
+          <div className="ws-col">
           <div className="ws-card">
             <h3><i>3</i> Build the pack</h3>
             <ul className="ws-check small">
@@ -428,7 +429,9 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
             </div>
           )}
           {nav(1, null)}
-        </>
+          </div>
+          <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={ident} /></aside>
+        </div>
       )}
     </section>
   );

@@ -4,7 +4,7 @@ import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, type ModLook } from "../components/ModView";
 import { useApp, useBackend } from "../state/store";
 
-const look = (m: ModSummary): ModLook => ({ ident: m.ident, title: m.title, blurb: m.blurb, class: m.class, nsfw: m.nsfw, owner: m.owner, rev: m.latestRev, builds: m.builds, topics: m.topics, installs: m.installs, rating: m.rating });
+const look = (m: ModSummary): ModLook => ({ ident: m.ident, title: m.title, blurb: m.blurb, class: m.class, nsfw: m.nsfw, owner: m.owner, rev: m.latestRev, builds: m.builds, topics: m.topics, installs: m.installs, rating: m.rating, cover: m.cover });
 
 type Sort = "trending" | "new" | "updated" | "rating";
 
