@@ -191,6 +191,15 @@ describe("Workshop details step", () => {
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
   });
 
+  it("an install link opens the mod page and installs nothing by itself", async () => {
+    const { backend } = setup("/");
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    const install = vi.spyOn(backend.library, "installFromFile");
+    act(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("deeplink", { kind: "install", ident: "marlow/low-tide-traffic" }));
+    expect(await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("heading", { name: "Low Tide Traffic" })).toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+  });
+
   it("follows a horizon:// link: the Workshop after a proof, a mod page from a shared link", async () => {
     const { backend } = setup("/");
     await screen.findByRole("heading", { name: "Ready to drive" });
