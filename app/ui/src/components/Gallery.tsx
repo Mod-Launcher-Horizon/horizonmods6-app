@@ -27,10 +27,16 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
     <div className="gallery" role="group" aria-label={label} tabIndex={0} data-autofocus
       onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={(e) => setHeld(keyboardFocus(e.currentTarget))} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false); }}
       onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}>
-      <div className="gallery-stage" style={{ ["--shot" as string]: `url("${sources[i]}")` }}>
-        <button type="button" className="gallery-open" aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>
-          <img className="gallery-img" src={sources[i]} alt={`${label}, ${i + 1} of ${sources.length}`} loading="lazy" referrerPolicy="no-referrer" />
-        </button>
+      <div className="gallery-stage">
+        <div className="gallery-track" style={{ transform: `translateX(-${i * 100}%)` }}>
+          {sources.map((src, n) => (
+            <div key={src + n} className="gallery-slide" style={{ ["--shot" as string]: `url("${src}")` }} aria-hidden={n !== i}>
+              <button type="button" className="gallery-open" tabIndex={n === i ? 0 : -1} aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>
+                <img className="gallery-img" src={src} alt={`${label}, ${n + 1} of ${sources.length}`} decoding="async" referrerPolicy="no-referrer" />
+              </button>
+            </div>
+          ))}
+        </div>
         {many && (
           <>
             <button type="button" className="gallery-nav prev" aria-label="Previous screenshot" onClick={() => go(-1)}><Icon name="chevron-left" /></button>
