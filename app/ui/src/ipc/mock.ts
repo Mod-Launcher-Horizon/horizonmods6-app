@@ -340,7 +340,7 @@ export class MockBackend implements Backend {
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
-      images: [{ path: "screenshots/coast.png", size: 84_000 }, { path: "screenshots/pier.jpg", size: 120_000 }, { path: "screenshots/night.png", size: 95_000 }, { path: "raw/huge.png", size: 3 * 1024 * 1024 }],
+      images: [{ path: "screenshots/coast.png", size: 84_000 }, { path: "screenshots/pier.jpg", size: 120_000 }, { path: "screenshots/night.png", size: 95_000 }, { path: "icons/128x128@2x.png", size: 5_000 }, { path: "raw/huge.png", size: 3 * 1024 * 1024 }],
       repo: { kind: "github", name: "marlow/tide-lines", prefix: "" },
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
