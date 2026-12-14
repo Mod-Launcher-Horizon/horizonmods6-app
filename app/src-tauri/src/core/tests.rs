@@ -481,6 +481,31 @@ fn settings_persist_and_ignore_unknown_fields() {
 }
 
 #[test]
+fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_server_before_a_rating() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    e.b.count_playtime();
+    assert_eq!(e.b.played_minutes("ann/one"), 0, "the game is not running");
+    *lock(&e.procs.0) = vec!["gta6.exe".into()];
+    for _ in 0..30 {
+        e.b.count_playtime();
+    }
+    assert_eq!((e.b.played_minutes("ann/one"), e.b.played_minutes("ann/other")), (15, 0));
+
+    assert!(e.b.catalog_rate("ann/one", 5).is_err(), "rating needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    e.api.on("playtime", Ok("{}".into()));
+    e.api.on("ratings", Ok(json!({ "stars": 5, "average": 5.0, "count": 1 }).to_string()));
+    assert_eq!(e.b.catalog_rate("ann/one", 5).unwrap()["stars"], 5);
+    let seen = lock(&e.api.seen).clone();
+    let put = seen.iter().position(|s| s.starts_with("PUT ") && s.ends_with("/mods/ann/one/playtime")).expect("minutes sent");
+    let post = seen.iter().position(|s| s.starts_with("POST ") && s.ends_with("/mods/ann/one/ratings")).expect("rating sent");
+    assert!(put < post, "{seen:?}");
+}
+
+#[test]
 fn workshop_builds_validated_packs_and_requires_sign_in() {
     let e = Env::new();
     let folder = e.scratch.path().join("proj");

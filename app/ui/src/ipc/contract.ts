@@ -115,6 +115,12 @@ export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 /** adult: 18 or older by the month the account gave. birthSet: it has been given. */
 export type AgeStatus = { adult: boolean; birthSet: boolean };
+/** What players say about a mod. The text is plain; render it as text. */
+export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null };
+/** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
+export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number };
+export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
+
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
@@ -167,6 +173,13 @@ export interface Backend {
     /** Screenshot sources of a mod, ready for an image tag. Empty when it has none. */
     /** `limit` is for a tile, which only needs the first picture. */
     gallery(ident: string, limit?: number): Promise<string[]>;
+    rating(ident: string): Promise<RatingState>;
+    /** Refused until the player has had the mod applied in a running game for `needed` minutes. */
+    rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
+    comments(ident: string): Promise<ModComment[]>;
+    addComment(ident: string, body: string): Promise<ModComment>;
+    deleteComment(id: string): Promise<void>;
+    report(kind: "comment" | "mod", target: string, reason: ReportReason, detail: string): Promise<void>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };

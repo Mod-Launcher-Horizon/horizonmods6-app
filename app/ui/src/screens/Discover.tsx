@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, type ModLook } from "../components/ModView";
+import { Feedback } from "../components/Feedback";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -66,6 +67,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots} />
+          <Feedback ident={d.ident} />
           <div className="mv-action">
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">

@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  StaffGallery,
+  StaffGallery, ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
@@ -57,6 +57,10 @@ export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: bo
 export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
+  /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
+  private played = new Map<string, number>([["rook-garage/salt-and-chrome", 20]]);
+  private stars = new Map<string, number>();
+  private talk = new Map<string, ModComment[]>();
   private waitingGalleries: StaffGallery[] = [];
   private descriptions = new Map<string, string>();
   private mods = SEEDS.map(mkMod);
@@ -188,6 +192,26 @@ export class MockBackend implements Backend {
       return r;
     },
     gallery: async () => [SAMPLE_SHOT, SAMPLE_SHOT],
+    rating: async (ident) => {
+      const s = CATALOG.find((m) => m.ident === ident);
+      const signed = this.acct.kind === "member";
+      return { average: s?.rating ?? null, count: s?.rating ? 12 : 0, mine: signed ? this.stars.get(ident) ?? null : null, minutes: signed ? this.played.get(ident) ?? 0 : null, needed: 15 };
+    },
+    rate: async (ident, stars) => {
+      if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
+      if ((this.played.get(ident) ?? 0) < 15) throw new Error("play with this mod for 15 minutes before rating it");
+      this.stars.set(ident, stars);
+      return { stars, average: stars, count: 13 };
+    },
+    comments: async (ident) => this.talk.get(ident) ?? [],
+    addComment: async (ident, body) => {
+      if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
+      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null };
+      this.talk.set(ident, [c, ...(this.talk.get(ident) ?? [])]);
+      return c;
+    },
+    deleteComment: async (id) => { for (const [k, v] of this.talk) this.talk.set(k, v.filter((c) => c.id !== id)); },
+    report: async () => undefined,
     detail: async (ident) => {
       this.requireOnline();
       const s = CATALOG.find((m) => m.ident === ident);

@@ -1,0 +1,112 @@
+//! Comments, ratings and the minutes a player has had each mod applied in a running game.
+use super::api::ApiRequest;
+use super::{require_ident, Backend, Res};
+use crate::error::invalid;
+use hz_apply::{Deployer, LedgerState};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// How often `count_playtime` runs (the background tick), in seconds.
+pub(crate) const PLAY_STEP: u64 = 30;
+const KEY: &str = "playtime";
+
+/// Adds one step to every mod that is applied.
+fn add_step(times: &mut BTreeMap<String, u64>, applied: &[(String, String)]) {
+    for (ident, _) in applied {
+        *times.entry(ident.clone()).or_default() += PLAY_STEP;
+    }
+}
+
+impl Backend {
+    /// Called on every background tick: while the game runs with mods applied, each applied mod gets one more step.
+    pub(crate) fn count_playtime(&self) {
+        if !self.is_game_running() {
+            return;
+        }
+        let Ok(i) = self.active_install() else { return };
+        let d = Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
+        let Ok(LedgerState::Applied { mods, .. }) = d.state() else { return };
+        let mut times: BTreeMap<String, u64> = self.kv_json(KEY).unwrap_or_default();
+        add_step(&mut times, &mods);
+        let _ = self.set_kv_json(KEY, &times);
+    }
+
+    pub(crate) fn played_minutes(&self, ident: &str) -> u64 {
+        self.kv_json::<BTreeMap<String, u64>>(KEY).and_then(|t| t.get(ident).copied()).unwrap_or(0) / 60
+    }
+
+    fn signed_in(&self) -> Res<String> {
+        self.token().ok_or_else(|| invalid("Sign in to do this."))
+    }
+
+    /// Tells the server what this app counted, so it can decide whether a rating is allowed. Failing is fine: the server keeps what it had.
+    fn send_playtime(&self, ident: &str) {
+        let (Some(token), minutes) = (self.token(), self.played_minutes(ident)) else { return };
+        if minutes > 0 {
+            let req = ApiRequest::json("PUT", String::new(), &json!({ "minutes": minutes })).with_token(Some(token));
+            let _ = self.gateway(req, &format!("mods/{ident}/playtime"));
+        }
+    }
+
+    /// Average, count, my stars, my minutes and how many are needed. `minutes` is the larger of what the server has and what this app counted.
+    pub fn catalog_rating(&self, ident: &str) -> Res<Value> {
+        require_ident(ident)?;
+        self.send_playtime(ident);
+        self.gateway_get_json(&format!("mods/{ident}/ratings"))
+    }
+
+    pub fn catalog_rate(&self, ident: &str, stars: u8) -> Res<Value> {
+        require_ident(ident)?;
+        let token = self.signed_in()?;
+        self.send_playtime(ident);
+        let req = ApiRequest::json("POST", String::new(), &json!({ "stars": stars })).with_token(Some(token));
+        let text = self.gateway(req, &format!("mods/{ident}/ratings"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    pub fn catalog_comments(&self, ident: &str) -> Res<Value> {
+        require_ident(ident)?;
+        Ok(self.gateway_get_json(&format!("mods/{ident}/comments"))?.get("items").cloned().unwrap_or_else(|| json!([])))
+    }
+
+    pub fn catalog_comment_add(&self, ident: &str, body: &str) -> Res<Value> {
+        require_ident(ident)?;
+        let token = self.signed_in()?;
+        let req = ApiRequest::json("POST", String::new(), &json!({ "body": body.trim() })).with_token(Some(token));
+        let text = self.gateway(req, &format!("mods/{ident}/comments"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    pub fn catalog_comment_delete(&self, id: &str) -> Res<()> {
+        let token = self.signed_in()?;
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            return Err(invalid("That is not a comment id."));
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("comments/{id}"))?;
+        Ok(())
+    }
+
+    /// `kind` is mod, comment or user; the server checks the target exists.
+    pub fn catalog_report(&self, kind: &str, target: &str, reason: &str, detail: &str) -> Res<()> {
+        let token = self.signed_in()?;
+        let body = json!({ "kind": kind, "target": target, "reason": reason, "detail": detail.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "reports")?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_applied_mods_gain_time_and_it_adds_up() {
+        let mut t = BTreeMap::new();
+        add_step(&mut t, &[("a/x".into(), "1.0.0".into()), ("b/y".into(), "2.0.0".into())]);
+        add_step(&mut t, &[("a/x".into(), "1.0.0".into())]);
+        assert_eq!(t.get("a/x"), Some(&(2 * PLAY_STEP)));
+        assert_eq!(t.get("b/y"), Some(&PLAY_STEP));
+        assert_eq!(t.get("c/z"), None);
+    }
+}

@@ -45,7 +45,13 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_discover` | |
 | catalog | `hz_catalog_search` | `{ query }` (`SearchQuery`) |
 | catalog | `hz_catalog_detail` | `{ ident }` |
-| catalog | `hz_catalog_gallery` | `{ ident }` |
+| catalog | `hz_catalog_gallery` | `{ ident, limit? }` |
+| catalog | `hz_catalog_rating` | `{ ident }` |
+| catalog | `hz_catalog_rate` | `{ ident, stars }` |
+| catalog | `hz_catalog_comments` | `{ ident }` |
+| catalog | `hz_catalog_comment_add` | `{ ident, body }` |
+| catalog | `hz_catalog_comment_delete` | `{ id }` |
+| catalog | `hz_catalog_report` | `{ kind, target, reason, detail }` |
 | catalog | `hz_catalog_install` | `{ ident, rev }` |
 | loadouts | `hz_loadouts_list` | |
 | loadouts | `hz_loadouts_create` | `{ name }` |
