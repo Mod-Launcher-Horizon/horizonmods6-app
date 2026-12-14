@@ -34,6 +34,26 @@ describe("carousel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show screenshot 2" }));
     expect(screen.getByRole("img", { name: /2 of 2/ }).getAttribute("src")).toContain("BB");
   });
+  it("moves on by itself every 5 seconds, waits while the pointer is on it, and starts the 5 seconds again after a click", () => {
+    vi.useFakeTimers();
+    try {
+      render(<Carousel sources={two} />);
+      const shown = () => screen.getByRole("img", { name: /of 2/ }).getAttribute("src");
+      expect(shown()).toContain("AA");
+      act(() => { vi.advanceTimersByTime(4900); });
+      expect(shown()).toContain("AA");
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(shown()).toContain("BB");
+      fireEvent.mouseEnter(screen.getByRole("group", { name: "Screenshots" }));
+      act(() => { vi.advanceTimersByTime(20000); });
+      expect(shown()).toContain("BB");
+      fireEvent.mouseLeave(screen.getByRole("group", { name: "Screenshots" }));
+      act(() => { vi.advanceTimersByTime(5100); });
+      expect(shown()).toContain("AA");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("opens the picture large, steps in it, and Esc closes only the large view", async () => {
     render(<Carousel sources={two} />);
     await userEvent.click(screen.getByRole("button", { name: "View larger" }));
