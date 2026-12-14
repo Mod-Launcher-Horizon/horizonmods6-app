@@ -25,6 +25,17 @@ describe("Home", () => {
     expect(await screen.findByRole("dialog", { name: "Choose a mod loader" })).toBeInTheDocument();
   });
 
+  it("does not show the port notice while a mod loader is switched on", async () => {
+    const backend = new MockBackend();
+    const status = await backend.game.status();
+    vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
+    const list = await backend.library.list();
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, enabled: true, startsGame: true } : m)));
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    expect(screen.queryByRole("region", { name: "Port needed" })).toBeNull();
+  });
+
   it("shows game status, the load horizon summary and a Launch button", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();

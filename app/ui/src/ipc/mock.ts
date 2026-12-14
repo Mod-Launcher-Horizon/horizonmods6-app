@@ -26,7 +26,7 @@ const SEEDS: Seed[] = [
 
 const mkMod = ([ident, title, owner, topic, rev, enabled, files, extra]: Seed): LibraryMod => ({
   ident, title, owner, topic, rev, enabled, files, otherRevs: [], pinnedRev: null, compat: "compatible", scan: "clean", verifiedCreator: false,
-  class: "asset", blurb: `By ${owner}. ${title} for GTA VI.`, needs: [], clashes: [], loadAfter: [], hostNote: null,
+  class: "asset", blurb: `By ${owner}. ${title} for GTA VI.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false,
   tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5 }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
   ...extra,
 });

@@ -56,7 +56,7 @@ export function Home() {
   // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
   const [launcherSet, setLauncherSet] = useState(true);
   useEffect(() => { backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined); }, [backend, install?.id]);
-  const needsPort = !!install?.consoleBuild && !launcherSet;
+  const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));

@@ -77,6 +77,8 @@ pub struct LibraryMod {
     pub tunables: Vec<Tunable>,
     /// Set when this computer's graphics card or system is not what the pack was made for.
     pub host_note: Option<String>,
+    /// A mod loader: the pack says how to start the game.
+    pub starts_game: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
