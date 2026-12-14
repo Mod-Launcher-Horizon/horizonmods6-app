@@ -452,6 +452,7 @@ export class MockBackend implements Backend {
     decideGallery: async (ident) => { this.waitingGalleries = this.waitingGalleries.filter((g) => g.ident !== ident); },
     markAdult: async (ident, adult, reason) => {
       this.review.versions = this.review.versions.map((v) => (v.ident === ident ? { ...v, adult } : v));
+      for (const p of this.projects) if (p.ident === ident) p.adult = adult;
       this.logEntries.unshift({ id: `l${this.logEntries.length + 1}`, at: "2026-12-13T15:30:00Z", actor: "ramiel", level: "owner", action: adult ? "mod.adult" : "mod.general", target: ident, reason });
     },
     fixBirth: async (handle, _year, _month, reason) => {

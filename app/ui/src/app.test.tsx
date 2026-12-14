@@ -223,6 +223,20 @@ describe("Workshop details step", () => {
     expect(win.getByRole("img", { name: /Screenshots, 1 of 1/ })).toBeInTheDocument();
   });
 
+  it("lets staff take the 18+ mark off a project, with a reason, and nobody else", async () => {
+    const { user, backend } = setup("/workshop", { role: "staff", level: "admin" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Mark as 18+" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Mark this mod as 18+?" })).getByRole("button", { name: "Mark as 18+" }));
+    await user.click(await screen.findByRole("button", { name: "Remove the 18+ mark…" }));
+    const reason = screen.getByLabelText("Reason for the 18+ mark");
+    expect(screen.getByRole("button", { name: "Remove mark" })).toBeDisabled();
+    await user.type(reason, "not adult content");
+    await user.click(screen.getByRole("button", { name: "Remove mark" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove the 18+ mark…" })).toBeNull());
+    expect((await backend.workshop.projects()).find((p) => p.ident === "marlow/low-tide-traffic")?.adult).toBe(false);
+  });
+
   it("sends the chosen screenshots on their own, without a new version", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));

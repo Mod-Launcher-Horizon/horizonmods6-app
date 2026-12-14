@@ -2,6 +2,7 @@ import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { Confirm, Cover, Modal } from "../components/ui";
+import { AdultMark } from "./Staff";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import type { BuiltPack, CreatorStatus, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
@@ -660,6 +661,7 @@ export function Workshop() {
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
                 <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
+                {project.adult && creator?.role === "staff" && <AdultMark ident={project.ident} adult onDone={() => refresh()} />}
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
                 <dl className="ws-stats">
                   <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>
