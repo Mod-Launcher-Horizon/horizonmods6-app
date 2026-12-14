@@ -24,7 +24,8 @@ pub struct Recipe {
     pub repo: String,
     /// The release file to take; `*` matches any text.
     pub asset: String,
-    /// The release file that lists SHA-256 sums (`<hex>  <name>` per line). Required.
+    /// A release file that lists SHA-256 sums (`<hex>  <name>` per line). Only needed when GitHub shows no checksum for the file.
+    #[serde(default)]
     pub sums: String,
     /// The program to start, relative to the unpacked folder.
     pub exe: String,
@@ -87,6 +88,20 @@ fn owner_and_name(repo: &str) -> Option<(String, String)> {
 /// Unpacks a zip into `dest`, refusing any path that could leave it and any link.
 fn unpack(zip_path: &Path, dest: &Path) -> Res<()> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(zip_path)?).map_err(|_| invalid("The downloaded file is not a zip archive."))?;
+    // an archive that is one folder holding everything is unpacked without that folder, so the recipe does not need the version in its path
+    let top = {
+        let mut tops = std::collections::BTreeSet::new();
+        let mut loose = false;
+        for i in 0..zip.len() {
+            let n = zip.name_for_index(i).and_then(|r| r.ok()).unwrap_or_default().replace('\\', "/");
+            match n.split_once('/') {
+                Some((t, _)) if !t.is_empty() => { tops.insert(t.to_owned()); }
+                _ => loose = true,
+            }
+        }
+        let one = tops.len() == 1;
+        tops.into_iter().next().filter(|t| one && !loose && is_safe_rel_path(t))
+    };
     let mut total = 0u64;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|_| invalid("The archive is damaged."))?;
@@ -95,6 +110,10 @@ fn unpack(zip_path: &Path, dest: &Path) -> Res<()> {
             return Err(invalid("The archive contains a link, which is not allowed."));
         }
         let rel = name.trim_end_matches('/');
+        let rel = match &top { Some(t) => rel.strip_prefix(t.as_str()).map(|r| r.trim_start_matches('/')).unwrap_or(rel), None => rel };
+        if rel.is_empty() && top.is_some() {
+            continue;
+        }
         if rel.is_empty() || !is_safe_rel_path(rel) {
             return Err(invalid(format!("The archive has an unsafe path: {name}")));
         }
@@ -135,18 +154,25 @@ impl Backend {
             rel["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| glob_match(pat, n))))
         };
         let asset = find(&r.asset).ok_or_else(|| invalid("The latest release has no file the recipe knows. The port may have changed its release layout."))?;
-        let sums = find(&r.sums).ok_or_else(|| invalid("The latest release has no checksum file, so it will not be installed."))?;
         let asset_name = asset["name"].as_str().unwrap_or_default().to_owned();
         let size = asset["size"].as_u64().unwrap_or(0);
         if size == 0 || size > MAX_DOWNLOAD {
             return Err(invalid("The release file has an unexpected size."));
         }
         let link = |a: &Value| a["browser_download_url"].as_str().filter(|u| u.starts_with("https://github.com/")).map(str::to_owned);
-        let (asset_url, sums_url) = (link(asset).ok_or_else(|| invalid("The release file has an unexpected address."))?, link(sums).ok_or_else(|| invalid("The checksum file has an unexpected address."))?);
-
-        let mut sums_text = String::new();
-        self.deps.http.get(&sums_url, 0)?.body.take(1_000_000).read_to_string(&mut sums_text)?;
-        let want = sum_for(&sums_text, &asset_name).ok_or_else(|| invalid("The checksum file does not list the release file, so it will not be installed."))?;
+        let asset_url = link(asset).ok_or_else(|| invalid("The release file has an unexpected address."))?;
+        // GitHub computes this sum itself when the file is uploaded; the port's own checksum file is the fallback
+        let github_sum = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).map(str::to_lowercase);
+        let want = match github_sum {
+            Some(h) => h,
+            None => {
+                let sums = find(&r.sums).ok_or_else(|| invalid("The release has no checksum for its file, so it will not be installed."))?;
+                let sums_url = link(sums).ok_or_else(|| invalid("The checksum file has an unexpected address."))?;
+                let mut text = String::new();
+                self.deps.http.get(&sums_url, 0)?.body.take(1_000_000).read_to_string(&mut text)?;
+                sum_for(&text, &asset_name).ok_or_else(|| invalid("The checksum file does not list the release file, so it will not be installed."))?
+            }
+        };
 
         let base: PathBuf = self.dirs.root.join("ports").join(format!("{owner}__{name}"));
         std::fs::create_dir_all(&base)?;

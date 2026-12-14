@@ -1,1 +1,37 @@
-[]
+[
+ {
+  "repo": "https://github.com/VGLALALA/vodka-rdna",
+  "asset": "vodka-rdna-win64.zip",
+  "sums": "SHA256SUMS.txt",
+  "exe": "vodka-launcher.exe"
+ },
+ {
+  "repo": "https://github.com/wizard369op/wizardslop",
+  "asset": "LARPSLOP-*.zip",
+  "exe": "larpslop.exe"
+ },
+ {
+  "repo": "https://github.com/RicerBoy/DropItLikeItsHot",
+  "asset": "dilih-stable-*.zip",
+  "sums": "SHA256SUMS.txt",
+  "exe": "dilih-stable.exe"
+ },
+ {
+  "repo": "https://github.com/fixafail/Legend",
+  "asset": "Legend-FAC-*-win64.zip",
+  "sums": "SHA256SUMS.txt",
+  "exe": "Legend-FAC.exe"
+ },
+ {
+  "repo": "https://github.com/Kosko4578/yotikz",
+  "asset": "yotikz-*-windows-x64.zip",
+  "sums": "yotikz-*-windows-x64.zip.sha256",
+  "exe": "Yotikz.exe"
+ },
+ {
+  "repo": "https://github.com/JonathanMXO/vespera",
+  "asset": "Vespera-windows-x64.zip",
+  "sums": "SHA256SUMS.txt",
+  "exe": "vespera-launcher.exe"
+ }
+]
