@@ -10,7 +10,12 @@ use hz_locate::LaunchPlan;
 use std::sync::Arc;
 
 /// The running game process, and for Safe launch (round, mods switched on).
-type Started = (Box<dyn GameProcess>, Option<(u32, usize)>);
+/// The started process, the Safe round, and whether a launcher or loader started it (it may end while the game goes on).
+type Started = (Box<dyn GameProcess>, Option<(u32, usize)>, bool);
+
+/// How long a launcher that has exited is given to show the game it started, and how often the game is looked for.
+const HANDOFF_WAIT: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(400) } else { std::time::Duration::from_secs(25) };
+const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(10) } else { std::time::Duration::from_secs(2) };
 
 pub struct LaunchCtl {
     state: LaunchState,
@@ -123,14 +128,14 @@ impl Backend {
         }
         let result = self.prepare_and_spawn(mode);
         match result {
-            Ok((proc, round)) => {
+            Ok((proc, round, handoff)) => {
                 let msg = match round {
                     Some((r, n)) => format!("Safe launch, round {r}: testing {n} mod(s)."),
                     None => "Game is running.".to_owned(),
                 };
                 self.set_launch(LaunchState { phase: LaunchPhase::Running, mode: Some(mode), message: msg, suspect: None });
                 let me = Arc::clone(self);
-                std::thread::spawn(move || me.watch_game(proc, mode));
+                std::thread::spawn(move || me.watch_game(proc, mode, handoff));
                 Ok(())
             }
             Err(e) => {
@@ -184,6 +189,7 @@ impl Backend {
                 self.apply_plan(&deployer, &plan, mode)?;
             }
         }
+        let handoff = custom.is_some() || loader.is_some();
         let plan = match (&custom, &loader) {
             (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
             (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
@@ -201,7 +207,7 @@ impl Backend {
         };
         step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
         let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {e}")))?;
-        Ok((proc, round))
+        Ok((proc, round, handoff))
     }
 
     fn apply_plan(&self, deployer: &Deployer, plan: &Plan, mode: LaunchMode) -> Res<()> {
@@ -240,12 +246,31 @@ impl Backend {
     }
 
     /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
-    fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode) {
+    fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let ok = proc.wait_success();
+        if handoff {
+            self.follow_handoff();
+        }
         let state = if mode == LaunchMode::Safe { self.safe_verdict(!ok) } else { LaunchState::idle("The game was closed.") };
         self.set_launch(state);
         let status = self.game_status();
         self.emit("game", &status);
+    }
+
+    /// A launcher or loader often starts the game and exits at once. The launch is over when the game is, not the launcher:
+    /// wait a while for the game to show up, then for it to end. Without it the app would say "closed" while the game plays
+    /// and count no play time.
+    fn follow_handoff(&self) {
+        let started = std::time::Instant::now();
+        while !self.is_game_running() {
+            if started.elapsed() > HANDOFF_WAIT {
+                return;
+            }
+            std::thread::sleep(HANDOFF_POLL);
+        }
+        while self.is_game_running() {
+            std::thread::sleep(HANDOFF_POLL);
+        }
     }
 
     fn safe_verdict(&self, crashed: bool) -> LaunchState {
