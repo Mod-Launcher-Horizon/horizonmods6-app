@@ -576,7 +576,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-first-steps i { font-style: normal; flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px var(--hz-font-mono); border: 1px solid var(--hz-line); }
 .ws-first-steps li.done i { background: var(--hz-ok); border-color: var(--hz-ok); color: #06210f; }
 @media (max-width: 600px) { .ws-stats { grid-template-columns: 1fr; } .ws-track { grid-template-columns: repeat(2, 1fr); } }
-details.ws-own > summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; font-weight: 500; }
+details.ws-own > summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; font-weight: 500; list-style: none; }
+details.ws-own > summary::-webkit-details-marker { display: none; }
+details.ws-own > summary::before { content: "\25B8"; color: var(--hz-accent); }
+details.ws-own[open] > summary::before { content: "\25BE"; }
 details.ws-own[open] > summary { margin-bottom: 12px; }
 
 .ws-installs { margin: 6px 0 0; padding-left: 18px; color: var(--hz-text-2); }
