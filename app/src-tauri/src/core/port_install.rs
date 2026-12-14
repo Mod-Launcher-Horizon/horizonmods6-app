@@ -100,7 +100,7 @@ fn unpack(zip_path: &Path, dest: &Path) -> Res<()> {
             }
         }
         let one = tops.len() == 1;
-        tops.into_iter().next().filter(|t| one && !loose && is_safe_rel_path(t))
+        tops.into_iter().next().filter(|t| one && !loose && t != "." && !t.contains(':') && is_safe_rel_path(t))
     };
     let mut total = 0u64;
     for i in 0..zip.len() {
@@ -114,7 +114,8 @@ fn unpack(zip_path: &Path, dest: &Path) -> Res<()> {
         if rel.is_empty() && top.is_some() {
             continue;
         }
-        if rel.is_empty() || !is_safe_rel_path(rel) {
+        // ':' would name an NTFS alternate data stream, '.' a no-op folder; neither belongs in a program archive
+        if rel.is_empty() || !is_safe_rel_path(rel) || rel.contains(':') || rel.split('/').any(|seg| seg == ".") {
             return Err(invalid(format!("The archive has an unsafe path: {name}")));
         }
         let out = dest.join(rel);
@@ -221,7 +222,16 @@ impl Backend {
             let _ = std::fs::remove_dir_all(&tmp);
             return Err(invalid(format!("The release does not contain {}. The port may have changed its release layout.", r.exe)));
         }
-        let _ = std::fs::remove_dir_all(&target);
+        // a port that is running from this folder cannot be replaced: say so, and leave the old install whole
+        if target.exists() {
+            let old = base.join("replaced");
+            let _ = std::fs::remove_dir_all(&old);
+            if std::fs::rename(&target, &old).is_err() {
+                let _ = std::fs::remove_dir_all(&tmp);
+                return Err(invalid("The installed port is in use. Close it and try again."));
+            }
+            let _ = std::fs::remove_dir_all(&old);
+        }
         std::fs::rename(&tmp, &target)?;
         let launcher = self.launcher_set(&target.join(&r.exe).display().to_string(), &r.args)?;
         // older unpacked releases of this port are no longer needed
@@ -267,6 +277,21 @@ mod tests {
         assert!(owner_and_name("https://github.com/a/b").is_some());
         assert!(owner_and_name("https://codeberg.org/a/b").is_none());
         assert!(owner_and_name("https://github.com/a/b c").is_none());
+    }
+
+    #[test]
+    fn alternate_streams_and_dot_folders_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.exe:evil", "./x.txt", "bin/./y.txt"] {
+            let zip_path = dir.path().join("z.zip");
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+            w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(b"x").unwrap();
+            w.finish().unwrap();
+            let out = dir.path().join("o");
+            std::fs::create_dir_all(&out).unwrap();
+            assert!(unpack(&zip_path, &out).is_err(), "{name}");
+        }
     }
 
     #[test]
