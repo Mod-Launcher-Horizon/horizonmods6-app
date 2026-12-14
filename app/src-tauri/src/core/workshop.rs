@@ -481,10 +481,7 @@ impl Backend {
         let (token, _) = self.require_member()?;
         let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
         check_release(req)?;
-        let path = req.pack_path.trim().trim_start_matches('/');
-        if path.is_empty() || path.contains('\\') || !path.to_ascii_lowercase().ends_with(".hzpack") {
-            return Err(invalid("Enter the path of the .hzpack file inside your repository, like packs/my-mod-1.0.0.hzpack."));
-        }
+        let path = repo_pack_path(&req.pack_path)?;
         let slug = project.ident.rsplit('/').next().unwrap_or_default();
         let body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/from-repo"))?;
@@ -520,6 +517,16 @@ impl Backend {
     }
 }
 
+/// The path of a pack inside the repository: Windows slashes and a leading ./ or / are fixed, a path on the creator's own disk is refused.
+fn repo_pack_path(raw: &str) -> Res<String> {
+    let p = raw.trim().replace('\\', "/");
+    let p = p.trim_start_matches("./").trim_start_matches('/');
+    if p.is_empty() || p.contains(':') || !p.to_ascii_lowercase().ends_with(".hzpack") {
+        return Err(invalid("Enter the path of the .hzpack file inside your repository (not on your computer), like packs/my-mod-1.0.0.hzpack."));
+    }
+    Ok(p.to_string())
+}
+
 fn check_release(req: &PublishRequest) -> Res<()> {
     if !["release", "beta", "alpha"].contains(&req.channel.as_str()) {
         return Err(invalid("Choose release, beta or alpha."));
@@ -533,6 +540,15 @@ fn check_release(req: &PublishRequest) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pack_path_is_tidied_and_one_from_your_own_disk_is_refused() {
+        assert_eq!(repo_pack_path(" .\\packs\\My-Mod-1.0.0.hzpack ").unwrap(), "packs/My-Mod-1.0.0.hzpack");
+        assert_eq!(repo_pack_path("/packs/a.hzpack").unwrap(), "packs/a.hzpack");
+        for bad in ["", "packs/a.zip", "C:\\Users\\me\\builds\\a.hzpack", "C:/x/a.hzpack"] {
+            assert!(repo_pack_path(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn repository_addresses_are_parsed_strictly() {
