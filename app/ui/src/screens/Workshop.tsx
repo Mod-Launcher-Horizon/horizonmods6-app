@@ -1,7 +1,7 @@
 import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
-import { Confirm, Cover } from "../components/ui";
+import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import type { BuiltPack, CreatorStatus, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
@@ -142,6 +142,8 @@ function ListField({ label, hint, error, value, placeholder, norm, onChange }: {
   );
 }
 
+const EMPTY_ABOUT = "Your mod page text goes here. Write it in the Mod page text box above.";
+
 /** The mod page as players will see it, drawn from what the form holds right now. */
 function ModPreview({ json, description, sources, adult, ident }: { json: Record<string, unknown> | null; description: string; sources: string[]; adult: boolean; ident: string }) {
   const j = json ?? {};
@@ -153,6 +155,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const look: ModLook = { ident: id, title: String(j.title ?? "").trim() || "Untitled mod", blurb: String(j.blurb ?? ""), class: String(j.class ?? ""), nsfw: adult, owner: author ?? "", rev: String(j.rev ?? ""),
     builds: ((j.target as { builds?: string[] } | undefined)?.builds ?? []), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest as string), cover: sources[0] ?? null };
   const [tab, setTab] = useState<"page" | "card">("page");
+  const [big, setBig] = useState(false);
   const tabs = (
     <div className="ws-tabs" role="tablist" aria-label="Preview">
       {(["page", "card"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t === "page" ? "Mod page" : "Discover card"}</button>)}
@@ -164,9 +167,15 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
       {tab === "card" ? (
         <>
           <div className="ws-tilebox"><ModTile mod={look} foot={<span className="btn btn-primary btn-s" aria-hidden="true">Get</span>} /></div>
-          <span className="ws-hint">This is the tile in Discover. It shows generated artwork; your screenshots appear on the mod page.</span>
+          <span className="ws-hint">This is the tile in Discover. It shows your first screenshot, or generated artwork when there is none.</span>
         </>
-      ) : <ModView mod={look} sources={sources} emptyAbout="Your mod page text goes here. Write it in the Mod page text box above." />}
+      ) : (
+        <>
+          <button type="button" className="btn btn-s btn-ghost ws-bigbtn" onClick={() => setBig(true)}>Open as a window</button>
+          <ModView mod={look} sources={sources} emptyAbout={EMPTY_ABOUT} />
+        </>
+      )}
+      {big && <Modal title="Preview of the mod page" wide onClose={() => setBig(false)}><ModView mod={look} sources={sources} emptyAbout={EMPTY_ABOUT} /></Modal>}
     </section>
   );
 }

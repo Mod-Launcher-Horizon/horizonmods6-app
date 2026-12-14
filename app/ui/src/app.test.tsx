@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { MockBackend, type MockOptions } from "./ipc/mock";
 
@@ -198,13 +198,29 @@ describe("Workshop details step", () => {
     act(() => emit({ kind: "workshop" }));
     await waitFor(() => expect(screen.getByRole("link", { name: "Workshop" })).toHaveAttribute("aria-current", "page"));
     act(() => emit({ kind: "mod", ident: "marlow/low-tide-traffic" }));
-    expect(await screen.findByRole("dialog", { name: "Low Tide Traffic" })).toBeInTheDocument();
+    expect(await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("heading", { name: "Low Tide Traffic" })).toBeInTheDocument();
+    const write = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Mod details" })).getByRole("button", { name: "Copy link" }));
+    expect(write).toHaveBeenCalledWith("horizon://mod/marlow/low-tide-traffic");
+    expect(await screen.findByText("Link copied")).toBeInTheDocument();
   });
 
   it("shows the repository proof to staff who publish too, not only to creators", async () => {
     const { user } = setup("/workshop", { role: "staff", level: "admin" });
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     expect(await screen.findByText("Verify your repository")).toBeInTheDocument();
+  });
+
+  it("opens the preview of the mod page as a large window", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Open as a window" }));
+    const win = within(screen.getByRole("dialog", { name: "Preview of the mod page" }));
+    expect(win.getByRole("img", { name: /Screenshots, 1 of 1/ })).toBeInTheDocument();
   });
 
   it("sends the chosen screenshots on their own, without a new version", async () => {
