@@ -611,7 +611,7 @@ export function Workshop() {
         <>
         {creator?.role === "creator" && (creator.request?.verified
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
-          : <details className="ws-card ws-own" aria-label="Repository"><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
+          : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>
