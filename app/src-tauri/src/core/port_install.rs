@@ -37,8 +37,12 @@ pub(crate) fn recipes() -> Vec<Recipe> {
     serde_json::from_str(RECIPES).unwrap_or_default()
 }
 
+/// The same repository however its address is written: `…/owner/name`, with a slash, `.git`, or a page like `/releases` after it.
 fn repo_key(url: &str) -> String {
-    url.trim().trim_end_matches('/').trim_end_matches(".git").to_lowercase()
+    match owner_and_name(url) {
+        Some((o, n)) => format!("github.com/{o}/{n}").to_lowercase(),
+        None => url.trim().trim_end_matches('/').trim_end_matches(".git").to_lowercase(),
+    }
 }
 
 pub(crate) fn recipe_for(url: &str) -> Option<Recipe> {
@@ -78,7 +82,8 @@ pub(crate) fn sum_for(file: &str, name: &str) -> Option<String> {
 }
 
 fn owner_and_name(repo: &str) -> Option<(String, String)> {
-    let rest = repo.trim().strip_prefix("https://github.com/")?;
+    let t = repo.trim();
+    let rest = t.get(19..).filter(|_| t[..19].eq_ignore_ascii_case("https://github.com/"))?;
     let mut p = rest.split(['/', '?', '#']);
     let (o, n) = (p.next()?, p.next()?.trim_end_matches(".git"));
     let ok = |s: &str| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
@@ -274,6 +279,7 @@ mod tests {
     #[test]
     fn recipes_match_a_repository_address_loosely() {
         assert_eq!(repo_key("https://GitHub.com/A/B/"), repo_key("https://github.com/a/b.git"));
+        assert_eq!(repo_key("https://github.com/Paradoxo321/rodrion-vi/releases"), repo_key("https://github.com/paradoxo321/rodrion-vi"));
         assert!(owner_and_name("https://github.com/a/b").is_some());
         assert!(owner_and_name("https://codeberg.org/a/b").is_none());
         assert!(owner_and_name("https://github.com/a/b c").is_none());

@@ -33,5 +33,15 @@
   "asset": "Vespera-windows-x64.zip",
   "sums": "SHA256SUMS.txt",
   "exe": "vespera-launcher.exe"
+ },
+ {
+  "repo": "https://github.com/Paradoxo321/rodrion-vi",
+  "asset": "Rodrion-VI-*.zip",
+  "exe": "Rodrion-Launcher.exe"
+ },
+ {
+  "repo": "https://github.com/SASKOMANDO/SAS-CNF-LARP-LAUNCHER",
+  "asset": "SAS-CNF-LARP-LAUNCHER-*.zip",
+  "exe": "sas-launcher.exe"
  }
 ]
