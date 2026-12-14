@@ -132,6 +132,10 @@ export type Launcher = { exe: string; args: string };
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
 export type FollowedPort = { name: string; url: string; seen: string };
+/** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
+export type PortPlan = { asset: string; size: number; tag: string; verified: boolean };
+/** `launcher` is null when HorizonMods could not tell which program starts the port. */
+export type PortInstalled = { folder: string; tag: string; launcher: Launcher | null };
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
@@ -288,11 +292,13 @@ export interface Backend {
     unfollow(url: string): Promise<FollowedPort[]>;
     /** The person has updated: the newest commit becomes what they have. */
     markUpdated(url: string): Promise<FollowedPort[]>;
+    /** Which release file Install would take for this PC, so the person can confirm it. */
+    plan(url: string): Promise<PortPlan>;
     /**
-     * Downloads the port's latest release, checks it against the checksum file in that release, unpacks it into the HorizonMods
-     * folder and sets it as the launcher. Only for ports with an install recipe (`installable`); the person confirms first.
+     * Downloads that release file, checks it against its checksum, unpacks it into the HorizonMods folder and, when the program that
+     * starts the port is clear, sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
      */
-    install(name: string, url: string): Promise<Launcher>;
+    install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
     check(): Promise<PortUpdate[]>;
   };

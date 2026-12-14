@@ -62,7 +62,7 @@ pub(crate) fn parse_ports(body: &str, os: &str) -> Vec<Port> {
                 nvidia: b["nvidia"] == true,
                 amd: b["amd"] == true,
                 notes: text(b, "notes", 200),
-                installable: super::port_install::recipe_for(&url).is_some(),
+                installable: super::port_install::installable(&url),
             })
         })
         .collect()
@@ -140,7 +140,7 @@ pub struct PortUpdate {
     pub installable: bool,
 }
 
-fn segment_ok(s: &str) -> bool {
+pub(crate) fn segment_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
@@ -204,7 +204,7 @@ impl Backend {
         self.ports_followed()
             .into_iter()
             .filter(|f| self.newest_commit(&f.url).is_ok_and(|now| now != f.seen))
-            .map(|f| PortUpdate { installable: super::port_install::recipe_for(&f.url).is_some(), name: f.name, url: f.url })
+            .map(|f| PortUpdate { installable: super::port_install::installable(&f.url), name: f.name, url: f.url })
             .collect()
     }
 

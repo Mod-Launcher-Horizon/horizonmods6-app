@@ -1,4 +1,4 @@
-//! The 93 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 94 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -121,7 +121,8 @@ commands! {
     hz_ports_follow(name: String, url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_follow(&name, &url);
     hz_ports_unfollow(url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_unfollow(&url);
     hz_ports_mark_updated(url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_mark_updated(&url);
-    hz_ports_install(name: String, url: String) -> crate::core::launcher::Launcher = |b| b.ports_install(&name, &url).map(|(l, _)| l);
+    hz_ports_plan(url: String) -> crate::core::port_install::PortPlan = |b| b.ports_plan(&url);
+    hz_ports_install(name: String, url: String, allow_unverified: bool) -> crate::core::port_install::PortInstalled = |b| b.ports_install(&name, &url, allow_unverified);
     hz_ports_check() -> Vec<crate::core::ports::PortUpdate> = |b| Ok(b.ports_check());
     hz_launcher_get() -> crate::core::launcher::Launcher = |b| Ok(b.launcher_get());
     hz_launcher_set(exe: String, args: String) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args);

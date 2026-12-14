@@ -351,11 +351,17 @@ export class MockBackend implements Backend {
     },
     unfollow: async (url) => { this.follows = this.follows.filter((f) => f.url !== url); return [...this.follows]; },
     markUpdated: async () => [...this.follows],
-    install: async (name, url) => {
-      if (!url.includes("port-a")) throw new Error("There is no install recipe for this port yet. Open its repository and install it yourself.");
+    plan: async (url) => {
+      if (!url.includes("port-")) throw new Error("No release of this port has a zip file made for Windows and your graphics card. Open the repository and install it yourself.");
+      return { asset: "port-1.0-windows.zip", size: 120_000_000, tag: "v1", verified: !url.includes("port-c") };
+    },
+    install: async (name, url, allowUnverified) => {
+      if (url.includes("port-c") && !allowUnverified) throw new Error("This release has no checksum, so the download cannot be checked. Confirm that you want to install it anyway.");
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
-      this.launcherSet = { exe: "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__port-a\\v1\\port.exe", args: "" };
-      return { ...this.launcherSet };
+      const folder = "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__" + url.split("/").pop() + "\\v1";
+      if (url.includes("port-c")) return { folder, tag: "v1", launcher: null };
+      this.launcherSet = { exe: folder + "\\port.exe", args: "" };
+      return { folder, tag: "v1", launcher: { ...this.launcherSet } };
     },
     check: async () => [],
     list: async () => ({
@@ -363,7 +369,7 @@ export class MockBackend implements Backend {
       items: [
         { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true },
         { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false },
-        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: false },
+        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true },
       ],
     }),
   };

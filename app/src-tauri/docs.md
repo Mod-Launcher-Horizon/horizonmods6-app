@@ -69,10 +69,13 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
   "Port update is ready". Other hosts are refused. Any commit counts as an update.
-- `hz_ports_install` (recipes in `app/src-tauri/ports.recipes.json`, eight ports so far, each added only after reading its README and its release file list): GitHub
-  release file by name pattern, SHA-256 as GitHub shows it for the release file, else the release checksum file (neither = no install); a zip that is one wrapping folder is unpacked without it, streamed to disk,
-  unpacked with path/link checks into `<data>/ports/<owner>__<repo>/<tag>`, set as the Launcher, followed. Nothing in the archive is run by
-  HorizonMods; the checksum proves integrity, not trust, so the person confirms first. shortcut: one recipe per port, release layout changes break it.
+- `hz_ports_plan` / `hz_ports_install`: any port on GitHub, Codeberg or git.gtahub.st. The release file is chosen by rules (zip; not source, update-only, linux/mac,
+  or made for another card than the one detected; FULL/Universal/Windows preferred, then the smaller file); `app/src-tauri/ports.recipes.json` can override the file
+  and the start program for one port. The SHA-256 is the one GitHub shows for the file, else the release checksum file; with neither, install only with the person's
+  explicit `allowUnverified`. Streamed to disk, unpacked with path/link/size checks (a single wrapping folder is dropped) into `<data>/ports/<owner>__<repo>/<tag>`.
+  The start program is a recipe `exe`, else an `.exe` named like a launcher or kept at the top (never installers or deeper engine programs); if unclear the files are
+  installed and the Launcher is left alone. The port is then followed. Nothing in the archive is run by HorizonMods; the checksum proves integrity, not trust, so the
+  person confirms first. shortcut: `.cmd` launchers and `.exe` installers are not handled, and only the 10 newest releases are looked at.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ModSummary } from "@horizon/contracts";
-import type { FollowedPort, Port, PortList } from "../ipc/contract";
+import type { FollowedPort, Port, PortInstalled, PortList, PortPlan } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 import { Confirm, Modal } from "./ui";
 
@@ -23,7 +23,8 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
   const [all, setAll] = useState(false);
   const [followed, setFollowed] = useState<FollowedPort[]>([]);
   const [launcherExe, setLauncherExe] = useState("");
-  const [asking, setAsking] = useState<Port | null>(null);
+  const [asking, setAsking] = useState<{ port: Port; plan: PortPlan } | null>(null);
+  const [done, setDone] = useState<{ name: string; result: PortInstalled } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { backend.launcher.get().then((l) => setLauncherExe(l.exe), () => undefined); }, [backend]);
   useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
@@ -67,17 +68,32 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             ))}
           </ul>
         )}
-      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} launcherExe={launcherExe} install={setAsking} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} launcherExe={launcherExe} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
-        <Confirm title={`Install ${asking.name}?`} confirmLabel="Install" danger={false} onClose={() => setAsking(null)} onConfirm={() => {
-          const p = asking;
+        <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
+          const { port: p, plan } = asking;
           setAsking(null);
           setBusy(p.url);
-          void act(() => backend.ports.install(p.name, p.url), `${p.name} installed and set as your launcher`).then((l) => { if (l) { setLauncherExe(l.exe); backend.ports.followed().then(setFollowed, () => undefined); } }).finally(() => setBusy(null));
+          void act(() => backend.ports.install(p.name, p.url, !plan.verified), `${p.name} installed`).then((result) => {
+            if (!result) return;
+            setDone({ name: p.name, result });
+            if (result.launcher) setLauncherExe(result.launcher.exe);
+            backend.ports.followed().then(setFollowed, () => undefined);
+          }).finally(() => setBusy(null));
         }}>
-          <p>HorizonMods will download the latest release of {asking.name} by {asking.authors} from GitHub, check it against the checksum file in that release, unpack it into its own folder and set it as your launcher.</p>
-          <p>This is a program written by someone else and HorizonMods cannot check what it does. The checksum only proves the file was not damaged or swapped on the way. Continue only if you trust the author. The download can be large and may take a few minutes.</p>
+          <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, unpack it into its own folder and set it up as your launcher when it can tell which program starts it.</p>
+          {asking.plan.verified
+            ? <p>The file will be checked against its published checksum, which proves it was not damaged or swapped on the way.</p>
+            : <p><strong>This release has no checksum, so HorizonMods cannot check the file.</strong></p>}
+          <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
         </Confirm>
+      )}
+      {done && (
+        <p className="small" role="status">
+          {done.result.launcher
+            ? `${done.name} is installed and set as your launcher.`
+            : `${done.name} is installed in ${done.result.folder}. HorizonMods could not tell which program starts it: read its page, then choose that program in Settings, Launcher.`}
+        </p>
       )}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
@@ -100,7 +116,7 @@ function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy
       <h4>Game ports</h4>
       <p className="muted small">
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
-        {" "}Install downloads the port from its GitHub release, checks it and sets it as your launcher. These are other people&apos;s programs, so install only ones you trust. Ports without Install need a manual download: open the repository, then point Settings &rarr; Launcher at it. Follow updates tells you at start when a repository has changed.
+        {" "}Install downloads the port from its latest release, checks it when the release has a checksum and sets it as your launcher when it can tell which program starts it. These are other people&apos;s programs, so install only ones you trust. If Install is not offered or does not fit, open the repository and point Settings &rarr; Launcher at the program yourself. Follow updates tells you at start when a repository has changed.
       </p>
       {busy !== null && <p className="muted small" role="status">Downloading and checking the port. This can take a few minutes; keep this window open.</p>}
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
