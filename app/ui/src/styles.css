@@ -443,6 +443,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .inspect-files li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--hz-radius-s); font-size: 12.5px; }
 .inspect-files li:nth-child(odd) { background: color-mix(in srgb, var(--hz-panel-2) 55%, transparent); }
 .inspect-files li.is-code { background: color-mix(in srgb, var(--hz-amber) 9%, transparent); }
+.notice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px 20px; margin-bottom: 16px; border: 1px solid var(--hz-line); border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-l); background: var(--hz-panel); }
+.notice p { margin: 0; max-width: 60ch; }
 .all-clear { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 20px; border: 1px dashed var(--hz-line); border-radius: var(--hz-radius-l); color: var(--hz-muted); text-align: center; }
 .all-clear strong { color: var(--hz-text); font-weight: 600; }
 .all-clear p { max-width: 44ch; }

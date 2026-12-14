@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
+import { LOADER_EVENT } from "../components/LoaderPicker";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
@@ -52,6 +53,10 @@ export function Home() {
     if (install) void backend.game.hero().then((h) => live && setHero(h)).catch(() => undefined);
     return () => { live = false; };
   }, [backend, install?.id]);
+  // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
+  const [launcherSet, setLauncherSet] = useState(true);
+  useEffect(() => { backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined); }, [backend, install?.id]);
+  const needsPort = !!install?.consoleBuild && !launcherSet;
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
@@ -62,6 +67,13 @@ export function Home() {
   return (
     <div className="home">
       <div className="home-main">
+        {needsPort && (
+          <section className="notice" aria-label="Port needed">
+            <strong>This is the Xbox Series build of the game.</strong>
+            <p className="muted small">Windows cannot start it by itself. Choose a game port that matches your graphics card, set your own launcher in Settings, or switch on a mod loader.</p>
+            <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(LOADER_EVENT))}>Choose a game port</button>
+          </section>
+        )}
         <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">
           {hero && <div className="hero-art" style={{ backgroundImage: `url(${hero})` }} aria-hidden="true" />}
           <div className="hero-text">

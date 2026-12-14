@@ -13,6 +13,18 @@ function setup(path = "/", opts: MockOptions = {}) {
 }
 
 describe("Home", () => {
+  it("points to the ports when the game is the Xbox Series build and no launcher is set", async () => {
+    const backend = new MockBackend();
+    const status = await backend.game.status();
+    vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    const note = await screen.findByRole("region", { name: "Port needed" });
+    expect(note).toHaveTextContent(/Xbox Series build/);
+    await user.click(within(note).getByRole("button", { name: "Choose a game port" }));
+    expect(await screen.findByRole("dialog", { name: "Choose a mod loader" })).toBeInTheDocument();
+  });
+
   it("shows game status, the load horizon summary and a Launch button", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();

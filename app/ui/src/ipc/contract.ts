@@ -8,7 +8,7 @@ export type ReleaseChannel = "release" | "beta" | "alpha";
 // ---- game ----
 export type Store = "steam" | "epic" | "rockstar" | "manual";
 export type AtlasState = "verified" | "cached" | "stale" | "unknown-build";
-export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null };
+export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null; consoleBuild: boolean };
 export type GameStatus = {
   installs: GameInstall[];
   activeId: string | null;

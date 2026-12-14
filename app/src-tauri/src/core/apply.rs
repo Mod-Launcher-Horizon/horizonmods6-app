@@ -267,6 +267,6 @@ impl Backend {
 }
 
 /// The Xbox Series build is named like `game_scarlett_master.exe`; it needs a compatibility port to run on a PC.
-fn is_console_build(exe: &std::path::Path) -> bool {
+pub(crate) fn is_console_build(exe: &std::path::Path) -> bool {
     exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_lowercase().contains("scarlett"))
 }
