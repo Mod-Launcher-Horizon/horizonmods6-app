@@ -121,6 +121,9 @@ export type ModComment = { id: string; author: string; body: string; createdAt: 
 export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number };
 export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
 
+/** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
+export type Launcher = { exe: string; args: string };
+
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
@@ -264,6 +267,11 @@ export interface Backend {
     capabilities(): Promise<{ packUpload: boolean; repoPacks: boolean }>;
     /** Publishes a pack you committed to your verified GitHub repository. `packPath` is its path inside the repository. */
     publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
+  };
+  launcher: {
+    get(): Promise<Launcher>;
+    /** An empty `exe` removes the launcher. Refuses a path that is not an existing .exe. */
+    set(exe: string, args: string): Promise<Launcher>;
   };
   system: {
     pickFolder(): Promise<string | null>;

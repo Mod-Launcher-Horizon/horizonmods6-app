@@ -140,6 +140,7 @@ impl Backend {
         self.require_game_stopped()?;
         let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
         step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
+        let custom = self.chosen_launcher()?;
         let deployer = self.deployer(&install);
         let mut round = None;
         let mut loader: Option<(String, Launch)> = None;
@@ -153,6 +154,9 @@ impl Backend {
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
                 loader = Self::the_loader(&mods)?;
+                if let (Some(_), Some((id, _))) = (&custom, &loader) {
+                    return Err(invalid(format!("A launcher is set in Settings and the mod loader {id} is switched on. Use one: remove the launcher in Settings or switch the loader off.")));
+                }
                 if mode == LaunchMode::Safe {
                     // the loader starts the game, so it is never one of the suspects
                     let loader_id = loader.as_ref().map(|(id, _)| id.as_str());
@@ -170,9 +174,10 @@ impl Backend {
                 self.apply_plan(&deployer, &plan, mode)?;
             }
         }
-        let plan = match &loader {
-            None => LaunchPlan::direct(&install.raw),
-            Some((id, l)) => {
+        let plan = match (&custom, &loader) {
+            (Some((exe, args)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
+            (None, None) => LaunchPlan::direct(&install.raw),
+            (None, Some((id, l))) => {
                 let exe = l.exe.join_to(&install.raw.root);
                 if !exe.is_file() {
                     return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));

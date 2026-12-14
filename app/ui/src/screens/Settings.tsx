@@ -5,6 +5,7 @@ import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
 import { LOADER_EVENT } from "../components/LoaderPicker";
+import { LauncherSetting } from "../components/LauncherSetting";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
 
@@ -32,6 +33,7 @@ export function Settings() {
           {!game?.installs.length && <p className="muted">No game found yet.</p>}
           <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
         </div>
+        <LauncherSetting />
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
           <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fastest. Use Copy if your game is on another drive.</span></div>

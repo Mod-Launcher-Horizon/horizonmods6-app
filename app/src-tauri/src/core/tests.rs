@@ -267,6 +267,37 @@ fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_bla
 }
 
 #[test]
+fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loader() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("runtime.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    assert!(e.b.launcher_set("relative.exe", "").is_err());
+    assert!(e.b.launcher_set(e.scratch.path().join("missing.exe").to_str().unwrap(), "").is_err());
+    e.b.launcher_set(tool.to_str().unwrap(), "launch --res \"a b\"").unwrap();
+
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), tool);
+    let args = lock(&e.spawner.args).last().cloned().unwrap();
+    assert_eq!(&args[..3], ["launch", "--res", "a b"]);
+    assert!(args.last().unwrap().ends_with(".exe") && args.len() == 4, "{args:?}");
+
+    // a launcher and a mod loader both want to start the game: refused before anything is applied
+    let loader = PackFolder::new("ann/loader", "1.0.0").file("ld.exe", b"l").place("ld.exe", Some("game:/horizon/ld.exe")).loader("ld.exe", &[]);
+    e.b.library_install_from_file(e.pack(loader, "ann_loader-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/loader", true).unwrap();
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("Use one"));
+    assert!(!e.game.join("horizon").exists());
+
+    // removing it goes back to starting the game directly
+    e.b.launcher_set("", "").unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("GTA6.exe"));
+}
+
+#[test]
 fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     let e = Env::new();
     let stock = e.snapshot();

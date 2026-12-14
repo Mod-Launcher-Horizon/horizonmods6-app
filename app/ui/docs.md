@@ -116,5 +116,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_capabilities` | none |
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
+| launcher | `hz_launcher_get` | |
+| launcher | `hz_launcher_set` | `{ exe, args }` |
 | system | `hz_system_is_online` | |
 | system | `hz_system_loader_wanted` | |

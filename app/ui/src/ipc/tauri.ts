@@ -100,6 +100,10 @@ export const tauriBackend: Backend = {
     capabilities: () => call("hz_workshop_capabilities"),
     publishFromRepo: (req) => call("hz_workshop_publish_repo", { req }),
   },
+  launcher: {
+    get: () => call("hz_launcher_get"),
+    set: (exe, args) => call("hz_launcher_set", { exe, args }),
+  },
   system: {
     pickFolder: () => call("hz_system_pick_folder"),
     pickFile: (filters) => call("hz_system_pick_file", { filters }),
