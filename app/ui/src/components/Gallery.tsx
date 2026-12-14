@@ -13,7 +13,7 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
   return (
     <div className="gallery" role="group" aria-label={label} tabIndex={0} data-autofocus
       onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}>
-      <div className="gallery-stage">
+      <div className="gallery-stage" style={{ ["--shot" as string]: `url("${sources[i]}")` }}>
         <button type="button" className="gallery-open" aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>
           <img className="gallery-img" src={sources[i]} alt={`${label}, ${i + 1} of ${sources.length}`} loading="lazy" referrerPolicy="no-referrer" />
         </button>

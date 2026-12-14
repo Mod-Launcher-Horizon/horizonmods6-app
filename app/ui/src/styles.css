@@ -628,3 +628,5 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .mv-skel { border-style: dashed; }
 .mv-vname { display: inline-flex; align-items: center; gap: 8px; }
 .ws-bigbtn { align-self: flex-end; }
+.gallery-stage::before { content: ""; position: absolute; inset: -24px; background: var(--shot) center / cover; filter: blur(28px) brightness(.45); }
+.gallery-open { position: relative; }
