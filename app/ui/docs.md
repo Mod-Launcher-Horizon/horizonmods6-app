@@ -50,6 +50,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_rate` | `{ ident, stars }` |
 | catalog | `hz_catalog_comments` | `{ ident }` |
 | catalog | `hz_catalog_comment_add` | `{ ident, body }` |
+| catalog | `hz_catalog_comment_edit` | `{ id, body }` |
 | catalog | `hz_catalog_comment_delete` | `{ id }` |
 | catalog | `hz_catalog_report` | `{ kind, target, reason, detail }` |
 | catalog | `hz_catalog_install` | `{ ident, rev }` |

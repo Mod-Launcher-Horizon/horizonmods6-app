@@ -18,6 +18,13 @@ fn add_step(times: &mut BTreeMap<String, u64>, applied: &[(String, String)]) {
     }
 }
 
+fn comment_id(id: &str) -> Res<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err(invalid("That is not a comment id."));
+    }
+    Ok(())
+}
+
 impl Backend {
     /// Called on every background tick: while the game runs with mods applied, each applied mod gets one more step.
     pub(crate) fn count_playtime(&self) {
@@ -78,11 +85,18 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    pub fn catalog_comment_edit(&self, id: &str, body: &str) -> Res<Value> {
+        let token = self.signed_in()?;
+        comment_id(id)?;
+        let req = ApiRequest::json("PATCH", String::new(), &json!({ "body": body.trim() })).with_token(Some(token));
+        let text = self.gateway(req, &format!("comments/{id}"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Your own comment, or any when the server knows you as staff; the server decides.
     pub fn catalog_comment_delete(&self, id: &str) -> Res<()> {
         let token = self.signed_in()?;
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-            return Err(invalid("That is not a comment id."));
-        }
+        comment_id(id)?;
         self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("comments/{id}"))?;
         Ok(())
     }

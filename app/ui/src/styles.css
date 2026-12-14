@@ -643,3 +643,4 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .fb-form { display: flex; flex-direction: column; gap: 6px; } .fb-form textarea { resize: vertical; }
 .fb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; } .fb-list li { padding: 10px 0; border-bottom: 1px solid var(--hz-line-soft); }
 .fb-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-actions { display: inline-flex; gap: 4px; }
