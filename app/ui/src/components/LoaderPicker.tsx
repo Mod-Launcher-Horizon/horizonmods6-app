@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ModSummary } from "@horizon/contracts";
+import type { PortList } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 import { Modal } from "./ui";
 
@@ -18,6 +19,9 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
   const [failed, setFailed] = useState(false);
   const [rows, setRows] = useState<Record<string, Row>>({});
   const waiting = useRef(new Set<string>());
+  const [ports, setPorts] = useState<PortList | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
 
   useEffect(() => {
     backend.catalog.search({ class: "hook", sort: "trending", page: 1 }).then((r) => setItems(r.items), () => setFailed(true));
@@ -57,7 +61,40 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             ))}
           </ul>
         )}
+      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} />}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
+  );
+}
+
+/** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
+function PortsSection({ ports, all, onAll, open }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void }) {
+  const { gpu } = ports;
+  const known = gpu.nvidia || gpu.amd;
+  const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
+  const shown = all || !known ? ports.items : ports.items.filter(fits);
+  const card = gpu.nvidia && gpu.amd ? "NVIDIA and AMD" : gpu.nvidia ? "NVIDIA" : gpu.amd ? "AMD" : null;
+  return (
+    <section className="fb" aria-label="Game ports">
+      <h4>Game ports</h4>
+      <p className="muted small">
+        {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
+        {" "}These are other people&apos;s projects: HorizonMods only lists them from PortRadar and never downloads or starts them. Read the repository first, download it yourself, then point Settings &rarr; Launcher at it.
+      </p>
+      {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
+      {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
+        <ul className="fb-list">
+          {shown.map((p) => (
+            <li key={p.url}>
+              <div className="row-between">
+                <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
+                <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>Open repository</button>
+              </div>
+              {p.notes && <p className="muted small" style={{ margin: "4px 0 0" }}>{p.notes}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

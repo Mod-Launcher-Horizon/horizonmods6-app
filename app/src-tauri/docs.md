@@ -64,6 +64,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
+- `hz_ports_list` reads the public PortRadar list (Windows ports only, https addresses only, no token sent) and the adapter names
+  from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`

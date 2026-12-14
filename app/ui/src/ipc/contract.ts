@@ -124,6 +124,10 @@ export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" |
 /** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
 export type Launcher = { exe: string; args: string };
 
+/** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
+export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string };
+export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
+
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
@@ -268,6 +272,8 @@ export interface Backend {
     /** Publishes a pack you committed to your verified GitHub repository. `packPath` is its path inside the repository. */
     publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
   };
+  /** Listed only: HorizonMods never downloads or starts a port. */
+  ports: { list(): Promise<PortList> };
   launcher: {
     get(): Promise<Launcher>;
     /** An empty `exe` removes the launcher. Refuses a path that is not an existing .exe. */

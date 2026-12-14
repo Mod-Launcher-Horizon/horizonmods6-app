@@ -341,6 +341,17 @@ export class MockBackend implements Backend {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
   };
+  readonly ports: Backend["ports"] = {
+    list: async () => ({
+      gpu: { nvidia: false, amd: true, names: ["AMD Radeon RX 9060 XT"] },
+      items: [
+        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "" },
+        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only" },
+        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "" },
+      ],
+    }),
+  };
+
   readonly launcher: Backend["launcher"] = {
     get: async () => ({ ...this.launcherSet }),
     set: async (exe, args) => {

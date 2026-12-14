@@ -38,6 +38,30 @@ describe("mod loader picker", () => {
     expect(await screen.findByText("Installed and switched on")).toBeInTheDocument();
   });
 
+  it("lists ports for the detected card first, can show the rest, and only opens the page", async () => {
+    const { backend, user } = shown([]);
+    const open = vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);
+    expect(await screen.findByText(/Your graphics card: AMD/)).toBeInTheDocument();
+    expect(screen.getByText("Port A")).toBeInTheDocument();
+    expect(screen.getByText("Port C")).toBeInTheDocument();
+    expect(screen.queryByText("Port B")).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Show ports for every card" }));
+    expect(await screen.findByText("Port B")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open the repository of Port B" }));
+    expect(open).toHaveBeenCalledWith("https://github.com/other/port-b");
+  });
+
+  it("shows every port when the card is not recognised", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.catalog, "search").mockResolvedValue({ items: [], total: 0, facets: { class: [], topic: [] } });
+    const real = await backend.ports.list();
+    vi.spyOn(backend.ports, "list").mockResolvedValue({ ...real, gpu: { nvidia: false, amd: false, names: [] } });
+    const store = createAppStore(backend);
+    render(<StoreContext.Provider value={{ store, backend }}><LoaderPicker onClose={vi.fn()} /></StoreContext.Provider>);
+    expect(await screen.findByText(/could not be recognised/)).toBeInTheDocument();
+    expect(screen.getByText("Port B")).toBeInTheDocument();
+  });
+
   it("can be closed without choosing", async () => {
     const { onClose, user } = shown([LOADER]);
     await user.click(await screen.findByRole("button", { name: "Not now" }));
