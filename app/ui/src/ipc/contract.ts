@@ -47,6 +47,8 @@ export type LibraryMod = {
   files: string[];
   loadAfter: string[];
   tunables: Tunable[];
+  /** Set when this computer's graphics card or system is not what the pack was made for. A warning, never a block. */
+  hostNote: string | null;
 };
 
 // ---- loadouts / sequence ----

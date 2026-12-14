@@ -73,6 +73,8 @@ pub struct LibraryMod {
     pub files: Vec<String>,
     pub load_after: Vec<String>,
     pub tunables: Vec<Tunable>,
+    /// Set when this computer's graphics card or system is not what the pack was made for.
+    pub host_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

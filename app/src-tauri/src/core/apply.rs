@@ -90,6 +90,11 @@ impl Backend {
         for m in self.library_list()?.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
             warnings.push(format!("{} was made for a different game build and may not work.", m.title));
         }
+        for m in self.library_list()?.iter().filter(|m| m.enabled) {
+            if let Some(note) = &m.host_note {
+                warnings.push(format!("{} is {note}, so it may not work well.", m.title));
+            }
+        }
         let overwrites = plan
             .conflicts
             .iter()

@@ -64,6 +64,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       </div>
       {mine.map((c) => <div key={c.explanation} className="note note-warn"><strong>{c.kind === "cycle" ? "Order problem" : "Clash"}</strong> {c.explanation}</div>)}
       <p className="small">{mod.blurb}</p>
+      {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
         <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>

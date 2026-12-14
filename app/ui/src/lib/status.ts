@@ -8,6 +8,7 @@ export function modStatus(mod: LibraryMod, clashed: boolean): { label: string; t
   if (!mod.enabled) return { label: "Off", tone: "off" };
   if (mod.compat === "incompatible") return { label: compatLabel.incompatible, tone: "bad" };
   if (clashed) return { label: "Clash", tone: "warn" };
+  if (mod.hostNote && mod.compat === "compatible") return { label: "Other hardware", tone: "warn" };
   return { label: compatLabel[mod.compat], tone: mod.compat === "compatible" ? "ok" : "warn" };
 }
 
