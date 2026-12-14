@@ -58,6 +58,7 @@ export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
+  private launcherSet: { exe: string; args: string } = { exe: "", args: "" };
   private played = new Map<string, number>([["rook-garage/salt-and-chrome", 20]]);
   private stars = new Map<string, number>();
   private talk = new Map<string, ModComment[]>();
@@ -340,6 +341,15 @@ export class MockBackend implements Backend {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
   };
+  readonly launcher: Backend["launcher"] = {
+    get: async () => ({ ...this.launcherSet }),
+    set: async (exe, args) => {
+      if (exe.trim() && !/^[a-z]:\\.+\.exe$/i.test(exe.trim())) throw new Error("Choose the launcher's .exe file.");
+      this.launcherSet = exe.trim() ? { exe: exe.trim(), args: args.trim() } : { exe: "", args: "" };
+      return { ...this.launcherSet };
+    },
+  };
+
   readonly account: Backend["account"] = {
     get: () => tick(this.acct),
     signIn: async () => { this.requireOnline(); this.acct = { kind: "member", handle: "marlow", offlineUntil: null }; return this.acct; },

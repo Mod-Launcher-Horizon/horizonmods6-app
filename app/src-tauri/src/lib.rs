@@ -162,6 +162,8 @@ pub fn run() {
             commands::hz_workshop_publish,
             commands::hz_system_pick_folder,
             commands::hz_system_pick_file,
+            commands::hz_launcher_get,
+            commands::hz_launcher_set,
             commands::hz_system_is_online,
             commands::hz_system_loader_wanted,
         ])

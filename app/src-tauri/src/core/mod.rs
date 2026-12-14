@@ -10,6 +10,7 @@ pub mod deeplink;
 pub mod demo;
 pub mod dto;
 pub mod game;
+pub mod launcher;
 pub mod library;
 pub mod loadouts;
 pub mod paths;
