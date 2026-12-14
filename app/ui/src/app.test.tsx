@@ -207,6 +207,17 @@ describe("Workshop details step", () => {
     expect(await screen.findByText("Verify your repository")).toBeInTheDocument();
   });
 
+  it("sends the chosen screenshots on their own, without a new version", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    const send = await screen.findByRole("button", { name: "Send screenshots now" });
+    expect(send).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
+    await user.click(send);
+    expect(await screen.findByText("Screenshots sent for review")).toBeInTheDocument();
+  });
+
   it("lets the chosen screenshots be put in order", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
