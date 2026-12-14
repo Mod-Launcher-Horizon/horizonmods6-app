@@ -44,12 +44,13 @@ const CATALOG: ModSummary[] = [
 ].map(([ident, title, owner, cls, topics, installs, rating, nsfw], i) => ({
   ident: ident as string, title: title as string, blurb: `By ${owner as string}. ${title as string} for GTA VI.`, class: cls as ModSummary["class"],
   topics: topics as string[], owner: owner as string, latestRev: "1.0." + i, builds: [BUILD], installs: installs as number,
-  rating: rating as number | null, nsfw: Boolean(nsfw),
+  rating: rating as number | null, nsfw: Boolean(nsfw), cover: null,
 }));
 
 const DAY = "2026-12-01T10:00:00Z";
 const tick = <T>(v: T) => Promise.resolve(v);
 const SAMPLE_SHOT = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1d4d"/><stop offset="1" stop-color="#0c0818"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><path d="M0 250 Q160 210 320 250 T640 240 V360 H0Z" fill="#1b1233"/></svg>')}`;
+CATALOG[1]!.cover = SAMPLE_SHOT; // one tile shows a real picture, the rest keep the generated art
 
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 

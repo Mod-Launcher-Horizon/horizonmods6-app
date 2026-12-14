@@ -601,3 +601,5 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .mv-versions li { padding: 10px 12px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); background: var(--hz-panel); }
 .mv-versions p { margin: 4px 0 0; color: var(--hz-text-2); }
 .mv-action { position: sticky; bottom: 0; display: flex; flex-direction: column; padding: 14px 0 4px; background: linear-gradient(to bottom, transparent, var(--hz-panel) 28%); }
+.cover-img { display: block; width: 100%; object-fit: cover; background: var(--hz-panel-2); }
+.ws-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

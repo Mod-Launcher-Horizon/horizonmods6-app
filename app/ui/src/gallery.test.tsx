@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Carousel } from "./components/Gallery";
+import { ModTile, type ModLook } from "./components/ModView";
 import { MockBackend } from "./ipc/mock";
 import { StoreContext, createAppStore } from "./state/store";
 
@@ -22,6 +23,22 @@ describe("screenshots", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next screenshot" }));
     expect(screen.getByRole("img").getAttribute("src")).toContain("BB");
     expect(screen.getByText("2 / 2")).toBeTruthy();
+  });
+});
+
+describe("tile picture", () => {
+  const mod: ModLook = { ident: "marlow/x", title: "X", blurb: "By marlow. X.", class: "asset", nsfw: false, owner: "marlow", rev: "1.0.0", builds: [], topics: [], installs: 5 };
+  it("shows the first screenshot and falls back to the generated art when it cannot load", () => {
+    const { container } = render(<ModTile mod={{ ...mod, cover: "https://example.test/c.png" }} foot={null} />);
+    const img = container.querySelector("img.cover-img")!;
+    expect(img.getAttribute("src")).toBe("https://example.test/c.png");
+    fireEvent.error(img);
+    expect(container.querySelector("img.cover-img")).toBeNull();
+    expect(container.querySelector("svg")).not.toBeNull();
+  });
+  it("uses the generated art when there is no screenshot", () => {
+    const { container } = render(<ModTile mod={{ ...mod, cover: null }} foot={null} />);
+    expect(container.querySelector("img")).toBeNull();
   });
 });
 

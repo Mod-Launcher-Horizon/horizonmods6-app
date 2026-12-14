@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
 import { Cover } from "./ui";
@@ -21,16 +21,25 @@ export type ModLook = {
   needs?: { ident: string; range: string }[];
   installs?: number;
   rating?: number | null;
+  /** First approved screenshot (an address or a data URL); the tile shows it instead of the generated art. */
+  cover?: string | null;
   versions?: { rev: string; channel: string; size: number; changelog: string }[];
   /** Where the files go, shown as a list under "What it installs". */
   installsTo?: string[];
 };
 
+/** The picture on a tile: the mod's first screenshot when it has one that loads, else the generated art. */
+function TileArt({ ident, cover }: { ident: string; cover?: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (cover && failed !== cover) return <img className="cover cover-card cover-img" src={cover} alt="" loading="lazy" decoding="async" onError={() => setFailed(cover)} />;
+  return <Cover ident={ident} />;
+}
+
 /** The tile in Discover. `open` makes the artwork a button; `foot` is the right-hand end of the bottom line. */
 export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => void; flag?: string; foot: ReactNode }) {
   const art = (
     <>
-      <Cover ident={mod.ident} />
+      <TileArt ident={mod.ident} cover={mod.cover} />
       <span className="card-class">{mod.class}</span>
       {mod.nsfw && <span className="card-adult" title="For people aged 18 and over">18+</span>}
       {flag && <span className="card-flag">{flag}</span>}
