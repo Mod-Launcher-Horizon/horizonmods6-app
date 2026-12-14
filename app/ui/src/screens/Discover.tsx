@@ -1,11 +1,10 @@
-import { Carousel } from "../components/Gallery";
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { useEffect, useState } from "react";
 import { Cover, Empty, Modal } from "../components/ui";
-import { formatBytes } from "../lib/status";
+import { ModTile, ModView, compact, type ModLook } from "../components/ModView";
 import { useApp, useBackend } from "../state/store";
 
-const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n));
+const look = (m: ModSummary): ModLook => ({ ident: m.ident, title: m.title, blurb: m.blurb, class: m.class, nsfw: m.nsfw, owner: m.owner, rev: m.latestRev, builds: m.builds, topics: m.topics, installs: m.installs, rating: m.rating });
 
 type Sort = "trending" | "new" | "updated" | "rating";
 
@@ -21,24 +20,10 @@ function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; o
   const state = useInstallState()(mod.ident);
   const fits = build ? mod.builds.includes(build) : null;
   return (
-    <article className="card">
-      <button type="button" className="card-open" onClick={onOpen} aria-label={`Open ${mod.title}`}>
-        <Cover ident={mod.ident} />
-        <span className="card-class">{mod.class}</span>
-        {mod.nsfw && <span className="card-adult" title="For people aged 18 and over">18+</span>}
-        {fits === false && <span className="card-flag">Other build</span>}
-      </button>
-      <div className="card-body">
-        <div className="row-between"><strong className="card-title">{mod.title}</strong>{mod.rating ? <span className="stars" title={`${mod.rating.toFixed(1)} out of 5`}>★ {mod.rating.toFixed(1)}</span> : <span className="muted small">New</span>}</div>
-        <p className="card-blurb">{mod.blurb}</p>
-        <div className="row-between card-foot">
-          <span className="muted small">{mod.owner} · {compact(mod.installs)} installs</span>
-          <button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available"} onClick={() => void install(mod.ident)}>
-            {state === "installed" ? "Installed" : state === "queued" ? "Queued" : "Get"}
-          </button>
-        </div>
-      </div>
-    </article>
+    <ModTile mod={look(mod)} open={onOpen} flag={fits === false ? "Other build" : undefined}
+      foot={<button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available"} onClick={() => void install(mod.ident)}>
+        {state === "installed" ? "Installed" : state === "queued" ? "Queued" : "Get"}
+      </button>} />
   );
 }
 
@@ -77,17 +62,12 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {!d && !err && <p className="muted">Loading</p>}
       {d && (
         <div className="stack">
-          {shots.length > 0 ? <Carousel sources={shots} /> : <Cover ident={d.ident} size="panel" />}
-          <span className="muted small">by {d.owner} · {d.class} · latest {d.latestRev} · builds {d.builds.join(", ")}{d.nsfw && <> · <span className="pill">18+</span></>}</span>
-          {d.description.split("\n\n").map((p) => <p key={p}>{p}</p>)}
-          {d.needs.length > 0 && <p className="small">Needs: {d.needs.map((n) => `${n.ident} ${n.range}`).join(", ")}</p>}
-          <h3>Versions</h3>
-          <ul className="stack small">
-            {d.versions.map((v) => <li key={v.rev}><strong className="mono">{v.rev}</strong> ({v.channel}, {formatBytes(v.size)}): {v.changelog}</li>)}
-          </ul>
-          <button type="button" className="btn btn-primary" disabled={state !== "available"} onClick={() => void install(d.ident)}>
-            {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : "Get"}
-          </button>
+          <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots} />
+          <div className="mv-action">
+            <button type="button" className="btn btn-primary" disabled={state !== "available"} onClick={() => void install(d.ident)}>
+              {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : "Get"}
+            </button>
+          </div>
         </div>
       )}
     </Modal>

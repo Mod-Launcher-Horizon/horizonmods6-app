@@ -117,7 +117,7 @@ describe("Workshop", () => {
     expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
     const preview = within(screen.getByLabelText("Preview of the mod page"));
     expect(preview.getByText("Tide Lines")).toBeInTheDocument();
-    expect(preview.getByRole("group", { name: "Preview screenshots" })).toBeInTheDocument();
+    expect(preview.getByRole("group", { name: "Screenshots" })).toBeInTheDocument();
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Tidal Lines");
@@ -159,7 +159,7 @@ describe("Workshop details step", () => {
     await user.type(builds, "1.0.0.0, 1.0.1.0");
     expect(builds).toHaveValue("1.0.0.0, 1.0.1.0");
     const preview = within(screen.getByLabelText("Preview of the mod page"));
-    expect(preview.getByText(/builds 1\.0\.0\.0, 1\.0\.1\.0/)).toBeInTheDocument();
+    expect(preview.getByText("1.0.0.0, 1.0.1.0")).toBeInTheDocument();
     await user.clear(screen.getByLabelText("Topics"));
     await user.type(screen.getByLabelText("Topics"), "Big Waves, night");
     expect(preview.getByText("big-waves")).toBeInTheDocument();
