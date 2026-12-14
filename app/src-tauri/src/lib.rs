@@ -139,6 +139,7 @@ pub fn run() {
             commands::hz_catalog_rate,
             commands::hz_catalog_comments,
             commands::hz_catalog_comment_add,
+            commands::hz_catalog_comment_edit,
             commands::hz_catalog_comment_delete,
             commands::hz_catalog_report,
             commands::hz_staff_galleries,

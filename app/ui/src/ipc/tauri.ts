@@ -32,6 +32,7 @@ export const tauriBackend: Backend = {
     rate: (ident, stars) => call("hz_catalog_rate", { ident, stars }),
     comments: (ident) => call("hz_catalog_comments", { ident }),
     addComment: (ident, body) => call("hz_catalog_comment_add", { ident, body }),
+    editComment: (id, body) => call("hz_catalog_comment_edit", { id, body }),
     deleteComment: async (id) => { await call("hz_catalog_comment_delete", { id }); },
     report: async (kind, target, reason, detail) => { await call("hz_catalog_report", { kind, target, reason, detail }); },
     install: (ident, rev) => call("hz_catalog_install", { ident, rev: rev ?? null }),

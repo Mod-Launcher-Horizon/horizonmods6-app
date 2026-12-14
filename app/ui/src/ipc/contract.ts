@@ -178,6 +178,9 @@ export interface Backend {
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
     comments(ident: string): Promise<ModComment[]>;
     addComment(ident: string, body: string): Promise<ModComment>;
+    /** Your own comment. */
+    editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
+    /** Your own comment, or any of them for staff. */
     deleteComment(id: string): Promise<void>;
     report(kind: "comment" | "mod", target: string, reason: ReportReason, detail: string): Promise<void>;
     /** Queues a transfer; the mod never installs silently. */

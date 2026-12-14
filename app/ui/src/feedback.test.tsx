@@ -49,6 +49,42 @@ describe("ratings and comments", () => {
     await waitFor(() => expect(screen.queryByText("<b>nice</b> pack")).toBeNull());
   });
 
+  it("let a player change their own comment, which then shows as edited", async () => {
+    const { user } = await shown(PLAYED, true);
+    await user.type(await screen.findByLabelText("Write a comment"), "first words");
+    await user.click(screen.getByRole("button", { name: "Post" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const box = screen.getByLabelText("Edit your comment");
+    await user.clear(box);
+    await user.type(box, "better words");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("better words")).toBeInTheDocument();
+    expect(screen.queryByText("first words")).toBeNull();
+    expect(screen.getByText(/\(edited\)/)).toBeInTheDocument();
+  });
+
+  it("let staff delete someone else's comment, and nobody else", async () => {
+    const seed = (b: MockBackend) => (b as unknown as { talk: Map<string, unknown[]> }).talk.set(PLAYED, [{ id: "c9", author: "someone", body: "rude words", createdAt: new Date().toISOString(), editedAt: null }]);
+    const plain = new MockBackend({ simulate: false });
+    seed(plain);
+    const store = createAppStore(plain);
+    await plain.account.signIn();
+    store.setState({ account: await plain.account.get() });
+    const first = render(<StoreContext.Provider value={{ store, backend: plain }}><Feedback ident={PLAYED} /></StoreContext.Provider>);
+    expect(await screen.findByText("rude words")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    first.unmount();
+
+    const mod = new MockBackend({ simulate: false, role: "staff", level: "admin" });
+    seed(mod);
+    const store2 = createAppStore(mod);
+    await mod.account.signIn();
+    store2.setState({ account: await mod.account.get() });
+    render(<StoreContext.Provider value={{ store: store2, backend: mod }}><Feedback ident={PLAYED} /></StoreContext.Provider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("rude words")).toBeNull());
+  });
+
   it("let a player report someone else's comment, with a reason", async () => {
     const backend = new MockBackend({ simulate: false });
     (backend as unknown as { talk: Map<string, unknown[]> }).talk.set(PLAYED, [{ id: "c9", author: "someone", body: "rude words", createdAt: new Date().toISOString(), editedAt: null }]);

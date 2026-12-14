@@ -210,6 +210,11 @@ export class MockBackend implements Backend {
       this.talk.set(ident, [c, ...(this.talk.get(ident) ?? [])]);
       return c;
     },
+    editComment: async (id, body) => {
+      const editedAt = new Date().toISOString();
+      for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, body: body.trim(), editedAt } : c)));
+      return { id, body: body.trim(), editedAt };
+    },
     deleteComment: async (id) => { for (const [k, v] of this.talk) this.talk.set(k, v.filter((c) => c.id !== id)); },
     report: async () => undefined,
     detail: async (ident) => {

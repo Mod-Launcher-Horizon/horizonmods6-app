@@ -17,6 +17,8 @@ export function Feedback({ ident }: { ident: string }) {
   const [comments, setComments] = useState<ModComment[] | null>(null);
   const [text, setText] = useState("");
   const [reporting, setReporting] = useState<ModComment | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [staff, setStaff] = useState(false);
   const [reason, setReason] = useState<ReportReason>("spam");
   const [detail, setDetail] = useState("");
   const load = () => {
@@ -24,6 +26,10 @@ export function Feedback({ ident }: { ident: string }) {
     backend.catalog.comments(ident).then(setComments, () => setComments([]));
   };
   useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (me === null) { setStaff(false); return; }
+    backend.workshop.creatorStatus().then((s) => setStaff(s.role === "staff"), () => setStaff(false));
+  }, [backend, me]);
 
   const left = rating && rating.minutes !== null ? Math.max(0, rating.needed - rating.minutes) : null;
   const canRate = me !== null && left === 0;
@@ -37,6 +43,11 @@ export function Feedback({ ident }: { ident: string }) {
   };
   const remove = async (id: string) => {
     if (await act(async () => { await backend.catalog.deleteComment(id); return true; }, "Comment deleted")) setComments((l) => (l ?? []).filter((c) => c.id !== id));
+  };
+  const save = async () => {
+    if (!editing) return;
+    const r = await act(() => backend.catalog.editComment(editing.id, editing.text), "Comment changed");
+    if (r) { setComments((l) => (l ?? []).map((c) => (c.id === r.id ? { ...c, body: r.body, editedAt: r.editedAt } : c))); setEditing(null); }
   };
   const report = async () => {
     if (!reporting) return;
@@ -73,11 +84,20 @@ export function Feedback({ ident }: { ident: string }) {
           {comments.map((c) => (
             <li key={c.id}>
               <div className="row-between"><span><strong>{c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
-                {me !== null && (c.author === me
-                  ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>
-                  : <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting(c)}>Report</button>)}
+                {me !== null && (
+                  <span className="fb-actions">
+                    {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing({ id: c.id, text: c.body })}>Edit</button>}
+                    {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting(c)}>Report</button>}
+                    {(c.author === me || staff) && <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>}
+                  </span>
+                )}
               </div>
-              <p className="fb-body">{c.body}</p>
+              {editing?.id === c.id ? (
+                <div className="fb-form">
+                  <label className="field">Edit your comment<textarea className="input" rows={3} maxLength={MAX} value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} /></label>
+                  <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
+                </div>
+              ) : <p className="fb-body">{c.body}</p>}
             </li>
           ))}
         </ul>
