@@ -140,6 +140,11 @@ impl Backend {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn console_build_for_test(exe: &std::path::Path) -> bool {
+        is_console_build(exe)
+    }
+
     fn prepare_and_spawn(&self, mode: LaunchMode) -> Res<Started> {
         let install = self.active_install()?;
         self.require_game_stopped()?;
@@ -181,6 +186,9 @@ impl Backend {
         }
         let plan = match (&custom, &loader) {
             (Some((exe, args)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
+            (None, None) if is_console_build(&install.raw.exe) => {
+                return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Mod loader, or set a Launcher in Settings."));
+            }
             (None, None) => LaunchPlan::direct(&install.raw),
             (None, Some((id, l))) => {
                 let exe = l.exe.join_to(&install.raw.root);
@@ -256,4 +264,9 @@ impl Backend {
         }
         LaunchState { phase: LaunchPhase::Bisecting, mode: Some(LaunchMode::Safe), message, suspect }
     }
+}
+
+/// The Xbox Series build is named like `game_scarlett_master.exe`; it needs a compatibility port to run on a PC.
+fn is_console_build(exe: &std::path::Path) -> bool {
+    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_lowercase().contains("scarlett"))
 }

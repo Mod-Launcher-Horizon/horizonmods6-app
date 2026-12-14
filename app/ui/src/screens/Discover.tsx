@@ -124,7 +124,7 @@ export function Discover() {
           <span className="eyebrow">CATEGORY</span>
           <button type="button" className="facet" aria-pressed={topic === null} onClick={() => setTopic(null)}>All</button>
           {data?.result.facets.topic.map((f) => (
-            <button key={f.value} type="button" className="facet" aria-pressed={topic === f.value} onClick={() => setTopic(f.value)}><span>{f.value}</span><span className="muted small">{f.count}</span></button>
+            <button key={f.value} type="button" className="facet" aria-pressed={topic === f.value} onClick={() => setTopic(f.value)}><span style={{ textTransform: "capitalize" }}>{f.value}</span><span className="muted small">{f.count}</span></button>
           ))}
         </div>
         <fieldset className="stack-s"><legend className="eyebrow">SHOW</legend>

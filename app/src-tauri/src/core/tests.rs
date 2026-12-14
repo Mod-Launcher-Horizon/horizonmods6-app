@@ -399,6 +399,12 @@ fn every_shipped_recipe_is_well_formed() {
 }
 
 #[test]
+fn the_console_build_is_recognised_by_its_exe_name() {
+    assert!(Backend::console_build_for_test(std::path::Path::new("C:/g/game_scarlett_master.exe")));
+    assert!(!Backend::console_build_for_test(std::path::Path::new("C:/g/GTA6.exe")));
+}
+
+#[test]
 fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     let e = Env::new();
     let stock = e.snapshot();
