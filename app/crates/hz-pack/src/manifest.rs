@@ -78,6 +78,16 @@ pub struct Tunable {
     pub kind: TunableKind,
 }
 
+/// What a pack is made for; empty lists mean any. The app warns, it never refuses.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requires {
+    #[serde(default)]
+    pub gpu: Vec<String>,
+    #[serde(default)]
+    pub os: Vec<String>,
+}
+
 /// How a `hook` pack (a mod loader or launcher) starts the game: `exe` is a placed file of the pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,6 +122,8 @@ pub struct PackManifest {
     pub tunables: Vec<Tunable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<Launch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires: Option<Requires>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -212,6 +224,14 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
             bad(format!("entry.{i}.file"), "must be a safe relative path");
         }
     }
+    if let Some(r) = &m.requires {
+        if r.gpu.len() > 2 || r.gpu.iter().any(|g| g != "nvidia" && g != "amd") {
+            bad("requires.gpu".into(), "must be nvidia and/or amd");
+        }
+        if r.os.len() > 3 || r.os.iter().any(|o| o != "windows" && o != "linux" && o != "macos") {
+            bad("requires.os".into(), "must be windows, linux and/or macos");
+        }
+    }
     if let Some(l) = &m.launch {
         if !is_safe_rel_path(&l.exe) {
             bad("launch.exe".into(), "must be a safe relative path");
@@ -272,6 +292,11 @@ fn semantic_issues(m: &PackManifest) -> Vec<PackIssue> {
     }
     if m.tunables.iter().map(|t| &t.key).collect::<BTreeSet<_>>().len() != m.tunables.len() {
         out.push(issue("dup_tunable", "tunables", "duplicate tunable key"));
+    }
+    if let Some(r) = &m.requires
+        && (r.gpu.iter().collect::<BTreeSet<_>>().len() != r.gpu.len() || r.os.iter().collect::<BTreeSet<_>>().len() != r.os.len())
+    {
+        out.push(issue("requires_dup", "requires", "gpu and os values must not repeat"));
     }
     if let Some(l) = &m.launch {
         if m.class != PackClass::Hook {

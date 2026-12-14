@@ -100,6 +100,7 @@ export const tauriBackend: Backend = {
     capabilities: () => call("hz_workshop_capabilities"),
     publishFromRepo: (req) => call("hz_workshop_publish_repo", { req }),
   },
+  ports: { list: () => call("hz_ports_list") },
   launcher: {
     get: () => call("hz_launcher_get"),
     set: (exe, args) => call("hz_launcher_set", { exe, args }),

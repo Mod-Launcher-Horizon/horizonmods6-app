@@ -1,4 +1,4 @@
-//! The 86 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 87 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -116,6 +116,7 @@ commands! {
     hz_workshop_publish_repo(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish_repo(&req);
     hz_workshop_capabilities() -> Value = |b| b.workshop_capabilities();
 
+    hz_ports_list() -> crate::core::ports::Ports = |b| b.ports_list();
     hz_launcher_get() -> crate::core::launcher::Launcher = |b| Ok(b.launcher_get());
     hz_launcher_set(exe: String, args: String) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args);
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
