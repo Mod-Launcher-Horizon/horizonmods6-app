@@ -75,13 +75,13 @@ impl Spawner for StdSpawner {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn system_processes() -> Arc<dyn ProcessList + Send + Sync> {
     Arc::new(hz_locate::process::SystemProcesses)
 }
 
-/// Without a process snapshot nothing counts as running (the product targets Windows).
-#[cfg(not(windows))]
+/// Without a process list nothing counts as running (macOS is not supported).
+#[cfg(not(any(windows, target_os = "linux")))]
 fn system_processes() -> Arc<dyn ProcessList + Send + Sync> {
     struct None_;
     impl ProcessList for None_ {

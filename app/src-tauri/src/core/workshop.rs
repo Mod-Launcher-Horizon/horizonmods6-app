@@ -221,7 +221,7 @@ fn git_clone(remote: &str, dest: &Path) -> Res<()> {
         .stderr(Stdio::piped());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
-    let mut child = cmd.spawn().map_err(|_| invalid("Git is not installed. Install Git for Windows (git-scm.com) and try again."))?;
+    let mut child = cmd.spawn().map_err(|_| invalid("Git is not installed. Install Git (git-scm.com) and try again."))?;
     let stderr = child.stderr.take();
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
