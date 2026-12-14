@@ -1,5 +1,6 @@
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, type ModLook } from "../components/ModView";
 import { useApp, useBackend } from "../state/store";
@@ -86,7 +87,10 @@ export function Discover() {
   const [debounced, setDebounced] = useState("");
   const [data, setData] = useState<{ result: SearchResult; sections: DiscoverData["sections"] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(params.get("mod"));
+  const linked = params.get("mod");
+  useEffect(() => { if (linked) setOpen(linked); }, [linked]);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 150); return () => clearTimeout(t); }, [q]);

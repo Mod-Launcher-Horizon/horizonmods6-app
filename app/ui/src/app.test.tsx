@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -189,6 +189,16 @@ describe("Workshop details step", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Use again" }));
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
+  });
+
+  it("follows a horizon:// link: the Workshop after a proof, a mod page from a shared link", async () => {
+    const { backend } = setup("/");
+    await screen.findByRole("heading", { name: "Ready to drive" });
+    const emit = (p: { kind: string; ident?: string }) => (backend as unknown as { emit(e: string, p: unknown): void }).emit("deeplink", p);
+    act(() => emit({ kind: "workshop" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Workshop" })).toHaveAttribute("aria-current", "page"));
+    act(() => emit({ kind: "mod", ident: "marlow/low-tide-traffic" }));
+    expect(await screen.findByRole("dialog", { name: "Low Tide Traffic" })).toBeInTheDocument();
   });
 
   it("lets the chosen screenshots be put in order", async () => {

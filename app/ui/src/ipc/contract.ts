@@ -137,6 +137,8 @@ export type Events = {
   workshop: WorkshopProject[];
   online: boolean;
   account: Account;
+  /** A horizon:// link the app was opened with. Only what the screens act on is listed. */
+  deeplink: { kind: string; ident?: string };
 };
 
 export interface Backend {
