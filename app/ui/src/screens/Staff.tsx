@@ -72,7 +72,7 @@ function GalleryReview({ g, onDone }: { g: StaffGallery; onDone(): void }) {
 }
 
 /** A reviewer can mark a mod 18+ or take the mark off; the reason goes into the log. */
-function AdultMark({ ident, adult, onDone }: { ident: string; adult: boolean; onDone(): void }) {
+export function AdultMark({ ident, adult, onDone }: { ident: string; adult: boolean; onDone(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [open, setOpen] = useState(false);
