@@ -620,6 +620,7 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 
 /* A mod's page: a window in the middle, the carousel on top, then the facts, text and versions. */
 .scrim:has(.dialog-wide) { align-items: center; padding: 4vh 0; }
+.dialog-mid { width: min(740px, 94vw); }
 .dialog-wide { width: min(980px, 94vw); max-height: 92vh; }
 .dialog-wide .mv-head h3 { font-size: 1.6rem; }
 .gallery-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
