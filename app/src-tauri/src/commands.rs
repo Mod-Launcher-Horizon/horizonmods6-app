@@ -1,4 +1,4 @@
-//! The 94 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 95 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -46,6 +46,7 @@ commands! {
     hz_library_list() -> Vec<LibraryMod> = |b| b.library_list();
     hz_library_install_from_file(path: String) -> LibraryMod = |b| b.library_install_from_file(&path);
     hz_library_uninstall(ident: String) -> () = |b| b.library_uninstall(&ident);
+    hz_library_repair(ident: String) -> Transfer = |b| b.library_repair(&ident);
     hz_library_set_enabled(ident: String, enabled: bool) -> () = |b| b.library_set_enabled(&ident, enabled);
     hz_library_pin_version(ident: String, rev: Option<String>) -> () = |b| b.library_pin_version(&ident, rev.as_deref());
     hz_library_set_tunable(ident: String, key: String, value: Value) -> () = |b| b.library_set_tunable(&ident, &key, value);

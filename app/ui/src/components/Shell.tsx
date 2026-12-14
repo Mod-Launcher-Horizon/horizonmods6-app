@@ -85,6 +85,12 @@ export function Shell() {
   }, []);
   const backend = useBackend();
   const [loaders, setLoaders] = useState(false);
+  const [appUpdate, setAppUpdate] = useState<{ available: string; current: string } | null>(null);
+  // at start: is a newer signed build of the app ready? Nothing is downloaded until the person says so
+  useEffect(() => {
+    const t = setTimeout(() => void backend.updates.check().then((r) => r.app.available && setAppUpdate({ available: r.app.available, current: r.app.current }), () => undefined), 6000);
+    return () => clearTimeout(t);
+  }, [backend]);
   const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
   // at start: have the ports the person follows changed? (a few seconds in, so start-up is not slowed)
   useEffect(() => {
@@ -194,6 +200,13 @@ export function Shell() {
 
   return (
     <div className="shell">
+      {appUpdate && (
+        <div className="update-bar" role="status">
+          <span>HorizonMods {appUpdate.available} is ready. You have {appUpdate.current}.</span>
+          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
+          <button type="button" className="btn btn-s btn-ghost" onClick={() => setAppUpdate(null)}>Later</button>
+        </div>
+      )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       {loaders && <LoaderPicker onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}

@@ -19,6 +19,7 @@ export const tauriBackend: Backend = {
     installFromFile: (path) => call("hz_library_install_from_file", { path }),
     demoSeed: () => call("hz_library_demo_seed"),
     uninstall: (ident) => call("hz_library_uninstall", { ident }),
+    repair: (ident) => call("hz_library_repair", { ident }),
     setEnabled: (ident, enabled) => call("hz_library_set_enabled", { ident, enabled }),
     pinVersion: (ident, rev) => call("hz_library_pin_version", { ident, rev }),
     setTunable: (ident, key, value) => call("hz_library_set_tunable", { ident, key, value }),

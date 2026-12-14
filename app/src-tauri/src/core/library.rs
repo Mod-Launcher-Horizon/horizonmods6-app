@@ -1,5 +1,5 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
-use super::dto::{Compat, LibraryMod, Tunable};
+use super::dto::{Compat, LibraryMod, Transfer, Tunable};
 use super::{Backend, Res, require_ident, require_rev};
 use crate::error::{invalid, not_found};
 use hz_apply::StagedPack;
@@ -130,7 +130,7 @@ impl Backend {
             compat: Compat::Unknown,
             scan: "clean",
             verified_creator: false,
-            blurb: "This mod's files are missing. Uninstall it and install it again.".into(),
+            blurb: String::new(),
             needs: vec![],
             clashes: vec![],
             files: vec![],
@@ -138,8 +138,9 @@ impl Backend {
             tunables: vec![],
             host_note: None,
             starts_game: false,
+            damaged: false,
         };
-        let Some(m) = self.manifest_of(&e.ident, &rev) else { return base };
+        let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
         let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
             .and_then(|s| hz_apply::plan(&[s.to_plan_mod()]))
             .map(|p| p.files.iter().map(|f| f.dest.as_str().to_owned()).collect())
@@ -194,6 +195,26 @@ impl Backend {
             return Ok(());
         }
         Err(invalid(format!("{} needs {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "it" } else { "them" })))
+    }
+
+    /// Downloads a mod's files again when the copy HorizonMods keeps is gone or damaged. Only for mods that came from the
+    /// platform: the server hands out the file with its hash, so the new copy is checked like the first one.
+    pub fn library_repair(&self, ident: &str) -> Res<Transfer> {
+        require_ident(ident)?;
+        self.require_game_stopped()?;
+        let (_, entries) = self.active_entries()?;
+        let installed = self.installed_revs()?;
+        let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
+        let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
+        if self.manifest_of(ident, &rev).is_some() {
+            return Err(invalid(format!("The files of {ident} look fine.")));
+        }
+        let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);
+        if source != Some(Source::Platform) {
+            return Err(invalid("This mod was installed from a file on this PC, so there is nothing to download again. Uninstall it and install the file again."));
+        }
+        let _ = std::fs::remove_dir_all(self.staged_dir(ident, &rev));
+        self.catalog_install(ident, Some(&rev))
     }
 
     pub fn library_uninstall(&self, ident: &str) -> Res<()> {

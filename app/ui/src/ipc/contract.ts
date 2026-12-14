@@ -51,6 +51,8 @@ export type LibraryMod = {
   hostNote: string | null;
   /** A mod loader: the pack says how to start the game. */
   startsGame: boolean;
+  /** The kept files are gone or unreadable; `library.repair` downloads them again. */
+  damaged: boolean;
 };
 
 // ---- loadouts / sequence ----
@@ -181,6 +183,8 @@ export interface Backend {
     /** Installs placeholder mods that are missing; resolves with how many were added. */
     demoSeed(): Promise<number>;
     uninstall(ident: string): Promise<void>;
+    /** Downloads the files of a platform mod again (checked against the server's hash). */
+    repair(ident: string): Promise<Transfer>;
     setEnabled(ident: string, enabled: boolean): Promise<void>;
     pinVersion(ident: string, rev: string | null): Promise<void>;
     setTunable(ident: string, key: string, value: boolean | number | string): Promise<void>;

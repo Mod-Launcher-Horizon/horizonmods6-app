@@ -12,6 +12,35 @@ function setup(path = "/", opts: MockOptions = {}) {
   return { backend, user };
 }
 
+describe("Repair", () => {
+  it("shows Repair only for a mod whose files are damaged and asks the backend to download it again", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = await backend.library.list(); const first = list[0]!;
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, damaged: true } : m)));
+    const repair = vi.spyOn(backend.library, "repair");
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
+    await user.click((await screen.findAllByText(first.title))[0]!);
+    await user.click(await screen.findByRole("button", { name: "Repair" }));
+    expect(repair).toHaveBeenCalledWith(first.ident);
+  });
+});
+
+describe("App update bar", () => {
+  it("offers a newer app a few seconds after start, installs on request and goes away on Later", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const apply = vi.spyOn(backend.updates, "applyApp").mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    const bar = await screen.findByText(/HorizonMods 0\.2\.0 is ready/, {}, { timeout: 10000 });
+    expect(bar).toHaveTextContent("You have 0.1.0");
+    await user.click(screen.getByRole("button", { name: "Install and restart" }));
+    expect(apply).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByText(/is ready/)).toBeNull();
+  }, 20000);
+});
+
 describe("Home", () => {
   it("points to the ports when the game is the Xbox Series build and no launcher is set", async () => {
     const backend = new MockBackend();
@@ -29,7 +58,7 @@ describe("Home", () => {
     const backend = new MockBackend();
     const status = await backend.game.status();
     vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
-    const list = await backend.library.list();
+    const list = await backend.library.list(); const first = list[0]!;
     vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, enabled: true, startsGame: true } : m)));
     render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
     await screen.findByRole("heading", { name: "Ready to drive" });
