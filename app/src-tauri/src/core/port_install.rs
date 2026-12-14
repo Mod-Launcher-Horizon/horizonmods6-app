@@ -128,15 +128,15 @@ fn unpack(zip_path: &Path, dest: &Path) -> Res<()> {
             std::fs::create_dir_all(&out)?;
             continue;
         }
-        total += f.size();
-        if total > MAX_UNPACKED {
-            return Err(invalid("The archive is larger than the allowed size."));
-        }
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let mut w = std::fs::File::create(&out)?;
-        std::io::copy(&mut (&mut f).take(MAX_UNPACKED), &mut w)?;
+        // counted as written, not as the header claims: a lying header cannot fill the disk
+        total += std::io::copy(&mut (&mut f).take(MAX_UNPACKED + 1 - total), &mut w)?;
+        if total > MAX_UNPACKED {
+            return Err(invalid("The archive is larger than the allowed size."));
+        }
     }
     Ok(())
 }
