@@ -1008,3 +1008,50 @@ fn browser_sign_in_only_accepts_the_link_this_installation_started() {
     assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
     assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
 }
+
+#[test]
+fn a_mod_that_another_switched_on_mod_needs_cannot_be_switched_off_or_removed() {
+    let e = Env::new();
+    let lib = PackFolder::new("ann/lib", "1.0.0").file("l.txt", b"l").place("l.txt", Some("game:/horizon/l.txt"));
+    let app = PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("a.txt", b"a").place("a.txt", Some("game:/horizon/a.txt"));
+    e.b.library_install_from_file(e.pack(lib, "ann_lib-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_install_from_file(e.pack(app, "ann_app-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    e.b.library_set_enabled("ann/app", true).unwrap();
+
+    let off = crate::error::user_message(&e.b.library_set_enabled("ann/lib", false).unwrap_err());
+    assert!(off.contains("ann/app needs ann/lib") && off.contains("Switch it off first"), "{off}");
+    assert!(crate::error::user_message(&e.b.library_uninstall("ann/lib").unwrap_err()).contains("ann/app needs ann/lib"));
+
+    // once the one that needs it is off, both can go
+    e.b.library_set_enabled("ann/app", false).unwrap();
+    e.b.library_set_enabled("ann/lib", false).unwrap();
+    e.b.library_uninstall("ann/lib").unwrap();
+}
+
+#[test]
+fn a_launcher_that_exits_while_the_game_goes_on_does_not_end_the_launch() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"tool").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    e.b.library_install_from_file(e.pack(PackFolder::new("ann/mod-a", "1.0.0").file("a.txt", b"a").place("a.txt", Some("game:/horizon/a.txt")), "ann_mod-a-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/mod-a", true).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    // the launcher process is already gone; the game it started shows up
+    *lock(&e.procs.0) = vec!["GTA6.exe".into()];
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert!(matches!(e.b.launch_state().phase, LaunchPhase::Running), "still running while the game is");
+    *lock(&e.procs.0) = Vec::new();
+    wait_idle(&e.b);
+}
+
+#[test]
+fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"tool").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+}

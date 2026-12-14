@@ -183,9 +183,23 @@ impl Backend {
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))
     }
 
+    /// The switched-on mods that need `ident`: taking it away would make the next launch fail.
+    fn dependents_of(&self, ident: &str) -> Res<Vec<String>> {
+        Ok(self.enabled_plan_mods()?.into_iter().filter(|m| m.ident != ident && m.needs.iter().any(|n| n == ident)).map(|m| m.ident).collect())
+    }
+
+    fn refuse_if_needed(&self, ident: &str, what: &str) -> Res<()> {
+        let who = self.dependents_of(ident).unwrap_or_default();
+        if who.is_empty() {
+            return Ok(());
+        }
+        Err(invalid(format!("{} needs {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "it" } else { "them" })))
+    }
+
     pub fn library_uninstall(&self, ident: &str) -> Res<()> {
         require_ident(ident)?;
         self.require_game_stopped()?;
+        self.refuse_if_needed(ident, "remove it")?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let game_id = self.game_row_id()?;
         let v = self.vault();
@@ -206,6 +220,9 @@ impl Backend {
 
     pub fn library_set_enabled(&self, ident: &str, enabled: bool) -> Res<()> {
         self.require_game_stopped()?;
+        if !enabled {
+            self.refuse_if_needed(ident, "switch it off")?;
+        }
         self.edit_entries(|entries, _| {
             let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
             e.enabled = enabled;
