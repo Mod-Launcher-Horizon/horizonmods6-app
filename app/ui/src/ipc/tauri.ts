@@ -112,7 +112,7 @@ export const tauriBackend: Backend = {
   },
   launcher: {
     get: () => call("hz_launcher_get"),
-    set: (exe, args) => call("hz_launcher_set", { exe, args }),
+    set: (exe, args, standalone) => call("hz_launcher_set", { exe, args, standalone }),
   },
   system: {
     pickFolder: () => call("hz_system_pick_folder"),

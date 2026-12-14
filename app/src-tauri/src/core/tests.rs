@@ -267,13 +267,33 @@ fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_bla
 }
 
 #[test]
+fn a_standalone_launcher_gets_no_game_file_and_an_old_one_inside_an_installed_port_counts_as_standalone() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "--fast", true).unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.args).last().cloned().unwrap(), ["--fast"]);
+
+    // saved by an earlier version (no standalone field), inside a port HorizonMods installed
+    let inside = e.root.join("ports/ann__port/v1");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::write(inside.join("p.exe"), b"x").unwrap();
+    e.b.set_kv_json("launcher", &serde_json::json!({"exe": inside.join("p.exe").display().to_string(), "args": ""})).unwrap();
+    assert!(e.b.launcher_get().standalone);
+    e.b.set_kv_json("launcher", &serde_json::json!({"exe": tool.display().to_string(), "args": ""})).unwrap();
+    assert!(!e.b.launcher_get().standalone, "a launcher the person chose keeps getting the game file");
+}
+
+#[test]
 fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loader() {
     let e = Env::new();
     let tool = e.scratch.path().join("runtime.exe");
     std::fs::write(&tool, b"x").unwrap();
-    assert!(e.b.launcher_set("relative.exe", "").is_err());
-    assert!(e.b.launcher_set(e.scratch.path().join("missing.exe").to_str().unwrap(), "").is_err());
-    e.b.launcher_set(tool.to_str().unwrap(), "launch --res \"a b\"").unwrap();
+    assert!(e.b.launcher_set("relative.exe", "", false).is_err());
+    assert!(e.b.launcher_set(e.scratch.path().join("missing.exe").to_str().unwrap(), "", false).is_err());
+    e.b.launcher_set(tool.to_str().unwrap(), "launch --res \"a b\"", false).unwrap();
 
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
@@ -291,7 +311,7 @@ fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loade
     assert!(!e.game.join("horizon").exists());
 
     // removing it goes back to starting the game directly
-    e.b.launcher_set("", "").unwrap();
+    e.b.launcher_set("", "", false).unwrap();
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
     assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("GTA6.exe"));
@@ -403,7 +423,7 @@ fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
 #[test]
 fn a_port_whose_start_program_is_unclear_is_installed_without_touching_the_launcher() {
     let e = Env::new();
-    e.b.launcher_set(&e.game.join("GTA6.exe").display().to_string(), "").unwrap();
+    e.b.launcher_set(&e.game.join("GTA6.exe").display().to_string(), "", false).unwrap();
     let zip = zip_bytes(&[("bin/engine.exe", b"x"), ("configure.cmd", b"x")]);
     let url = fake_release(&e, &[("port-1.2.zip", zip.clone(), Some(sha(&zip)))]);
     let done = e.b.ports_install("Ann Port", &url, false).unwrap();

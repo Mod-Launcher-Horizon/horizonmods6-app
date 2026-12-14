@@ -185,7 +185,8 @@ impl Backend {
             }
         }
         let plan = match (&custom, &loader) {
-            (Some((exe, args)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
+            (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
+            (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
             (None, None) if is_console_build(&install.raw.exe) => {
                 return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Mod loader, or set a Launcher in Settings."));
             }

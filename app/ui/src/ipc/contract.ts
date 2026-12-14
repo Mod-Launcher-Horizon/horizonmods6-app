@@ -126,7 +126,8 @@ export type RatingState = { average: number | null; count: number; mine: number 
 export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
 
 /** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
-export type Launcher = { exe: string; args: string };
+/** `standalone`: the program starts the game by itself (a port with its own launcher), so the game's file is not added to its arguments. */
+export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
@@ -305,7 +306,7 @@ export interface Backend {
   launcher: {
     get(): Promise<Launcher>;
     /** An empty `exe` removes the launcher. Refuses a path that is not an existing .exe. */
-    set(exe: string, args: string): Promise<Launcher>;
+    set(exe: string, args: string, standalone: boolean): Promise<Launcher>;
   };
   system: {
     pickFolder(): Promise<string | null>;

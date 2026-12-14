@@ -20,17 +20,25 @@ describe("launcher setting", () => {
     await user.type(screen.getByLabelText("Launcher program"), "C:\\Tools\\runtime\\cli.exe");
     await user.type(screen.getByLabelText("Launcher arguments"), "launch");
     await user.click(save);
-    await waitFor(async () => expect(await backend.launcher.get()).toEqual({ exe: "C:\\Tools\\runtime\\cli.exe", args: "launch" }));
+    await waitFor(async () => expect(await backend.launcher.get()).toEqual({ exe: "C:\\Tools\\runtime\\cli.exe", args: "launch", standalone: false }));
     await user.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(async () => expect((await backend.launcher.get()).exe).toBe(""));
     expect(screen.getByLabelText("Launcher program")).toHaveValue("");
   });
 
+  it("saves a program that starts the game by itself, so the game file is not added", async () => {
+    const { backend, user } = shown();
+    await user.type(screen.getByLabelText("Launcher program"), "C:\\Ports\\p\\launcher.exe");
+    await user.click(screen.getByRole("checkbox", { name: /starts the game by itself/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () => expect((await backend.launcher.get()).standalone).toBe(true));
+  });
+
   it("fills the path from the file picker", async () => {
     const { backend, user } = shown();
-    vi.spyOn(backend.system, "pickFile").mockResolvedValue("D:\\k\\kelvaroq-cli.exe");
+    vi.spyOn(backend.system, "pickFile").mockResolvedValue("D:\\tools\\runtime-cli.exe");
     await user.click(screen.getByRole("button", { name: "Browse" }));
-    expect(screen.getByLabelText("Launcher program")).toHaveValue("D:\\k\\kelvaroq-cli.exe");
+    expect(screen.getByLabelText("Launcher program")).toHaveValue("D:\\tools\\runtime-cli.exe");
   });
 
   it("does not keep something that is not an .exe", async () => {

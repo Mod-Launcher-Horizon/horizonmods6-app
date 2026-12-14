@@ -58,7 +58,7 @@ export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
-  private launcherSet: { exe: string; args: string } = { exe: "", args: "" };
+  private launcherSet: { exe: string; args: string; standalone: boolean } = { exe: "", args: "", standalone: false };
   private played = new Map<string, number>([["rook-garage/salt-and-chrome", 20]]);
   private stars = new Map<string, number>();
   private talk = new Map<string, ModComment[]>();
@@ -360,7 +360,7 @@ export class MockBackend implements Backend {
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
       const folder = "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__" + url.split("/").pop() + "\\v1";
       if (url.includes("port-c")) return { folder, tag: "v1", launcher: null };
-      this.launcherSet = { exe: folder + "\\port.exe", args: "" };
+      this.launcherSet = { exe: folder + "\\port.exe", args: "", standalone: true };
       return { folder, tag: "v1", launcher: { ...this.launcherSet } };
     },
     check: async () => [],
@@ -376,9 +376,9 @@ export class MockBackend implements Backend {
 
   readonly launcher: Backend["launcher"] = {
     get: async () => ({ ...this.launcherSet }),
-    set: async (exe, args) => {
+    set: async (exe, args, standalone) => {
       if (exe.trim() && !/^[a-z]:\\.+\.exe$/i.test(exe.trim())) throw new Error("Choose the launcher's .exe file.");
-      this.launcherSet = exe.trim() ? { exe: exe.trim(), args: args.trim() } : { exe: "", args: "" };
+      this.launcherSet = exe.trim() ? { exe: exe.trim(), args: args.trim(), standalone } : { exe: "", args: "", standalone: false };
       return { ...this.launcherSet };
     },
   };

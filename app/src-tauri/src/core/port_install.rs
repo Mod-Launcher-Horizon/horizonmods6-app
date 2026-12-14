@@ -427,7 +427,7 @@ impl Backend {
         }
         std::fs::rename(&tmp, &target)?;
         let launcher = match exe {
-            Some(e) => Some(self.launcher_set(&target.join(&e).display().to_string(), f.recipe.as_ref().map_or("", |r| r.args.as_str()))?),
+            Some(e) => Some(self.launcher_set(&target.join(&e).display().to_string(), f.recipe.as_ref().map_or("", |r| r.args.as_str()), true)?),
             None => None,
         };
         // older unpacked releases of this port are no longer needed

@@ -76,6 +76,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   The start program is a recipe `exe`, else an `.exe` named like a launcher or kept at the top (never installers or deeper engine programs); if unclear the files are
   installed and the Launcher is left alone. The port is then followed. Nothing in the archive is run by HorizonMods; the checksum proves integrity, not trust, so the
   person confirms first. shortcut: `.cmd` launchers and `.exe` installers are not handled, and only the 10 newest releases are looked at.
+- Launcher `standalone`: ports ship their own launcher that finds the game by itself and rejects extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument. Ports installed by `hz_ports_install` are standalone; a launcher saved before the option existed inside `<data>/ports` counts as standalone.
 - `Settings.deploy` is stored; hz-apply links then copies and has no method switch yet.
 - Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`

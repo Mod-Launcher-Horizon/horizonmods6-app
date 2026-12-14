@@ -24,6 +24,13 @@ impl LaunchPlan {
         Self { exe: wrapper, args, env: BTreeMap::new(), cwd: install.root.clone() }
     }
 
+    /// Runs a program that starts the game by itself (a port with its own launcher): nothing about the game is passed, and it
+    /// starts in its own folder, where such programs look for their files.
+    pub fn standalone(program: PathBuf, args: Vec<String>) -> Self {
+        let cwd = program.parent().map(PathBuf::from).unwrap_or_default();
+        Self { exe: program, args, env: BTreeMap::new(), cwd }
+    }
+
     pub fn with_args(mut self, args: impl IntoIterator<Item = String>) -> Self {
         self.args.extend(args);
         self

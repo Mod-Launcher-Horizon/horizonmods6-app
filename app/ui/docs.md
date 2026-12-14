@@ -125,6 +125,6 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
 | ports | `hz_ports_check` | |
 | launcher | `hz_launcher_get` | |
-| launcher | `hz_launcher_set` | `{ exe, args }` |
+| launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
 | system | `hz_system_is_online` | |
 | system | `hz_system_loader_wanted` | |

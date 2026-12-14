@@ -125,7 +125,7 @@ commands! {
     hz_ports_install(name: String, url: String, allow_unverified: bool) -> crate::core::port_install::PortInstalled = |b| b.ports_install(&name, &url, allow_unverified);
     hz_ports_check() -> Vec<crate::core::ports::PortUpdate> = |b| Ok(b.ports_check());
     hz_launcher_get() -> crate::core::launcher::Launcher = |b| Ok(b.launcher_get());
-    hz_launcher_set(exe: String, args: String) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args);
+    hz_launcher_set(exe: String, args: String, standalone: bool) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args, standalone);
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_loader_wanted() -> bool = |b| Ok(b.system_loader_wanted());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
