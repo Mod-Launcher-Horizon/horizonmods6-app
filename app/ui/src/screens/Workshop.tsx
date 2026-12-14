@@ -264,6 +264,11 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
     if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
+  /** Screenshots on their own: for a version that is already out, or when they did not go with it. */
+  const sendShots = async () => {
+    await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
+    void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
+  };
   /** The first problem the validator found for a field (its own path or anything below it). */
   const err = (p: string) => v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
   const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics"];
@@ -336,6 +341,10 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
                   )}
                   <div className="ws-tiles">
                     {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
+                  </div>
+                  <div className="toolbar">
+                    <button type="button" className="btn" disabled={shots.length === 0} onClick={() => void sendShots()}>Send screenshots now</button>
+                    <span className="ws-hint">{onServer && onServer.items.length > 0 ? `On the server: ${onServer.items.length} (${onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "published"}). Sending replaces them.` : "Without a new version. They are also sent when you publish one."}</span>
                   </div>
                 </>
               )}
