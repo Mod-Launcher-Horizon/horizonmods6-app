@@ -142,7 +142,8 @@ impl Backend {
 
     /// Screenshot sources of a mod, ready for an <img>. General mods give their public address (the WebView caches it);
     /// adult ones need the sign-in, so the bytes are fetched here and handed over as a data address, never written to disk.
-    pub fn catalog_gallery(&self, ident: &str) -> Res<Vec<String>> {
+    /// `limit` keeps a tile that only needs the first picture from fetching them all.
+    pub fn catalog_gallery(&self, ident: &str, limit: Option<usize>) -> Res<Vec<String>> {
         require_ident(ident)?;
         let list = self.gateway_get_json(&format!("mods/{ident}/gallery"))?;
         let adult = list["adult"].as_bool().unwrap_or(false);
@@ -150,6 +151,7 @@ impl Backend {
         items
             .iter()
             .enumerate()
+            .take(limit.unwrap_or(usize::MAX))
             .map(|(n, it)| {
                 if !adult {
                     return it["url"].as_str().map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."));

@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Carousel } from "../components/Gallery";
 import { Icon, type IconName } from "../components/icons";
 import { Empty, Segmented } from "../components/ui";
+import { forgetShots } from "../lib/shots";
 import type { StaffGallery, StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { ago, isLate } from "../lib/time";
@@ -59,7 +60,7 @@ function GalleryReview({ g, onDone }: { g: StaffGallery; onDone(): void }) {
     Promise.all(g.images.map((i) => backend.staff.galleryImage(i.id))).then((x) => alive && setShots(x), () => alive && setFailed(true));
     return () => { alive = false; };
   }, [backend, g]);
-  const decide = (action: "approve" | "reject", message: string) => act(() => backend.staff.decideGallery(g.ident, action, message), action === "approve" ? "Screenshots published" : "Screenshots rejected").then(onDone);
+  const decide = (action: "approve" | "reject", message: string) => act(async () => { await backend.staff.decideGallery(g.ident, action, message); forgetShots(g.ident); }, action === "approve" ? "Screenshots published" : "Screenshots rejected").then(onDone);
   return (
     <Item icon="image" at={g.createdAt} title={<><span className="mono">{g.ident}</span> <span className="pill">{g.images.length} screenshot{g.images.length === 1 ? "" : "s"}</span></>}
       meta={<>By <strong>{g.creator}</strong> · from {g.source} <span className="mono">{g.repo}</span> at <span className="mono">{g.commit.slice(0, 8)}</span></>}

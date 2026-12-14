@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Carousel } from "./components/Gallery";
 import { ModTile, type ModLook } from "./components/ModView";
 import { MockBackend } from "./ipc/mock";
+import { forgetShots } from "./lib/shots";
 import { StoreContext, createAppStore } from "./state/store";
 
 describe("screenshots", () => {
@@ -28,17 +29,38 @@ describe("screenshots", () => {
 
 describe("tile picture", () => {
   const mod: ModLook = { ident: "marlow/x", title: "X", blurb: "By marlow. X.", class: "asset", nsfw: false, owner: "marlow", rev: "1.0.0", builds: [], topics: [], installs: 5 };
+  const shown = (m: ModLook, shots?: string[]) => {
+    forgetShots();
+    const backend = new MockBackend({ simulate: false });
+    if (shots) vi.spyOn(backend.catalog, "gallery").mockResolvedValue(shots);
+    return { backend, ...render(<StoreContext.Provider value={{ store: createAppStore(backend), backend }}><ModTile mod={m} foot={null} /></StoreContext.Provider>) };
+  };
   it("shows the first screenshot and falls back to the generated art when it cannot load", () => {
-    const { container } = render(<ModTile mod={{ ...mod, cover: "https://example.test/c.png" }} foot={null} />);
+    const { container } = shown({ ...mod, cover: "https://example.test/c.png" }, []);
     const img = container.querySelector("img.cover-img")!;
     expect(img.getAttribute("src")).toBe("https://example.test/c.png");
     fireEvent.error(img);
     expect(container.querySelector("img.cover-img")).toBeNull();
     expect(container.querySelector("svg")).not.toBeNull();
   });
-  it("uses the generated art when there is no screenshot", () => {
-    const { container } = render(<ModTile mod={{ ...mod, cover: null }} foot={null} />);
+  it("uses the generated art when there is no screenshot", async () => {
+    const { container, backend } = shown({ ...mod, cover: null }, []);
+    await waitFor(() => expect(backend.catalog.gallery).toHaveBeenCalledWith("marlow/x", 1));
     expect(container.querySelector("img")).toBeNull();
+  });
+  it("asks the server for the first picture when the list gave none, which is how an 18+ mod gets one", async () => {
+    forgetShots();
+    const { container, backend } = shown({ ...mod, ident: "marlow/adult", nsfw: true, cover: null }, ["data:image/png;base64,AA"]);
+    await waitFor(() => expect(container.querySelector("img.cover-img")?.getAttribute("src")).toBe("data:image/png;base64,AA"));
+    expect(backend.catalog.gallery).toHaveBeenCalledWith("marlow/adult", 1);
+  });
+  it("loads again after the pictures of the mod changed", async () => {
+    forgetShots();
+    const { container, backend } = shown({ ...mod, ident: "marlow/changes", cover: null }, ["data:image/png;base64,AA"]);
+    await waitFor(() => expect(container.querySelector("img.cover-img")?.getAttribute("src")).toBe("data:image/png;base64,AA"));
+    vi.spyOn(backend.catalog, "gallery").mockResolvedValue(["data:image/png;base64,BB"]);
+    act(() => forgetShots("marlow/changes"));
+    await waitFor(() => expect(container.querySelector("img.cover-img")?.getAttribute("src")).toBe("data:image/png;base64,BB"));
   });
 });
 

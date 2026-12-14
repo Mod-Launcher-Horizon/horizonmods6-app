@@ -165,7 +165,8 @@ export interface Backend {
     search(query: Partial<SearchQuery>): Promise<SearchResult>;
     detail(ident: string): Promise<ModDetail>;
     /** Screenshot sources of a mod, ready for an image tag. Empty when it has none. */
-    gallery(ident: string): Promise<string[]>;
+    /** `limit` is for a tile, which only needs the first picture. */
+    gallery(ident: string, limit?: number): Promise<string[]>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };

@@ -4,10 +4,14 @@ import { coverArt } from "@horizon/ui";
 import { Icon } from "./icons";
 import { type Tone } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
+import { useShot } from "../lib/shots";
 
-// Generated cover art (shape data from @horizon/ui), rendered as inline SVG: unique and stable per ident, no external images.
+// A mod's first published screenshot when it has one, else generated art (shape data from @horizon/ui) as inline SVG: unique and stable per ident.
 export function Cover({ ident, size = "card" }: { ident: string; size?: "card" | "thumb" | "panel" }) {
   const uid = useId().replace(/:/g, "");
+  const shot = useShot(ident);
+  const [bad, setBad] = useState<string | null>(null);
+  if (shot && shot !== bad) return <img className={`cover cover-${size} cover-img`} src={shot} alt="" loading="lazy" decoding="async" onError={() => setBad(shot)} />;
   const { top, mid, glow, planet: p, stars, back, front, windows } = coverArt(ident);
   return (
     <span className={`cover cover-${size}`} aria-hidden="true">
