@@ -49,7 +49,7 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
   };
 
   return (
-    <Modal title="Choose a mod loader" onClose={onClose}>
+    <Modal title="Choose a mod loader" onClose={onClose} mid>
       <p className="muted">A mod loader starts the game with your mods. Pick one; it is installed like any mod and switched on when it is ready. You can change it later in Settings. Only one loader can be on at a time.</p>
       {failed ? <p className="muted">The list could not be loaded. Check your connection and open this again from Settings.</p>
         : items === null ? <p className="muted small">Loading</p>
