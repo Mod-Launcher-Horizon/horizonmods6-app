@@ -53,7 +53,7 @@ commands! {
     hz_catalog_discover() -> Value = |b| b.catalog_discover();
     hz_catalog_search(query: Value) -> Value = |b| b.catalog_search(query);
     hz_catalog_detail(ident: String) -> Value = |b| b.catalog_detail(&ident);
-    hz_catalog_gallery(ident: String) -> Vec<String> = |b| b.catalog_gallery(&ident);
+    hz_catalog_gallery(ident: String, limit: Option<usize>) -> Vec<String> = |b| b.catalog_gallery(&ident, limit);
     hz_catalog_install(ident: String, rev: Option<String>) -> Transfer = |b| b.catalog_install(&ident, rev.as_deref());
 
     hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();

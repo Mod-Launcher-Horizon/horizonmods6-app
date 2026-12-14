@@ -2,6 +2,7 @@ import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { Confirm, Cover } from "../components/ui";
+import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import type { BuiltPack, CreatorStatus, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
@@ -262,11 +263,13 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
     if (description.trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
     const sent = await act(publish, done);
     if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
+    forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
   /** Screenshots on their own: for a version that is already out, or when they did not go with it. */
   const sendShots = async () => {
     await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
+    forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
   /** The first problem the validator found for a field (its own path or anything below it). */

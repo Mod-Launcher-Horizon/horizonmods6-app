@@ -27,7 +27,7 @@ export const tauriBackend: Backend = {
     discover: () => call("hz_catalog_discover"),
     search: (query) => call("hz_catalog_search", { query }),
     detail: (ident) => call("hz_catalog_detail", { ident }),
-    gallery: (ident) => call("hz_catalog_gallery", { ident }),
+    gallery: (ident, limit) => call("hz_catalog_gallery", { ident, limit: limit ?? null }),
     install: (ident, rev) => call("hz_catalog_install", { ident, rev: rev ?? null }),
   },
   loadouts: {
