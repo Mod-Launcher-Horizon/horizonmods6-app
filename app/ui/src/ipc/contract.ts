@@ -202,6 +202,7 @@ export interface Backend {
     creator(handle: string): Promise<CreatorProfile>;
     /** The creators and mods the signed-in person follows. */
     following(): Promise<{ creators: string[]; mods: string[] }>;
+    follow(handle: string): Promise<void>;
     unfollow(handle: string): Promise<void>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;

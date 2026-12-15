@@ -1121,6 +1121,17 @@ fn the_profile_line_is_trimmed_capped_and_needs_a_sign_in() {
 }
 
 #[test]
+fn following_needs_a_sign_in_and_a_clean_handle() {
+    let e = Env::new();
+    assert!(e.b.catalog_follow("sable").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.catalog_follow("a b").is_err());
+    e.api.on("creators/sable/follow", Ok("{\"ok\":true}".into()));
+    e.b.catalog_follow("sable").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("/creators/sable/follow")));
+}
+
+#[test]
 fn unfollowing_needs_a_sign_in_and_a_clean_handle() {
     let e = Env::new();
     assert!(e.b.catalog_unfollow("sable").is_err(), "needs a sign-in");
