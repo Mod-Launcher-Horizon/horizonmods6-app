@@ -123,6 +123,7 @@ export const tauriBackend: Backend = {
     isOnline: () => call("hz_system_is_online"),
     loaderWanted: () => call("hz_system_loader_wanted"),
     openUrl: (url) => call("hz_system_open_url", { url }),
+    pendingLink: () => call("hz_system_pending_link"),
   },
   staff: {
     overview: () => call("hz_staff_overview"),

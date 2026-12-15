@@ -479,6 +479,7 @@ export class MockBackend implements Backend {
     isOnline: () => tick(this.online),
     loaderWanted: async () => false,
     openUrl: async () => {},
+    pendingLink: async () => null,
   };
 
   private review: StaffOverview = {

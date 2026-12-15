@@ -326,6 +326,8 @@ export interface Backend {
     isOnline(): Promise<boolean>;
     /** True once after a setup in which the person asked to choose a mod loader. */
     loaderWanted(): Promise<boolean>;
+    /** The horizon:// link that started the app, once; null when it was started normally or the link was already taken. */
+    pendingLink(): Promise<{ kind: string; ident?: string } | null>;
     /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
   };
