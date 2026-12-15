@@ -1156,3 +1156,116 @@ fn notifications_need_a_sign_in_and_are_read_through_the_gateway() {
     let seen = lock(&e.api.seen).clone();
     assert_eq!(seen.iter().filter(|s| s.starts_with("POST ") && s.ends_with("/me/notifications/read")).count(), 2);
 }
+
+fn saves_folder(e: &Env) -> PathBuf {
+    let dir = e.scratch.path().join("the-saves");
+    std::fs::create_dir_all(dir.join("slot1")).unwrap();
+    std::fs::write(dir.join("slot1/save.dat"), b"first").unwrap();
+    std::fs::write(dir.join("profile.cfg"), b"p1").unwrap();
+    dir
+}
+
+#[test]
+fn a_launch_with_mods_copies_the_saves_first_once_per_change_and_a_stock_launch_does_not() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty() && e.b.saves_get().unwrap().dir.is_empty(), "off until a folder is chosen");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty(), "no folder chosen, no copy");
+
+    let saves = e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    assert_eq!(saves.bytes, Some(7));
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let list = e.b.saves_get().unwrap().snapshots;
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].files, list[0].bytes), (2, 7));
+    assert_eq!(std::fs::read(e.root.join("snapshots").join(&list[0].id).join("data/slot1/save.dat")).unwrap(), b"first");
+
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 1, "nothing was saved since, so no second copy");
+    std::fs::write(dir.join("slot1/save.dat"), b"second, longer").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2);
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2, "a stock launch changes no mods, so it takes no copy");
+}
+
+#[test]
+fn putting_a_copy_back_restores_it_exactly_keeps_the_current_saves_as_a_copy_and_needs_the_game_closed() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    let first = e.b.snapshot_now().unwrap().snapshots[0].id.clone();
+    std::fs::write(dir.join("slot1/save.dat"), b"broken by a mod").unwrap();
+    std::fs::write(dir.join("new.dat"), b"added later").unwrap();
+
+    *lock(&e.procs.0) = vec!["gta6.exe".into()];
+    assert!(e.b.snapshot_restore(&first).is_err(), "not while the game runs");
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"broken by a mod");
+    *lock(&e.procs.0) = vec![];
+
+    let after = e.b.snapshot_restore(&first).unwrap();
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"first");
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p1");
+    assert!(!dir.join("new.dat").exists(), "a file added after the copy is gone, as it was then");
+    assert_eq!(after.snapshots.len(), 2, "the broken state was copied before it was replaced");
+    let safety = after.snapshots.iter().find(|s| s.label.starts_with("Before putting")).unwrap();
+    assert_eq!(std::fs::read(e.root.join("snapshots").join(&safety.id).join("data/slot1/save.dat")).unwrap(), b"broken by a mod");
+    let leftovers: Vec<_> = std::fs::read_dir(e.scratch.path()).unwrap().flatten().filter(|d| d.file_name().to_string_lossy().contains(".hz-")).collect();
+    assert!(leftovers.is_empty(), "no staging or old folder is left behind");
+}
+
+#[test]
+fn the_save_folder_and_copy_names_are_checked_and_old_copies_are_pruned_but_never_the_one_being_restored() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let ok = dir.to_str().unwrap();
+    assert!(e.b.saves_set("relative/path", 5).is_err());
+    assert!(e.b.saves_set(e.scratch.path().join("missing").to_str().unwrap(), 5).is_err());
+    assert!(e.b.saves_set(dir.join("profile.cfg").to_str().unwrap(), 5).is_err(), "a file is not a folder");
+    assert!(e.b.saves_set(e.root.to_str().unwrap(), 5).is_err(), "HorizonMods' own folder");
+    assert!(e.b.saves_set(e.root.join("snapshots").to_str().unwrap(), 5).is_err() || !e.root.join("snapshots").exists());
+    assert!(e.b.saves_set(ok, 0).is_err() && e.b.saves_set(ok, 21).is_err());
+    e.b.saves_set(ok, 2).unwrap();
+
+    for bad in ["", "../x", "1-2-3", "abc-1", "1", "1-", "-1", "1700000000-1/../..", "1700000000-1\\x"] {
+        assert!(e.b.snapshot_restore(bad).is_err() && e.b.snapshot_delete(bad).is_err(), "{bad:?}");
+    }
+    assert!(e.b.snapshot_restore("1700000000-1").is_err(), "valid shape, but no such copy");
+
+    let ids: Vec<String> = (0..4).map(|i| {
+        std::fs::write(dir.join("profile.cfg"), format!("v{i}")).unwrap();
+        e.b.snapshot_now().unwrap().snapshots[0].id.clone()
+    }).collect();
+    let kept: Vec<String> = e.b.saves_get().unwrap().snapshots.into_iter().map(|s| s.id).collect();
+    assert_eq!(kept, [ids[3].clone(), ids[2].clone()], "only the newest two stay, newest first");
+
+    e.b.snapshot_restore(&ids[2]).unwrap();
+    let after = e.b.saves_get().unwrap().snapshots;
+    assert!(after.iter().any(|s| s.id == ids[2]), "the copy that was put back is not pruned by the safety copy");
+    assert_eq!(after.len(), 3, "the safety copy, the newest, and the spared one: the next copy prunes back to two");
+    e.b.snapshot_delete(&after[0].id).unwrap();
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2);
+    assert_eq!(e.b.saves_set("", 5).unwrap().dir, "", "empty turns it off, copies stay");
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2);
+}
+
+#[test]
+fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).len(), 1, "the game started anyway");
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty());
+    assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
+}

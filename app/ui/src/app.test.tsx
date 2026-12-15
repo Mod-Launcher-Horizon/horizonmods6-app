@@ -19,6 +19,35 @@ function LocationSpy({ onChange }: { onChange: (p: string) => void }) {
   return null;
 }
 
+describe("Save snapshots in Settings", () => {
+  it("is off until a folder is chosen, then lists copies and asks before putting one back", async () => {
+    const { user, backend } = setup("/settings", { onboarded: true });
+    expect(await screen.findByText("Save snapshots")).toBeInTheDocument();
+    expect(screen.getByText("No folder chosen")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy now" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Choose save folder" }));
+    expect(await screen.findByText(/tide-lines/)).toBeInTheDocument();
+    expect(screen.getByText(/No copies yet/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Copy now" }));
+    const list = await screen.findByRole("list", { name: "Copies of your saves" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+
+    await user.click(within(list).getByRole("button", { name: /Put back the copy/ }));
+    expect(screen.getByText("Replace your saves with this copy?")).toBeInTheDocument();
+    expect((await backend.saves.get()).snapshots).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect((await backend.saves.get()).snapshots).toHaveLength(1);
+    await user.click(within(list).getByRole("button", { name: /Put back the copy/ }));
+    await user.click(screen.getByRole("button", { name: "Yes, put it back" }));
+    await waitFor(async () => expect((await backend.saves.get()).snapshots).toHaveLength(2));
+
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByText("No folder chosen")).toBeInTheDocument();
+  });
+});
+
 describe("Another creator's profile", () => {
   it("opens inside the app from a mod's byline, with Follow and their mods", async () => {
     const { user } = setup("/creator/marlow");

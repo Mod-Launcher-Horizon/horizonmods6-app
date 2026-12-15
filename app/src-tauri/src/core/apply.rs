@@ -154,6 +154,10 @@ impl Backend {
         let install = self.active_install()?;
         self.require_game_stopped()?;
         let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
+        if mode != LaunchMode::Stock {
+            step(LaunchPhase::Applying, "Copying your saves");
+            self.snapshot_before_launch();
+        }
         step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
         let custom = self.chosen_launcher()?;
         let deployer = self.deployer(&install);

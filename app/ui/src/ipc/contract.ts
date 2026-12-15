@@ -129,6 +129,10 @@ export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" |
 
 /** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
 /** `standalone`: the program starts the game by itself (a port with its own launcher), so the game's file is not added to its arguments. */
+/** One copy of the save folder. */
+export type SaveCopy = { id: string; at: number; label: string; bytes: number; files: number };
+/** `dir` is empty until the person chooses the folder; then snapshots are on. `bytes` is what the folder holds now. Copies are newest first. */
+export type Saves = { dir: string; keep: number; bytes: number | null; snapshots: SaveCopy[] };
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
@@ -337,6 +341,16 @@ export interface Backend {
     get(): Promise<Launcher>;
     /** An empty `exe` removes the launcher. Refuses a path that is not an existing .exe. */
     set(exe: string, args: string, standalone: boolean): Promise<Launcher>;
+  };
+  saves: {
+    get(): Promise<Saves>;
+    /** An empty `dir` turns snapshots off. `keep` is 1 to 20. Refuses a missing folder, a drive root, or HorizonMods' own data. */
+    set(dir: string, keep: number): Promise<Saves>;
+    /** Copies the folder now. */
+    snapshot(): Promise<Saves>;
+    /** Needs the game closed. Copies the current saves first and changes nothing if that fails. */
+    restore(id: string): Promise<Saves>;
+    delete(id: string): Promise<Saves>;
   };
   system: {
     pickFolder(): Promise<string | null>;
