@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
 import { compact } from "../components/ModView";
-import { shrink } from "../lib/shrink";
+import { EditableImage } from "../components/ImageEdit";
 import { useApp, useBackend } from "../state/store";
 
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
@@ -44,7 +44,6 @@ type Tab = "mods" | "about" | "following";
 const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
 const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"]] as const;
-const THEMES = ["", ...Array.from({ length: 12 }, (_, i) => `t${i + 1}`)];
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
@@ -58,10 +57,6 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const [bio, setBio] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [look, setLook] = useState<MyLook | null>(null);
-  const [customizing, setCustomizing] = useState(false);
-  const [note, setNote] = useState("");
-  const avatarFile = useRef<HTMLInputElement>(null);
-  const bannerFile = useRef<HTMLInputElement>(null);
   const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -75,61 +70,27 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const can = role !== "user";
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
   const unfollow = (h: string) => void backend.catalog.unfollow(h).then(() => setFollowing((l) => (l ?? []).filter((x) => x !== h)), () => undefined);
-  const upload = (kind: "avatar" | "banner", file: File | undefined) => {
-    if (!file) return;
-    setNote("");
-    const [w, h, max] = kind === "avatar" ? [256, 256, 140_000] : [1200, 300, 430_000];
-    void shrink(file, w, h, max).then((data) => backend.account.setImage(kind, data)).then(setLook, () => setNote("That image could not be used. Try a PNG, JPEG or WebP."));
-  };
-  const remove = (kind: "avatar" | "banner") => void backend.account.removeImage(kind).then(setLook, () => setNote("Could not remove it."));
   const mods = me?.mods ?? [];
   return (
     <div className="signin-card profile">
-      {look?.banner ?? me?.banner ? <img className="cover cover-panel cover-img" src={(look?.banner ?? me?.banner)!} alt="" /> : <Cover ident={(look?.theme ?? me?.theme) ? `theme/${look?.theme ?? me?.theme}` : `creator/${handle}`} size="panel" />}
+      <EditableImage kind="banner" handle={handle} mayUpload={can} look={look} onLook={setLook}>
+        {look?.banner ?? me?.banner ? <img className="cover cover-panel cover-img" src={(look?.banner ?? me?.banner)!} alt="" /> : <Cover ident={(look?.theme ?? me?.theme) ? `theme/${look?.theme ?? me?.theme}` : `creator/${handle}`} size="panel" />}
+      </EditableImage>
       <div className="profile-top">
+        <EditableImage kind="avatar" handle={handle} mayUpload={can} look={look} onLook={setLook}>
         <span className={`profile-av${me?.verified ? " verified" : ""}`} aria-hidden="true">
           {(look?.avatar ?? me?.avatar) && (look?.avatar ?? me?.avatar) !== badAvatar ? <img src={(look?.avatar ?? me?.avatar)!} alt="" referrerPolicy="no-referrer" onError={() => setBadAvatar((look?.avatar ?? me?.avatar) ?? null)} /> : handle.slice(0, 1).toUpperCase()}
         </span>
+        </EditableImage>
         <div className="grow">
           <h1>{me?.name || handle}</h1>
           <p className="muted small">@{handle} <span className={`pill${can ? " ok" : ""}`}>{LABEL[role]}</span></p>
         </div>
         <div className="profile-actions">
-          <button type="button" className="btn" aria-expanded={customizing} onClick={() => setCustomizing((v) => !v)}>Customize</button>
           <button type="button" className="btn" onClick={() => open(`/creators/${handle}`)}>View public page</button>
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
         </div>
       </div>
-      {customizing && look && (
-        <section className="customize" aria-label="Customize your profile">
-          <div className="customize-row">
-            <span className="muted small">Picture</span>
-            {([["auto", "Fluxer picture"], ["none", "Letter"]] as const).map(([k, label]) => (
-              <label key={k} className="choice"><input type="radio" name="avatar" checked={look.avatarMode === k} onChange={() => void backend.account.setLook({ avatar: k }).then(setLook, () => undefined)} />{label}</label>
-            ))}
-          </div>
-          <div className="themes" role="radiogroup" aria-label="Banner theme">
-            {THEMES.map((t) => (
-              <button key={t || "default"} type="button" role="radio" aria-checked={look.bannerMode === "theme" && look.theme === t} aria-label={t ? `Theme ${t.slice(1)}` : "Default theme"} className={`theme${look.bannerMode === "theme" && look.theme === t ? " on" : ""}`} onClick={() => void backend.account.setLook({ banner: "theme", theme: t }).then(setLook, () => undefined)}>
-                <Cover ident={t ? `theme/${t}` : `creator/${handle}`} size="thumb" />
-              </button>
-            ))}
-          </div>
-          {can ? (
-            <div className="customize-row">
-              <input ref={avatarFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { upload("avatar", e.target.files?.[0]); e.target.value = ""; }} />
-              <input ref={bannerFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { upload("banner", e.target.files?.[0]); e.target.value = ""; }} />
-              <button type="button" className="btn" onClick={() => avatarFile.current?.click()}>{look.avatarMode === "upload" ? "Replace picture" : "Upload picture"}</button>
-              {look.avatarMode === "upload" && <button type="button" className="btn btn-ghost" onClick={() => remove("avatar")}>Remove picture</button>}
-              <button type="button" className="btn" onClick={() => bannerFile.current?.click()}>{look.bannerMode === "upload" ? "Replace banner" : "Upload banner"}</button>
-              {look.bannerMode === "upload" && <button type="button" className="btn btn-ghost" onClick={() => remove("banner")}>Remove banner</button>}
-            </div>
-          ) : (
-            <p className="small muted">Own pictures and banners are for creators. Apply in the Workshop.</p>
-          )}
-          {note && <p role="alert" className="small field-error">{note}</p>}
-        </section>
-      )}
       {draft === null ? (
         <p className="profile-bio">
           {(bio ?? me?.bio) || <span className="muted">Add a line about yourself.</span>}
