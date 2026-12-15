@@ -18,6 +18,7 @@ pub mod port_install;
 pub mod ports;
 pub mod sequence;
 pub mod settings;
+pub mod snapshots;
 pub mod social;
 pub mod staff;
 pub mod time;

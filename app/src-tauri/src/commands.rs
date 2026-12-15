@@ -1,4 +1,4 @@
-//! The 107 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 112 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -138,6 +138,11 @@ commands! {
     hz_ports_check() -> Vec<crate::core::ports::PortUpdate> = |b| Ok(b.ports_check());
     hz_launcher_get() -> crate::core::launcher::Launcher = |b| Ok(b.launcher_get());
     hz_launcher_set(exe: String, args: String, standalone: bool) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args, standalone);
+    hz_saves_get() -> crate::core::snapshots::Saves = |b| b.saves_get();
+    hz_saves_set(dir: String, keep: u32) -> crate::core::snapshots::Saves = |b| b.saves_set(&dir, keep);
+    hz_saves_snapshot() -> crate::core::snapshots::Saves = |b| b.snapshot_now();
+    hz_saves_restore(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_restore(&id);
+    hz_saves_delete(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_delete(&id);
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_loader_wanted() -> bool = |b| Ok(b.system_loader_wanted());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);

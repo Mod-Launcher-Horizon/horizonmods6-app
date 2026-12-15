@@ -203,6 +203,11 @@ pub fn run() {
             commands::hz_ports_check,
             commands::hz_launcher_get,
             commands::hz_launcher_set,
+            commands::hz_saves_get,
+            commands::hz_saves_set,
+            commands::hz_saves_snapshot,
+            commands::hz_saves_restore,
+            commands::hz_saves_delete,
             commands::hz_system_is_online,
             commands::hz_system_loader_wanted,
         ])

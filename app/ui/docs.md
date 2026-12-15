@@ -139,5 +139,10 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_check` | |
 | launcher | `hz_launcher_get` | |
 | launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
+| saves | `hz_saves_get` | |
+| saves | `hz_saves_set` | `{ dir, keep }` |
+| saves | `hz_saves_snapshot` | |
+| saves | `hz_saves_restore` | `{ id }` |
+| saves | `hz_saves_delete` | `{ id }` |
 | system | `hz_system_is_online` | |
 | system | `hz_system_loader_wanted` | |

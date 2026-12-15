@@ -59,6 +59,9 @@ export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
+  private savesDir = "";
+  private savesKeep = 5;
+  private copies: { id: string; at: number; label: string; bytes: number; files: number }[] = [];
   private launcherSet: { exe: string; args: string; standalone: boolean } = { exe: "", args: "", standalone: false };
   private played = new Map<string, number>([["rook-garage/salt-and-chrome", 20]]);
   private stars = new Map<string, number>();
@@ -392,6 +395,39 @@ export class MockBackend implements Backend {
         { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true },
       ],
     }),
+  };
+
+  private savesView() {
+    return { dir: this.savesDir, keep: this.savesKeep, bytes: this.savesDir ? 12_800 : null, snapshots: [...this.copies].sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)).slice(0, Math.max(this.savesKeep, 1) + 1) };
+  }
+  private addCopy(label: string) {
+    const at = Math.floor(Date.now() / 1000);
+    this.copies.push({ id: `${at}-${this.copies.length}`, at, label, bytes: 12_800, files: 3 });
+  }
+
+  readonly saves: Backend["saves"] = {
+    get: async () => this.savesView(),
+    set: async (dir, keep) => {
+      if (keep < 1 || keep > 20) throw new Error("Keep between 1 and 20 copies.");
+      if (dir.trim() && !/^[a-z]:[\\/].+/i.test(dir.trim())) throw new Error("Choose a real folder.");
+      this.savesDir = dir.trim();
+      this.savesKeep = keep;
+      return this.savesView();
+    },
+    snapshot: async () => {
+      if (!this.savesDir) throw new Error("Choose the save folder first.");
+      this.addCopy("Copy you made");
+      return this.savesView();
+    },
+    restore: async (id) => {
+      if (!this.copies.some((c) => c.id === id)) throw new Error("No such copy.");
+      this.addCopy("Before putting a copy back");
+      return this.savesView();
+    },
+    delete: async (id) => {
+      this.copies = this.copies.filter((c) => c.id !== id);
+      return this.savesView();
+    },
   };
 
   readonly launcher: Backend["launcher"] = {
