@@ -1,3 +1,4 @@
+import type { ModSummary } from "@horizon/contracts";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
@@ -29,6 +30,8 @@ export type ModLook = {
   /** Where the files go, shown as a list under "What it installs". */
   installsTo?: string[];
 };
+
+export const modLook = (m: ModSummary): ModLook => ({ ident: m.ident, title: m.title, blurb: m.blurb, class: m.class, nsfw: m.nsfw, owner: m.owner, rev: m.latestRev, builds: m.builds, topics: m.topics, installs: m.installs, rating: m.rating, cover: m.cover });
 
 /** The picture on a tile: the mod's first screenshot when it has one that loads, else the generated art. */
 function TileArt({ ident, cover }: { ident: string; cover?: string | null }) {
@@ -107,5 +110,14 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
       </div>
       </div>
     </div>
+  );
+}
+
+/** A person's mods as the same tiles Discover shows: picture, blurb, installs and rating, not just a name. */
+export function ProfileMods({ mods, open }: { mods: ModSummary[]; open(ident: string): void }) {
+  return (
+    <ul className="profile-mods">
+      {mods.map((m) => <li key={m.ident}><ModTile mod={modLook(m)} open={() => open(m.ident)} foot={<span className="muted small mono">v{m.latestRev}</span>} /></li>)}
+    </ul>
   );
 }

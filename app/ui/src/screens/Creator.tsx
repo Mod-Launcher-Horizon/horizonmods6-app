@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { compact } from "../components/ModView";
+import { ProfileMods, compact } from "../components/ModView";
 import { Cover } from "../components/ui";
 import type { CreatorProfile } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
@@ -65,16 +65,7 @@ export function Creator() {
         </div>
         <div className="profile-body" key={tab} role="tabpanel">
           {tab === "mods" ? (p.mods.length > 0 ? (
-            <ul className="profile-mods">
-              {p.mods.map((m) => (
-                <li key={m.ident}>
-                  <button type="button" onClick={() => navigate(`/discover?mod=${m.ident}`)}>
-                    <strong>{m.title}</strong>
-                    <span className="muted small">{m.class} · {compact(m.installs)} installs{m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ""}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <ProfileMods mods={p.mods} open={(ident) => navigate(`/discover?mod=${ident}`)} />
           ) : <p className="small muted">{can ? `${p.name || handle} has not published a mod yet.` : `${p.name || handle} is a player. Only creators publish mods.`}</p>) : (
             <dl className="profile-about">
               <dt>Role</dt><dd>{LABEL[p.role]}</dd><dt>Joined</dt><dd>{joinedOn(p.joined)}</dd><dt>Mods</dt><dd>{p.modCount}</dd><dt>Installs</dt><dd>{p.installs.toLocaleString("en-US")}</dd><dt>Followers</dt><dd>{p.followers.toLocaleString("en-US")}</dd>
