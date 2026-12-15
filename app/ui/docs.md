@@ -49,6 +49,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_gallery` | `{ ident, limit? }` |
 | catalog | `hz_catalog_rating` | `{ ident }` |
 | catalog | `hz_catalog_rate` | `{ ident, stars }` |
+| catalog | `hz_catalog_notes` | none |
+| catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
 | catalog | `hz_catalog_comments` | `{ ident }` |
 | catalog | `hz_catalog_comment_add` | `{ ident, body }` |
 | catalog | `hz_catalog_comment_edit` | `{ id, body }` |

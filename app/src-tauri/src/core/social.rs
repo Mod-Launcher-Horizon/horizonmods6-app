@@ -72,6 +72,24 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    /// Releases from the creators and mods the person follows (the server keeps them 30 days and hides 18+ ones from non-adults).
+    pub fn catalog_notes(&self) -> Res<Value> {
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::json("GET", String::new(), &json!({})).with_token(Some(token)), "me/notifications")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Marks some alerts as read, or all of them when `ids` is empty.
+    pub fn catalog_notes_read(&self, ids: &[String]) -> Res<()> {
+        let token = self.signed_in()?;
+        if ids.len() > 100 || ids.iter().any(|i| i.is_empty() || i.len() > 40) {
+            return Err(invalid("Too many or malformed alerts."));
+        }
+        let body = if ids.is_empty() { json!({}) } else { json!({ "ids": ids }) };
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "me/notifications/read")?;
+        Ok(())
+    }
+
     pub fn catalog_comments(&self, ident: &str) -> Res<Value> {
         require_ident(ident)?;
         Ok(self.gateway_get_json(&format!("mods/{ident}/comments"))?.get("items").cloned().unwrap_or_else(|| json!([])))

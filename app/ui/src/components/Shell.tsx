@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { StaffLevel } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { NotesBell } from "./NotesBell";
 import { GameIcon } from "./ui";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { hzpackPaths } from "../lib/files";
@@ -227,6 +228,7 @@ export function Shell() {
         <div className="grow" data-tauri-drag-region />
         {pathname !== "/" && <button type="button" className="btn btn-launch btn-s" disabled={running} onClick={() => void launchGame("modded")}>{LAUNCH_LABEL.modded}</button>}
         <button type="button" className="search-pill" aria-label="Search" onClick={() => setPalette(true)}><span aria-hidden="true">⌕</span><span className="search-label">Search</span> <kbd>Ctrl K</kbd></button>
+        {member && <NotesBell />}
         <NavLink to="/settings" className="icon-btn" aria-label="Settings" title="Settings (Ctrl+,)">⚙</NavLink>
         <NavLink to="/sign-in" className="avatar" aria-label={account.kind === "guest" ? "Guest, sign in" : `Signed in as ${account.handle}`} title={account.kind === "guest" ? "Guest · everything works offline" : account.handle}>
           {account.kind === "guest" ? "G" : account.handle.slice(0, 1).toUpperCase()}
