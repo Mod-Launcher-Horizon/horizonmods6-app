@@ -133,7 +133,8 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
-export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; modCount: number; installs: number; followers: number; mods: ModSummary[] };
+export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload" };
+export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
@@ -268,6 +269,10 @@ export interface Backend {
     signOut(): Promise<Account>;
     /** The one line on the public profile (up to 160 characters); returns what was saved. */
     setBio(bio: string): Promise<string>;
+    /** How the profile looks to others, with the source each image uses. */
+    look(): Promise<MyLook>;
+    /** Picture source (auto: Fluxer picture, none: letter, upload), banner source (theme, upload) and banner theme (t1 to t12, "" for the default). Own images are sent from the website. */
+    setLook(change: { avatar?: "auto" | "none" | "upload"; banner?: "theme" | "upload"; theme?: string }): Promise<MyLook>;
     /** Whether this account has given a date of birth, and whether it makes them 18 or older. Guests are not asked. */
     age(): Promise<AgeStatus>;
     /** Given once, right after signing in. Only the month and year are kept. */

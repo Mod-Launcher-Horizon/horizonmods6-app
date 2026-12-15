@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Note,
+  Note, MyLook,
   StaffGallery, ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
@@ -207,7 +207,7 @@ export class MockBackend implements Backend {
     creator: async (handle) => {
       const mods = CATALOG.filter((m) => m.owner === handle);
       if (mods.length === 0) throw new Error("no such creator");
-      return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
+      return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, avatar: null, banner: null, theme: "", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
     following: async () => ({ creators: [...this.creatorsFollowed], mods: [] }),
     unfollow: async (handle) => { this.creatorsFollowed = this.creatorsFollowed.filter((h) => h !== handle); },
@@ -359,6 +359,7 @@ export class MockBackend implements Backend {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
   };
+  private mine: MyLook = { avatar: null, banner: null, theme: "", avatarMode: "auto", bannerMode: "theme" };
   private creatorsFollowed = ["sable", "quill"];
   private follows: { name: string; url: string; seen: string }[] = [];
   readonly ports: Backend["ports"] = {
@@ -405,6 +406,8 @@ export class MockBackend implements Backend {
     get: () => tick(this.acct),
     signIn: async () => { this.requireOnline(); this.acct = { kind: "member", handle: "marlow", offlineUntil: null }; return this.acct; },
     setBio: async (bio) => bio.trim(),
+    look: async () => ({ ...this.mine }),
+    setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner ?? this.mine.bannerMode, theme: t }; return { ...this.mine }; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
     age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),
     setBirth: async (year, month) => {

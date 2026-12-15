@@ -1078,6 +1078,20 @@ fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
 }
 
 #[test]
+fn the_profile_look_is_validated_and_sent_without_the_unset_parts() {
+    let e = Env::new();
+    assert!(e.b.account_look().is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.account_set_look(Some("sideways"), None, None).is_err());
+    assert!(e.b.account_set_look(None, None, Some("t13")).is_err());
+    assert!(e.b.account_set_look(None, None, Some("t0")).is_err());
+    e.api.on("me/look", Ok(json!({ "avatar": null, "banner": null, "theme": "t5", "avatarMode": "auto", "bannerMode": "theme" }).to_string()));
+    assert_eq!(e.b.account_set_look(None, None, Some("t5")).unwrap()["theme"], "t5");
+    assert_eq!(e.b.account_look().unwrap()["avatarMode"], "auto");
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PUT ") && s.ends_with("/me/look")));
+}
+
+#[test]
 fn the_profile_line_is_trimmed_capped_and_needs_a_sign_in() {
     let e = Env::new();
     assert!(e.b.account_bio("hi").is_err(), "needs a sign-in");

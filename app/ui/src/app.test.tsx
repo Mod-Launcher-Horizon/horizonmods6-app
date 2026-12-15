@@ -32,6 +32,11 @@ describe("Profile", () => {
     await user.type(screen.getByLabelText("Your line"), "Neon and rain");
     await user.click(within(screen.getByLabelText("Your line").closest("form")!).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Neon and rain")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Customize" }));
+    await user.click(await screen.findByRole("radio", { name: "Theme 3" }));
+    expect(await screen.findByRole("radio", { name: "Theme 3", checked: true })).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Letter" }));
+    expect(await screen.findByRole("radio", { name: "Letter", checked: true })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /^Following/ }));
     expect(await screen.findByRole("button", { name: "@sable" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Unfollow" })[0]!);

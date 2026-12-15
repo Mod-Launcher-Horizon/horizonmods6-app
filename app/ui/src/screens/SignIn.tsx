@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
-import type { CreatorProfile, CreatorStatus } from "../ipc/contract";
+import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
 import { compact } from "../components/ModView";
 import { useApp, useBackend } from "../state/store";
 
@@ -43,6 +43,7 @@ type Tab = "mods" | "about" | "following";
 const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
 const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"]] as const;
+const THEMES = ["", ...Array.from({ length: 12 }, (_, i) => `t${i + 1}`)];
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
@@ -55,10 +56,14 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const [tab, setTab] = useState<Tab>("mods");
   const [bio, setBio] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const [look, setLook] = useState<MyLook | null>(null);
+  const [customizing, setCustomizing] = useState(false);
+  const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
     void backend.catalog.creator(handle).then((p) => live && setMe(p), () => undefined);
+    void backend.account.look().then((l) => live && setLook(l), () => undefined);
     void backend.catalog.following().then((f) => live && setFollowing(f.creators), () => live && setFollowing([]));
     return () => { live = false; };
   }, [backend, handle]);
@@ -69,18 +74,39 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const mods = me?.mods ?? [];
   return (
     <div className="signin-card profile">
-      <Cover ident={`creator/${handle}`} size="panel" />
+      {look?.banner ?? me?.banner ? <img className="cover cover-panel cover-img" src={(look?.banner ?? me?.banner)!} alt="" /> : <Cover ident={(look?.theme ?? me?.theme) ? `theme/${look?.theme ?? me?.theme}` : `creator/${handle}`} size="panel" />}
       <div className="profile-top">
-        <span className={`profile-av${me?.verified ? " verified" : ""}`} aria-hidden="true">{handle.slice(0, 1).toUpperCase()}</span>
+        <span className={`profile-av${me?.verified ? " verified" : ""}`} aria-hidden="true">
+          {(look?.avatar ?? me?.avatar) && (look?.avatar ?? me?.avatar) !== badAvatar ? <img src={(look?.avatar ?? me?.avatar)!} alt="" referrerPolicy="no-referrer" onError={() => setBadAvatar((look?.avatar ?? me?.avatar) ?? null)} /> : handle.slice(0, 1).toUpperCase()}
+        </span>
         <div className="grow">
           <h1>{me?.name || handle}</h1>
           <p className="muted small">@{handle} <span className={`pill${can ? " ok" : ""}`}>{LABEL[role]}</span></p>
         </div>
         <div className="profile-actions">
+          <button type="button" className="btn" aria-expanded={customizing} onClick={() => setCustomizing((v) => !v)}>Customize</button>
           <button type="button" className="btn" onClick={() => open(`/creators/${handle}`)}>View public page</button>
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
         </div>
       </div>
+      {customizing && look && (
+        <section className="customize" aria-label="Customize your profile">
+          <div className="customize-row">
+            <span className="muted small">Picture</span>
+            {([["auto", "Fluxer picture"], ["none", "Letter"]] as const).map(([k, label]) => (
+              <label key={k} className="choice"><input type="radio" name="avatar" checked={look.avatarMode === k} onChange={() => void backend.account.setLook({ avatar: k }).then(setLook, () => undefined)} />{label}</label>
+            ))}
+          </div>
+          <div className="themes" role="radiogroup" aria-label="Banner theme">
+            {THEMES.map((t) => (
+              <button key={t || "default"} type="button" role="radio" aria-checked={look.bannerMode === "theme" && look.theme === t} aria-label={t ? `Theme ${t.slice(1)}` : "Default theme"} className={`theme${look.bannerMode === "theme" && look.theme === t ? " on" : ""}`} onClick={() => void backend.account.setLook({ banner: "theme", theme: t }).then(setLook, () => undefined)}>
+                <Cover ident={t ? `theme/${t}` : `creator/${handle}`} size="thumb" />
+              </button>
+            ))}
+          </div>
+          <p className="small muted">{can ? "Your own picture and banner are uploaded on the website." : "Own pictures and banners are for creators. Apply in the Workshop."}{can && <> <button type="button" className="linkish" onClick={() => open("/account")}>Open the website</button></>}</p>
+        </section>
+      )}
       {draft === null ? (
         <p className="profile-bio">
           {(bio ?? me?.bio) || <span className="muted">Add a line about yourself.</span>}
