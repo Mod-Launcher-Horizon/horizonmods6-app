@@ -761,3 +761,9 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .sv-sure { display: inline-flex; align-items: center; gap: 8px; }
 .followed-list { list-style: none; padding: 0; margin: 4px 0 0; width: 100%; display: grid; gap: 6px; }
 .followed-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* Like a desktop app, the interface itself cannot be selected; only content people may want to copy can. */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable="true"],
+.mv-head h3, .mv-lead, .mv-cols, .note, [role="alert"], .toast-text, .field-error, .status-warn, .crash,
+.lg-text, .lg-reason, .profile-bio, .profile-about dd, .ws-path, .staff .mono, .setting .mono, li.mono { -webkit-user-select: text; user-select: text; }
