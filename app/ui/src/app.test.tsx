@@ -19,6 +19,19 @@ function LocationSpy({ onChange }: { onChange: (p: string) => void }) {
   return null;
 }
 
+describe("Profile", () => {
+  it("replaces the signed-in card: role, your mods, who you follow and Sign out", async () => {
+    const { user } = setup("/");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByRole("heading", { name: "Your mods" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Signed in as/)).toBeNull();
+    expect(await screen.findByRole("button", { name: "sable" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Sign out" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Reset to stock" })).toBeInTheDocument();
+  });
+});
+
 describe("A link that started the app", () => {
   it("opens the mod it names instead of staying on Home", async () => {
     const backend = new MockBackend({ simulate: false });

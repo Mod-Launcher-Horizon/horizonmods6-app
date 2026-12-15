@@ -72,6 +72,21 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    /// A creator's public profile: followers, installs and their published mods. A person who is not a creator has none (not found).
+    pub fn catalog_creator(&self, handle: &str) -> Res<Value> {
+        if handle.is_empty() || handle.len() > 32 || !handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(invalid("That is not a creator handle."));
+        }
+        self.gateway_get_json(&format!("creators/{handle}"))
+    }
+
+    /// The creators and mods the signed-in person follows.
+    pub fn catalog_following(&self) -> Res<Value> {
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::json("GET", String::new(), &json!({})).with_token(Some(token)), "me/following")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
     /// Releases from the creators and mods the person follows (the server keeps them 30 days and hides 18+ ones from non-adults).
     pub fn catalog_notes(&self) -> Res<Value> {
         let token = self.signed_in()?;

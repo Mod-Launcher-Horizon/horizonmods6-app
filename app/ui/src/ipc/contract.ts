@@ -1,6 +1,6 @@
 // The only surface the UI uses to talk to the desktop shell. Three implementations:
 // MockBackend (dev/tests), TauriBackend (invoke), and nothing else. Command names: see docs.md.
-import type { Discover, ModDetail, PackClass, SearchQuery, SearchResult } from "@horizon/contracts";
+import type { Discover, ModDetail, ModSummary, PackClass, SearchQuery, SearchResult } from "@horizon/contracts";
 
 export type Unsubscribe = () => void;
 export type ReleaseChannel = "release" | "beta" | "alpha";
@@ -133,6 +133,8 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
+export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
+
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 export type Notes = { items: Note[]; unread: number };
@@ -195,6 +197,10 @@ export interface Backend {
   };
   catalog: {
     discover(): Promise<Discover>;
+    /** A creator's public profile; rejects for a person who is not a creator. */
+    creator(handle: string): Promise<CreatorProfile>;
+    /** The creators and mods the signed-in person follows. */
+    following(): Promise<{ creators: string[]; mods: string[] }>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;
     /** Marks alerts read; no ids marks all. */

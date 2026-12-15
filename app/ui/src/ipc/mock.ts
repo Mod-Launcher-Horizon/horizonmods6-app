@@ -204,6 +204,12 @@ export class MockBackend implements Backend {
       const signed = this.acct.kind === "member";
       return { average: s?.rating ?? null, count: s?.rating ? 12 : 0, mine: signed ? this.stars.get(ident) ?? null : null, minutes: signed ? this.played.get(ident) ?? 0 : null, needed: 15 };
     },
+    creator: async (handle) => {
+      const mods = CATALOG.filter((m) => m.owner === handle);
+      if (mods.length === 0) throw new Error("no such creator");
+      return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
+    },
+    following: async () => ({ creators: ["sable", "quill"], mods: [] }),
     notes: async () => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       return { items: this.notes.map((n) => ({ ...n })), unread: this.notes.filter((n) => !n.read).length };
