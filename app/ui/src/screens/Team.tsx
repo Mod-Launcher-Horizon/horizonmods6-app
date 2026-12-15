@@ -102,6 +102,12 @@ export function Team() {
         </div>
       </header>
 
+      {members && (
+        <ul className="tm-stats" aria-label="People by role">
+          {GROUPS.map((g) => <li key={g.id} className={g.id === "suspended" ? "warn" : ""}><b>{members.filter((m) => groupOf(m) === g.id).length}</b><span>{g.title}</span></li>)}
+        </ul>
+      )}
+
       <div className="tm-cols">
         <div className="tm-list">
           <div className="row-between">
@@ -112,18 +118,21 @@ export function Team() {
           </div>
           {members === null && <p className="muted" role="status">Loading</p>}
           {members?.length === 0 && <Empty title="Nobody yet">Accounts with a special role show up here.</Empty>}
+          <div className="tm-groups">
           {GROUPS.map((g) => {
             const rows = shown.filter((m) => groupOf(m) === g.id);
             if (rows.length === 0) return null;
             return (
               <section key={g.id} aria-label={g.title} className="tm-group">
                 <h3 className="tm-group-h">{g.title} <span className="muted">{rows.length}</span></h3>
+                <p className="muted small tm-group-what">{g.what}</p>
                 <ul className="tm-rows">
                   {rows.map((m) => <Row key={m.handle} m={m} me={me} mine={mine} onChange={(r) => change(m.handle, r)} onRemove={(why) => change(m.handle, "none", why)} onLift={(why) => lift(m.handle, why)} />)}
                 </ul>
               </section>
             );
           })}
+          </div>
           {find && shown.length === 0 && <p className="muted">No one matches “{find}”.</p>}
         </div>
 
