@@ -690,3 +690,13 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .profile-about dd { margin: 0; }
 .signin-card.profile .cover-panel { height: 176px; }
 .profile-top { margin-top: -22px !important; }
+
+.profile-tabs .count { margin-left: 6px; font: 500 .72rem var(--hz-font-mono); color: var(--hz-muted); background: var(--hz-panel-2); border-radius: 999px; padding: 1px 7px; }
+.profile-tabs button:focus-visible { outline: 2px solid var(--hz-accent); outline-offset: -2px; border-radius: 6px; }
+.skel-row { height: 56px; border-radius: var(--hz-radius-m); background: linear-gradient(90deg, var(--hz-panel) 25%, var(--hz-panel-2) 50%, var(--hz-panel) 75%); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .skel-row { animation: skel-row 1.4s linear infinite; }
+  @keyframes skel-row { to { background-position: -200% 0; } }
+  .profile-body { animation: profile-in .2s ease-out; }
+  @keyframes profile-in { from { opacity: 0; transform: translateY(6px); } }
+}
