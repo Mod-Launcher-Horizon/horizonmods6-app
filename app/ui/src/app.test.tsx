@@ -111,6 +111,8 @@ describe("Notification bell", () => {
     await user.click(screen.getByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     const bell = await screen.findByRole("button", { name: "Notifications, 1 unread" }, { timeout: 10000 });
+    await user.click(screen.getByRole("link", { name: "Home" }));
+    expect(await screen.findByRole("region", { name: "New from creators you follow" })).toHaveTextContent("Pulse Hook Kit");
     await user.click(bell);
     expect(await screen.findByText("Night Traffic")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Pulse Hook Kit/ }));

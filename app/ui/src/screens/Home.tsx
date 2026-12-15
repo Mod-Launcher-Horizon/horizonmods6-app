@@ -3,13 +3,39 @@ import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
 import { LOADER_EVENT } from "../components/LoaderPicker";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
-import type { ApplyPreview, LaunchMode } from "../ipc/contract";
+import type { ApplyPreview, LaunchMode, Note } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 const BUSY = ["applying", "verifying", "starting", "bisecting"];
 const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, bisecting: 0.5, starting: 0.85, running: 1 };
+
+/** Unread releases from creators the person follows: the newest two, with a way to open them. Members only; hidden when there is nothing new. */
+function FollowedReleases() {
+  const backend = useBackend();
+  const navigate = useNavigate();
+  const member = useApp((s) => s.account.kind === "member");
+  const [fresh, setFresh] = useState<Note[]>([]);
+  useEffect(() => {
+    if (!member) { setFresh([]); return; }
+    let live = true;
+    void backend.catalog.notes().then((r) => live && setFresh(r.items.filter((n) => !n.read)), () => undefined);
+    return () => { live = false; };
+  }, [member, backend]);
+  if (fresh.length === 0) return null;
+  return (
+    <section className="notice" aria-label="New from creators you follow">
+      <strong>New from creators you follow</strong>
+      <ul className="followed-list">
+        {fresh.slice(0, 2).map((n) => (
+          <li key={n.id}><span><b>{n.creator}</b> {n.kind === "new" ? "published" : "released an update to"} <b>{n.title}</b></span><button type="button" className="btn btn-s" onClick={() => navigate(`/discover?mod=${n.ident}`)}>View</button></li>
+        ))}
+      </ul>
+      {fresh.length > 2 && <p className="muted small">and {fresh.length - 2} more in the bell at the top.</p>}
+    </section>
+  );
+}
 
 export function LoadHorizon() {
   const { mods, sequence } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence) };
@@ -67,6 +93,7 @@ export function Home() {
   return (
     <div className="home">
       <div className="home-main">
+        <FollowedReleases />
         {needsPort && (
           <section className="notice" aria-label="Port needed">
             <strong>This is the Xbox Series build of the game.</strong>
