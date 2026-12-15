@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus } from "../ipc/contract";
@@ -42,6 +42,7 @@ export function SignInPanel({ reason }: { reason?: string }) {
 type Tab = "mods" | "about" | "following";
 const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
+const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"]] as const;
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
@@ -83,13 +84,24 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
         {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> installs</li></>}
         {me && <li>Joined {joinedOn(me.joined)}</li>}
       </ul>
-      <div className="profile-tabs" role="tablist" aria-label="Profile sections">
-        {([["mods", "Mods"], ["about", "About"], ["following", "Following"]] as const).map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
+      <div className="profile-tabs" role="tablist" aria-label="Profile sections" onKeyDown={(e: KeyboardEvent) => {
+        const to = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!to) return;
+        e.preventDefault();
+        const next = TABS[(TABS.findIndex(([k]) => k === tab) + to + TABS.length) % TABS.length]![0];
+        setTab(next);
+        requestAnimationFrame(() => document.getElementById(`ptab-${next}`)?.focus());
+      }}>
+        {TABS.map(([k, label]) => (
+          <button key={k} id={`ptab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls="profile-panel" tabIndex={tab === k ? 0 : -1} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            {label}
+            {k === "mods" && mods.length > 0 && <span className="count">{mods.length}</span>}
+            {k === "following" && following && <span className="count">{following.length}</span>}
+          </button>
         ))}
       </div>
-      <div className="profile-body">
-        {tab === "mods" && (mods.length > 0 ? (
+      <div className="profile-body" id="profile-panel" role="tabpanel" aria-labelledby={`ptab-${tab}`} key={tab}>
+        {tab === "mods" && (!me && !status ? <div className="skel-row" aria-busy="true" /> : mods.length > 0 ? (
           <ul className="profile-mods">
             {mods.map((m) => (
               <li key={m.ident}>

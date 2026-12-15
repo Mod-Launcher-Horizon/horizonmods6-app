@@ -24,11 +24,11 @@ describe("Profile", () => {
     const { user } = setup("/");
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    expect(await screen.findByRole("tab", { name: "Mods" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: /^Mods/ })).toBeInTheDocument();
     expect(screen.queryByText(/^Signed in as/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Sign out" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Reset to stock" })).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Following" }));
+    await user.click(screen.getByRole("tab", { name: /^Following/ }));
     expect(await screen.findByRole("button", { name: "@sable" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Unfollow" })[0]!);
     await waitFor(() => expect(screen.queryByRole("button", { name: "@sable" })).toBeNull());
