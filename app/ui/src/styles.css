@@ -700,3 +700,8 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
   .profile-body { animation: profile-in .2s ease-out; }
   @keyframes profile-in { from { opacity: 0; transform: translateY(6px); } }
 }
+
+.profile-bio .linkish { margin-left: 10px; font-size: .85rem; }
+.profile-bio-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.profile-bio-edit label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.profile-bio-edit input { flex: 1; min-width: 200px; padding: 8px 12px; background: var(--hz-panel-2); border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); color: inherit; font: inherit; }

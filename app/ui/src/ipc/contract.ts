@@ -266,6 +266,8 @@ export interface Backend {
     /** Opens the browser to sign in with Fluxer. The account arrives later on the "account" event. */
     signIn(): Promise<Account>;
     signOut(): Promise<Account>;
+    /** The one line on the public profile (up to 160 characters); returns what was saved. */
+    setBio(bio: string): Promise<string>;
     /** Whether this account has given a date of birth, and whether it makes them 18 or older. Guests are not asked. */
     age(): Promise<AgeStatus>;
     /** Given once, right after signing in. Only the month and year are kept. */

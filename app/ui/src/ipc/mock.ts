@@ -404,6 +404,7 @@ export class MockBackend implements Backend {
   readonly account: Backend["account"] = {
     get: () => tick(this.acct),
     signIn: async () => { this.requireOnline(); this.acct = { kind: "member", handle: "marlow", offlineUntil: null }; return this.acct; },
+    setBio: async (bio) => bio.trim(),
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
     age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),
     setBirth: async (year, month) => {

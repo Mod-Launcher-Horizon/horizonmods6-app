@@ -82,6 +82,7 @@ export const tauriBackend: Backend = {
   account: {
     get: () => call("hz_account_get"),
     signIn: () => call("hz_account_sign_in"),
+    setBio: (bio) => call("hz_account_bio", { bio }),
     signOut: () => call("hz_account_sign_out"),
     age: () => call("hz_account_age"),
     setBirth: (year, month) => call("hz_account_set_birth", { year, month }),

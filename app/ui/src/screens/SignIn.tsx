@@ -53,6 +53,8 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const [me, setMe] = useState<CreatorProfile | null>(null);
   const [following, setFollowing] = useState<string[] | null>(null);
   const [tab, setTab] = useState<Tab>("mods");
+  const [bio, setBio] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
@@ -79,7 +81,20 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
         </div>
       </div>
-      {me?.bio && <p className="profile-bio">{me.bio}</p>}
+      {draft === null ? (
+        <p className="profile-bio">
+          {(bio ?? me?.bio) || <span className="muted">Add a line about yourself.</span>}
+          <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>
+        </p>
+      ) : (
+        <form className="profile-bio-edit" onSubmit={(e) => { e.preventDefault(); void backend.account.setBio(draft).then((saved) => { setBio(saved); setDraft(null); }, () => undefined); }}>
+          <label htmlFor="bio-line">Your line</label>
+          <input id="bio-line" value={draft} maxLength={160} autoFocus onChange={(e) => setDraft(e.target.value)} />
+          <span className="muted small">{draft.length}/160</span>
+          <button type="submit" className="btn btn-primary">Save</button>
+          <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
+        </form>
+      )}
       <ul className="profile-stats" aria-label="Statistics">
         {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> installs</li></>}
         {me && <li>Joined {joinedOn(me.joined)}</li>}

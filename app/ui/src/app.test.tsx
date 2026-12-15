@@ -28,6 +28,10 @@ describe("Profile", () => {
     expect(screen.queryByText(/^Signed in as/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Sign out" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Reset to stock" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^(Add|Edit)$/ }));
+    await user.type(screen.getByLabelText("Your line"), "Neon and rain");
+    await user.click(within(screen.getByLabelText("Your line").closest("form")!).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Neon and rain")).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /^Following/ }));
     expect(await screen.findByRole("button", { name: "@sable" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Unfollow" })[0]!);
