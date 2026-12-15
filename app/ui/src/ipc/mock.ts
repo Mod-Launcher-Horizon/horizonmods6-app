@@ -207,9 +207,10 @@ export class MockBackend implements Backend {
     creator: async (handle) => {
       const mods = CATALOG.filter((m) => m.owner === handle);
       if (mods.length === 0) throw new Error("no such creator");
-      return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
+      return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
-    following: async () => ({ creators: ["sable", "quill"], mods: [] }),
+    following: async () => ({ creators: [...this.creatorsFollowed], mods: [] }),
+    unfollow: async (handle) => { this.creatorsFollowed = this.creatorsFollowed.filter((h) => h !== handle); },
     notes: async () => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       return { items: this.notes.map((n) => ({ ...n })), unread: this.notes.filter((n) => !n.read).length };
@@ -358,6 +359,7 @@ export class MockBackend implements Backend {
     get: () => tick({ ...this.cfg }),
     update: async (patch) => { this.cfg = { ...this.cfg, ...patch }; return { ...this.cfg }; },
   };
+  private creatorsFollowed = ["sable", "quill"];
   private follows: { name: string; url: string; seen: string }[] = [];
   readonly ports: Backend["ports"] = {
     followed: async () => [...this.follows],

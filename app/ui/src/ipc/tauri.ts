@@ -34,6 +34,7 @@ export const tauriBackend: Backend = {
     notes: () => call("hz_catalog_notes"),
     creator: (handle) => call("hz_catalog_creator", { handle }),
     following: () => call("hz_catalog_following"),
+    unfollow: (handle) => call("hz_catalog_unfollow", { handle }),
     notesRead: (ids) => call("hz_catalog_notes_read", { ids: ids ?? [] }),
     comments: (ident) => call("hz_catalog_comments", { ident }),
     addComment: (ident, body) => call("hz_catalog_comment_add", { ident, body }),

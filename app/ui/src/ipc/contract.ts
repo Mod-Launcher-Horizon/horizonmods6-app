@@ -133,7 +133,7 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
-export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
+export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
@@ -201,6 +201,7 @@ export interface Backend {
     creator(handle: string): Promise<CreatorProfile>;
     /** The creators and mods the signed-in person follows. */
     following(): Promise<{ creators: string[]; mods: string[] }>;
+    unfollow(handle: string): Promise<void>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;
     /** Marks alerts read; no ids marks all. */
