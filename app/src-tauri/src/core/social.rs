@@ -85,6 +85,17 @@ impl Backend {
         self.gateway_get_json(&format!("creators/{handle}"))
     }
 
+    /// Sets the one line under the person's name on their public profile (up to 160 characters).
+    pub fn account_bio(&self, bio: &str) -> Res<String> {
+        let bio = bio.trim();
+        if bio.chars().count() > 160 {
+            return Err(invalid("A profile line is at most 160 characters."));
+        }
+        let token = self.signed_in()?;
+        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "bio": bio })).with_token(Some(token)), "me/bio")?;
+        Ok(bio.to_owned())
+    }
+
     /// Stops following a creator.
     pub fn catalog_unfollow(&self, handle: &str) -> Res<()> {
         creator_handle(handle)?;

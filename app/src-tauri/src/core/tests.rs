@@ -1078,6 +1078,17 @@ fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
 }
 
 #[test]
+fn the_profile_line_is_trimmed_capped_and_needs_a_sign_in() {
+    let e = Env::new();
+    assert!(e.b.account_bio("hi").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.account_bio(&"x".repeat(161)).is_err());
+    e.api.on("me/bio", Ok("{\"bio\":\"hi\"}".into()));
+    assert_eq!(e.b.account_bio("  hi  ").unwrap(), "hi");
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PUT ") && s.ends_with("/me/bio")));
+}
+
+#[test]
 fn unfollowing_needs_a_sign_in_and_a_clean_handle() {
     let e = Env::new();
     assert!(e.b.catalog_unfollow("sable").is_err(), "needs a sign-in");
