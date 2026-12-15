@@ -96,6 +96,28 @@ impl Backend {
         Ok(bio.to_owned())
     }
 
+    /// How the person's profile looks to others and which source each image uses.
+    pub fn account_look(&self) -> Res<Value> {
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::json("GET", String::new(), &json!({})).with_token(Some(token)), "me/look")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Picture source (auto: the Fluxer picture, none: a letter, upload: an image sent from the website), banner source and banner theme (t1 to t12, empty for the default).
+    pub fn account_set_look(&self, avatar: Option<&str>, banner: Option<&str>, theme: Option<&str>) -> Res<Value> {
+        if avatar.is_some_and(|a| !["auto", "none", "upload"].contains(&a)) || banner.is_some_and(|b| !["theme", "upload"].contains(&b)) {
+            return Err(invalid("That is not a picture or banner choice."));
+        }
+        if theme.is_some_and(|t| !t.is_empty() && !(t.starts_with('t') && t[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)))) {
+            return Err(invalid("That is not a banner theme."));
+        }
+        let token = self.signed_in()?;
+        let body = json!({ "avatar": avatar, "banner": banner, "theme": theme });
+        let body = Value::Object(body.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect());
+        let text = self.gateway(ApiRequest::json("PUT", String::new(), &body).with_token(Some(token)), "me/look")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
     /// Stops following a creator.
     pub fn catalog_unfollow(&self, handle: &str) -> Res<()> {
         creator_handle(handle)?;
