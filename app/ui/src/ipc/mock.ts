@@ -407,6 +407,8 @@ export class MockBackend implements Backend {
     signIn: async () => { this.requireOnline(); this.acct = { kind: "member", handle: "marlow", offlineUntil: null }; return this.acct; },
     setBio: async (bio) => bio.trim(),
     look: async () => ({ ...this.mine }),
+    setImage: async (kind, data) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "upload", avatar: `data:image/webp;base64,${data}` } : { ...this.mine, bannerMode: "upload", banner: `data:image/webp;base64,${data}` }; return { ...this.mine }; },
+    removeImage: async (kind) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "auto", avatar: null } : { ...this.mine, bannerMode: "theme", banner: null }; return { ...this.mine }; },
     setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner ?? this.mine.bannerMode, theme: t }; return { ...this.mine }; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
     age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),

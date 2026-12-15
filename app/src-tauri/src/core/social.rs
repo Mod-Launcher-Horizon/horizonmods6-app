@@ -118,6 +118,32 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    /// Sends the person's own picture or banner (PNG, JPEG or WebP, already shrunk; the server checks the bytes again). Creators and staff only.
+    pub fn account_image(&self, kind: &str, data_b64: &str) -> Res<Value> {
+        let cap = match kind {
+            "avatar" => 150_000,
+            "banner" => 450_000,
+            _ => return Err(invalid("That is not a picture or banner.")),
+        };
+        let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data_b64).map_err(|_| invalid("That image could not be read."))?;
+        if bytes.is_empty() || bytes.len() > cap {
+            return Err(invalid("That image is too large. Pick a smaller one."));
+        }
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::raw("PUT", bytes).with_token(Some(token)), &format!("me/image/{kind}"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Takes the own picture or banner away again.
+    pub fn account_image_remove(&self, kind: &str) -> Res<Value> {
+        if kind != "avatar" && kind != "banner" {
+            return Err(invalid("That is not a picture or banner."));
+        }
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("me/image/{kind}"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
     /// Stops following a creator.
     pub fn catalog_unfollow(&self, handle: &str) -> Res<()> {
         creator_handle(handle)?;

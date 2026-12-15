@@ -22,6 +22,9 @@ impl ApiRequest {
     pub fn json(method: &'static str, url: String, body: &Value) -> Self {
         Self { method, url, token: None, body: Some(("application/json", body.to_string().into_bytes())) }
     }
+    pub fn raw(method: &'static str, body: Vec<u8>) -> Self {
+        Self { method, url: String::new(), token: None, body: Some(("application/octet-stream", body)) }
+    }
     pub fn bytes(url: String, body: Vec<u8>) -> Self {
         Self { method: "POST", url, token: None, body: Some(("application/octet-stream", body)) }
     }

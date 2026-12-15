@@ -1078,6 +1078,24 @@ fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
 }
 
 #[test]
+fn own_images_are_checked_before_they_are_sent_and_need_a_sign_in() {
+    let e = Env::new();
+    assert!(e.b.account_image("avatar", "AAAA").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.account_image("cover", "AAAA").is_err());
+    assert!(e.b.account_image("avatar", "***").is_err(), "not base64");
+    assert!(e.b.account_image("avatar", "").is_err(), "empty");
+    let big = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, vec![1u8; 150_001]);
+    assert!(e.b.account_image("avatar", &big).is_err(), "over the avatar cap");
+    e.api.on("me/image/avatar", Ok(json!({ "avatar": "x", "banner": null, "theme": "", "avatarMode": "upload", "bannerMode": "theme" }).to_string()));
+    assert_eq!(e.b.account_image("avatar", "AAAA").unwrap()["avatarMode"], "upload");
+    e.b.account_image_remove("avatar").unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.starts_with("PUT ") && s.ends_with("/me/image/avatar")));
+    assert!(seen.iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/me/image/avatar")));
+}
+
+#[test]
 fn the_profile_look_is_validated_and_sent_without_the_unset_parts() {
     let e = Env::new();
     assert!(e.b.account_look().is_err(), "needs a sign-in");
