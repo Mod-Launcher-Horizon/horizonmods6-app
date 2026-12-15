@@ -662,3 +662,6 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .notes-list button:hover { background: var(--hz-panel); }
 .notes-list .unread button::before { content: ""; position: absolute; left: 9px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--hz-accent); }
 .notes-empty { padding: 18px 14px; margin: 0; }
+
+.linkish { background: none; border: 0; padding: 0; color: var(--hz-accent); font: inherit; cursor: pointer; text-underline-offset: 3px; }
+.linkish:hover { color: var(--hz-text); text-decoration: underline; }
