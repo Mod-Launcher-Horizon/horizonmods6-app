@@ -1076,3 +1076,18 @@ fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
 }
+
+#[test]
+fn notifications_need_a_sign_in_and_are_read_through_the_gateway() {
+    let e = Env::new();
+    assert!(e.b.catalog_notes().is_err(), "alerts need a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    e.api.on("me/notifications/read", Ok("{\"ok\":true}".into()));
+    e.api.on("me/notifications", Ok(json!({ "items": [{ "id": "a1", "kind": "new", "ident": "ann/one", "rev": "1.0.0", "title": "One", "creator": "ann", "createdAt": "x", "read": false }], "unread": 1 }).to_string()));
+    assert_eq!(e.b.catalog_notes().unwrap()["unread"], 1);
+    e.b.catalog_notes_read(&["a1".to_owned()]).unwrap();
+    e.b.catalog_notes_read(&[]).unwrap();
+    assert!(e.b.catalog_notes_read(&[String::new()]).is_err(), "a malformed id is refused before it leaves");
+    let seen = lock(&e.api.seen).clone();
+    assert_eq!(seen.iter().filter(|s| s.starts_with("POST ") && s.ends_with("/me/notifications/read")).count(), 2);
+}

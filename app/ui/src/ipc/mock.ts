@@ -2,6 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
+  Note,
   StaffGallery, ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
@@ -61,6 +62,10 @@ export class MockBackend implements Backend {
   private launcherSet: { exe: string; args: string; standalone: boolean } = { exe: "", args: "", standalone: false };
   private played = new Map<string, number>([["rook-garage/salt-and-chrome", 20]]);
   private stars = new Map<string, number>();
+  private notes: Note[] = [
+    { id: "n1", kind: "new", ident: "kestrel/pulse-hook-kit", rev: "1.0.0", title: "Pulse Hook Kit", creator: "kestrel", createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), read: false },
+    { id: "n2", kind: "update", ident: "sable/night-traffic", rev: "1.3.0", title: "Night Traffic", creator: "sable", createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(), read: true },
+  ];
   private talk = new Map<string, ModComment[]>();
   private waitingGalleries: StaffGallery[] = [];
   private descriptions = new Map<string, string>();
@@ -199,6 +204,11 @@ export class MockBackend implements Backend {
       const signed = this.acct.kind === "member";
       return { average: s?.rating ?? null, count: s?.rating ? 12 : 0, mine: signed ? this.stars.get(ident) ?? null : null, minutes: signed ? this.played.get(ident) ?? 0 : null, needed: 15 };
     },
+    notes: async () => {
+      if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
+      return { items: this.notes.map((n) => ({ ...n })), unread: this.notes.filter((n) => !n.read).length };
+    },
+    notesRead: async (ids) => { this.notes.forEach((n) => { if (!ids?.length || ids.includes(n.id)) n.read = true; }); },
     rate: async (ident, stars) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       if ((this.played.get(ident) ?? 0) < 15) throw new Error("play with this mod for 15 minutes before rating it");

@@ -138,6 +138,8 @@ pub fn run() {
             commands::hz_catalog_gallery,
             commands::hz_catalog_rating,
             commands::hz_catalog_rate,
+            commands::hz_catalog_notes,
+            commands::hz_catalog_notes_read,
             commands::hz_catalog_comments,
             commands::hz_catalog_comment_add,
             commands::hz_catalog_comment_edit,

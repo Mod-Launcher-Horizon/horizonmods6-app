@@ -650,3 +650,15 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 
 .update-bar { position: fixed; left: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: min(520px, calc(100vw - 32px)); padding: 12px 14px; background: var(--hz-panel); border: 1px solid var(--hz-line); border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-l); box-shadow: 0 18px 50px -20px rgba(0, 0, 0, .7); }
 .update-bar span { flex: 1 1 200px; }
+
+.notes { position: relative; }
+.notes-btn { position: relative; }
+.notes-count { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--hz-accent); color: var(--hz-on-accent); font: 700 .65rem/16px var(--hz-font-display); text-align: center; }
+.notes-menu { position: absolute; right: 0; top: calc(100% + 8px); width: 340px; background: var(--hz-panel-2); border: 1px solid var(--hz-line); border-radius: var(--hz-radius-l); box-shadow: 0 24px 60px -24px #000; z-index: 50; }
+.notes-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--hz-line); }
+.notes-list { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
+.notes-list li + li { border-top: 1px solid var(--hz-line); }
+.notes-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 14px 10px 22px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; position: relative; }
+.notes-list button:hover { background: var(--hz-panel); }
+.notes-list .unread button::before { content: ""; position: absolute; left: 9px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--hz-accent); }
+.notes-empty { padding: 18px 14px; margin: 0; }

@@ -133,6 +133,10 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the public PortRadar list. `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
+/** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
+export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
+export type Notes = { items: Note[]; unread: number };
+
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
 export type FollowedPort = { name: string; url: string; seen: string };
 /** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
@@ -191,6 +195,10 @@ export interface Backend {
   };
   catalog: {
     discover(): Promise<Discover>;
+    /** Releases from followed creators, newest first. Needs a sign-in. */
+    notes(): Promise<Notes>;
+    /** Marks alerts read; no ids marks all. */
+    notesRead(ids?: string[]): Promise<void>;
     search(query: Partial<SearchQuery>): Promise<SearchResult>;
     detail(ident: string): Promise<ModDetail>;
     /** Screenshot sources of a mod, ready for an image tag. Empty when it has none. */
