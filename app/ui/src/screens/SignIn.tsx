@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
-import { compact } from "../components/ModView";
+import { ProfileMods, compact } from "../components/ModView";
 import { EditableImage } from "../components/ImageEdit";
 import { useApp, useBackend } from "../state/store";
 
@@ -127,16 +127,7 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
       </div>
       <div className="profile-body" id="profile-panel" role="tabpanel" aria-labelledby={`ptab-${tab}`} key={tab}>
         {tab === "mods" && (!me && !status ? <div className="skel-row" aria-busy="true" /> : mods.length > 0 ? (
-          <ul className="profile-mods">
-            {mods.map((m) => (
-              <li key={m.ident}>
-                <button type="button" onClick={() => navigate(`/discover?mod=${m.ident}`)}>
-                  <strong>{m.title}</strong>
-                  <span className="muted small">{m.class} · {compact(m.installs)} installs{m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ""}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <ProfileMods mods={mods} open={(ident) => navigate(`/discover?mod=${ident}`)} />
         ) : (
           <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
         ))}
