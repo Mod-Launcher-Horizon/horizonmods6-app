@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
 import { useBackend } from "../state/store";
@@ -64,6 +65,7 @@ export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => 
 /** The mod page: pictures, who made it, the facts players check before installing, then the text. */
 export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode }) {
   const backend = useBackend();
+  const navigate = useNavigate();
   const paras = (mod.description ?? "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const facts: [string, ReactNode][] = [
     ["Version", <span className="mono">{mod.rev || "not set"}</span>],
@@ -78,7 +80,7 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
       {sources.length > 0 ? <Carousel sources={sources} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
       <header className="mv-head">
         <h3>{mod.title || "Untitled mod"}{mod.nsfw && <span className="pill adult-pill">18+</span>}</h3>
-        <span className="muted small">by <button type="button" className="linkish" title="Open this creator's page to follow them" onClick={() => void backend.system.openUrl(`https://horizonmods.horizon-gateway.workers.dev/creators/${mod.owner}`).catch(() => undefined)}>{mod.owner}</button></span>
+        <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button></span>
         {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
       </header>
       <div className="mv-cols">

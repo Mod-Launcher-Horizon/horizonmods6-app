@@ -144,6 +144,14 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    /// Follows a creator: their new mods and updates then show up in the alerts.
+    pub fn catalog_follow(&self, handle: &str) -> Res<()> {
+        creator_handle(handle)?;
+        let token = self.signed_in()?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creators/{handle}/follow"))?;
+        Ok(())
+    }
+
     /// Stops following a creator.
     pub fn catalog_unfollow(&self, handle: &str) -> Res<()> {
         creator_handle(handle)?;

@@ -210,6 +210,7 @@ export class MockBackend implements Backend {
       return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, avatar: null, banner: null, theme: "", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
     following: async () => ({ creators: [...this.creatorsFollowed], mods: [] }),
+    follow: async (handle) => { if (!this.creatorsFollowed.includes(handle)) this.creatorsFollowed = [...this.creatorsFollowed, handle]; },
     unfollow: async (handle) => { this.creatorsFollowed = this.creatorsFollowed.filter((h) => h !== handle); },
     notes: async () => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");

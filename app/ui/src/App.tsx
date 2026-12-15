@@ -9,6 +9,7 @@ import { Loadouts } from "./screens/Loadouts";
 import { Onboarding } from "./screens/Onboarding";
 import { Sequence } from "./screens/Sequence";
 import { Settings } from "./screens/Settings";
+import { Creator } from "./screens/Creator";
 import { SignInPanel } from "./screens/SignIn";
 import { Transfers } from "./screens/Transfers";
 import { Staff } from "./screens/Staff";
@@ -43,6 +44,7 @@ function Routed() {
         <Route path="log" element={<Log />} />
         <Route path="settings" element={<Settings />} />
         <Route path="sign-in" element={<SignInPanel />} />
+        <Route path="creator/:handle" element={<Creator />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

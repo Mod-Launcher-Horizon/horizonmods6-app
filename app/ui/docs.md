@@ -52,6 +52,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_notes` | none |
 | catalog | `hz_catalog_creator` | `{ handle }` |
 | catalog | `hz_catalog_following` | none |
+| catalog | `hz_catalog_follow` | `{ handle }` |
 | catalog | `hz_catalog_unfollow` | `{ handle }` |
 | account | `hz_account_bio` | `{ bio }` |
 | account | `hz_account_look` | none |

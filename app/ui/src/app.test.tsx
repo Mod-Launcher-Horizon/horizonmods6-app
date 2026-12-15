@@ -19,6 +19,22 @@ function LocationSpy({ onChange }: { onChange: (p: string) => void }) {
   return null;
 }
 
+describe("Another creator's profile", () => {
+  it("opens inside the app from a mod's byline, with Follow and their mods", async () => {
+    const { user } = setup("/creator/marlow");
+    expect(await screen.findByRole("heading", { name: /marlow/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Sign in to follow" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Mods/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    expect(screen.getByText("Role")).toBeInTheDocument();
+  });
+
+  it("says so when there is no such person", async () => {
+    setup("/creator/nobody");
+    expect(await screen.findByText("No such person")).toBeInTheDocument();
+  });
+});
+
 describe("Profile", () => {
   it("replaces the signed-in card with the website profile: role, tabs, and Following with Unfollow", async () => {
     const { user } = setup("/");
