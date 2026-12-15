@@ -9,6 +9,9 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
+/// The page a `horizon://` link asked for when the app was started by that link: the window is not listening yet, so the page asks for it once it is.
+pub struct PendingLink(pub std::sync::Mutex<Option<deeplink::DeepLink>>);
+
 struct TauriNotifier(AppHandle);
 
 impl Notifier for TauriNotifier {
@@ -68,6 +71,21 @@ pub fn run() {
             let backend = Backend::open(&root, deps)?;
             backend.start_background();
             app.manage(backend);
+            app.manage(PendingLink(std::sync::Mutex::new(None)));
+            // Started by a link (the browser's "Open in HorizonMods"): keep it for the page. Sign-in links are completed right away.
+            let mut cold: Vec<String> = app.deep_link().get_current().ok().flatten().map(|u| u.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
+            cold.extend(std::env::args().filter(|a| a.starts_with("horizon://")));
+            cold.dedup();
+            for raw in cold {
+                match deeplink::parse(&raw) {
+                    Ok(deeplink::DeepLink::Auth { .. }) | Err(_) => handle_link(app.handle(), &raw),
+                    Ok(link) => {
+                        if let Some(p) = app.try_state::<PendingLink>() {
+                            *p.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+                        }
+                    }
+                }
+            }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |e| e.urls().iter().for_each(|u| handle_link(&handle, u.as_str())));
             // Installed builds register the scheme in the installer; development builds do it here.
@@ -111,6 +129,7 @@ pub fn run() {
             commands::hz_transfers_pause,
             commands::hz_transfers_resume,
             commands::hz_transfers_cancel,
+            commands::hz_system_pending_link,
             commands::hz_updates_check,
             commands::hz_updates_apply_mod,
             commands::hz_updates_apply_app,

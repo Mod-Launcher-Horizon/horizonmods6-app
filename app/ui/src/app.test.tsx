@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { MockBackend, type MockOptions } from "./ipc/mock";
@@ -11,6 +12,22 @@ function setup(path = "/", opts: MockOptions = {}) {
   render(<MemoryRouter initialEntries={[path]}><App backend={backend} /></MemoryRouter>);
   return { backend, user };
 }
+
+function LocationSpy({ onChange }: { onChange: (p: string) => void }) {
+  const l = useLocation();
+  useEffect(() => onChange(l.pathname + l.search), [l, onChange]);
+  return null;
+}
+
+describe("A link that started the app", () => {
+  it("opens the mod it names instead of staying on Home", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.system, "pendingLink").mockResolvedValueOnce({ kind: "mod", ident: "kestrel/pulse-hook-kit" });
+    const nav = vi.fn();
+    render(<MemoryRouter initialEntries={["/"]}><LocationSpy onChange={nav} /><App backend={backend} /></MemoryRouter>);
+    await waitFor(() => expect(nav).toHaveBeenCalledWith("/discover?mod=kestrel/pulse-hook-kit"));
+  });
+});
 
 describe("Notification bell", () => {
   it("is not shown to guests; for a member it lists releases, opens the mod and marks it read", async () => {

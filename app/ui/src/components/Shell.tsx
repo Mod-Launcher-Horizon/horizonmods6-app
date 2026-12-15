@@ -143,11 +143,17 @@ export function Shell() {
   const active = game?.installs.find((i) => i.id === game.activeId);
   const navigate = useNavigate();
   // A horizon:// link opened the app (for example the end of a repository proof in the browser).
-  useEffect(() => backend.on("deeplink", (l) => {
-    if (l.kind === "workshop") navigate("/workshop");
-    // an install link only opens the mod page: installing is the person's own click there
-    else if ((l.kind === "mod" || l.kind === "install") && l.ident) navigate(`/discover?mod=${l.ident}`);
-  }), [backend, navigate]);
+  useEffect(() => {
+    const go = (l: { kind: string; ident?: string }) => {
+      if (l.kind === "workshop") navigate("/workshop");
+      // an install link only opens the mod page: installing is the person's own click there
+      else if ((l.kind === "mod" || l.kind === "install") && l.ident) navigate(`/discover?mod=${l.ident}`);
+    };
+    const off = backend.on("deeplink", go);
+    // the link that started the app arrived before this page was listening
+    void backend.system.pendingLink().then((l) => l && go(l), () => undefined);
+    return off;
+  }, [backend, navigate]);
   const [q, setQ] = useState("");
   const live = transfers.filter((t) => t.state !== "done" && t.state !== "cancelled" && t.state !== "failed");
   const total = live.reduce((a, t) => a + t.bytesTotal, 0);

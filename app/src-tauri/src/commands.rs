@@ -1,4 +1,4 @@
-//! The 97 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 98 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -156,6 +156,12 @@ async fn newer_app_version(app: &AppHandle) -> Option<String> {
         return None; // development builds are never replaced
     }
     app.updater().ok()?.check().await.ok().flatten().map(|u| u.version)
+}
+
+/// The link the app was started with, once (see `PendingLink`).
+#[tauri::command]
+pub fn hz_system_pending_link(pending: State<'_, crate::PendingLink>) -> Option<crate::core::deeplink::DeepLink> {
+    pending.0.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 #[tauri::command]
