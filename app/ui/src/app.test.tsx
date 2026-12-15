@@ -20,15 +20,18 @@ function LocationSpy({ onChange }: { onChange: (p: string) => void }) {
 }
 
 describe("Profile", () => {
-  it("replaces the signed-in card: role, your mods, who you follow and Sign out", async () => {
+  it("replaces the signed-in card with the website profile: role, tabs, and Following with Unfollow", async () => {
     const { user } = setup("/");
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    expect(await screen.findByRole("heading", { name: "Your mods" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Mods" })).toBeInTheDocument();
     expect(screen.queryByText(/^Signed in as/)).toBeNull();
-    expect(await screen.findByRole("button", { name: "sable" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Sign out" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Reset to stock" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Following" }));
+    expect(await screen.findByRole("button", { name: "@sable" })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Unfollow" })[0]!);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "@sable" })).toBeNull());
   });
 });
 

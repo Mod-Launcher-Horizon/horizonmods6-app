@@ -1078,6 +1078,17 @@ fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
 }
 
 #[test]
+fn unfollowing_needs_a_sign_in_and_a_clean_handle() {
+    let e = Env::new();
+    assert!(e.b.catalog_unfollow("sable").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.catalog_unfollow("../x").is_err());
+    e.api.on("creators/sable/follow", Ok("{\"ok\":true}".into()));
+    e.b.catalog_unfollow("sable").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/creators/sable/follow")));
+}
+
+#[test]
 fn notifications_need_a_sign_in_and_are_read_through_the_gateway() {
     let e = Env::new();
     assert!(e.b.catalog_notes().is_err(), "alerts need a sign-in");

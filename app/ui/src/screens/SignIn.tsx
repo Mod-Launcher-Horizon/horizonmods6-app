@@ -39,13 +39,19 @@ export function SignInPanel({ reason }: { reason?: string }) {
   );
 }
 
-/** Who you are on HorizonMods: role, your published mods with their numbers, and who you follow. Creators only have the mods part. */
+type Tab = "mods" | "about" | "following";
+const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
+const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
+const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
 function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void }) {
   const backend = useBackend();
   const navigate = useNavigate();
   const [status, setStatus] = useState<CreatorStatus | null>(null);
   const [me, setMe] = useState<CreatorProfile | null>(null);
   const [following, setFollowing] = useState<string[] | null>(null);
+  const [tab, setTab] = useState<Tab>("mods");
   useEffect(() => {
     let live = true;
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
@@ -53,42 +59,68 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
     void backend.catalog.following().then((f) => live && setFollowing(f.creators), () => live && setFollowing([]));
     return () => { live = false; };
   }, [backend, handle]);
-  const role = status?.role ?? "user";
+  const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
+  const can = role !== "user";
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
+  const unfollow = (h: string) => void backend.catalog.unfollow(h).then(() => setFollowing((l) => (l ?? []).filter((x) => x !== h)), () => undefined);
+  const mods = me?.mods ?? [];
   return (
     <div className="signin-card profile">
-      <Cover ident="horizonmods/workshop" size="panel" />
-      <div className="profile-head">
-        <span className="profile-av" aria-hidden="true">{handle.slice(0, 1).toUpperCase()}</span>
+      <Cover ident={`creator/${handle}`} size="panel" />
+      <div className="profile-top">
+        <span className={`profile-av${me?.verified ? " verified" : ""}`} aria-hidden="true">{handle.slice(0, 1).toUpperCase()}</span>
         <div className="grow">
-          <h1>{me?.name || handle} <span className="pill">{ROLE[role]}{status?.role === "staff" && status.level ? ` · ${status.level}` : ""}</span></h1>
-          <p className="muted small">@{handle}{me ? ` · ${compact(me.followers)} ${me.followers === 1 ? "follower" : "followers"} · ${me.modCount} ${me.modCount === 1 ? "mod" : "mods"} · ${compact(me.installs)} installs` : ""}</p>
+          <h1>{me?.name || handle}</h1>
+          <p className="muted small">@{handle} <span className={`pill${can ? " ok" : ""}`}>{LABEL[role]}</span></p>
+        </div>
+        <div className="profile-actions">
+          <button type="button" className="btn" onClick={() => open(`/creators/${handle}`)}>View public page</button>
+          <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
         </div>
       </div>
-      <h2 className="profile-h">Your mods</h2>
-      {me && me.mods.length > 0 ? (
-        <ul className="profile-mods">
-          {me.mods.map((m) => (
-            <li key={m.ident}>
-              <button type="button" onClick={() => navigate(`/discover?mod=${m.ident}`)}>
-                <strong>{m.title}</strong>
-                <span className="muted small">{m.class} · {compact(m.installs)} installs{m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ""}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="small muted">{role === "user" ? "Publishing is open to approved creators. Apply in the Workshop." : "Nothing published yet. Build and publish in the Workshop; a second person reviews it first."}</p>
-      )}
-      <h2 className="profile-h">Following</h2>
-      {following && following.length > 0 ? (
-        <ul className="profile-follow">{following.map((h) => <li key={h}><button type="button" className="pill" onClick={() => open(`/creators/${h}`)}>{h}</button></li>)}</ul>
-      ) : (
-        <p className="small muted">{following === null ? "Loading…" : "You follow no one yet. Open a creator's page from a mod and press Follow on the website."}</p>
-      )}
-      <div className="toolbar">
-        <button type="button" className="btn" onClick={() => open(me ? `/creators/${handle}` : "/account")}>{me ? "View public page" : "Open profile on the website"}</button>
-        <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
+      {me?.bio && <p className="profile-bio">{me.bio}</p>}
+      <ul className="profile-stats" aria-label="Statistics">
+        {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> installs</li></>}
+        {me && <li>Joined {joinedOn(me.joined)}</li>}
+      </ul>
+      <div className="profile-tabs" role="tablist" aria-label="Profile sections">
+        {([["mods", "Mods"], ["about", "About"], ["following", "Following"]] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+      <div className="profile-body">
+        {tab === "mods" && (mods.length > 0 ? (
+          <ul className="profile-mods">
+            {mods.map((m) => (
+              <li key={m.ident}>
+                <button type="button" onClick={() => navigate(`/discover?mod=${m.ident}`)}>
+                  <strong>{m.title}</strong>
+                  <span className="muted small">{m.class} · {compact(m.installs)} installs{m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ""}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
+        ))}
+        {tab === "about" && (
+          <dl className="profile-about">
+            <dt>Role</dt><dd>{LABEL[role]}</dd>
+            {me && <><dt>Joined</dt><dd>{joinedOn(me.joined)}</dd><dt>Mods</dt><dd>{me.modCount}</dd><dt>Installs</dt><dd>{me.installs.toLocaleString("en-US")}</dd><dt>Followers</dt><dd>{me.followers.toLocaleString("en-US")}</dd></>}
+          </dl>
+        )}
+        {tab === "following" && (following === null ? <p className="small muted">Loading…</p> : following.length === 0 ? (
+          <p className="small muted">You follow no one yet. Open a creator's page from a mod and press Follow on the website.</p>
+        ) : (
+          <ul className="profile-follow">
+            {following.map((h) => (
+              <li key={h}>
+                <button type="button" className="linkish" onClick={() => open(`/creators/${h}`)}>@{h}</button>
+                <button type="button" className="btn btn-ghost" onClick={() => unfollow(h)}>Unfollow</button>
+              </li>
+            ))}
+          </ul>
+        ))}
       </div>
     </div>
   );

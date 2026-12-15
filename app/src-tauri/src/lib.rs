@@ -160,6 +160,7 @@ pub fn run() {
             commands::hz_catalog_notes,
             commands::hz_catalog_creator,
             commands::hz_catalog_following,
+            commands::hz_catalog_unfollow,
             commands::hz_catalog_notes_read,
             commands::hz_catalog_comments,
             commands::hz_catalog_comment_add,

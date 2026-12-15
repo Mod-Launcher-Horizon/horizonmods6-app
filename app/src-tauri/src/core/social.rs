@@ -18,6 +18,13 @@ fn add_step(times: &mut BTreeMap<String, u64>, applied: &[(String, String)]) {
     }
 }
 
+fn creator_handle(handle: &str) -> Res<()> {
+    if handle.is_empty() || handle.len() > 32 || !handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(invalid("That is not a creator handle."));
+    }
+    Ok(())
+}
+
 fn comment_id(id: &str) -> Res<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err(invalid("That is not a comment id."));
@@ -74,10 +81,16 @@ impl Backend {
 
     /// A creator's public profile: followers, installs and their published mods. A person who is not a creator has none (not found).
     pub fn catalog_creator(&self, handle: &str) -> Res<Value> {
-        if handle.is_empty() || handle.len() > 32 || !handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err(invalid("That is not a creator handle."));
-        }
+        creator_handle(handle)?;
         self.gateway_get_json(&format!("creators/{handle}"))
+    }
+
+    /// Stops following a creator.
+    pub fn catalog_unfollow(&self, handle: &str) -> Res<()> {
+        creator_handle(handle)?;
+        let token = self.signed_in()?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creators/{handle}/follow"))?;
+        Ok(())
     }
 
     /// The creators and mods the signed-in person follows.
