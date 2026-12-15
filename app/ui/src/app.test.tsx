@@ -37,6 +37,8 @@ describe("Profile", () => {
     expect(await screen.findByRole("radio", { name: "Theme 3", checked: true })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Letter" }));
     expect(await screen.findByRole("radio", { name: "Letter", checked: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload picture" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload banner" })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /^Following/ }));
     expect(await screen.findByRole("button", { name: "@sable" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Unfollow" })[0]!);

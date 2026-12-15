@@ -55,6 +55,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_unfollow` | `{ handle }` |
 | account | `hz_account_bio` | `{ bio }` |
 | account | `hz_account_look` | none |
+| account | `hz_account_image` | `{ kind, data }` |
+| account | `hz_account_image_remove` | `{ kind }` |
 | account | `hz_account_set_look` | `{ avatar?, banner?, theme? }` |
 | catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
 | catalog | `hz_catalog_comments` | `{ ident }` |

@@ -163,6 +163,8 @@ pub fn run() {
             commands::hz_catalog_unfollow,
             commands::hz_account_bio,
             commands::hz_account_look,
+            commands::hz_account_image,
+            commands::hz_account_image_remove,
             commands::hz_account_set_look,
             commands::hz_catalog_notes_read,
             commands::hz_catalog_comments,

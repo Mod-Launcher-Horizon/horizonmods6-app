@@ -271,6 +271,9 @@ export interface Backend {
     setBio(bio: string): Promise<string>;
     /** How the profile looks to others, with the source each image uses. */
     look(): Promise<MyLook>;
+    /** Sends an own picture or banner (base64 of a PNG, JPEG or WebP the UI already shrank). Creators and staff only. */
+    setImage(kind: "avatar" | "banner", data: string): Promise<MyLook>;
+    removeImage(kind: "avatar" | "banner"): Promise<MyLook>;
     /** Picture source (auto: Fluxer picture, none: letter, upload), banner source (theme, upload) and banner theme (t1 to t12, "" for the default). Own images are sent from the website. */
     setLook(change: { avatar?: "auto" | "none" | "upload"; banner?: "theme" | "upload"; theme?: string }): Promise<MyLook>;
     /** Whether this account has given a date of birth, and whether it makes them 18 or older. Guests are not asked. */

@@ -1,8 +1,9 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
 import { compact } from "../components/ModView";
+import { shrink } from "../lib/shrink";
 import { useApp, useBackend } from "../state/store";
 
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
@@ -58,6 +59,9 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const [draft, setDraft] = useState<string | null>(null);
   const [look, setLook] = useState<MyLook | null>(null);
   const [customizing, setCustomizing] = useState(false);
+  const [note, setNote] = useState("");
+  const avatarFile = useRef<HTMLInputElement>(null);
+  const bannerFile = useRef<HTMLInputElement>(null);
   const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -71,6 +75,13 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
   const can = role !== "user";
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
   const unfollow = (h: string) => void backend.catalog.unfollow(h).then(() => setFollowing((l) => (l ?? []).filter((x) => x !== h)), () => undefined);
+  const upload = (kind: "avatar" | "banner", file: File | undefined) => {
+    if (!file) return;
+    setNote("");
+    const [w, h, max] = kind === "avatar" ? [256, 256, 140_000] : [1200, 300, 430_000];
+    void shrink(file, w, h, max).then((data) => backend.account.setImage(kind, data)).then(setLook, () => setNote("That image could not be used. Try a PNG, JPEG or WebP."));
+  };
+  const remove = (kind: "avatar" | "banner") => void backend.account.removeImage(kind).then(setLook, () => setNote("Could not remove it."));
   const mods = me?.mods ?? [];
   return (
     <div className="signin-card profile">
@@ -104,7 +115,19 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
               </button>
             ))}
           </div>
-          <p className="small muted">{can ? "Your own picture and banner are uploaded on the website." : "Own pictures and banners are for creators. Apply in the Workshop."}{can && <> <button type="button" className="linkish" onClick={() => open("/account")}>Open the website</button></>}</p>
+          {can ? (
+            <div className="customize-row">
+              <input ref={avatarFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { upload("avatar", e.target.files?.[0]); e.target.value = ""; }} />
+              <input ref={bannerFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { upload("banner", e.target.files?.[0]); e.target.value = ""; }} />
+              <button type="button" className="btn" onClick={() => avatarFile.current?.click()}>{look.avatarMode === "upload" ? "Replace picture" : "Upload picture"}</button>
+              {look.avatarMode === "upload" && <button type="button" className="btn btn-ghost" onClick={() => remove("avatar")}>Remove picture</button>}
+              <button type="button" className="btn" onClick={() => bannerFile.current?.click()}>{look.bannerMode === "upload" ? "Replace banner" : "Upload banner"}</button>
+              {look.bannerMode === "upload" && <button type="button" className="btn btn-ghost" onClick={() => remove("banner")}>Remove banner</button>}
+            </div>
+          ) : (
+            <p className="small muted">Own pictures and banners are for creators. Apply in the Workshop.</p>
+          )}
+          {note && <p role="alert" className="small field-error">{note}</p>}
         </section>
       )}
       {draft === null ? (
