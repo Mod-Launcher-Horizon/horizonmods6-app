@@ -25,6 +25,7 @@ export function Creator() {
     if (me === handle) { navigate("/sign-in", { replace: true }); return; }
     let live = true;
     setP(null);
+    setFollowing(null); // do not show the last person's Follow state on the next profile
     void backend.catalog.creator(handle).then((x) => live && setP(x), () => live && setP("missing"));
     if (me) void backend.catalog.following().then((f) => live && setFollowing(f.creators.includes(handle)), () => live && setFollowing(false));
     return () => { live = false; };

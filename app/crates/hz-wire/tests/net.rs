@@ -196,7 +196,12 @@ fn queue_pause_resume_and_events() {
     let q = Queue::new(Arc::new(client()), fast(), 1, move |e| e2.lock().unwrap().push(e));
     let id = q.submit(spec(&srv, dir.path(), &data));
     wait_state(&q, id, TransferState::Running);
-    std::thread::sleep(Duration::from_millis(50));
+    // Pause only once some bytes arrived; a fixed sleep paused too early on a slow CI machine.
+    let t = Instant::now();
+    while q.status(id).unwrap().done == 0 {
+        assert!(t.elapsed() < Duration::from_secs(10), "no bytes arrived");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     q.pause(id);
     wait_state(&q, id, TransferState::Paused);
     let at = q.status(id).unwrap().done;
