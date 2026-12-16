@@ -291,6 +291,8 @@ export interface Backend {
     createProject(title: string, ident: string, adult?: boolean): Promise<WorkshopProject>;
     /** Marks one of your mods 18+. Only staff can take the mark off. */
     markAdult(ident: string): Promise<void>;
+    /** Takes one of your mods off the site. The team can bring it back; copies people already installed keep working. */
+    deleteProject(ident: string): Promise<void>;
     /** The screenshots of one of your mods as the server has them. */
     gallery(ident: string): Promise<GalleryState>;
     /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */

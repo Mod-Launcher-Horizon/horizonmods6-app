@@ -363,6 +363,13 @@ impl Backend {
         Ok(())
     }
 
+    /// Takes one of your mods off the site. Nothing is erased: the team can bring it back, and copies people installed keep working.
+    pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
+    }
+
     /// The screenshots of one of your mods as the server has them (waiting for review or published).
     pub fn workshop_gallery(&self, ident: &str) -> Res<Value> {
         let (token, slug) = self.own_slug(ident)?;

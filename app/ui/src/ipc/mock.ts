@@ -470,6 +470,7 @@ export class MockBackend implements Backend {
       this.galleryPaths = paths;
       this.waitingGalleries = [...this.waitingGalleries.filter((g) => g.ident !== ident), { ident, creator: ident.split("/")[0]!, source: "github", repo: ident, commit: "c".repeat(40), createdAt: "2026-12-13T16:00:00Z", images: paths.map((path, n) => ({ id: "i" + n, path, size: 500_000 })) }];
     },
+    deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],

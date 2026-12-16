@@ -634,6 +634,7 @@ export function Workshop() {
   const [sel, setSel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
   const [agent, setAgent] = useState(false);
@@ -706,8 +707,9 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}<button type="button" className="btn btn-s btn-ghost" onClick={() => setDeleting(true)}>Delete</button></div>
                 {project.adult && creator?.role === "staff" && <AdultMark ident={project.ident} adult onDone={() => refresh()} />}
+                {deleting && <Confirm title={`Delete ${project.title}?`} confirmLabel="Delete mod" onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident), "Mod deleted").then(() => refresh())} onClose={() => setDeleting(false)}><p>It disappears from the site and from search, and nobody can download it. Copies people already installed keep working. The team can bring it back if you ask. You cannot reuse its name yourself.</p></Confirm>}
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
                 <dl className="ws-stats">
                   <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>

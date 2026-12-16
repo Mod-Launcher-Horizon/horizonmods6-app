@@ -98,6 +98,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_projects` | |
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
+| workshop | `hz_workshop_delete_project` | `{ ident }` (hides your mod; the team can restore it) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths }` |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
