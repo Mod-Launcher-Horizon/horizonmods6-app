@@ -163,6 +163,7 @@ impl Backend {
         let deployer = self.deployer(&install);
         let mut round = None;
         let mut loader: Option<(String, Launch)> = None;
+        let mut plugins = false;
         match mode {
             LaunchMode::Stock => {
                 deployer.reset_to_stock()?;
@@ -189,6 +190,11 @@ impl Backend {
                 } else {
                     lock(&self.launch).bisect = None;
                 }
+                // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
+                if let Some(l) = self.loader_for(&install.raw.root, &mods)? {
+                    mods.push(l);
+                    plugins = true;
+                }
                 let plan = hz_apply::plan(&mods)?;
                 self.apply_plan(&deployer, &plan, mode)?;
             }
@@ -198,7 +204,7 @@ impl Backend {
             (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
             (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
             (None, None) if is_console_build(&install.raw.exe) => {
-                return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Mod loader, or set a Launcher in Settings."));
+                return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
             }
             (None, None) => LaunchPlan::direct(&install.raw),
             (None, Some((id, l))) => {
@@ -208,6 +214,13 @@ impl Backend {
                 }
                 LaunchPlan::via_wrapper(&install.raw, exe, l.args.clone())
             }
+        };
+        // Wine-based ports keep their own version.dll unless told to prefer the one beside the game
+        let plan = if plugins {
+            let ours = "version=n,b";
+            plan.with_env("WINEDLLOVERRIDES", &std::env::var("WINEDLLOVERRIDES").map_or_else(|_| ours.to_owned(), |old| format!("{old};{ours}")))
+        } else {
+            plan
         };
         step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
         let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {e}")))?;

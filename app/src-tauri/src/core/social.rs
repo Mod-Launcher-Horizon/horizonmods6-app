@@ -13,7 +13,7 @@ const KEY: &str = "playtime";
 
 /// Adds one step to every mod that is applied.
 fn add_step(times: &mut BTreeMap<String, u64>, applied: &[(String, String)]) {
-    for (ident, _) in applied {
+    for (ident, _) in applied.iter().filter(|(i, _)| i != super::plugin_loader::LOADER_IDENT) {
         *times.entry(ident.clone()).or_default() += PLAY_STEP;
     }
 }
