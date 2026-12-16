@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
-import { LOADER_EVENT } from "../components/LoaderPicker";
+import { PORTS_EVENT } from "../components/GamePorts";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode, Note } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
@@ -97,8 +97,8 @@ export function Home() {
         {needsPort && (
           <section className="notice" aria-label="Port needed">
             <strong>This is the Xbox Series build of the game.</strong>
-            <p className="muted small">Windows cannot start it by itself. Choose a game port that matches your graphics card, set your own launcher in Settings, or switch on a mod loader.</p>
-            <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(LOADER_EVENT))}>Choose a game port</button>
+            <p className="muted small">Windows cannot start it by itself. Install a game port that matches your graphics card, or set your own launcher in Settings.</p>
+            <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(PORTS_EVENT))}>Install a game port</button>
           </section>
         )}
         <section className={hero ? "hero has-art" : "hero"} aria-label="Game status">

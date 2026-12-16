@@ -1,0 +1,68 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { GamePorts, GamePortsModal } from "./components/GamePorts";
+import { MockBackend } from "./ipc/mock";
+import { StoreContext, createAppStore } from "./state/store";
+
+function shown(ui: () => React.ReactNode, backend = new MockBackend({ simulate: false })) {
+  const store = createAppStore(backend);
+  render(<StoreContext.Provider value={{ store, backend }}>{ui()}</StoreContext.Provider>);
+  return { backend, user: userEvent.setup() };
+}
+
+describe("game ports", () => {
+  it("shows the installed ports first, then the ones that can be installed", async () => {
+    shown(() => <GamePorts />);
+    expect(await screen.findByRole("region", { name: "Installed ports" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Kelvaroq" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Available ports" })).toBeInTheDocument();
+  });
+
+  it("lists ports for the detected card first, can show the rest, and only opens the page", async () => {
+    const { backend, user } = shown(() => <GamePorts />);
+    const open = vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);
+    expect(await screen.findByText(/Your graphics card: AMD/)).toBeInTheDocument();
+    expect(screen.getByText("Port A")).toBeInTheDocument();
+    expect(screen.getByText("Port C")).toBeInTheDocument();
+    expect(screen.queryByText("Port B")).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Show ports for every card" }));
+    expect(await screen.findByText("Port B")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open the repository of Port B" }));
+    expect(open).toHaveBeenCalledWith("https://github.com/other/port-b");
+  });
+
+  it("shows every port when the card is not recognised", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const real = await backend.ports.list();
+    vi.spyOn(backend.ports, "list").mockResolvedValue({ ...real, gpu: { nvidia: false, amd: false, names: [] } });
+    shown(() => <GamePorts />, backend);
+    expect(await screen.findByText(/could not be recognised/)).toBeInTheDocument();
+    expect(screen.getByText("Port B")).toBeInTheDocument();
+  });
+
+  it("offers Follow updates only where the host can be checked", async () => {
+    const { user } = shown(() => <GamePorts />);
+    expect(await screen.findByRole("button", { name: "Follow updates of Port A" })).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Show ports for every card" }));
+    expect(screen.queryByRole("button", { name: /Follow updates of larp/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Open the repository of larp" })).toHaveTextContent("Open page");
+  });
+
+  it("an installed port is marked, and installing another leaves the first in the list", async () => {
+    const { backend, user } = shown(() => <GamePorts />);
+    await user.click(await screen.findByRole("button", { name: "Install Port A" }));
+    await user.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(async () => expect((await backend.ports.installed()).map((p) => p.name)).toEqual(expect.arrayContaining(["larp", "Kelvaroq", "Port A"])));
+    expect(await screen.findByRole("button", { name: "Use larp" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install Port A" })).toHaveTextContent("Reinstall");
+  });
+
+  it("can be closed without choosing", async () => {
+    const onClose = vi.fn();
+    const { user } = shown(() => <GamePortsModal onClose={onClose} />);
+    const buttons = await screen.findAllByRole("button", { name: "Close" });
+    await user.click(buttons[buttons.length - 1]!);
+    expect(onClose).toHaveBeenCalled();
+  });
+});

@@ -2,11 +2,9 @@ import { ChooseGameFolder, GameIcon, Segmented, Switch } from "../components/ui"
 import type { AppChannel, DeployMethod, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useState } from "react";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
-import { useApp, useBackend } from "../state/store";
+import { useApp } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
-import { LOADER_EVENT } from "../components/LoaderPicker";
-import { LauncherSetting } from "../components/LauncherSetting";
-import { InstalledPorts } from "../components/InstalledPorts";
+import { GamePorts } from "../components/GamePorts";
 import { SavesSetting } from "../components/SavesSetting";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
@@ -17,9 +15,6 @@ export function Settings() {
   const game = useApp((s) => s.game);
   const age = useApp((s) => s.age);
   const [theme, setTheme] = useState<Theme>(getTheme);
-  const backend = useBackend();
-  const act = useApp((s) => s.act);
-  const refresh = useApp((s) => s.refresh);
   if (!settings) return null;
   const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
@@ -27,7 +22,7 @@ export function Settings() {
   return (
     <div className="page settings">
       <h1>Settings</h1>
-      <section className="stack card-section"><h2>Game files</h2>
+      <section className="stack card-section"><h2>Game</h2>
         <div className="setting stack-s">
           {game?.installs.map((i) => (
             <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span><strong>GTA VI</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span></div>
@@ -35,12 +30,16 @@ export function Settings() {
           {!game?.installs.length && <p className="muted">No game found yet.</p>}
           <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
         </div>
-        <InstalledPorts />
-        <LauncherSetting />
-        <SavesSetting />
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
           <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
+      </section>
+      <section className="stack card-section"><h2>Game ports</h2>
+        <p className="muted small">A port lets the game run on this PC and starts it with your mods in place. Install one or several, and pick the one in use.</p>
+        <GamePorts />
+      </section>
+      <section className="stack card-section"><h2>Saves</h2>
+        <SavesSetting />
       </section>
       <section className="stack card-section"><h2>Appearance</h2>
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
@@ -53,14 +52,9 @@ export function Settings() {
           </select>
         </label>
       </section>
-      <section className="stack card-section"><h2>Tutorial</h2>
+      <section className="stack card-section"><h2>Help</h2>
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
-        <div className="setting"><strong>Mod loader</strong><br /><span className="muted small">A mod loader starts the game with your mods. Only one can be switched on.</span><div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(LOADER_EVENT))}>Choose a mod loader</button></div></div>
-      </section>
-      <section className="stack card-section"><h2>Demo</h2>
-        <p className="muted small">Adds placeholder mods so you can see how the Garage looks. They contain one text file and change no game files.</p>
-        <div><button type="button" className="btn" onClick={() => void act(() => backend.library.demoSeed(), "Placeholder mods added").then(refresh)}>Add placeholder mods</button></div>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
         {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}
