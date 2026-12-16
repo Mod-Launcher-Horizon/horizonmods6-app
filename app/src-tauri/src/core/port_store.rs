@@ -58,6 +58,11 @@ fn is_link(p: &Path) -> bool {
     std::fs::read_link(p).is_ok()
 }
 
+/// Removes the link itself, never what it points to: a junction goes with remove_dir, a Unix symlink with remove_file.
+fn remove_link(p: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir(p).or_else(|_| std::fs::remove_file(p))
+}
+
 /// A directory link: a junction on Windows (no administrator rights needed), a symlink elsewhere.
 fn make_link(link: &Path, target: &Path) -> Res<()> {
     #[cfg(windows)]
@@ -102,11 +107,11 @@ pub(crate) fn strip_links(root: &Path) {
     for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
         let p = e.path();
         if is_link(&p) {
-            let _ = std::fs::remove_dir(&p);
+            let _ = remove_link(&p);
         } else if p.is_dir() {
             for f in std::fs::read_dir(&p).into_iter().flatten().flatten() {
                 if is_link(&f.path()) {
-                    let _ = std::fs::remove_dir(f.path());
+                    let _ = remove_link(&f.path());
                 }
             }
         }
@@ -134,7 +139,7 @@ impl Backend {
             if std::fs::canonicalize(link).ok() == std::fs::canonicalize(target).ok() {
                 return Ok(());
             }
-            std::fs::remove_dir(link)?;
+            remove_link(link)?;
         } else if link.is_dir() {
             let empty = std::fs::read_dir(target)?.next().is_none();
             if empty {
@@ -233,7 +238,7 @@ impl Backend {
             let home = Path::new(&p.home);
             let data = home.join("data");
             if is_link(&data) {
-                std::fs::remove_dir(&data)?;
+                remove_link(&data)?;
                 if p.own_folder {
                     // a folder the person owns gets its own copy of the saves back
                     copy_tree(&self.shared_saves(), &data)?;
@@ -241,7 +246,7 @@ impl Backend {
             }
             let cache = home.join("cache");
             if !p.own_folder && is_link(&cache) {
-                std::fs::remove_dir(&cache)?;
+                remove_link(&cache)?;
             }
         }
         let ports_root = self.dirs.root.join("ports");
