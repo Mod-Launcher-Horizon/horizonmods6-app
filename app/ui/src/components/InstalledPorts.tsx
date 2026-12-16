@@ -8,32 +8,37 @@ const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.m
 /**
  * The ports that are installed, and which one starts the game. Saves are shared between ports of the same engine, so switching
  * keeps the story; each port keeps its own shaders. Taking a port off never touches the saves and asks about the shaders only.
+ * `version` changes when something was installed elsewhere, so the list is read again.
  */
-export function InstalledPorts() {
+export function InstalledPorts({ version = 0, onList }: { version?: number; onList?(list: InstalledPort[]): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [list, setList] = useState<InstalledPort[] | null>(null);
   const [asking, setAsking] = useState<InstalledPort | null>(null);
   const [shaders, setShaders] = useState(false);
-  useEffect(() => { backend.ports.installed().then(setList, () => setList([])); }, [backend]);
+  const show = (l: InstalledPort[]) => { setList(l); onList?.(l); };
+  useEffect(() => {
+    backend.ports.installed().then((l) => { setList(l); onList?.(l); }, () => setList([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backend, version]);
   if (list === null) return null;
 
   const use = async (p: InstalledPort) => {
-    if (await act(() => backend.ports.activate(p.id), `${p.name} is now the port that starts the game`)) setList(await backend.ports.installed());
+    if (await act(() => backend.ports.activate(p.id), `${p.name} is now the port in use`)) show(await backend.ports.installed());
   };
   const remove = async (p: InstalledPort, withShaders: boolean) => {
     const next = await act(() => backend.ports.uninstall(p.id, withShaders), `${p.name} removed`);
-    if (next) setList(next);
+    if (next) show(next);
   };
 
   return (
-    <div className="setting stack-s">
-      <strong>Game ports</strong>
+    <section className="fb" aria-label="Installed ports">
+      <h4>Installed ports</h4>
       {list.length === 0 ? (
-        <span className="muted small">No port is installed, so Launch cannot start the game. Install one from Choose a mod loader, or set a launcher above.</span>
+        <p className="muted small">No port is installed yet, so Launch cannot start the game. Install one below.</p>
       ) : (
         <>
-          <span className="muted small">Pick the port that starts the game. Your story carries over between ports of the same engine; every port keeps its own shaders.</span>
+          <p className="muted small">The port in use starts the game. Your story carries over between ports of the same engine; every port keeps its own shaders.</p>
           <ul className="fb-list">
             {list.map((p) => (
               <li key={p.id}>
@@ -55,9 +60,9 @@ export function InstalledPorts() {
           {asking.cacheBytes !== null && (
             <label className="check"><input type="checkbox" checked={shaders} onChange={(e) => setShaders(e.target.checked)} /> Also delete its shaders ({size(asking.cacheBytes)}). Leave this off to keep them: they take a long time to build again if you install it later.</label>
           )}
-          {list.length === 1 && <p><strong>This is your only port.</strong> Without one, Launch will say there is nothing to start the game.</p>}
+          {list.length === 1 && <p><strong>This is your only port.</strong> Without one, Launch has nothing to start the game with.</p>}
         </Confirm>
       )}
-    </div>
+    </section>
   );
 }

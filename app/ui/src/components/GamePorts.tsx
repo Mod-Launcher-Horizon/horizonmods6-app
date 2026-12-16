@@ -1,0 +1,122 @@
+import { useEffect, useState } from "react";
+import type { FollowedPort, Port, PortInstalled, PortList, PortPlan } from "../ipc/contract";
+import { useApp, useBackend } from "../state/store";
+import { InstalledPorts } from "./InstalledPorts";
+import { LauncherSetting } from "./LauncherSetting";
+import { Confirm, Modal } from "./ui";
+
+export const PORTS_EVENT = "hz:ports";
+
+/**
+ * Where ports are installed and managed. A port is what lets the game run on this PC and starts it with your mods in place.
+ * Several can be installed; one is in use. Installed ports come first, then the ports that can be installed.
+ */
+export function GamePorts() {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [ports, setPorts] = useState<PortList | null>(null);
+  const [all, setAll] = useState(false);
+  const [followed, setFollowed] = useState<FollowedPort[]>([]);
+  const [version, setVersion] = useState(0);
+  const [asking, setAsking] = useState<{ port: Port; plan: PortPlan } | null>(null);
+  const [done, setDone] = useState<{ name: string; result: PortInstalled } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [installedNames, setInstalledNames] = useState<string[]>([]);
+  const bump = () => setVersion((v) => v + 1);
+  useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
+  useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
+
+  return (
+    <div className="stack">
+      <InstalledPorts version={version} onList={(l) => setInstalledNames(l.map((p) => p.name))} />
+      {ports && <PortsSection installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); return path ? backend.ports.useFolder(p.name, path) : null; }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {asking && (
+        <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
+          const { port: p, plan } = asking;
+          setAsking(null);
+          setBusy(p.url);
+          void act(() => backend.ports.install(p.name, p.url, !plan.verified), `${p.name} installed`).then((result) => {
+            if (!result) return;
+            setDone({ name: p.name, result });
+            bump();
+            backend.ports.followed().then(setFollowed, () => undefined);
+          }).finally(() => setBusy(null));
+        }}>
+          {asking.plan.source ? (
+            <>
+              <p>HorizonMods will fetch {asking.port.name} through Radicle and run its own installer, which checks the release signature, builds the program from source on this PC and installs it under your user folder. Then it sets {asking.port.name} as your launcher.</p>
+              <p>You need Radicle (signed in, with its node running), git, Rustup, a C compiler and glslang. If something is missing, you will be told what. The build can take a quarter of an hour or more; keep this window open.</p>
+              <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author.</p>
+            </>
+          ) : (
+            <>
+            <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, keep it in its own folder and set it as your launcher. It starts the game by itself, with your mods already in place.</p>
+            {asking.plan.verified
+              ? <p>The file will be checked against its published checksum, which proves it was not damaged or swapped on the way.</p>
+              : <p><strong>This release has no checksum, so HorizonMods cannot check the file.</strong></p>}
+            <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
+            </>
+          )}
+        </Confirm>
+      )}
+      {done && <p className="small" role="status">{done.name} is installed and set as your launcher. {done.result.note || "Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it."}</p>}
+      <details className="setting">
+        <summary>Use another program as the launcher</summary>
+        <LauncherSetting onSaved={bump} />
+      </details>
+    </div>
+  );
+}
+
+/** The same, in a window: opened from Home, from the first start after setup, and by the app's own event. */
+export function GamePortsModal({ onClose }: { onClose(): void }) {
+  return (
+    <Modal title="Game ports" onClose={onClose} mid>
+      <GamePorts />
+      <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Close</button></div>
+    </Modal>
+  );
+}
+
+
+/** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
+function PortsSection({ installed, ports, all, onAll, open, followed, toggle, install, useCopy, busy }: { installed: string[]; useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null }) {
+  const { gpu } = ports;
+  const canFollow = (url: string) => /^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url);
+  const known = gpu.nvidia || gpu.amd;
+  const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
+  const matching = all || !known ? ports.items : ports.items.filter(fits);
+  // ports that can be installed here come first
+  const shown = [...matching].sort((a, b) => Number(b.installable) - Number(a.installable));
+  const card = gpu.nvidia && gpu.amd ? "NVIDIA and AMD" : gpu.nvidia ? "NVIDIA" : gpu.amd ? "AMD" : null;
+  return (
+    <section className="fb" aria-label="Available ports">
+      <h4>Available ports</h4>
+      <p className="muted small">
+        {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
+        {" "}Install downloads the port, checks it against its published checksum when there is one and makes it the port in use. These are other people&apos;s programs, so install only ones you trust. You can install several and switch between them above. Follow updates tells you at start when a repository has changed.
+      </p>
+      {busy !== null && <p className="muted small" role="status">Downloading and checking the port. This can take a few minutes; keep this window open.</p>}
+      {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
+      {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
+        <ul className="fb-list">
+          {shown.map((p) => (
+            <li key={p.url}>
+              <div className="row-between">
+                <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
+                <span className="fb-actions">
+                  {p.local && <><button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use the .zip of ${p.name}`} onClick={() => useCopy(p, "zip")}>Choose .zip</button><button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Use the folder of ${p.name}`} onClick={() => useCopy(p, "folder")}>Choose folder</button></>}
+                  {installed.includes(p.name) && <span className="muted small">Installed</span>}
+                  {p.installable && <button type="button" className={`btn btn-s ${installed.includes(p.name) ? "" : "btn-primary"}`} disabled={busy !== null} aria-label={`Install ${p.name}`} onClick={() => install(p)}>{busy === p.url ? "Installing" : installed.includes(p.name) ? "Reinstall" : "Install"}</button>}
+                  {canFollow(p.url) && <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>}
+                  <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>{canFollow(p.url) ? "Open repository" : "Open page"}</button>
+                </span>
+              </div>
+              {p.notes && <p className="muted small" style={{ margin: "4px 0 0" }}>{p.notes}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

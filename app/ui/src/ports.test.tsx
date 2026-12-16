@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { LoaderPicker } from "./components/LoaderPicker";
+import { GamePorts } from "./components/GamePorts";
 import { PortUpdates } from "./components/PortUpdates";
 import { MockBackend } from "./ipc/mock";
 import { StoreContext, createAppStore } from "./state/store";
@@ -16,7 +16,7 @@ function mounted(ui: (backend: MockBackend) => React.ReactNode) {
 
 describe("following ports", () => {
   it("follows a port from the list and stops again", async () => {
-    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    const { backend, user } = mounted(() => <GamePorts />);
     await user.click(await screen.findByRole("button", { name: "Follow updates of Port A" }));
     await waitFor(async () => expect((await backend.ports.followed()).map((f) => f.name)).toEqual(["Port A"]));
     await user.click(await screen.findByRole("button", { name: "Stop following Port A" }));
@@ -26,7 +26,7 @@ describe("following ports", () => {
 
 describe("installing a port", () => {
   it("offers Install where the host allows it, asks first, then sets the launcher", async () => {
-    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    const { backend, user } = mounted(() => <GamePorts />);
     expect(await screen.findByRole("button", { name: "Install Port A" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Install Port B" })).toBeNull();
     const install = vi.spyOn(backend.ports, "install");
@@ -39,11 +39,12 @@ describe("installing a port", () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith("Port A", "https://github.com/someone/port-a", false));
     await waitFor(async () => expect((await backend.launcher.get()).exe).toMatch(/port-a.*port-launcher\.exe$/));
     expect((await backend.ports.followed()).map((x) => x.name)).toEqual(["Port A"]);
-    expect(await screen.findByText(/Installed · your launcher/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use Port A" }).catch(() => null)).toBeNull();
+    expect((await backend.ports.installed()).find((p) => p.name === "Port A")?.active).toBe(true);
   });
 
   it("warns when the release has no checksum and installs only after the person says so", async () => {
-    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    const { backend, user } = mounted(() => <GamePorts />);
     await user.click(await screen.findByRole("checkbox", { name: "Show ports for every card" }));
     const install = vi.spyOn(backend.ports, "install");
     await user.click(await screen.findByRole("button", { name: "Install Port C" }));
@@ -55,7 +56,7 @@ describe("installing a port", () => {
   });
 
   it("does nothing when the question is closed", async () => {
-    const { backend, user } = mounted(() => <LoaderPicker onClose={vi.fn()} />);
+    const { backend, user } = mounted(() => <GamePorts />);
     const install = vi.spyOn(backend.ports, "install");
     await user.click(await screen.findByRole("button", { name: "Install Port A" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));

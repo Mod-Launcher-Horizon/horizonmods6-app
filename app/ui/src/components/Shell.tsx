@@ -13,7 +13,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Icon } from "./icons";
 import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
-import { LOADER_EVENT, LoaderPicker } from "./LoaderPicker";
+import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
 import type { PortUpdate } from "../ipc/contract";
 
@@ -98,12 +98,12 @@ export function Shell() {
     const t = setTimeout(() => void backend.ports.check().then((u) => u.length && setPortUpdates(u), () => undefined), 4000);
     return () => clearTimeout(t);
   }, [backend]);
-  // the setup asked for a mod loader choice: show it once; Settings can open it again
+  // the setup asked for a port choice: show it once; Home and Settings can open it again
   useEffect(() => {
     void backend.system.loaderWanted().then((w) => w && setLoaders(true), () => undefined);
     const open = () => setLoaders(true);
-    window.addEventListener(LOADER_EVENT, open);
-    return () => window.removeEventListener(LOADER_EVENT, open);
+    window.addEventListener(PORTS_EVENT, open);
+    return () => window.removeEventListener(PORTS_EVENT, open);
   }, [backend]);
   const act = useApp((s) => s.act);
   const refresh = useApp((s) => s.refresh);
@@ -215,7 +215,7 @@ export function Shell() {
         </div>
       )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
-      {loaders && <LoaderPicker onClose={() => setLoaders(false)} />}
+      {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
       {member && age && !age.birthSet && <BirthGate />}

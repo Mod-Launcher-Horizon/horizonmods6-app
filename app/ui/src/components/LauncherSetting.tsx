@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useBackend } from "../state/store";
 
 /** Starts the game through a program of the person's choice, for games that need a runtime or compatibility layer. */
-export function LauncherSetting() {
+export function LauncherSetting({ onSaved }: { onSaved?(): void } = {}) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [saved, setSaved] = useState<{ exe: string; args: string; standalone: boolean } | null>(null);
@@ -16,7 +16,7 @@ export function LauncherSetting() {
   const pick = async () => { const p = await backend.system.pickFile(["exe"]); if (p) setExe(p); };
   const save = async (e: string, a: string, s: boolean) => {
     const l = await act(() => backend.launcher.set(e, a, s), e.trim() ? "Launcher saved" : "Launcher removed");
-    if (l) { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); }
+    if (l) { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); onSaved?.(); }
   };
   const changed = saved !== null && (exe.trim() !== saved.exe || args.trim() !== saved.args || standalone !== saved.standalone);
 
