@@ -64,7 +64,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
-- `hz_ports_list` reads the public PortRadar list (ports for this operating system only (Windows, macOS or Linux), https addresses only, no token sent) and the adapter names
+- `hz_ports_list` returns the short hand-picked list (larp, Kelvaroq, Vodka; Windows only, no network call) and the adapter names
   from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
