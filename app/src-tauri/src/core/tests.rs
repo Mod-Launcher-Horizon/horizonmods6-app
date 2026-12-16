@@ -431,6 +431,29 @@ fn a_portable_zip_is_unpacked_and_its_launcher_becomes_the_launcher() {
     e.b.ports_install("Ann Port", &url, false).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn a_larp_zip_or_folder_becomes_the_launcher_through_powershell_and_keeps_its_saves_on_reinstall() {
+    let e = Env::new();
+    let z = zip_of(&[("bin/larp.exe", b"x"), ("bin/launch.ps1", b"# go"), ("options.ini", b"game_dir =\n"), ("README.txt", b"hi")]);
+    let zip_path = e.scratch.path().join("larp.zip");
+    std::fs::write(&zip_path, &z).unwrap();
+    let done = e.b.ports_use_folder("larp", &zip_path.display().to_string()).unwrap();
+    assert!(done.launcher.standalone && done.launcher.exe.to_lowercase().ends_with("powershell.exe") && done.launcher.args.contains("launch.ps1"));
+    assert!(done.note.contains("configure.cmd"));
+    // the person's saves survive a second install of the same package
+    let live = e.root.join("ports/larp/current");
+    std::fs::create_dir_all(live.join("data")).unwrap();
+    std::fs::write(live.join("data/save.bin"), b"mine").unwrap();
+    std::fs::write(live.join("options.ini"), b"game_dir = D:\\GTA6\n").unwrap();
+    let again = e.b.ports_use_folder("larp", &zip_path.display().to_string()).unwrap();
+    assert_eq!(std::fs::read(live.join("data/save.bin")).unwrap(), b"mine");
+    assert!(again.note.is_empty(), "the folder is already named in options.ini");
+    // an unpacked folder is used where it is; anything else is refused
+    assert!(e.b.ports_use_folder("larp", &live.display().to_string()).is_ok());
+    assert!(e.b.ports_use_folder("larp", &e.scratch.path().display().to_string()).is_err());
+}
+
 #[test]
 fn a_zip_with_an_unsafe_name_or_no_clear_program_is_refused_and_leaves_nothing() {
     let e = Env::new();

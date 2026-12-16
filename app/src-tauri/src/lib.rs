@@ -195,6 +195,7 @@ pub fn run() {
             commands::hz_system_pick_folder,
             commands::hz_system_pick_file,
             commands::hz_ports_list,
+            commands::hz_ports_use_folder,
             commands::hz_ports_followed,
             commands::hz_ports_follow,
             commands::hz_ports_unfollow,

@@ -19,6 +19,8 @@ pub struct Port {
     pub notes: String,
     /// True when HorizonMods has a recipe to install this port in one click.
     pub installable: bool,
+    /// A package people hand around as a folder (no release to download): the person points HorizonMods at their copy.
+    pub local: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -41,7 +43,7 @@ pub(crate) fn curated(os: &str) -> Vec<Port> {
     if os != "windows" {
         return Vec::new();
     }
-    let port = |name: &str, authors: &str, url: &str, nvidia: bool, amd: bool, notes: &str| Port {
+    let port = |name: &str, authors: &str, url: &str, nvidia: bool, amd: bool, notes: &str, local: bool| Port {
         name: name.into(),
         authors: authors.into(),
         url: url.into(),
@@ -49,11 +51,12 @@ pub(crate) fn curated(os: &str) -> Vec<Port> {
         amd,
         notes: notes.into(),
         installable: super::port_install::installable(url),
+        local,
     };
     vec![
-        port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, true, "Download it from the Fluxer channel and set it as your launcher."),
-        port("Kelvaroq", "fablinoo", "https://github.com/fablinoo/kelvaroq", true, true, "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0."),
-        port("Vodka", "VGLALALA", "https://github.com/VGLALALA/vodka-rdna", false, true, "The Xbox Series compatibility layer for AMD Radeon cards. Early, tested on an RX 7900 XTX. GPL-3.0."),
+        port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, false, "Runs the Xbox Series files of the game. Needs an NVIDIA card. Get the package from the Fluxer channel, unpack it, then choose its folder here.", true),
+        port("Kelvaroq", "fablinoo", "https://github.com/fablinoo/kelvaroq", true, true, "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0.", false),
+        port("Vodka", "VGLALALA", "https://github.com/VGLALALA/vodka-rdna", false, true, "The Xbox Series compatibility layer for AMD Radeon cards. Early, tested on an RX 7900 XTX. GPL-3.0.", false),
     ]
 }
 
@@ -234,6 +237,7 @@ mod tests {
         let list = curated("windows");
         assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Kelvaroq", "Vodka"]);
         assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true, true]);
+        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false, false]);
         assert!(curated("linux").is_empty() && curated("macos").is_empty());
     }
 

@@ -136,7 +136,7 @@ export type Saves = { dir: string; keep: number; bytes: number | null; snapshots
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, Kelvaroq, Vodka). `nvidia`/`amd` say which cards it supports. */
-export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean };
+export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean };
 export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload" };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
@@ -149,7 +149,7 @@ export type FollowedPort = { name: string; url: string; seen: string };
 /** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
 export type PortPlan = { asset: string; size: number; tag: string; verified: boolean };
 /** `launcher` is the installed program, now the launcher. */
-export type PortInstalled = { folder: string; tag: string; launcher: Launcher };
+export type PortInstalled = { folder: string; tag: string; launcher: Launcher; note: string };
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
@@ -336,6 +336,8 @@ export interface Backend {
      * HorizonMods folder and sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
      */
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
+    /** A port the person already has, as an unpacked folder or the .zip it came in (larp). A folder is started in place; a .zip is unpacked into the app's ports folder. */
+    useFolder(name: string, path: string): Promise<PortInstalled>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
     check(): Promise<PortUpdate[]>;
   };

@@ -384,15 +384,21 @@ export class MockBackend implements Backend {
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
       const folder = "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__" + url.split("/").pop() + "\\v1";
       this.launcherSet = { exe: folder + "\\port-launcher.exe", args: "", standalone: true };
-      return { folder, tag: "v1", launcher: { ...this.launcherSet } };
+      return { folder, tag: "v1", launcher: { ...this.launcherSet }, note: "" };
+    },
+    useFolder: async (name, path) => {
+      if (!/larp/i.test(path)) throw new Error("This is not the larp folder: it has no bin\\larp.exe and bin\\launch.ps1.");
+      this.launcherSet = { exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", args: `-NoProfile -ExecutionPolicy Bypass -File "${path}\\bin\\launch.ps1"`, standalone: true };
+      return { folder: path, tag: "local", launcher: { ...this.launcherSet }, note: `Run configure.cmd in ${path} once: it asks for the game folder.` };
     },
     check: async () => [],
     list: async () => ({
       gpu: { nvidia: false, amd: true, names: ["AMD Radeon RX 9060 XT"] },
       items: [
-        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true },
-        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false },
-        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true },
+        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true, local: false },
+        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false, local: false },
+        { name: "larp", authors: "cnf", url: "https://fluxer.com/channels/1/2", nvidia: true, amd: true, notes: "", installable: false, local: true },
+        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true, local: false },
       ],
     }),
   };
