@@ -401,6 +401,9 @@ fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(bad)?;
         let rel = entry.enclosed_name().filter(|p| p.components().all(|c| matches!(c, std::path::Component::Normal(n) if !n.to_string_lossy().contains(':')))).ok_or_else(|| invalid("The archive holds a file with an unsafe name."))?;
+        if rel.components().any(|c| hz_pack::is_windows_unsafe_segment(&c.as_os_str().to_string_lossy())) {
+            return Err(invalid("The archive holds a file with an unsafe name."));
+        }
         if entry.unix_mode().is_some_and(|m| m & 0o170_000 == 0o120_000) {
             return Err(invalid("The archive holds a link, which is not allowed."));
         }
