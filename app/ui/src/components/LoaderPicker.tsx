@@ -68,7 +68,7 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             ))}
           </ul>
         )}
-      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} launcherExe={launcherExe} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {ports && <PortsSection ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} launcherExe={launcherExe} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); return path ? backend.ports.useFolder(p.name, path) : null; }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); setLauncherExe(result.launcher.exe); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
           const { port: p, plan } = asking;
@@ -88,14 +88,14 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
           <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
         </Confirm>
       )}
-      {done && <p className="small" role="status">{done.name} is installed and set as your launcher. Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it.</p>}
+      {done && <p className="small" role="status">{done.name} is installed and set as your launcher. {done.result.note || "Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it."}</p>}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>{items?.length ? "Not now" : "Close"}</button></div>
     </Modal>
   );
 }
 
 /** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
-function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy, launcherExe }: { ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null; launcherExe: string }) {
+function PortsSection({ ports, all, onAll, open, followed, toggle, install, useCopy, busy, launcherExe }: { useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null; launcherExe: string }) {
   const { gpu } = ports;
   // a port installed by HorizonMods lives in <data>/ports/<owner>__<name>/<tag>; the launcher points inside it
   const isLauncher = (url: string) => { const m = /github\.com\/([^/]+)\/([^/#?]+)/i.exec(url); return !!m && launcherExe.replace(/\\/g, "/").toLowerCase().includes(`/ports/${m[1]}__${m[2]!.replace(/\.git$/i, "")}/`.toLowerCase()); };
@@ -121,6 +121,7 @@ function PortsSection({ ports, all, onAll, open, followed, toggle, install, busy
               <div className="row-between">
                 <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
                 <span className="fb-actions">
+                  {p.local && <><button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use the .zip of ${p.name}`} onClick={() => useCopy(p, "zip")}>Choose .zip</button><button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Use the folder of ${p.name}`} onClick={() => useCopy(p, "folder")}>Choose folder</button></>}
                   {p.installable && isLauncher(p.url) && <span className="muted small">Installed · your launcher</span>}
                   {p.installable && <button type="button" className={`btn btn-s ${isLauncher(p.url) ? "" : "btn-primary"}`} disabled={busy !== null} aria-label={`Install ${p.name}`} onClick={() => install(p)}>{busy === p.url ? "Installing" : isLauncher(p.url) ? "Reinstall" : "Install"}</button>}
                   <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>

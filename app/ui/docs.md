@@ -131,6 +131,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
 | ports | `hz_ports_list` | |
+| ports | `hz_ports_use_folder` | `{ name, folder }` (a port handed around as a folder, like larp: started in place through its `bin\launch.ps1`) |
 | ports | `hz_ports_followed` | |
 | ports | `hz_ports_follow` | `{ name, url }` |
 | ports | `hz_ports_unfollow` | `{ url }` |
