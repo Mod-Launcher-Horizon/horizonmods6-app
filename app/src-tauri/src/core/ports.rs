@@ -40,6 +40,9 @@ pub struct Ports {
 
 /// The ports HorizonMods offers: a short list chosen by hand, not a feed. Windows only; other systems get none.
 pub(crate) fn curated(os: &str) -> Vec<Port> {
+    if os == "linux" {
+        return vec![Port { name: "PengVIn".into(), authors: "PengVIn team".into(), url: "https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b".into(), nvidia: false, amd: true, notes: "Linux only, AMD RDNA 2, 3 or 4. Early alpha. Built from source: needs Radicle (rad auth and rad node start), git, Rustup, a C compiler and glslang.".into(), installable: true, local: false }];
+    }
     if os != "windows" {
         return Vec::new();
     }
@@ -238,7 +241,9 @@ mod tests {
         assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Kelvaroq", "Vodka"]);
         assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true, true]);
         assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false, false]);
-        assert!(curated("linux").is_empty() && curated("macos").is_empty());
+        assert!(curated("macos").is_empty());
+        assert_eq!(curated("linux").iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["PengVIn"]);
+        assert!(curated("linux")[0].installable);
     }
 
     #[test]

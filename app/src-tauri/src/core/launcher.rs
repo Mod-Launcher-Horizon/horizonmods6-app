@@ -61,7 +61,7 @@ impl Backend {
             Launcher::default()
         } else {
             let path = std::path::Path::new(exe);
-            if !path.is_absolute() || !path.is_file() || !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+            if !path.is_absolute() || !path.is_file() || (cfg!(windows) && !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))) {
                 return Err(invalid("Choose the launcher's .exe file."));
             }
             let parts = split_args(args);

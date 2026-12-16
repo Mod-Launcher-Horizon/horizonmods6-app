@@ -27,6 +27,8 @@ pub struct PortPlan {
     pub tag: String,
     /// A checksum for the file is known, so the download will be checked.
     pub verified: bool,
+    /// The program is built from source by the port's own installer instead of downloaded as a file.
+    pub source: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -64,7 +66,7 @@ fn parse_repo(url: &str) -> Option<Repo> {
 
 /// Whether Install can be tried for this repository address (the release may still have no `.exe`).
 pub(crate) fn installable(url: &str) -> bool {
-    parse_repo(url).is_some()
+    parse_repo(url).is_some() || super::port_pengvin::is_pengvin(url)
 }
 
 fn releases_url(r: &Repo) -> String {
@@ -192,12 +194,20 @@ impl Backend {
 
     /// What Install would download, so the person can confirm it.
     pub fn ports_plan(&self, url: &str) -> Res<PortPlan> {
+        if super::port_pengvin::is_pengvin(url) {
+            return self.pengvin_plan();
+        }
         let f = self.find_release(url)?;
-        Ok(PortPlan { asset: f.asset.name, size: f.asset.size, tag: f.tag, verified: f.sum.is_some() })
+        Ok(PortPlan { asset: f.asset.name, size: f.asset.size, tag: f.tag, verified: f.sum.is_some(), source: false })
     }
 
     /// Downloads the `.exe`, checks it, sets it as the launcher (it starts the game by itself) and follows the port's updates.
     pub fn ports_install(&self, display: &str, url: &str, allow_unverified: bool) -> Res<PortInstalled> {
+        if super::port_pengvin::is_pengvin(url) {
+            let done = self.pengvin_install()?;
+            let _ = self.ports_follow(display, url);
+            return Ok(done);
+        }
         let f = self.find_release(url)?;
         if f.sum.is_none() && !allow_unverified {
             return Err(invalid("This release has no checksum, so the download cannot be checked. Confirm that you want to install it anyway."));

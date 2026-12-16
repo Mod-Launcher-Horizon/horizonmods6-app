@@ -376,8 +376,9 @@ export class MockBackend implements Backend {
     unfollow: async (url) => { this.follows = this.follows.filter((f) => f.url !== url); return [...this.follows]; },
     markUpdated: async () => [...this.follows],
     plan: async (url) => {
+      if (url.includes("radicle.network")) return { asset: "PengVIn (built from its signed source)", size: 0, tag: "signed release", verified: true, source: true };
       if (!url.includes("port-")) throw new Error("The latest releases of this port have no ready-to-run .exe for Windows and your graphics card. Open the repository and install it yourself.");
-      return { asset: "port-launcher.exe", size: 48_000_000, tag: "v1", verified: !url.includes("port-c") };
+      return { asset: "port-launcher.exe", size: 48_000_000, tag: "v1", verified: !url.includes("port-c"), source: false };
     },
     install: async (name, url, allowUnverified) => {
       if (url.includes("port-c") && !allowUnverified) throw new Error("This release has no checksum, so the download cannot be checked. Confirm that you want to install it anyway.");
