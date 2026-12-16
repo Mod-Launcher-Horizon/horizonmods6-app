@@ -803,3 +803,7 @@ input, textarea, [contenteditable="true"],
 progress { appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--hz-line); }
 progress::-webkit-progress-bar { background: var(--hz-line); } progress::-webkit-progress-value { background: var(--hz-accent); border-radius: 3px; }
 progress::-moz-progress-bar { background: var(--hz-accent); }
+
+.group-h { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--hz-muted); margin: 4px 0 8px; }
+.tr-row progress { margin: 8px 0 6px; height: 8px; }
+.empty-list .ico { color: var(--hz-muted); }
