@@ -476,7 +476,7 @@ fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
     // missing tools are named, and nothing is started
     let err = e.b.pengvin_install_with(&home, &data, &e.scratch.path().join("empty").display().to_string()).unwrap_err();
     assert!(crate::error::user_message(&err).contains("Radicle"));
-    let done = e.b.pengvin_install_with(&home, &data, &tools.display().to_string()).unwrap();
+    let done = e.b.pengvin_install_with(&home, &data, &format!("{}:/usr/bin:/bin", tools.display())).unwrap();
     assert!(done.launcher.exe.ends_with("PengVIn/current/pengvin") && done.launcher.args == "gui" && done.launcher.standalone);
     assert_eq!(e.b.launcher_get(), done.launcher);
     // the same address only; anything else is not this port
