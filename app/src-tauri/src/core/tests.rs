@@ -484,6 +484,63 @@ fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
 }
 
 #[test]
+fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_off_only_when_asked() {
+    use super::port_store::InstalledPort;
+    let e = Env::new();
+    let port = |id: &str, home: &std::path::Path, folder: String, own: bool| {
+        std::fs::create_dir_all(home).unwrap();
+        let exe = home.join(format!("{id}.exe"));
+        std::fs::write(&exe, b"x").unwrap();
+        InstalledPort { id: id.into(), name: id.into(), url: String::new(), exe: exe.display().to_string(), args: String::new(), standalone: true, folder, home: home.display().to_string(), own_folder: own }
+    };
+    // the first port is a folder the person owns and already has a save in it
+    let mine = e.scratch.path().join("mine");
+    std::fs::create_dir_all(mine.join("data")).unwrap();
+    std::fs::write(mine.join("data/story.sav"), b"chapter 3").unwrap();
+    e.b.register_port(port("larp", &mine, String::new(), true)).unwrap();
+    assert_eq!(std::fs::read(e.root.join("gamedata/saves/story.sav")).unwrap(), b"chapter 3", "the saves moved to the shared folder");
+    assert_eq!(std::path::PathBuf::from(e.b.saves_get().unwrap().dir), e.root.join("gamedata").join("saves"), "snapshots watch it");
+    // a second port, installed by HorizonMods, with a save of its own that must not be lost
+    let second = e.root.join("ports/vodka/current");
+    std::fs::create_dir_all(second.join("data")).unwrap();
+    std::fs::write(second.join("data/old.sav"), b"other").unwrap();
+    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    assert_eq!(std::fs::read(second.join("data/story.sav")).unwrap(), b"chapter 3", "the story carries over to the other port");
+    assert!(std::fs::read_dir(&second).unwrap().flatten().any(|d| d.file_name().to_string_lossy().starts_with("data.hz-before-")), "what it had is set aside, not deleted");
+    std::fs::write(second.join("data/new.sav"), b"chapter 4").unwrap();
+    assert_eq!(std::fs::read(mine.join("data/new.sav")).unwrap(), b"chapter 4", "progress made in one port shows in the other");
+    // each port's shaders are its own
+    std::fs::write(second.join("cache/shader.bin"), b"compiled").unwrap();
+    assert!(!mine.join("cache").exists());
+    let view = e.b.ports_installed();
+    assert_eq!(view.iter().filter(|p| p.active).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["vodka"]);
+    assert_eq!(view.iter().find(|p| p.id == "vodka").unwrap().cache_bytes, Some(8));
+    // switching
+    e.b.ports_activate("larp").unwrap();
+    assert!(e.b.launcher_get().exe.ends_with("larp.exe"));
+    assert!(e.b.ports_activate("nothing").is_err());
+    // taking a port off keeps the saves and, unless asked, the shaders
+    e.b.ports_uninstall("vodka", false).unwrap();
+    assert!(!second.exists());
+    assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
+    assert_eq!(std::fs::read(e.root.join("ports-data/vodka/cache/shader.bin")).unwrap(), b"compiled");
+    assert_eq!(e.b.ports_installed().len(), 1);
+    // installed again, it finds its shaders and the story at once
+    std::fs::create_dir_all(second.join("data")).unwrap();
+    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    assert_eq!(std::fs::read(second.join("cache/shader.bin")).unwrap(), b"compiled");
+    assert_eq!(std::fs::read(second.join("data/new.sav")).unwrap(), b"chapter 4");
+    e.b.ports_uninstall("vodka", true).unwrap();
+    assert!(!e.root.join("ports-data/vodka").exists());
+    assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
+    // the last one: the person's own folder is kept and gets a real copy of the saves back; then there is no launcher
+    e.b.ports_uninstall("larp", false).unwrap();
+    assert_eq!(std::fs::read(mine.join("data/new.sav")).unwrap(), b"chapter 4");
+    assert!(std::fs::read_link(mine.join("data")).is_err());
+    assert!(e.b.ports_installed().is_empty() && e.b.launcher_get().exe.is_empty());
+}
+
+#[test]
 fn a_zip_with_an_unsafe_name_or_no_clear_program_is_refused_and_leaves_nothing() {
     let e = Env::new();
     for files in [vec![("../evil.exe", &b"x"[..]), ("Port.exe", b"p")], vec![("a/one.exe", b"1"), ("b/two.exe", b"2")], vec![("readme.md", b"r")]] {

@@ -1,0 +1,268 @@
+//! The ports a person has installed, which one is in use, and what they share. Saves are one folder for every port of the larp
+//! family (larp, Vodka): each port's `data` folder is a link to it, so switching ports keeps the story. Shaders are never shared:
+//! each port's cache lives in its own folder under `ports-data/<id>/cache`, linked into the port, and survives updates. Taking a
+//! port off leaves the saves alone and asks only about the shaders.
+use super::launcher::Launcher;
+use super::{Backend, Res};
+use crate::error::invalid;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+const KEY: &str = "ports.installed";
+/// Ports built from the same engine, whose saves are the same: HorizonMods links their `data` folders to one place.
+const SAVES_SHARED: &[&str] = &["github.com/skuza-oss/vodka"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledPort {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub exe: String,
+    pub args: String,
+    pub standalone: bool,
+    /// What taking the port off deletes; empty for a folder the person owns.
+    pub folder: String,
+    /// The folder that holds the port's `data` and `cache`; empty when the port keeps its own and HorizonMods does not touch them.
+    pub home: String,
+    pub own_folder: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledView {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    /// Its saves are the shared ones.
+    pub shares_saves: bool,
+    /// Size of the shader cache HorizonMods keeps for it; None when it keeps its own.
+    pub cache_bytes: Option<u64>,
+    pub folder: String,
+    /// The program lives in a folder the person owns: taking the port off forgets it and deletes nothing there.
+    pub keeps_files: bool,
+}
+
+pub(crate) fn slug(s: &str) -> String {
+    let t: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    t.trim_matches('-').chars().take(60).collect()
+}
+
+/// Whether the port at this address shares the larp-family saves.
+pub(crate) fn shares_saves(url: &str) -> bool {
+    let u = url.to_lowercase();
+    SAVES_SHARED.iter().any(|s| u.contains(s))
+}
+
+fn is_link(p: &Path) -> bool {
+    std::fs::read_link(p).is_ok()
+}
+
+/// Removes the link itself, never what it points to: a junction goes with remove_dir, a Unix symlink with remove_file.
+fn remove_link(p: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir(p).or_else(|_| std::fs::remove_file(p))
+}
+
+/// A directory link: a junction on Windows (no administrator rights needed), a symlink elsewhere.
+fn make_link(link: &Path, target: &Path) -> Res<()> {
+    #[cfg(windows)]
+    let ok = {
+        use std::os::windows::process::CommandExt;
+        // mklink reads a forward slash as a switch, so the paths must use backslashes
+        std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link.to_string_lossy().replace('/', "\\")).arg(target.to_string_lossy().replace('/', "\\")).creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success())
+    };
+    #[cfg(not(windows))]
+    let ok = std::os::unix::fs::symlink(target, link).is_ok();
+    if ok && is_link(link) { Ok(()) } else { Err(invalid(format!("Could not link {} to {}.", link.display(), target.display()))) }
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let kind = e.file_type()?;
+        if kind.is_symlink() {
+            continue;
+        } else if kind.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+fn dir_bytes(p: &Path) -> u64 {
+    std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| match e.file_type() {
+        Ok(t) if t.is_dir() => dir_bytes(&e.path()),
+        Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+        _ => 0,
+    }).sum()
+}
+
+/// Removes every directory link inside `root` (two levels deep) without touching what it points to, so deleting the folder
+/// afterwards can never reach the shared saves or the shader cache.
+pub(crate) fn strip_links(root: &Path) {
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let p = e.path();
+        if is_link(&p) {
+            let _ = remove_link(&p);
+        } else if p.is_dir() {
+            for f in std::fs::read_dir(&p).into_iter().flatten().flatten() {
+                if is_link(&f.path()) {
+                    let _ = remove_link(&f.path());
+                }
+            }
+        }
+    }
+}
+
+impl Backend {
+    fn port_list(&self) -> Vec<InstalledPort> {
+        self.kv_json(KEY).unwrap_or_default()
+    }
+
+    fn shared_saves(&self) -> PathBuf {
+        self.dirs.root.join("gamedata").join("saves")
+    }
+
+    fn port_cache(&self, id: &str) -> PathBuf {
+        self.dirs.root.join("ports-data").join(id).join("cache")
+    }
+
+    /// Makes `link` point at `target`. A real folder already there is moved in when `target` is empty, and otherwise set aside
+    /// next to it (never deleted), so nothing a person had is lost.
+    fn point_at(&self, link: &Path, target: &Path) -> Res<()> {
+        std::fs::create_dir_all(target)?;
+        if is_link(link) {
+            if std::fs::canonicalize(link).ok() == std::fs::canonicalize(target).ok() {
+                return Ok(());
+            }
+            remove_link(link)?;
+        } else if link.is_dir() {
+            let empty = std::fs::read_dir(target)?.next().is_none();
+            if empty {
+                std::fs::remove_dir(target)?;
+                if std::fs::rename(link, target).is_err() {
+                    std::fs::create_dir_all(target)?;
+                    copy_tree(link, target)?;
+                    let aside = link.with_file_name(format!("{}.hz-before-{}", link.file_name().unwrap_or_default().to_string_lossy(), self.now()));
+                    std::fs::rename(link, aside)?;
+                }
+            } else {
+                let aside = link.with_file_name(format!("{}.hz-before-{}", link.file_name().unwrap_or_default().to_string_lossy(), self.now()));
+                std::fs::rename(link, aside)?;
+            }
+        } else if link.exists() {
+            return Err(invalid(format!("{} is in the way.", link.display())));
+        }
+        make_link(link, target)
+    }
+
+    /// Points a port's `data` at the shared saves and its `cache` at its own cache folder.
+    fn link_port(&self, p: &InstalledPort) -> Res<()> {
+        if p.home.is_empty() {
+            return Ok(());
+        }
+        let home = Path::new(&p.home);
+        let saves = self.shared_saves();
+        self.point_at(&home.join("data"), &saves)?;
+        if !p.own_folder {
+            self.point_at(&home.join("cache"), &self.port_cache(&p.id))?;
+        }
+        self.saves_adopt(&saves);
+        Ok(())
+    }
+
+    /// Records an installed port (replacing an older record of the same id), links its data, and makes it the one in use.
+    pub(crate) fn register_port(&self, mut p: InstalledPort) -> Res<()> {
+        p.id = slug(&p.id);
+        if p.id.is_empty() {
+            return Err(invalid("The port has no name."));
+        }
+        if let Err(e) = self.link_port(&p) {
+            // the port is installed and works; only the shared saves failed, which the person should know about
+            self.notice("ports", &format!("{} is installed, but its saves could not be shared with the other ports: {}", p.name, crate::error::user_message(&e)));
+            p.home.clear();
+        }
+        let mut list = self.port_list();
+        list.retain(|x| x.id != p.id);
+        list.push(p.clone());
+        self.set_kv_json(KEY, &list)?;
+        self.launcher_set(&p.exe, &p.args, p.standalone)?;
+        Ok(())
+    }
+
+    pub fn ports_installed(&self) -> Vec<InstalledView> {
+        let now = self.launcher_get();
+        self.port_list()
+            .into_iter()
+            .map(|p| {
+                let own_cache = !p.home.is_empty() && !p.own_folder;
+                InstalledView {
+                    active: !now.exe.is_empty() && now.exe == p.exe && now.args == p.args,
+                    shares_saves: !p.home.is_empty(),
+                    cache_bytes: own_cache.then(|| dir_bytes(&self.port_cache(&p.id))),
+                    folder: p.folder.clone(),
+                    keeps_files: p.own_folder,
+                    id: p.id,
+                    name: p.name,
+                }
+            })
+            .collect()
+    }
+
+    /// Switches to another installed port. Its `data` is linked to the shared saves first, so the story carries over.
+    pub fn ports_activate(&self, id: &str) -> Res<Launcher> {
+        self.require_game_stopped_for("switching ports")?;
+        let p = self.port_list().into_iter().find(|p| p.id == id).ok_or_else(|| invalid("That port is not installed."))?;
+        if !Path::new(&p.exe).is_file() {
+            return Err(invalid(format!("{} is no longer where it was installed. Install it again.", p.name)));
+        }
+        self.link_port(&p)?;
+        self.launcher_set(&p.exe, &p.args, p.standalone)
+    }
+
+    fn require_game_stopped_for(&self, what: &str) -> Res<()> {
+        if self.is_game_running() { Err(invalid(format!("Close the game before {what}."))) } else { Ok(()) }
+    }
+
+    /// Takes a port off. The saves always stay. `remove_shaders` also deletes the shader cache kept for it; without it the cache
+    /// waits and is used again if the port is installed again.
+    pub fn ports_uninstall(&self, id: &str, remove_shaders: bool) -> Res<Vec<InstalledView>> {
+        self.require_game_stopped_for("taking a port off")?;
+        let mut list = self.port_list();
+        let p = list.iter().find(|p| p.id == id).cloned().ok_or_else(|| invalid("That port is not installed."))?;
+        if !p.home.is_empty() {
+            let home = Path::new(&p.home);
+            let data = home.join("data");
+            if is_link(&data) {
+                remove_link(&data)?;
+                if p.own_folder {
+                    // a folder the person owns gets its own copy of the saves back
+                    copy_tree(&self.shared_saves(), &data)?;
+                }
+            }
+            let cache = home.join("cache");
+            if !p.own_folder && is_link(&cache) {
+                remove_link(&cache)?;
+            }
+        }
+        let ports_root = self.dirs.root.join("ports");
+        let folder = PathBuf::from(&p.folder);
+        if !p.own_folder && !p.folder.is_empty() && folder.starts_with(&ports_root) && folder != ports_root {
+            strip_links(&folder);
+            std::fs::remove_dir_all(&folder).map_err(|_| invalid("The port is in use. Close it and try again."))?;
+        }
+        if remove_shaders && !p.own_folder {
+            let _ = std::fs::remove_dir_all(self.dirs.root.join("ports-data").join(&p.id));
+        }
+        if self.launcher_get().exe == p.exe {
+            self.launcher_set("", "", false)?;
+        }
+        list.retain(|x| x.id != p.id);
+        self.set_kv_json(KEY, &list)?;
+        Ok(self.ports_installed())
+    }
+}

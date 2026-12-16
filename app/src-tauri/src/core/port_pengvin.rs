@@ -111,7 +111,18 @@ impl Backend {
         if !exe.is_file() {
             return Err(invalid("The installer finished but PengVIn is not where it should be."));
         }
-        let launcher = self.launcher_set(&exe.display().to_string(), "gui", true)?;
+        self.register_port(super::port_store::InstalledPort {
+            id: "pengvin".into(),
+            name: "PengVIn".into(),
+            url: format!("rad:{RID}"),
+            exe: exe.display().to_string(),
+            args: "gui".into(),
+            standalone: true,
+            folder: base.display().to_string(),
+            home: String::new(),
+            own_folder: false,
+        })?;
+        let launcher = self.launcher_get();
         Ok(PortInstalled { folder: data_home.join("PengVIn").display().to_string(), tag: "signed release".into(), launcher, note: "PengVIn updates itself through Radicle; open it from your application menu to set it up.".into() })
     }
 }
