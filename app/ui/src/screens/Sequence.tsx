@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "../components/icons";
 import { Cover, Empty, Status } from "../components/ui";
 import { moveItem } from "../lib/sequence";
 import { useApp } from "../state/store";
@@ -8,6 +9,8 @@ export function Sequence() {
   const [drag, setDrag] = useState<number | null>(null);
   const [announce, setAnnounce] = useState("");
   const { order, locked, clashes } = sequence;
+  const on = order.filter((id) => mods.find((m) => m.ident === id)?.enabled).length;
+  const clashCount = clashes.filter((c) => c.idents.some((id) => mods.find((m) => m.ident === id)?.enabled)).length;
   const title = (id: string) => mods.find((m) => m.ident === id)?.title ?? id;
 
   const move = (from: number, to: number) => {
@@ -32,6 +35,7 @@ export function Sequence() {
           <button type="button" className="btn btn-primary" onClick={() => void autoSort()}>Auto-sort</button>
         </div>
         <p className="muted small">Mods lower in the list load later and win when two mods write the same file. Drag a row, or focus it and press Alt with the arrow keys.</p>
+        {order.length > 0 && <p className="page-sub mono small">{on} on · {order.length - on} off · {clashCount} {clashCount === 1 ? "clash" : "clashes"}</p>}
         {order.length === 0 ? <Empty title="Nothing to order">Install a mod first.</Empty> : (
           <ol className="seq" aria-label="Load sequence">
             {order.map((id, i) => {
@@ -39,7 +43,7 @@ export function Sequence() {
               const isLocked = locked.includes(id);
               return (
                 <li
-                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${m?.enabled ? "" : " dim"}`} tabIndex={0} draggable={!isLocked}
+                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${m?.enabled ? "" : " dim"}${m?.enabled && clashes.some((c) => c.idents.includes(id)) ? " clash" : ""}${isLocked ? " locked" : ""}`} tabIndex={0} draggable={!isLocked}
                   aria-label={`${i + 1}. ${title(id)}${m?.enabled ? "" : ", off"}${isLocked ? ", locked" : ""}`}
                   onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()}
                   onDrop={() => { if (drag !== null && !isLocked) move(drag, i); setDrag(null); }}
@@ -48,13 +52,13 @@ export function Sequence() {
                     if (e.altKey && e.key === "ArrowDown" && !isLocked) { e.preventDefault(); move(i, i + 1); }
                   }}
                 >
-                  <span className="mono muted seq-n">{i + 1}</span>
+                  <span className="seq-grip" aria-hidden="true">⠿</span><span className="mono muted seq-n">{i + 1}</span>
                   <Cover ident={id} size="thumb" />
                   <span className="grow"><strong>{title(id)}</strong> {!m?.enabled && <span className="muted small">off</span>}</span>
                   {clashes.some((c) => c.idents.includes(id)) && m?.enabled && <Status tone="warn">Clash</Status>}
-                  <button type="button" className="btn btn-s" aria-pressed={isLocked} aria-label={`${isLocked ? "Unlock" : "Lock"} ${title(id)}`} onClick={() => flip(id)}>{isLocked ? "Locked" : "Lock"}</button>
-                  <button type="button" className="btn btn-s" disabled={isLocked || i === 0} aria-label={`Move ${title(id)} up`} onClick={() => move(i, i - 1)}>Up</button>
-                  <button type="button" className="btn btn-s" disabled={isLocked || i === order.length - 1} aria-label={`Move ${title(id)} down`} onClick={() => move(i, i + 1)}>Down</button>
+                  <button type="button" className="btn btn-s btn-ico" aria-pressed={isLocked} aria-label={`${isLocked ? "Unlock" : "Lock"} ${title(id)}`} title={isLocked ? "Locked in place. Click to unlock" : "Lock in place"} onClick={() => flip(id)}><Icon name="lock" size={14} /></button>
+                  <button type="button" className="btn btn-s btn-ico" disabled={isLocked || i === 0} aria-label={`Move ${title(id)} up`} title="Load earlier" onClick={() => move(i, i - 1)}><span className="ico-up"><Icon name="chevron-right" size={14} /></span></button>
+                  <button type="button" className="btn btn-s btn-ico" disabled={isLocked || i === order.length - 1} aria-label={`Move ${title(id)} down`} title="Load later" onClick={() => move(i, i + 1)}><span className="ico-down"><Icon name="chevron-right" size={14} /></span></button>
                 </li>
               );
             })}
