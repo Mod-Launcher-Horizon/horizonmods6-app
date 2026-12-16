@@ -1,4 +1,4 @@
-//! Community "ports" that let the game run on a PC, as listed by the public PortRadar site. HorizonMods only lists them and
+//! Community "ports" that let the game run on a PC, chosen by hand (see `curated`). HorizonMods only lists them and
 //! opens their repository page; a port with an install recipe can also be installed (see `port_install`). Nothing is started
 //! by HorizonMods itself, and no account data goes to that site.
 use super::api::ApiRequest;
@@ -7,8 +7,6 @@ use crate::error::invalid;
 use hz_pack::manifest::Requires;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-const LIST_URL: &str = "https://portradar.net/api/builds";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,51 +36,25 @@ pub struct Ports {
     pub items: Vec<Port>,
 }
 
-fn text(v: &Value, key: &str, max: usize) -> String {
-    v[key].as_str().unwrap_or_default().chars().take(max).collect()
-}
-
-/// Ports for this operating system only, with a web address we are willing to open. The list is someone else's data: every field is bounded.
-pub(crate) fn parse_ports(body: &str, os: &str) -> Vec<Port> {
-    let Ok(v) = serde_json::from_str::<Value>(body) else { return Vec::new() };
-    v["builds"]
-        .as_array()
-        .map(|a| a.as_slice())
-        .unwrap_or_default()
-        .iter()
-        .filter(|b| b["platform"] == os)
-        .filter_map(|b| {
-            let url = text(b, "url", 300);
-            let ok = url.starts_with("https://") && !url.contains(char::is_whitespace);
-            let name = text(b, "name", 60);
-            (ok && !name.is_empty()).then(|| Port {
-                name,
-                authors: text(b, "authors", 80),
-                url: url.clone(),
-                nvidia: b["nvidia"] == true,
-                amd: b["amd"] == true,
-                notes: text(b, "notes", 200),
-                installable: super::port_install::installable(&url),
-            })
-        })
-        .collect()
-}
-
-/// Ports we list ourselves because the public list does not carry them (yet). Added only when the list lacks the same address.
-pub(crate) fn with_builtin(mut items: Vec<Port>, os: &str) -> Vec<Port> {
-    const URL: &str = "https://github.com/fablinoo/kelvaroq";
-    if os == "windows" && !items.iter().any(|p| p.url.trim_end_matches('/').eq_ignore_ascii_case(URL)) {
-        items.push(Port {
-            name: "Kelvaroq".into(),
-            authors: "fablinoo".into(),
-            url: URL.into(),
-            nvidia: true,
-            amd: true,
-            notes: "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0.".into(),
-            installable: super::port_install::installable(URL),
-        });
+/// The ports HorizonMods offers: a short list chosen by hand, not a feed. Windows only; other systems get none.
+pub(crate) fn curated(os: &str) -> Vec<Port> {
+    if os != "windows" {
+        return Vec::new();
     }
-    items
+    let port = |name: &str, authors: &str, url: &str, nvidia: bool, amd: bool, notes: &str| Port {
+        name: name.into(),
+        authors: authors.into(),
+        url: url.into(),
+        nvidia,
+        amd,
+        notes: notes.into(),
+        installable: super::port_install::installable(url),
+    };
+    vec![
+        port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, true, "Download it from the Fluxer channel and set it as your launcher."),
+        port("Kelvaroq", "fablinoo", "https://github.com/fablinoo/kelvaroq", true, true, "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0."),
+        port("Vodka", "VGLALALA", "https://github.com/VGLALALA/vodka-rdna", false, true, "The Xbox Series compatibility layer for AMD Radeon cards. Early, tested on an RX 7900 XTX. GPL-3.0."),
+    ]
 }
 
 pub(crate) fn vendors(names: &[String]) -> Gpu {
@@ -249,8 +221,7 @@ impl Backend {
     }
 
     pub fn ports_list(&self) -> Res<Ports> {
-        let body = self.deps.api.call(ApiRequest::get(LIST_URL.to_owned()))?;
-        Ok(Ports { gpu: host_gpu().clone(), items: with_builtin(parse_ports(&body, host_os()), host_os()) })
+        Ok(Ports { gpu: host_gpu().clone(), items: curated(host_os()) })
     }
 }
 
@@ -259,30 +230,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kelvaroq_is_listed_once_on_windows_and_can_be_installed() {
-        let list = with_builtin(parse_ports("{\"builds\":[]}", "windows"), "windows");
-        assert_eq!(list.len(), 1);
-        assert!(list[0].name == "Kelvaroq" && list[0].installable);
-        assert_eq!(with_builtin(list, "windows").len(), 1, "never twice");
-        assert!(with_builtin(Vec::new(), "linux").is_empty());
-    }
-
-    #[test]
-    fn only_windows_ports_with_a_safe_address_are_listed_and_fields_are_bounded() {
-        let body = r#"{"builds":[
-          {"platform":"windows","name":"a","authors":"x","url":"https://github.com/x/a","nvidia":true,"amd":false,"notes":""},
-          {"platform":"macos","name":"m","authors":"x","url":"https://github.com/x/m","nvidia":false,"amd":false},
-          {"platform":"windows","name":"b","authors":"y","url":"javascript:alert(1)","nvidia":true,"amd":true},
-          {"platform":"windows","name":"c","authors":"y","url":"http://example.com/c","nvidia":true,"amd":true},
-          {"platform":"windows","name":"","authors":"y","url":"https://github.com/y/c","nvidia":true,"amd":true},
-          {"platform":"windows","name":"d","authors":"z","url":"https://git.example/z/d","amd":true,"notes":"fine"}]}"#;
-        let p = parse_ports(body, "windows");
-        assert_eq!(parse_ports(body, "macos").iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["m"]);
-        assert_eq!(p.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["a", "d"]);
-        assert!(p[0].nvidia && !p[0].amd && !p[1].nvidia && p[1].amd);
-        assert!(parse_ports("not json", "windows").is_empty());
-        let long = format!(r#"{{"builds":[{{"platform":"windows","name":"{}","url":"https://a.b/c"}}]}}"#, "n".repeat(500));
-        assert_eq!(parse_ports(&long, "windows")[0].name.len(), 60);
+    fn only_the_chosen_ports_are_offered_on_windows_and_the_two_with_releases_can_be_installed() {
+        let list = curated("windows");
+        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Kelvaroq", "Vodka"]);
+        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true, true]);
+        assert!(curated("linux").is_empty() && curated("macos").is_empty());
     }
 
     #[test]
