@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FollowedPort, Port, PortInstalled, PortList, PortPlan } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 import { InstalledPorts } from "./InstalledPorts";
+import { Installing } from "./Installing";
 import { LauncherSetting } from "./LauncherSetting";
 import { Confirm, Modal } from "./ui";
 
@@ -21,6 +22,7 @@ export function GamePorts() {
   const [asking, setAsking] = useState<{ port: Port; plan: PortPlan } | null>(null);
   const [done, setDone] = useState<{ name: string; result: PortInstalled } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<{ name: string; what: "download" | "unpack" | "build" } | null>(null);
   const [installedNames, setInstalledNames] = useState<string[]>([]);
   const bump = () => setVersion((v) => v + 1);
   useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
@@ -29,18 +31,19 @@ export function GamePorts() {
   return (
     <div className="stack">
       <InstalledPorts version={version} onList={(l) => setInstalledNames(l.map((p) => p.name))} />
-      {ports && <PortsSection installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); return path ? backend.ports.useFolder(p.name, path) : null; }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {ports && <PortsSection installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); if (!path) return null; setInstalling({ name: p.name, what: "unpack" }); try { return await backend.ports.useFolder(p.name, path); } finally { setInstalling(null); } }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
           const { port: p, plan } = asking;
           setAsking(null);
           setBusy(p.url);
+          setInstalling({ name: p.name, what: plan.source ? "build" : "download" });
           void act(() => backend.ports.install(p.name, p.url, !plan.verified), `${p.name} installed`).then((result) => {
             if (!result) return;
             setDone({ name: p.name, result });
             bump();
             backend.ports.followed().then(setFollowed, () => undefined);
-          }).finally(() => setBusy(null));
+          }).finally(() => { setBusy(null); setInstalling(null); });
         }}>
           {asking.plan.source ? (
             <>
@@ -60,6 +63,7 @@ export function GamePorts() {
         </Confirm>
       )}
       {done && <p className="small" role="status">{done.name} is installed and set as your launcher. {done.result.note || "Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it."}</p>}
+      {installing && <Installing name={installing.name} what={installing.what} />}
       <details className="setting">
         <summary>Use another program as the launcher</summary>
         <LauncherSetting onSaved={bump} />
@@ -96,7 +100,6 @@ function PortsSection({ installed, ports, all, onAll, open, followed, toggle, in
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
         {" "}Install downloads the port, checks it against its published checksum when there is one and makes it the port in use. These are other people&apos;s programs, so install only ones you trust. You can install several and switch between them above. Follow updates tells you at start when a repository has changed.
       </p>
-      {busy !== null && <p className="muted small" role="status">Downloading and checking the port. This can take a few minutes; keep this window open.</p>}
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
       {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
         <ul className="fb-list">
