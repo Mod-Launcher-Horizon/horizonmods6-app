@@ -124,6 +124,13 @@ impl Backend {
         self.dirs.root.join("snapshots")
     }
 
+    /// Makes the shared save folder the one snapshots copy, unless the person already chose another.
+    pub(crate) fn saves_adopt(&self, dir: &Path) {
+        if self.saves_dir().is_none() {
+            let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
+        }
+    }
+
     fn saves_dir(&self) -> Option<PathBuf> {
         self.kv(DIR_KEY).filter(|d| !d.is_empty()).map(PathBuf::from)
     }

@@ -122,6 +122,9 @@ export const tauriBackend: Backend = {
     plan: (url) => call("hz_ports_plan", { url }),
     install: (name, url, allowUnverified) => call("hz_ports_install", { name, url, allowUnverified }),
     useFolder: (name, path) => call("hz_ports_use_folder", { name, folder: path }),
+    installed: () => call("hz_ports_installed"),
+    activate: (id) => call("hz_ports_activate", { id }),
+    uninstall: (id, removeShaders) => call("hz_ports_uninstall", { id, removeShaders }),
     check: () => call("hz_ports_check"),
   },
   launcher: {

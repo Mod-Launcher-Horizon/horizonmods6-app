@@ -260,6 +260,7 @@ impl Backend {
                     return Err(e);
                 }
             };
+            super::port_store::strip_links(&target);
             if target.exists() && std::fs::remove_dir_all(&target).is_err() {
                 let _ = std::fs::remove_dir_all(&staged);
                 return Err(invalid("The installed port is in use. Close it and try again."));
@@ -276,10 +277,23 @@ impl Backend {
             }
             exe
         };
-        let launcher = self.launcher_set(&exe.display().to_string(), "", true)?;
+        let home = if super::port_store::shares_saves(url) { exe.parent().map(|p| p.display().to_string()).unwrap_or_default() } else { String::new() };
+        self.register_port(super::port_store::InstalledPort {
+            id: format!("{}-{}", f.repo.owner, f.repo.name),
+            name: display.to_owned(),
+            url: url.to_owned(),
+            exe: exe.display().to_string(),
+            args: String::new(),
+            standalone: true,
+            folder: base.display().to_string(),
+            home,
+            own_folder: false,
+        })?;
+        let launcher = self.launcher_get();
         // older installed releases of this port are no longer needed
         if let Ok(rd) = std::fs::read_dir(&base) {
             for e in rd.flatten().filter(|e| e.path().is_dir() && e.path() != target) {
+                super::port_store::strip_links(&e.path());
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
@@ -341,6 +355,7 @@ impl Backend {
                     std::fs::rename(&old, &new).map_err(|_| invalid("The installed copy is in use. Close it and try again."))?;
                 }
             }
+            super::port_store::strip_links(&live);
             if live.exists() && std::fs::remove_dir_all(&live).is_err() {
                 let _ = std::fs::remove_dir_all(&staged);
                 return Err(invalid("The installed copy is in use. Close it and try again."));
@@ -356,9 +371,20 @@ impl Backend {
         };
         let args = larp_args(dir)?;
         let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let launcher = self.launcher_set(&shell.display().to_string(), &args, true)?;
+        let zipped = given.is_file();
+        self.register_port(super::port_store::InstalledPort {
+            id: "larp".into(),
+            name: display.to_owned(),
+            url: String::new(),
+            exe: shell.display().to_string(),
+            args,
+            standalone: true,
+            folder: if zipped { self.dirs.root.join("ports").join("larp").display().to_string() } else { String::new() },
+            home: dir.display().to_string(),
+            own_folder: !zipped,
+        })?;
+        let launcher = self.launcher_get();
         let note = if larp_has_game_dir(dir) { String::new() } else { format!("Run configure.cmd in {} once: it asks for the game folder.", dir.display()) };
-        let _ = display;
         Ok(PortInstalled { folder: dir.display().to_string(), tag: "local".into(), launcher, note })
     }
 }
@@ -409,7 +435,7 @@ fn find_launcher(root: &std::path::Path, repo: &str) -> Res<PathBuf> {
                 continue;
             }
             let stem = key(lower.trim_end_matches(".exe"));
-            let rank = if stem == key(repo) { 100 } else if lower.contains("launcher") { 50 } else { 0 };
+            let rank = if stem == key(repo) { 100 } else if lower.contains("launcher") { 120 } else { 0 };
             found.push((rank - depth * 10, rel.join(&name)));
         }
     };
@@ -435,6 +461,17 @@ mod tests {
     }
     fn gpu(amd: bool, nvidia: bool) -> Gpu {
         Gpu { amd, nvidia, names: vec![] }
+    }
+
+    #[test]
+    fn the_launcher_beats_the_runtime_that_shares_the_port_name() {
+        let d = std::env::temp_dir().join(format!("hz-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for n in ["vodka.exe", "vodka-launcher.exe", "vodka-cli.exe"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        assert_eq!(find_launcher(&d, "vodka").unwrap(), PathBuf::from("vodka-launcher.exe"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

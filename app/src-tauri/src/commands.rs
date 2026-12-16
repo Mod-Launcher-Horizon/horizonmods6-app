@@ -1,4 +1,4 @@
-//! The 114 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The 117 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
     Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
@@ -130,6 +130,9 @@ commands! {
     hz_workshop_capabilities() -> Value = |b| b.workshop_capabilities();
 
     hz_ports_use_folder(name: String, folder: String) -> crate::core::port_install::PortInstalled = |b| b.ports_use_folder(&name, &folder);
+    hz_ports_installed() -> Vec<crate::core::port_store::InstalledView> = |b| Ok(b.ports_installed());
+    hz_ports_activate(id: String) -> crate::core::launcher::Launcher = |b| b.ports_activate(&id);
+    hz_ports_uninstall(id: String, remove_shaders: bool) -> Vec<crate::core::port_store::InstalledView> = |b| b.ports_uninstall(&id, remove_shaders);
     hz_ports_list() -> crate::core::ports::Ports = |b| b.ports_list();
     hz_ports_followed() -> Vec<crate::core::ports::Followed> = |b| Ok(b.ports_followed());
     hz_ports_follow(name: String, url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_follow(&name, &url);

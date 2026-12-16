@@ -16,6 +16,7 @@ pub mod loadouts;
 pub mod paths;
 pub mod port_install;
 pub mod port_pengvin;
+pub mod port_store;
 pub mod ports;
 pub mod sequence;
 pub mod settings;

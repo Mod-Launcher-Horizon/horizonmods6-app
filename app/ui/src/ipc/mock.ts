@@ -366,7 +366,27 @@ export class MockBackend implements Backend {
   private mine: MyLook = { avatar: null, banner: null, theme: "", avatarMode: "auto", bannerMode: "theme" };
   private creatorsFollowed = ["sable", "quill"];
   private follows: { name: string; url: string; seen: string }[] = [];
+  private installedPorts: { id: string; name: string; exe: string; sharesSaves: boolean; cacheBytes: number | null; keepsFiles: boolean }[] = [
+    { id: "larp", name: "larp", exe: "C:\\Windows\\powershell.exe", sharesSaves: true, cacheBytes: 2_400_000_000, keepsFiles: true },
+    { id: "kelvaroq", name: "Kelvaroq", exe: "C:\\ports\\kelvaroq\\Kelvaroq.exe", sharesSaves: false, cacheBytes: null, keepsFiles: false },
+  ];
+  private portsView() {
+    return this.installedPorts.map((p) => ({ id: p.id, name: p.name, active: this.launcherSet.exe === p.exe, sharesSaves: p.sharesSaves, cacheBytes: p.cacheBytes, folder: "", keepsFiles: p.keepsFiles }));
+  }
   readonly ports: Backend["ports"] = {
+    installed: async () => this.portsView(),
+    activate: async (id) => {
+      const p = this.installedPorts.find((x) => x.id === id);
+      if (!p) throw new Error("That port is not installed.");
+      this.launcherSet = { exe: p.exe, args: "", standalone: true };
+      return { ...this.launcherSet };
+    },
+    uninstall: async (id) => {
+      const p = this.installedPorts.find((x) => x.id === id);
+      this.installedPorts = this.installedPorts.filter((x) => x.id !== id);
+      if (p && this.launcherSet.exe === p.exe) this.launcherSet = { exe: "", args: "", standalone: false };
+      return this.portsView();
+    },
     followed: async () => [...this.follows],
     follow: async (name, url) => {
       if (!/^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
@@ -385,10 +405,12 @@ export class MockBackend implements Backend {
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
       const folder = "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__" + url.split("/").pop() + "\\v1";
       this.launcherSet = { exe: folder + "\\port-launcher.exe", args: "", standalone: true };
+      this.installedPorts = [...this.installedPorts.filter((p) => p.id !== name), { id: name, name, exe: this.launcherSet.exe, sharesSaves: false, cacheBytes: null, keepsFiles: false }];
       return { folder, tag: "v1", launcher: { ...this.launcherSet }, note: "" };
     },
     useFolder: async (name, path) => {
       if (!/larp/i.test(path)) throw new Error("This is not the larp folder: it has no bin\\larp.exe and bin\\launch.ps1.");
+      this.installedPorts = [...this.installedPorts.filter((p) => p.id !== "larp"), { id: "larp", name, exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", sharesSaves: true, cacheBytes: 0, keepsFiles: true }];
       this.launcherSet = { exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", args: `-NoProfile -ExecutionPolicy Bypass -File "${path}\\bin\\launch.ps1"`, standalone: true };
       return { folder: path, tag: "local", launcher: { ...this.launcherSet }, note: `Run configure.cmd in ${path} once: it asks for the game folder.` };
     },

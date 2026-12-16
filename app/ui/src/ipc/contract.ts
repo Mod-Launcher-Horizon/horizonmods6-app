@@ -150,6 +150,8 @@ export type FollowedPort = { name: string; url: string; seen: string };
 export type PortPlan = { asset: string; size: number; tag: string; verified: boolean; source: boolean };
 /** `launcher` is the installed program, now the launcher. */
 export type PortInstalled = { folder: string; tag: string; launcher: Launcher; note: string };
+/** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. */
+export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean };
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
 
@@ -338,6 +340,12 @@ export interface Backend {
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
     /** A port the person already has, as an unpacked folder or the .zip it came in (larp). A folder is started in place; a .zip is unpacked into the app's ports folder. */
     useFolder(name: string, path: string): Promise<PortInstalled>;
+    /** The ports installed here, and which one starts the game. */
+    installed(): Promise<InstalledPort[]>;
+    /** Makes another installed port the one that starts the game. Its saves are the same as the others', so the story carries over. Needs the game closed. */
+    activate(id: string): Promise<Launcher>;
+    /** Takes a port off. Saves always stay. `removeShaders` also deletes the shader cache kept for it; otherwise it waits for a reinstall. */
+    uninstall(id: string, removeShaders: boolean): Promise<InstalledPort[]>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
     check(): Promise<PortUpdate[]>;
   };

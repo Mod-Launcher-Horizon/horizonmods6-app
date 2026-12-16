@@ -6,6 +6,7 @@ import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
 import { LOADER_EVENT } from "../components/LoaderPicker";
 import { LauncherSetting } from "../components/LauncherSetting";
+import { InstalledPorts } from "../components/InstalledPorts";
 import { SavesSetting } from "../components/SavesSetting";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
@@ -34,6 +35,7 @@ export function Settings() {
           {!game?.installs.length && <p className="muted">No game found yet.</p>}
           <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
         </div>
+        <InstalledPorts />
         <LauncherSetting />
         <SavesSetting />
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>

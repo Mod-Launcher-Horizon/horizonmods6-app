@@ -19,6 +19,31 @@ function LocationSpy({ onChange }: { onChange: (p: string) => void }) {
   return null;
 }
 
+describe("Game ports in Settings", () => {
+  it("switches between installed ports, and asks about the shaders only when taking one off", async () => {
+    const { user, backend } = setup("/settings", { onboarded: true });
+    expect(await screen.findByRole("button", { name: "Use larp" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use larp" }));
+    await waitFor(async () => expect((await backend.launcher.get()).exe).toMatch(/powershell/i));
+    expect(await screen.findByRole("button", { name: "Use Kelvaroq" })).toBeInTheDocument();
+
+    // a port with its own shader cache gets the question; one that keeps its own does not
+    await user.click(screen.getByRole("button", { name: "Uninstall larp" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Uninstall larp?" }));
+    expect(dialog.getByText(/Your saves are kept/)).toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: /Also delete its shaders/ })).not.toBeChecked();
+    await user.click(dialog.getByRole("button", { name: "Uninstall" }));
+    await waitFor(async () => expect((await backend.ports.installed()).map((p) => p.id)).toEqual(["kelvaroq"]));
+
+    await user.click(await screen.findByRole("button", { name: "Uninstall Kelvaroq" }));
+    const last = within(await screen.findByRole("dialog", { name: "Uninstall Kelvaroq?" }));
+    expect(last.queryByRole("checkbox")).toBeNull();
+    expect(last.getByText(/your only port/)).toBeInTheDocument();
+    await user.click(last.getByRole("button", { name: "Uninstall" }));
+    expect(await screen.findByText(/No port is installed/)).toBeInTheDocument();
+  });
+});
+
 describe("Save snapshots in Settings", () => {
   it("is off until a folder is chosen, then lists copies and asks before putting one back", async () => {
     const { user, backend } = setup("/settings", { onboarded: true });
