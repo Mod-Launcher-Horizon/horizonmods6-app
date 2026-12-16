@@ -68,6 +68,23 @@ pub(crate) fn parse_ports(body: &str, os: &str) -> Vec<Port> {
         .collect()
 }
 
+/// Ports we list ourselves because the public list does not carry them (yet). Added only when the list lacks the same address.
+pub(crate) fn with_builtin(mut items: Vec<Port>, os: &str) -> Vec<Port> {
+    const URL: &str = "https://github.com/fablinoo/kelvaroq";
+    if os == "windows" && !items.iter().any(|p| p.url.trim_end_matches('/').eq_ignore_ascii_case(URL)) {
+        items.push(Port {
+            name: "Kelvaroq".into(),
+            authors: "fablinoo".into(),
+            url: URL.into(),
+            nvidia: true,
+            amd: true,
+            notes: "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0.".into(),
+            installable: super::port_install::installable(URL),
+        });
+    }
+    items
+}
+
 pub(crate) fn vendors(names: &[String]) -> Gpu {
     let has = |needles: &[&str]| names.iter().any(|n| needles.iter().any(|k| n.to_lowercase().contains(k)));
     Gpu { nvidia: has(&["nvidia", "geforce"]), amd: has(&["amd", "radeon"]), names: names.to_vec() }
@@ -233,13 +250,22 @@ impl Backend {
 
     pub fn ports_list(&self) -> Res<Ports> {
         let body = self.deps.api.call(ApiRequest::get(LIST_URL.to_owned()))?;
-        Ok(Ports { gpu: host_gpu().clone(), items: parse_ports(&body, host_os()) })
+        Ok(Ports { gpu: host_gpu().clone(), items: with_builtin(parse_ports(&body, host_os()), host_os()) })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kelvaroq_is_listed_once_on_windows_and_can_be_installed() {
+        let list = with_builtin(parse_ports("{\"builds\":[]}", "windows"), "windows");
+        assert_eq!(list.len(), 1);
+        assert!(list[0].name == "Kelvaroq" && list[0].installable);
+        assert_eq!(with_builtin(list, "windows").len(), 1, "never twice");
+        assert!(with_builtin(Vec::new(), "linux").is_empty());
+    }
 
     #[test]
     fn only_windows_ports_with_a_safe_address_are_listed_and_fields_are_bounded() {

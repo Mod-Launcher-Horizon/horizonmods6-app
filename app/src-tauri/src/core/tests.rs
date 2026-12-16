@@ -407,10 +407,46 @@ fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
     e.b.ports_install("Ann Port", &url, false).unwrap();
 }
 
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (n, b) in files {
+        w.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(b).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_portable_zip_is_unpacked_and_its_launcher_becomes_the_launcher() {
+    let e = Env::new();
+    let z = zip_of(&[("Port.exe", b"launcher"), ("Port-cli.exe", b"cli"), ("runtime/a.dll", b"dll"), ("docs/readme.md", b"hi")]);
+    let url = fake_release(&e, &[("Port-0.3-windows-x64.zip", z.clone(), Some(sha(&z))), ("PortSetup.exe", b"installer".to_vec(), None)]);
+    assert_eq!(e.b.ports_plan(&url).unwrap().asset, "Port-0.3-windows-x64.zip");
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert!(done.launcher.exe.ends_with("Port.exe") && std::path::Path::new(&done.launcher.exe).is_file());
+    assert!(std::path::Path::new(&done.folder).join("runtime/a.dll").is_file());
+    assert!(!e.root.join("ports/ann__port/download.part").exists() && !e.root.join("ports/ann__port/unpack.part").exists());
+    // installing again over the same release works and leaves one copy
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+}
+
+#[test]
+fn a_zip_with_an_unsafe_name_or_no_clear_program_is_refused_and_leaves_nothing() {
+    let e = Env::new();
+    for files in [vec![("../evil.exe", &b"x"[..]), ("Port.exe", b"p")], vec![("a/one.exe", b"1"), ("b/two.exe", b"2")], vec![("readme.md", b"r")]] {
+        let z = zip_of(&files);
+        let url = fake_release(&e, &[("port.zip", z.clone(), Some(sha(&z)))]);
+        assert!(e.b.ports_install("Ann Port", &url, false).is_err());
+        assert!(e.b.launcher_get().exe.is_empty());
+        assert!(!e.root.join("ports/ann__port/unpack.part").exists() && !e.root.join("evil.exe").exists());
+    }
+}
+
 #[test]
 fn a_port_without_a_ready_to_run_exe_says_so_and_changes_nothing() {
     let e = Env::new();
-    let url = fake_release(&e, &[("port-1.2.zip", b"z".to_vec(), None), ("Port-Setup.exe", b"i".to_vec(), None)]);
+    let url = fake_release(&e, &[("port-1.2.msi", b"z".to_vec(), None), ("Port-Setup.exe", b"i".to_vec(), None)]);
     assert!(crate::error::user_message(&e.b.ports_plan(&url).unwrap_err()).contains("no ready-to-run .exe"));
     assert!(e.b.ports_install("Ann Port", &url, true).is_err());
     assert!(e.b.launcher_get().exe.is_empty());

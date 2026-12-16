@@ -1,4 +1,4 @@
-//! One-click install of a community port that publishes a ready-to-run `.exe` in its latest release on GitHub, Codeberg or
+//! One-click install of a community port that publishes a ready-to-run `.exe`, or a portable `.zip` holding its launcher, in its latest release on GitHub, Codeberg or
 //! git.gtahub.st (a port launcher like any other single-file program). The `.exe` is checked against the checksum GitHub shows
 //! for it, or the checksum file the release carries; a release with neither is installed only when the person says so. That
 //! check finds a damaged or swapped file, not a malicious author: the person confirms they trust the port first. HorizonMods
@@ -15,6 +15,9 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 
 const MAX_DOWNLOAD: u64 = 1_000_000_000;
+/// A portable archive may not unpack to more than this, or to more files than this (a zip bomb stops here).
+const MAX_UNPACKED: u64 = 4_000_000_000;
+const MAX_ENTRIES: usize = 20_000;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -110,19 +113,21 @@ fn assets_of(release: &Value, host: &str) -> Vec<Asset> {
 /// How well a release file fits this PC; `None` means not a candidate (not a program, an installer, or for another system or card).
 fn score(a: &Asset, gpu: &Gpu) -> Option<i32> {
     let lower = a.name.to_lowercase();
-    if !lower.ends_with(".exe") || ["setup", "install", "uninstall", "update", "patch", "debug", "symbol", "crash"].iter().any(|w| lower.contains(w)) {
+    let zip = lower.ends_with(".zip");
+    if !(lower.ends_with(".exe") || zip) || ["setup", "install", "uninstall", "update", "patch", "debug", "symbol", "crash"].iter().any(|w| lower.contains(w)) {
         return None;
     }
     let tokens: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).collect();
     let has = |set: &[&str]| tokens.iter().any(|t| set.contains(t));
-    if has(&["linux", "macos", "mac", "darwin", "arm64", "aarch64"]) {
+    if has(&["linux", "macos", "mac", "darwin", "arm64", "aarch64"]) || (zip && has(&["src", "source", "sources", "symbols"])) {
         return None;
     }
     let (amd, nv, arc) = (has(&["amd", "radeon", "rdna"]), has(&["nvidia", "geforce"]), has(&["arc"]));
     if gpu.amd && !gpu.nvidia && (nv || arc) || gpu.nvidia && !gpu.amd && (amd || arc) {
         return None;
     }
-    let mut s = 0;
+    // a single program wins over an archive that has to be unpacked
+    let mut s = if zip { -20 } else { 0 };
     if (gpu.amd && amd) || (gpu.nvidia && nv) {
         s += 10;
     }
@@ -180,7 +185,7 @@ impl Backend {
             }
             return Ok(Found { repo, tag, asset: asset.clone(), sum });
         }
-        Err(invalid("The latest releases of this port have no ready-to-run .exe for Windows and your graphics card. Open the repository and install it yourself."))
+        Err(invalid("The latest releases of this port have no ready-to-run .exe or portable .zip for Windows and your graphics card. Open the repository and install it yourself."))
     }
 
     /// What Install would download, so the person can confirm it.
@@ -231,13 +236,34 @@ impl Backend {
             return Err(invalid("The download does not match the checksum the release lists, so it was thrown away."));
         }
         // a copy that is running right now cannot be replaced: say so, and leave it whole
-        std::fs::create_dir_all(&target)?;
-        let exe = target.join(&file_name);
-        let _ = std::fs::remove_file(&exe);
-        if std::fs::rename(&part, &exe).is_err() {
+        let exe = if file_name.to_lowercase().ends_with(".zip") {
+            let staged = base.join("unpack.part");
+            let _ = std::fs::remove_dir_all(&staged);
+            let unpacked = unpack_zip(&part, &staged).and_then(|()| find_launcher(&staged, &f.repo.name));
             let _ = std::fs::remove_file(&part);
-            return Err(invalid("The installed port is in use. Close it and try again."));
-        }
+            let rel = match unpacked {
+                Ok(rel) => rel,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(e);
+                }
+            };
+            if target.exists() && std::fs::remove_dir_all(&target).is_err() {
+                let _ = std::fs::remove_dir_all(&staged);
+                return Err(invalid("The installed port is in use. Close it and try again."));
+            }
+            std::fs::rename(&staged, &target)?;
+            target.join(rel)
+        } else {
+            std::fs::create_dir_all(&target)?;
+            let exe = target.join(&file_name);
+            let _ = std::fs::remove_file(&exe);
+            if std::fs::rename(&part, &exe).is_err() {
+                let _ = std::fs::remove_file(&part);
+                return Err(invalid("The installed port is in use. Close it and try again."));
+            }
+            exe
+        };
         let launcher = self.launcher_set(&exe.display().to_string(), "", true)?;
         // older installed releases of this port are no longer needed
         if let Ok(rd) = std::fs::read_dir(&base) {
@@ -248,6 +274,69 @@ impl Backend {
         // an installed port is followed from now on, so the start-up check can tell when it has a newer release
         let _ = self.ports_follow(display, url);
         Ok(PortInstalled { folder: target.display().to_string(), tag: f.tag, launcher })
+    }
+}
+
+/// Unpacks a portable archive into `dest`. Every name must stay inside `dest`; links, drive letters and stream names are refused.
+fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
+    let bad = |_| invalid("The downloaded archive is damaged.");
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(zip_path)?)).map_err(bad)?;
+    if zip.len() > MAX_ENTRIES {
+        return Err(invalid("The archive holds too many files."));
+    }
+    std::fs::create_dir_all(dest)?;
+    let mut left = MAX_UNPACKED;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(bad)?;
+        let rel = entry.enclosed_name().filter(|p| p.components().all(|c| matches!(c, std::path::Component::Normal(n) if !n.to_string_lossy().contains(':')))).ok_or_else(|| invalid("The archive holds a file with an unsafe name."))?;
+        if entry.unix_mode().is_some_and(|m| m & 0o170_000 == 0o120_000) {
+            return Err(invalid("The archive holds a link, which is not allowed."));
+        }
+        let out = dest.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out)?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = std::fs::File::create(&out)?;
+        let n = std::io::copy(&mut (&mut entry).take(left + 1), &mut file)?;
+        if n > left {
+            return Err(invalid("The archive unpacks to more than the allowed size."));
+        }
+        left -= n;
+    }
+    Ok(())
+}
+
+/// The program that starts the port, relative to `root`: an `.exe` at the top or one folder down. The one named like the repository
+/// wins, then one called a launcher, then the only one there is. Helper tools of the port are never picked by guesswork.
+fn find_launcher(root: &std::path::Path, repo: &str) -> Res<PathBuf> {
+    let key = |s: &str| s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
+    let mut found: Vec<(i32, PathBuf)> = Vec::new();
+    let mut scan = |dir: &std::path::Path, rel: PathBuf, depth: i32| {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let lower = name.to_lowercase();
+            if !e.path().is_file() || !lower.ends_with(".exe") || ["setup", "install", "uninstall", "update", "crash", "helper"].iter().any(|w| lower.contains(w)) {
+                continue;
+            }
+            let stem = key(lower.trim_end_matches(".exe"));
+            let rank = if stem == key(repo) { 100 } else if lower.contains("launcher") { 50 } else { 0 };
+            found.push((rank - depth * 10, rel.join(&name)));
+        }
+    };
+    scan(root, PathBuf::new(), 0);
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
+        scan(&e.path(), PathBuf::from(e.file_name()), 1);
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    match found.as_slice() {
+        [] => Err(invalid("The archive has no program to start. Open the repository and install it yourself.")),
+        [(_, p)] => Ok(p.clone()),
+        [(a, p), (b, _), ..] if a > b && *a >= 50 - 10 => Ok(p.clone()),
+        _ => Err(invalid("The archive has several programs and it is not clear which one starts the port. Open the repository and install it yourself.")),
     }
 }
 
@@ -290,12 +379,14 @@ mod tests {
             asset("port-launcher-nvidia.exe", 51),
             asset("port-launcher-arc.exe", 52),
             asset("Port-Setup.exe", 199),
-            asset("port-1.2.zip", 10),
             asset("port-linux.exe", 1),
         ];
         assert_eq!(pick(&all, &gpu(true, false)).unwrap().name, "port-launcher-amd.exe");
         assert_eq!(pick(&all, &gpu(false, true)).unwrap().name, "port-launcher-nvidia.exe");
-        assert!(pick(&[asset("Port-Setup.exe", 1), asset("port.zip", 1), asset("port.msi", 1)], &gpu(false, false)).is_none());
+        assert!(pick(&[asset("Port-Setup.exe", 1), asset("port.msi", 1), asset("port-src.zip", 1)], &gpu(false, false)).is_none());
+        // a portable archive is the fallback when there is no single program
+        assert_eq!(pick(&[asset("Port-Setup.exe", 1), asset("port-windows-x64.zip", 9)], &gpu(false, false)).unwrap().name, "port-windows-x64.zip");
+        assert_eq!(pick(&[asset("port-windows-x64.zip", 1), asset("port.exe", 9)], &gpu(false, false)).unwrap().name, "port.exe");
         assert_eq!(pick(&[asset("a.exe", 20), asset("b.exe", 10)], &gpu(false, false)).unwrap().name, "b.exe");
     }
 }
