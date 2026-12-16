@@ -784,3 +784,22 @@ input, textarea, [contenteditable="true"],
 
 .scrim:has(.installing) { align-items: center; padding: 0; }
 .dialog:has(.installing) .icon-btn { display: none; }
+
+/* Tool pages (Sequence, Loadouts, Updates, Transfers): wider lists, a quiet summary line, one accent for what is current. */
+.page.wide { max-width: 1040px; }
+.page-sub { margin: -6px 0 0; color: var(--hz-muted); }
+.row-card.is-active { border-color: color-mix(in srgb, var(--hz-accent) 55%, var(--hz-line)); background: color-mix(in srgb, var(--hz-accent) 7%, var(--hz-panel)); }
+.row-card.finished { opacity: .7; }
+.btn-ico { display: inline-grid; place-items: center; width: 30px; padding: 5px 0; }
+.btn-ico[aria-pressed="true"] { color: var(--hz-accent); border-color: color-mix(in srgb, var(--hz-accent) 55%, var(--hz-line)); }
+.ico-up { display: grid; transform: rotate(-90deg); } .ico-down { display: grid; transform: rotate(90deg); }
+.seq-grip { color: var(--hz-muted); opacity: .55; cursor: grab; font-size: 14px; line-height: 1; user-select: none; }
+.seq-row { transition: border-color .15s ease, background-color .15s ease; }
+.seq-row:hover { border-color: color-mix(in srgb, var(--hz-accent) 35%, var(--hz-line)); }
+.seq-row.clash { border-left: 3px solid var(--hz-amber); }
+.seq-row.locked { cursor: default; } .seq-row.locked .seq-grip { opacity: .2; cursor: default; }
+.tstate { text-transform: capitalize; }
+.tstate-active { color: var(--hz-accent); } .tstate-done { color: var(--hz-ok); } .tstate-failed, .tstate-error { color: var(--hz-danger); }
+progress { appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--hz-line); }
+progress::-webkit-progress-bar { background: var(--hz-line); } progress::-webkit-progress-value { background: var(--hz-accent); border-radius: 3px; }
+progress::-moz-progress-bar { background: var(--hz-accent); }

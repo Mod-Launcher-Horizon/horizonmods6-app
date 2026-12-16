@@ -19,7 +19,7 @@ export function Loadouts() {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="row-between"><h1>Loadouts</h1><button type="button" className="btn" onClick={() => void importOne()}>Import loadout</button></div>
       <p className="muted small">A loadout remembers which mods are on, their order, options and pinned versions.</p>
       <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.create(name), "Loadout created").then(() => setName("")); }}>
@@ -29,12 +29,12 @@ export function Loadouts() {
       {loadouts.length === 0 ? <Empty title="No loadouts yet">Create one to save your current setup.</Empty> : (
         <ul className="rows">
           {loadouts.map((l) => (
-            <li key={l.id} className="row-card">
-              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on</span></div>
+            <li key={l.id} className={`row-card${l.active ? " is-active" : ""}`}>
+              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on{l.active ? " · what you play with now" : ""}</span></div>
               <button type="button" className="btn btn-s btn-primary" disabled={l.active} aria-label={`Activate ${l.name}`} onClick={() => void activate(l.id)}>Activate</button>
-              <button type="button" className="btn btn-s" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
-              <button type="button" className="btn btn-s" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
-              <button type="button" className="btn btn-s btn-danger" aria-label={`Delete ${l.name}`} onClick={() => setDel(l)}>Delete</button>
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
+              <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Delete ${l.name}`} onClick={() => setDel(l)}>Delete</button>
             </li>
           ))}
         </ul>

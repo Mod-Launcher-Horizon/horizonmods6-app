@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { Empty } from "../components/ui";
+import { Icon } from "../components/icons";
 import type { UpdatePolicy, UpdateReport } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+
+const nice = (ident: string) => { const s = ident.split("/")[1] ?? ident; return s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()); };
 
 export function Updates() {
   const backend = useBackend();
@@ -12,7 +15,7 @@ export function Updates() {
 
   const ready = report?.mods.filter((m) => m.compatible) ?? [];
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="row-between">
         <h1>Updates</h1>
         <div className="toolbar">
@@ -20,17 +23,19 @@ export function Updates() {
           <button type="button" className="btn btn-primary" disabled={ready.length === 0} onClick={() => void Promise.all(ready.map((m) => act(() => backend.updates.applyMod(m.ident)))).then(() => toast("ok", "Updates added to Transfers"))}>Update all compatible</button>
         </div>
       </div>
+      {report === null && <p className="muted small" role="status">Checking for updates…</p>}
+      {report && <p className="page-sub mono small">{report.mods.length === 0 ? "All mods are current" : `${report.mods.length} mod ${report.mods.length === 1 ? "update" : "updates"} · ${ready.length} ready to install`}</p>}
       {report?.app.available && (
-        <div className="row-card">
+        <div className="row-card is-active">
           <div className="grow"><strong>HorizonMods {report.app.available}</strong><br /><span className="muted small">You have {report.app.current}.{report.app.forced ? " This update is required." : ""}</span></div>
           <button type="button" className="btn btn-primary btn-s" onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
         </div>
       )}
-      {report && report.mods.length === 0 && <Empty title="Everything is up to date" />}
+      {report && report.mods.length === 0 && !report.app.available && <Empty title="Everything is up to date">Mods marked to update automatically do it by themselves.</Empty>}
       <ul className="rows">
         {report?.mods.map((m) => (
           <li key={m.ident} className="row-card">
-            <div className="grow"><strong>{m.ident.split("/")[1]}</strong> <span className="mono muted small">{m.from} to {m.to}</span><br />
+            <div className="grow"><strong>{nice(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
               {!m.compatible && <span className="status-warn small">Not compatible with your game build, so it will not update on its own.</span>}
             </div>
             <label className="small muted">Policy{" "}
