@@ -237,6 +237,30 @@ fn modded_launch_applies_and_stock_launch_restores_byte_exact() {
 }
 
 #[test]
+#[cfg(windows)] // the loader is only built for Windows games
+fn a_plugin_launch_carries_the_plugin_loader_and_stock_launch_takes_it_away() {
+    let e = Env::new();
+    let stock = e.snapshot();
+    e.mod_on("ann/cfg-only", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(!e.game.join("version.dll").exists(), "no plugin is switched on, so the game is left alone");
+    e.b.library_set_enabled("ann/cfg-only", false).unwrap();
+    e.mod_on("ann/plug", "1.0.0", "plugins/p.dll");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(e.game.join("version.dll").is_file() && e.game.join("horizon/plugins/p.dll").is_file());
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.snapshot(), stock);
+    // somebody else's version.dll is never overwritten
+    std::fs::write(e.game.join("version.dll"), b"theirs").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(std::fs::read(e.game.join("version.dll")).unwrap(), b"theirs");
+}
+
+#[test]
 fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_blames_it() {
     let e = Env::new();
     let loader = PackFolder::new("ann/loader", "1.0.0").file("ld.exe", b"loader").place("ld.exe", Some("game:/horizon/loader/")).loader("ld.exe", &["--quiet"]);

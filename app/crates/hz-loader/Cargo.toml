@@ -1,0 +1,11 @@
+[package]
+name = "hz-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "version.dll proxy that loads the mods in horizon/plugins into the game"
+
+[lib]
+# the file must be called version.dll: the game finds it beside its exe before the system one
+name = "version"
+crate-type = ["cdylib"]
