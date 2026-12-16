@@ -96,6 +96,7 @@ export const tauriBackend: Backend = {
     projects: () => call("hz_workshop_projects"),
     createProject: (title, ident, adult = false) => call("hz_workshop_create_project", { title, ident, adult }),
     markAdult: (ident) => call("hz_workshop_mark_adult", { ident }),
+    deleteProject: async (ident) => { await call("hz_workshop_delete_project", { ident }); },
     gallery: (ident) => call("hz_workshop_gallery", { ident }),
     setGallery: async (ident, paths) => { await call("hz_workshop_set_gallery", { ident, paths }); },
     scanFolder: (folder) => call("hz_workshop_scan_folder", { folder }),

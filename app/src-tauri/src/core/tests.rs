@@ -830,6 +830,18 @@ fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() 
 }
 
 #[test]
+fn deleting_a_mod_asks_the_server_and_only_works_on_your_own() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide", Ok(json!({"ident": "ann/tide", "deleted": true}).to_string()));
+    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("creator/projects/tide")));
+    assert!(e.b.workshop_delete_project("bob/tide").is_err(), "only your own mods");
+}
+
+#[test]
 fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it() {
     let e = Env::new();
     let root = e.scratch.path().join("repo");

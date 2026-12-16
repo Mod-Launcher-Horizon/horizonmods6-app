@@ -405,6 +405,14 @@ describe("Workshop details step", () => {
     expect(win.getByRole("img", { name: /Screenshots, 1 of 1/ })).toBeInTheDocument();
   });
 
+  it("lets a creator delete their mod after a confirmation", async () => {
+    const { user, backend } = setup("/workshop", { role: "creator" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(within(await screen.findByRole("dialog", { name: /^Delete / })).getByRole("button", { name: "Delete mod" }));
+    await waitFor(async () => expect(await backend.workshop.projects()).toHaveLength(0));
+  });
+
   it("lets staff take the 18+ mark off a project, with a reason, and nobody else", async () => {
     const { user, backend } = setup("/workshop", { role: "staff", level: "admin" });
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
