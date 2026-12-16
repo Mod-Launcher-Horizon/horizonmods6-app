@@ -767,3 +767,17 @@ body { -webkit-user-select: none; user-select: none; }
 input, textarea, [contenteditable="true"],
 .mv-head h3, .mv-lead, .mv-cols, .note, [role="alert"], .toast-text, .field-error, .status-warn, .crash,
 .lg-text, .lg-reason, .profile-bio, .profile-about dd, .ws-path, .staff .mono, .setting .mono, li.mono { -webkit-user-select: text; user-select: text; }
+
+/* Installing a port: a ring that keeps turning and a bar that keeps sliding, because the install reports no percentage. */
+.installing { display: grid; justify-items: center; gap: 14px; padding: 8px 0 4px; text-align: center; }
+.install-orbit { position: relative; display: grid; place-items: center; width: 84px; height: 84px; }
+.install-orbit svg { position: absolute; inset: 0; }
+.install-arc { fill: none; stroke: var(--hz-accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 60 180; transform-origin: 42px 42px; }
+.install-bar { position: relative; display: block; width: 100%; height: 4px; border-radius: 2px; overflow: hidden; background: var(--hz-line); }
+.install-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--hz-accent); opacity: .5; }
+@media (prefers-reduced-motion: no-preference) {
+  .install-arc { animation: hz-spin 1.2s linear infinite; }
+  .install-bar::after { width: 34%; opacity: 1; animation: hz-slide 1.5s ease-in-out infinite; }
+  @keyframes hz-spin { to { transform: rotate(360deg); } }
+  @keyframes hz-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+}

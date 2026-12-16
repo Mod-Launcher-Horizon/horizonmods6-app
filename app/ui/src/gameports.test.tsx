@@ -58,6 +58,18 @@ describe("game ports", () => {
     expect(screen.getByRole("button", { name: "Install Port A" })).toHaveTextContent("Reinstall");
   });
 
+  it("shows an installing window while a port installs and removes it afterwards", async () => {
+    const { backend, user } = shown(() => <GamePorts />);
+    let finish: () => void = () => undefined;
+    const real = backend.ports.install.bind(backend.ports);
+    vi.spyOn(backend.ports, "install").mockImplementation(async (...a) => { await new Promise<void>((r) => { finish = r; }); return real(...a); });
+    await user.click(await screen.findByRole("button", { name: "Install Port A" }));
+    await user.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByRole("dialog", { name: "Installing Port A" })).toBeInTheDocument();
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Installing Port A" })).toBeNull());
+  });
+
   it("can be closed without choosing", async () => {
     const onClose = vi.fn();
     const { user } = shown(() => <GamePortsModal onClose={onClose} />);
