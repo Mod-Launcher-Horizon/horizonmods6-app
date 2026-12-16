@@ -454,6 +454,35 @@ fn a_larp_zip_or_folder_becomes_the_launcher_through_powershell_and_keeps_its_sa
     assert!(e.b.ports_use_folder("larp", &e.scratch.path().display().to_string()).is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Env::new();
+    let tools = e.scratch.path().join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let script = |dir: &std::path::Path, name: &str, body: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    for t in ["git", "rustup", "cargo", "cc", "glslangValidator"] {
+        script(&tools, t, "exit 0");
+    }
+    // a fake `rad clone ... <dest>` that leaves the author's installer in <dest>
+    script(&tools, "rad", "for last; do :; done; mkdir -p \"$last\"; printf '%s\\n' 'mkdir -p \"$XDG_DATA_HOME/PengVIn/current\"' 'printf \"#!/bin/sh\\\\n\" > \"$XDG_DATA_HOME/PengVIn/current/pengvin\"' 'chmod +x \"$XDG_DATA_HOME/PengVIn/current/pengvin\"' > \"$last/install.sh\"");
+    let (home, data) = (e.scratch.path().join("home"), e.scratch.path().join("data"));
+    std::fs::create_dir_all(&home).unwrap();
+    // missing tools are named, and nothing is started
+    let err = e.b.pengvin_install_with(&home, &data, &e.scratch.path().join("empty").display().to_string()).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("Radicle"));
+    let done = e.b.pengvin_install_with(&home, &data, &tools.display().to_string()).unwrap();
+    assert!(done.launcher.exe.ends_with("PengVIn/current/pengvin") && done.launcher.args == "gui" && done.launcher.standalone);
+    assert_eq!(e.b.launcher_get(), done.launcher);
+    // the same address only; anything else is not this port
+    assert!(e.b.ports_plan("https://radicle.network/nodes/x/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b").unwrap().source);
+}
+
 #[test]
 fn a_zip_with_an_unsafe_name_or_no_clear_program_is_refused_and_leaves_nothing() {
     let e = Env::new();

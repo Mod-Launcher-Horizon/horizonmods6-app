@@ -66,6 +66,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   (catalog packs of class hook). No loader is bundled or hardcoded.
 - `hz_ports_list` returns the short hand-picked list (larp, Kelvaroq, Vodka; Windows only, no network call) and the adapter names
   from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
+- PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program), then sets `~/.local/share/PengVIn/current/pengvin gui` as the launcher. No other Radicle address is ever installed.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
   "Port update is ready". Other hosts are refused. Any commit counts as an update.

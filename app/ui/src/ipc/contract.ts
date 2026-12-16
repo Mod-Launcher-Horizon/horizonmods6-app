@@ -147,7 +147,7 @@ export type Notes = { items: Note[]; unread: number };
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
 export type FollowedPort = { name: string; url: string; seen: string };
 /** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
-export type PortPlan = { asset: string; size: number; tag: string; verified: boolean };
+export type PortPlan = { asset: string; size: number; tag: string; verified: boolean; source: boolean };
 /** `launcher` is the installed program, now the launcher. */
 export type PortInstalled = { folder: string; tag: string; launcher: Launcher; note: string };
 export type PortUpdate = { name: string; url: string; installable: boolean };

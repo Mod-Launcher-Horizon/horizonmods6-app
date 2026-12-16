@@ -81,11 +81,21 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
             backend.ports.followed().then(setFollowed, () => undefined);
           }).finally(() => setBusy(null));
         }}>
-          <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, keep it in its own folder and set it as your launcher. It starts the game by itself, with your mods already in place.</p>
-          {asking.plan.verified
-            ? <p>The file will be checked against its published checksum, which proves it was not damaged or swapped on the way.</p>
-            : <p><strong>This release has no checksum, so HorizonMods cannot check the file.</strong></p>}
-          <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
+          {asking.plan.source ? (
+            <>
+              <p>HorizonMods will fetch {asking.port.name} through Radicle and run its own installer, which checks the release signature, builds the program from source on this PC and installs it under your user folder. Then it sets {asking.port.name} as your launcher.</p>
+              <p>You need Radicle (signed in, with its node running), git, Rustup, a C compiler and glslang. If something is missing, you will be told what. The build can take a quarter of an hour or more; keep this window open.</p>
+              <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author.</p>
+            </>
+          ) : (
+            <>
+            <p>HorizonMods will download {asking.plan.asset} ({Math.max(1, Math.round(asking.plan.size / 1_000_000))} MB, release {asking.plan.tag}) from the repository of {asking.port.name} by {asking.port.authors}, keep it in its own folder and set it as your launcher. It starts the game by itself, with your mods already in place.</p>
+            {asking.plan.verified
+              ? <p>The file will be checked against its published checksum, which proves it was not damaged or swapped on the way.</p>
+              : <p><strong>This release has no checksum, so HorizonMods cannot check the file.</strong></p>}
+            <p>This is a program written by someone else and HorizonMods cannot check what it does. Continue only if you trust the author. It may take a few minutes.</p>
+            </>
+          )}
         </Confirm>
       )}
       {done && <p className="small" role="status">{done.name} is installed and set as your launcher. {done.result.note || "Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it."}</p>}
@@ -98,7 +108,7 @@ export function LoaderPicker({ onClose }: { onClose(): void }) {
 function PortsSection({ ports, all, onAll, open, followed, toggle, install, useCopy, busy, launcherExe }: { useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null; launcherExe: string }) {
   const { gpu } = ports;
   // a port installed by HorizonMods lives in <data>/ports/<owner>__<name>/<tag>; the launcher points inside it
-  const isLauncher = (url: string) => { const m = /github\.com\/([^/]+)\/([^/#?]+)/i.exec(url); return !!m && launcherExe.replace(/\\/g, "/").toLowerCase().includes(`/ports/${m[1]}__${m[2]!.replace(/\.git$/i, "")}/`.toLowerCase()); };
+  const isLauncher = (url: string) => { if (/radicle\.network/i.test(url)) return launcherExe.includes("/PengVIn/current/");  const m = /github\.com\/([^/]+)\/([^/#?]+)/i.exec(url); return !!m && launcherExe.replace(/\\/g, "/").toLowerCase().includes(`/ports/${m[1]}__${m[2]!.replace(/\.git$/i, "")}/`.toLowerCase()); };
   const known = gpu.nvidia || gpu.amd;
   const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
   const matching = all || !known ? ports.items : ports.items.filter(fits);
