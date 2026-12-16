@@ -781,3 +781,6 @@ input, textarea, [contenteditable="true"],
   @keyframes hz-spin { to { transform: rotate(360deg); } }
   @keyframes hz-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 }
+
+.scrim:has(.installing) { align-items: center; padding: 0; }
+.dialog:has(.installing) .icon-btn { display: none; }
