@@ -113,6 +113,8 @@ pub struct LibraryMod {
     pub revoked: Option<String>,
     /// The pack holds native code (a DLL, ASI plugin or program).
     pub native_code: bool,
+    /// A launch was refused because this reviewed release's code changed on disk: Repair downloads it again.
+    pub code_changed: bool,
 }
 
 /// The signed index of reviewed releases, as the app sees it.

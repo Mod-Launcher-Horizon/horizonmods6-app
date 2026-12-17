@@ -221,6 +221,7 @@ impl Backend {
                 self.check_staged_against_index(&staged.dir, &release)?;
             }
             self.remember_pack_sha(&ident, &rev, &sha);
+            let _ = self.set_kv(&super::index::code_changed_key(&ident, &rev), "0"); // a fresh reviewed copy
             self.register_installed(&staged, Source::Platform, std::fs::metadata(&path)?.len())
         })();
         let _ = std::fs::remove_file(&path);

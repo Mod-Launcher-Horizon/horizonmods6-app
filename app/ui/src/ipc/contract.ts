@@ -59,6 +59,8 @@ export type LibraryMod = {
   revoked?: string | null;
   /** The pack holds a DLL, ASI plugin or program. */
   nativeCode?: boolean;
+  /** A launch was refused because this reviewed release's code changed on disk; `library.repair` downloads it again. */
+  codeChanged?: boolean;
 };
 /** The signed index of reviewed releases. "expired": new installs and updates are paused until it is refreshed. */
 export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };
