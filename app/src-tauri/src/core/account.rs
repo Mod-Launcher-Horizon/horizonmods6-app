@@ -122,6 +122,14 @@ impl Backend {
         Ok(account)
     }
 
+    /// Ends every session of this account on the server (phones, other PCs, the website), then signs out here. If the server cannot be
+    /// reached nothing changes, so the person knows the other sessions are still open.
+    pub fn account_sign_out_everywhere(&self) -> Res<Account> {
+        let (token, _) = self.require_member()?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/sessions/revoke")?;
+        self.account_sign_out()
+    }
+
     pub fn account_sign_out(&self) -> Res<Account> {
         for k in ["account.token", "account.handle", "account.verified"] {
             self.set_kv(k, "")?;

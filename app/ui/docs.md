@@ -93,6 +93,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_get` | |
 | account | `hz_account_sign_in` | |
 | account | `hz_account_sign_out` | |
+| account | `hz_account_sign_out_everywhere` | (ends every session of the account on the server, then signs out here) |
 | account | `hz_account_age` | |
 | account | `hz_account_set_birth` | `{ year, month }` |
 | workshop | `hz_workshop_projects` | |

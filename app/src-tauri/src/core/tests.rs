@@ -969,6 +969,21 @@ fn importing_from_radicle_works() {
 }
 
 #[test]
+fn signing_out_everywhere_asks_the_server_first_and_stays_signed_in_when_it_cannot() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/sessions/revoke", Err(crate::error::offline("down")));
+    assert!(e.b.account_sign_out_everywhere().is_err());
+    assert!(e.b.token().is_some(), "the other sessions are still open, so this one is kept");
+    e.api.on("me/sessions/revoke", Ok(String::new()));
+    assert!(matches!(e.b.account_sign_out_everywhere().unwrap(), super::dto::Account::Guest));
+    assert!(e.b.token().is_none());
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("me/sessions/revoke")));
+}
+
+#[test]
 fn a_project_the_server_no_longer_has_is_not_listed_but_offline_keeps_it() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

@@ -139,6 +139,7 @@ pub fn run() {
             commands::hz_account_get,
             commands::hz_account_sign_in,
             commands::hz_account_sign_out,
+            commands::hz_account_sign_out_everywhere,
             commands::hz_workshop_projects,
             commands::hz_workshop_create_project,
             commands::hz_workshop_scan_folder,
