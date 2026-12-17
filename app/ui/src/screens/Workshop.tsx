@@ -5,6 +5,7 @@ import { Confirm, Cover, Modal } from "../components/ui";
 import { AdultMark } from "./Staff";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
+import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
 import type { BuiltPack, CreatorStatus, OwnershipProof, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
@@ -118,12 +119,12 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
-type Draft = { text: string; description: string };
+type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[] };
 const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
 function readDraft(project: string, folder: string): Draft | null {
   try {
     const d = JSON.parse(globalThis.localStorage?.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
-    return d && typeof d.text === "string" && typeof d.description === "string" ? d : null;
+    return d && typeof d.text === "string" && typeof d.description === "string" ? { ...d, out: Array.isArray(d.out) ? d.out.filter((x): x is string => typeof x === "string") : undefined } : null;
   } catch { return null; }
 }
 function writeDraft(project: string, folder: string, d: Draft) {
@@ -189,6 +190,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const [files, setFiles] = useState<string[]>([]);
   const [images, setImages] = useState<ImageFile[]>([]);
   const [repo, setRepoRef] = useState<RepoRef | null>(null);
+  const [out, setOut] = useState<Set<string>>(new Set());
   const [shots, setShots] = useState<string[]>([]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -244,10 +246,11 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     const saved = readDraft(projectId, scan.folder);
     setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
     if (saved?.description) setDescription(saved.description);
+    setOut(new Set(saved?.out ?? defaultLeftOut(scan.files)));
     setBuilt(null);
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
-  useEffect(() => { if (folder) writeDraft(projectId, folder, { text, description }); }, [projectId, folder, text, description]);
+  useEffect(() => { if (folder) writeDraft(projectId, folder, { text, description, out: [...out] }); }, [projectId, folder, text, description, out]);
   const lastKey = `hz.folder.${projectId}`;
   const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
   const open = async (dir: string) => {
@@ -267,7 +270,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     if (scan) load(scan);
   };
   const build = async () => {
-    const b = await act(() => backend.workshop.buildPack(folder as string, v.json));
+    const b = await act(() => backend.workshop.buildPack(folder as string, v.json, collapse(files, out)));
     if (b) { setBuilt(b); setRepoPath(b.repoPath ?? ""); }
   };
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
@@ -322,6 +325,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
             </form>
             <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
+            {files.length > 0 && <FilePicker files={files} out={out} onChange={(next) => { setOut(next); setBuilt(null); }} />}
             {files.length > 0 && (
               <p className="ws-files small">
                 <strong>{files.length} files found</strong>

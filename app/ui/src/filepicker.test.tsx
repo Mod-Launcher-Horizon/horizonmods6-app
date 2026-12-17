@@ -1,0 +1,42 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import { FilePicker, collapse, defaultLeftOut } from "./components/FilePicker";
+
+afterEach(cleanup);
+
+const FILES = ["README.md", ".github/ci.yml", "assets/a.cfg", "assets/b.cfg", "src/main.rs", "src/lib.rs", "plugin/tide.dll"];
+
+describe("what is left out", () => {
+  it("starts with hidden files and the readme, and says it in the shortest way", () => {
+    expect(defaultLeftOut(FILES).sort()).toEqual([".github/ci.yml", "README.md"]);
+    expect(defaultLeftOut(["docs/README.md", "LICENSE", "assets/license-notes.txt"])).toEqual(["LICENSE"]);
+    expect(collapse(FILES, new Set(["src/main.rs", "src/lib.rs", ".github/ci.yml", "assets/a.cfg"])).sort()).toEqual([".github/", "assets/a.cfg", "src/"]);
+    expect(collapse(FILES, new Set())).toEqual([]);
+  });
+});
+
+function Harness({ onOut }: { onOut(o: Set<string>): void }) {
+  const [out, setOut] = useState(new Set(defaultLeftOut(FILES)));
+  return <FilePicker files={FILES} out={out} onChange={(n) => { setOut(n); onOut(n); }} />;
+}
+
+describe("the file picker", () => {
+  it("leaves a whole folder out with one click, a single file with another, and goes back to the suggestion", async () => {
+    let now = new Set<string>();
+    const user = userEvent.setup();
+    render(<Harness onOut={(o) => (now = o)} />);
+    expect(screen.getByText("5 of 7")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Include src/" }));
+    expect([...now].sort()).toEqual([".github/ci.yml", "README.md", "src/lib.rs", "src/main.rs"]);
+    expect(screen.getByText("3 of 7")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open assets" }));
+    await user.click(screen.getByRole("checkbox", { name: "Include assets/a.cfg" }));
+    expect(screen.getByRole("checkbox", { name: "Include assets/" })).toBePartiallyChecked();
+    await user.click(screen.getByRole("button", { name: "Include all" }));
+    expect(now.size).toBe(0);
+    await user.click(screen.getByRole("button", { name: "Back to the suggestion" }));
+    expect([...now].sort()).toEqual([".github/ci.yml", "README.md"]);
+  });
+});

@@ -320,7 +320,8 @@ export interface Backend {
     verifyRadicle(rid: string, passphrase: string): Promise<CreatorStatus>;
     /** Takes a repository off the verified list. Versions already published from it keep pointing at it. */
     removeRepo(repo: string): Promise<CreatorStatus>;
-    buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;
+    /** `exclude`: files and folders (paths inside `folder`) that stay out of the pack. */
+    buildPack(folder: string, manifest: unknown, exclude?: string[]): Promise<BuiltPack>;
     publish(req: PublishRequest): Promise<WorkshopProject>;
     /** What the server offers: uploading a pack needs its storage; reading one from your repository does not. */
     capabilities(): Promise<{ packUpload: boolean; repoPacks: boolean }>;

@@ -37,16 +37,48 @@ fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, std::path::PathBuf)>
 }
 
 pub fn build_pack(folder: &Path) -> Result<Vec<u8>, AppError> {
+    build_pack_excluding(folder, &[])
+}
+
+/// Whether `path` is one of the left-out entries: the file itself, or anything under a left-out folder.
+pub fn is_excluded(path: &str, exclude: &[String]) -> bool {
+    exclude.iter().any(|e| {
+        let e = e.trim_end_matches('/');
+        path == e || path.strip_prefix(e).is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// Like `build_pack`, but the files and folders named in `exclude` (paths inside the folder) stay out of the pack. `pack.json` cannot be left out,
+/// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` is kept.
+pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
+    for e in exclude {
+        SafePath::parse(e.trim_end_matches('/'))?;
+        if e == MANIFEST_NAME {
+            return Err(AppError::new(ErrorCode::Invalid, "pack.json is the manifest and cannot be left out"));
+        }
+    }
     let manifest = fs::read_to_string(folder.join(MANIFEST_NAME))?;
     let value = serde_json::from_str(&manifest).map_err(|e| AppError::new(ErrorCode::Invalid, e.to_string()))?;
-    validate(&value).map_err(|issues| {
+    let parsed = validate(&value).map_err(|issues| {
         let codes: Vec<&str> = issues.iter().map(|i| i.code).collect();
         AppError::new(ErrorCode::Invalid, "pack.json failed validation").with("issues", codes.join(","))
     })?;
 
-    let mut files = Vec::new();
-    collect(folder, "", &mut files)?;
+    let mut all = Vec::new();
+    collect(folder, "", &mut all)?;
+    let (left_out, mut files): (Vec<_>, Vec<_>) = all.into_iter().partition(|(name, _)| is_excluded(name, exclude));
     files.sort();
+    let under = |set: &[(String, std::path::PathBuf)], src: &str| set.iter().any(|(n, _)| n == src || n.strip_prefix(src.trim_end_matches('/')).is_some_and(|r| r.starts_with('/')));
+    for p in &parsed.place {
+        if under(&left_out, &p.src) && !under(&files, &p.src) {
+            return Err(AppError::new(ErrorCode::Invalid, format!("every file {} installs was left out", p.src)).with("path", p.src.clone()));
+        }
+    }
+    for e in &parsed.entry {
+        if left_out.iter().any(|(n, _)| *n == e.file) {
+            return Err(AppError::new(ErrorCode::Invalid, format!("{} is the code this mod runs and cannot be left out", e.file)).with("path", e.file.clone()));
+        }
+    }
 
     let opts = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
@@ -92,6 +124,31 @@ mod tests {
         let r = extract(Cursor::new(&one), out.path(), &Limits::default(), &CancelToken::new()).unwrap();
         assert_eq!(r.files, 3);
         assert_eq!(fs::read_to_string(out.path().join("d/b.txt")).unwrap(), "bbb");
+    }
+
+    #[test]
+    fn left_out_files_and_folders_stay_out_and_the_manifest_is_never_one_of_them() {
+        let t = folder();
+        fs::create_dir(t.path().join("notes")).unwrap();
+        fs::write(t.path().join("notes/todo.txt"), "x").unwrap();
+        fs::write(t.path().join("README.md"), "x").unwrap();
+        let names = |bytes: &[u8]| -> Vec<String> { let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap(); (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect() };
+        assert_eq!(names(&build_pack(t.path()).unwrap()).len(), 5);
+        let got = names(&build_pack_excluding(t.path(), &["notes/".to_owned(), "README.md".to_owned()]).unwrap());
+        assert_eq!(got, ["d/a.txt", "d/b.txt", "pack.json"]);
+        assert!(is_excluded("notes/todo.txt", &["notes".to_owned()]) && !is_excluded("notes2/x", &["notes".to_owned()]), "a folder name is not a prefix of its neighbours");
+        assert!(build_pack_excluding(t.path(), &["pack.json".to_owned()]).is_err());
+        assert!(build_pack_excluding(t.path(), &["../x".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn leaving_out_everything_a_rule_installs_is_refused() {
+        let t = folder();
+        let err = build_pack_excluding(t.path(), &["d".to_owned()]).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid);
+        assert!(err.message.contains("d/"), "{}", err.message);
+        // one file of the folder may go as long as the rule still has something to install
+        assert!(build_pack_excluding(t.path(), &["d/a.txt".to_owned()]).is_ok());
     }
 
     #[test]

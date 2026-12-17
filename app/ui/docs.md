@@ -126,7 +126,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message }` (a report is handled or dismissed; a dismissal needs the note) |
 | workshop | `hz_workshop_remove_repo` | `{ repo }` (takes one repository off the verified list; published versions keep pointing at it) |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
-| workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
+| workshop | `hz_workshop_build_pack` | `{ folder, manifest, exclude }` (shell re-validates with its own checker; exclude: optional files and folders of the folder that stay out of the pack) |
 | workshop | `hz_workshop_publish` | `{ req }` |
 | workshop | `hz_workshop_publish_repo` | `{ req }` |
 | workshop | `hz_workshop_capabilities` | none |

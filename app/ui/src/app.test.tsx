@@ -498,6 +498,24 @@ describe("Workshop import", () => {
   });
 });
 
+describe("Files that go into the pack", () => {
+  it("builds with the readme left out by default and the folders the creator unticked", async () => {
+    const { backend, user } = setup("/workshop");
+    const build = vi.spyOn(backend.workshop, "buildPack");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await screen.findByText(/3 files found/);
+    await user.click(screen.getByText(/Choose the files that go into the pack/));
+    await user.click(screen.getByRole("checkbox", { name: "Include assets/" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Build pack" }));
+    await screen.findByText(/Built/);
+    expect(build).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.arrayContaining(["README.md", "assets/"]));
+    expect((build.mock.calls[0]![2] as string[]).includes("plugin/")).toBe(false);
+  });
+});
+
 describe("Repository proof for an approved creator", () => {
   it("asks for the repository, then shows it as verified", async () => {
     const { user } = setup("/workshop");

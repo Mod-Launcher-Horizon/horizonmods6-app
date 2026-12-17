@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from "react";
+
+/** What a repository holds that is not the mod: hidden folders and files (.github, .gitignore), and the readme and licence at the top. Left out until the creator says otherwise. */
+export function defaultLeftOut(files: string[]): string[] {
+  return files.filter((f) => f.split("/").some((s) => s.startsWith(".")) || /^(readme|licen[sc]e)(\.|$)/i.test(f));
+}
+
+/** The shortest list that names the same files: a folder when everything below it is out, else single files. */
+export function collapse(files: string[], out: Set<string>): string[] {
+  const kids = new Map<string, string[]>();
+  for (const f of files) {
+    const parts = f.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const dir = parts.slice(0, i).join("/");
+      kids.set(dir, [...(kids.get(dir) ?? []), f]);
+    }
+  }
+  const dirOut = (d: string) => (kids.get(d) ?? []).every((f) => out.has(f));
+  const result: string[] = [];
+  for (const f of files) {
+    if (!out.has(f)) continue;
+    const parts = f.split("/");
+    let top = -1;
+    for (let i = 1; i < parts.length; i++) if (dirOut(parts.slice(0, i).join("/"))) { top = i; break; }
+    result.push(top > 0 ? parts.slice(0, top).join("/") + "/" : f);
+  }
+  return [...new Set(result)];
+}
+
+type Node = { name: string; path: string; dirs: Map<string, Node>; files: string[] };
+function tree(files: string[]): Node {
+  const root: Node = { name: "", path: "", dirs: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.split("/");
+    let at = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const path = parts.slice(0, i + 1).join("/");
+      if (!at.dirs.has(parts[i]!)) at.dirs.set(parts[i]!, { name: parts[i]!, path, dirs: new Map(), files: [] });
+      at = at.dirs.get(parts[i]!)!;
+    }
+    at.files.push(f);
+  }
+  return root;
+}
+const below = (n: Node): string[] => [...n.files, ...[...n.dirs.values()].flatMap(below)];
+
+function Folder({ node, out, set }: { node: Node; out: Set<string>; set(paths: string[], leftOut: boolean): void }) {
+  const [open, setOpen] = useState(false);
+  const all = below(node);
+  const n = all.filter((f) => out.has(f)).length;
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (box.current) box.current.indeterminate = n > 0 && n < all.length; }, [n, all.length]);
+  return (
+    <li>
+      <div className="fp-row">
+        <button type="button" className="fp-twist" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${node.path}`} onClick={() => setOpen(!open)}>{open ? "▾" : "▸"}</button>
+        <label className="check"><input ref={box} type="checkbox" checked={n < all.length} aria-label={`Include ${node.path}/`} onChange={(e) => set(all, !e.target.checked)} /> <span className="mono">{node.name}/</span></label>
+        <span className="muted small">{all.length - n} of {all.length}</span>
+      </div>
+      {open && <Items node={node} out={out} set={set} />}
+    </li>
+  );
+}
+
+function Items({ node, out, set }: { node: Node; out: Set<string>; set(paths: string[], leftOut: boolean): void }) {
+  return (
+    <ul className="fp-list">
+      {[...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name)).map((d) => <Folder key={d.path} node={d} out={out} set={set} />)}
+      {[...node.files].sort().map((f) => (
+        <li key={f} className="fp-row"><label className="check"><input type="checkbox" checked={!out.has(f)} aria-label={`Include ${f}`} onChange={(e) => set([f], !e.target.checked)} /> <span className="mono">{f.split("/").pop()}</span></label></li>
+      ))}
+    </ul>
+  );
+}
+
+/** The files of the chosen folder as a tree with a box on each file and folder: ticked goes into the pack. `out` holds the files left out. */
+export function FilePicker({ files, out, onChange }: { files: string[]; out: Set<string>; onChange(next: Set<string>): void }) {
+  const root = tree(files);
+  const set = (paths: string[], leftOut: boolean) => {
+    const next = new Set(out);
+    for (const p of paths) (leftOut ? next.add(p) : next.delete(p));
+    onChange(next);
+  };
+  const kept = files.length - files.filter((f) => out.has(f)).length;
+  return (
+    <details className="fp">
+      <summary>Choose the files that go into the pack <span className="muted small">{kept} of {files.length}</span></summary>
+      <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files and the readme start out left off.</p>
+      <div className="toolbar">
+        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set())}>Include all</button>
+        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set(defaultLeftOut(files)))}>Back to the suggestion</button>
+      </div>
+      <Items node={root} out={out} set={set} />
+    </details>
+  );
+}
