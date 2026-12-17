@@ -54,6 +54,14 @@ pub struct Tunable {
     pub value: Value,
 }
 
+/// What Windows Defender said about a file the person picked.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    pub clean: bool,
+    pub detail: String,
+}
+
 /// The SHA-256 of a file the person picked, to compare with the one its author published.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

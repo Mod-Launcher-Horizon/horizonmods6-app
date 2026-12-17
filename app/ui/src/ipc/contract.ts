@@ -370,6 +370,8 @@ export interface Backend {
     pickFile(filters: string[]): Promise<string | null>;
     /** SHA-256 (lowercase hex) and size of any file, to compare with the hash its author published. */
     fileHash(path: string): Promise<{ sha256: string; size: number }>;
+    /** Scans one file with Windows Defender on this PC. Nothing is uploaded or removed. */
+    defenderScan(path: string): Promise<{ clean: boolean; detail: string }>;
     isOnline(): Promise<boolean>;
     /** True once after a setup in which the person asked to choose a mod loader. */
     loaderWanted(): Promise<boolean>;

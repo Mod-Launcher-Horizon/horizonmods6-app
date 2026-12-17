@@ -236,6 +236,17 @@ fn modded_launch_applies_and_stock_launch_restores_byte_exact() {
     assert_eq!(e.snapshot(), stock);
 }
 
+/// Needs Windows Defender running: cargo test -- --ignored
+#[test]
+#[ignore]
+fn defender_scans_a_harmless_file_and_refuses_a_folder() {
+    let e = Env::new();
+    let f = e.scratch.path().join("note.txt");
+    std::fs::write(&f, "hello").unwrap();
+    assert!(e.b.defender_scan(f.to_str().unwrap()).unwrap().clean);
+    assert!(e.b.defender_scan(e.scratch.path().to_str().unwrap()).is_err());
+}
+
 #[test]
 fn a_files_sha256_is_computed_for_any_file_and_a_folder_is_refused() {
     let e = Env::new();

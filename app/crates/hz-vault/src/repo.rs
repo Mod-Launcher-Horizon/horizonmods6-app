@@ -29,8 +29,8 @@ fn row_transfer(r: &Row) -> rusqlite::Result<Transfer> {
         dest: r.get(2)?,
         ident: r.get(3)?,
         state: transfer_state(&r.get::<_, String>(4)?),
-        bytes_done: r.get(5)?,
-        bytes_total: r.get(6)?,
+        bytes_done: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+        bytes_total: r.get::<_, Option<i64>>(6)?.and_then(|n| u64::try_from(n).ok()),
         error: r.get(7)?,
         created_at: r.get(8)?,
     })
