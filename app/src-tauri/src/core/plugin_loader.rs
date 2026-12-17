@@ -19,7 +19,7 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// The game-relative path of every plugin DLL the plan installs, in Sequence order.
+/// The game-relative path of every plugin DLL the plan installs (`.asi` files are DLLs under another name), in Sequence order.
 fn plugin_list(mods: &[PlanMod], plan: &Plan) -> Vec<String> {
     let placed: HashMap<&PathBuf, &str> = plan.files.iter().map(|f| (&f.src, f.dest.as_str())).collect();
     let by_ident: HashMap<&str, &PlanMod> = mods.iter().map(|m| (m.ident.as_str(), m)).collect();
@@ -27,7 +27,7 @@ fn plugin_list(mods: &[PlanMod], plan: &Plan) -> Vec<String> {
     for m in plan.order.iter().filter_map(|i| by_ident.get(i.as_str())) {
         let Ok(text) = std::fs::read_to_string(m.staged.join("pack.json")) else { continue };
         let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-        for file in manifest["entry"].as_array().into_iter().flatten().filter_map(|e| e["file"].as_str()).filter(|f| f.to_ascii_lowercase().ends_with(".dll")) {
+        for file in manifest["entry"].as_array().into_iter().flatten().filter_map(|e| e["file"].as_str()).filter(|f| [".dll", ".asi"].iter().any(|e| f.to_ascii_lowercase().ends_with(e))) {
             if let Some(dest) = placed.get(&m.staged.join(file)) {
                 out.push((*dest).to_owned());
             }
@@ -109,7 +109,7 @@ mod tests {
         let cfg = staged(t.path(), "cfg", PackFolder::new("ann/cfg", "1.0.0").file("a.ini", b"x").place("a.ini", Some("game:/horizon/cfg/a.ini")));
         // the DLL lands in a folder of its own (the usual way), and a second pack in another
         let one = staged(t.path(), "one", PackFolder::new("ann/one", "1.0.0").file("native/one.dll", b"1").file("native/dep.dll", b"d").place("native/", Some("game:/horizon/plugins/ann/one/")).plugin("native/one.dll"));
-        let two = staged(t.path(), "two", PackFolder::new("bob/two", "1.0.0").file("two.dll", b"2").place("two.dll", Some("game:/horizon/plugins/two.dll")).plugin("two.dll"));
+        let two = staged(t.path(), "two", PackFolder::new("bob/two", "1.0.0").file("two.asi", b"2").place("two.asi", Some("game:/horizon/plugins/two.asi")).plugin("two.asi"));
         let plan_of = |m: &[PlanMod]| hz_apply::plan(m).unwrap();
 
         let only_cfg = [cfg.clone()];
@@ -120,7 +120,7 @@ mod tests {
         let LoaderPlan::Place(m) = decide(&root, &game, &both, &plan_of(&both), b"L").unwrap() else { panic!("loader expected") };
         assert_eq!(std::fs::read(m.staged.join(FILE)).unwrap(), b"L");
         // entries only (not the helper dep.dll), in the order of the Sequence
-        assert_eq!(std::fs::read_to_string(m.staged.join(LIST)).unwrap(), "horizon/plugins/two.dll\nhorizon/plugins/ann/one/one.dll");
+        assert_eq!(std::fs::read_to_string(m.staged.join(LIST)).unwrap(), "horizon/plugins/two.asi\nhorizon/plugins/ann/one/one.dll");
 
         // our own file left by the previous launch is fine; someone else's is not
         std::fs::write(game.join(FILE), b"L").unwrap();
