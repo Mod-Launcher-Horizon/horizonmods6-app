@@ -15,6 +15,17 @@ jobs:
       - run: pnpm install
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Licences of the JavaScript packages the launcher ships
+        run: pnpm run check:licences
+  licences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the shared submodule
+        run: git submodule update --init --recursive
+      - name: Licences and sources of the Rust crates (deny.toml)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with: { command: check licenses sources }
   rust:
     runs-on: windows-latest
     steps:
