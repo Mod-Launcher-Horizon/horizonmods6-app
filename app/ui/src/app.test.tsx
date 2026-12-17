@@ -327,6 +327,29 @@ describe("Workshop", () => {
   });
 });
 
+describe("Workshop publish from a repository", () => {
+  it("publishes from a chosen pushed commit and shows the automatic checks while it waits", async () => {
+    const { backend, user } = setup("/workshop");
+    const fromRepo = vi.spyOn(backend.workshop, "publishFromRepo");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByText("Automatic checks: running")).toBeInTheDocument(); // the beta in review
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    const rev = await screen.findByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "0.2.0");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Build pack" }));
+    await user.type(await screen.findByLabelText("Changelog"), "First cut");
+    const pick = await screen.findByLabelText(/Commit to publish from/);
+    await user.selectOptions(pick, "9a0c".repeat(10));
+    const path = screen.getByLabelText("Path of the pack in your repository");
+    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-0.2.0.hzpack");
+    await user.click(screen.getByRole("button", { name: "Publish from repository" }));
+    expect(fromRepo).toHaveBeenCalledWith(expect.objectContaining({ commit: "9a0c".repeat(10) }));
+  });
+});
+
 describe("Workshop details step", () => {
   async function toDetails() {
     const ctx = setup("/workshop");
@@ -780,6 +803,45 @@ describe("Staff review", () => {
     expect(decideRevocation).toHaveBeenCalledWith("rv-9", "approve", "");
   });
 
+  it("marks a report handled only with a note, and sends a version back with what to change", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const decide = vi.spyOn(backend.staff, "decide");
+    const changes = vi.spyOn(backend.staff, "requestChanges");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const reports = await screen.findByRole("region", { name: "Reports" });
+    await user.click(within(reports).getByRole("button", { name: "Mark handled…" }));
+    const send = within(reports).getByRole("button", { name: "Mark handled" });
+    expect(send).toBeDisabled();
+    await user.type(within(reports).getByLabelText("Note"), "Asked the creator for the sources");
+    await user.click(send);
+    expect(decide).toHaveBeenCalledWith("report", "rep-1", true, "Asked the creator for the sources", undefined);
+
+    const versions = screen.getByRole("region", { name: "Versions in review" });
+    await user.click(within(versions).getByRole("button", { name: "Ask for changes…" }));
+    await user.type(within(versions).getByLabelText("What to change"), "List the textures you reused");
+    await user.click(within(versions).getByRole("button", { name: "Send to the creator" }));
+    expect(changes).toHaveBeenCalledWith("ver-1", "List the textures you reused");
+    expect(await screen.findByText("Versions in review (0)")).toBeInTheDocument();
+  });
+
+  it("shows staff alerts on top until someone takes them", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const base = await backend.staff.overview();
+    const alert = { id: "al-1", kind: "malware_report" as const, target: "mod marlow/tide-lines", detail: "my antivirus flagged it", ref: "rep-1", at: "2026-12-17T09:00:00Z" };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, alerts: [alert] });
+    const seen = vi.spyOn(backend.staff, "alertSeen").mockResolvedValue({ ...base, alerts: [] });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const alerts = await screen.findByRole("region", { name: "Alerts" });
+    expect(within(alerts).getByText("Malware report")).toBeInTheDocument();
+    await user.click(within(alerts).getByRole("button", { name: "I'm on it" }));
+    expect(seen).toHaveBeenCalledWith("al-1");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Alerts" })).not.toBeInTheDocument());
+  });
+
   it("shows reports and dismisses one with a note", async () => {
     const { user } = setup("/", { role: "staff", level: "modder" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
@@ -808,7 +870,7 @@ describe("Staff review", () => {
     await user.click(await screen.findByRole("link", { name: "Review" }));
     await user.click(await within(await screen.findByRole("region", { name: "Reports" })).findByRole("button", { name: "Delete comment" }));
     expect(del).toHaveBeenCalledWith("c-9");
-    expect(decide).toHaveBeenCalledWith("report", "rep-9", true, "");
+    expect(decide).toHaveBeenCalledWith("report", "rep-9", true, "Comment deleted");
     expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
   });
 

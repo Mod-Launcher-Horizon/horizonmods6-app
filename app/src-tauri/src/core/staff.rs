@@ -36,9 +36,30 @@ impl Backend {
             "applications": applications,
             "versions": items(self.staff_get(&token, "staff/queue")?),
             "reports": items(self.staff_get(&token, "staff/reports")?),
-            // Older gateways have no revocation queue: an empty list rather than a broken screen.
+            // Older gateways have no revocation queue or alerts: an empty list rather than a broken screen.
             "revocations": self.staff_get(&token, "staff/revocations").map(items).unwrap_or_else(|_| json!([])),
+            "alerts": self.staff_get(&token, "staff/alerts").map(items).unwrap_or_else(|_| json!([])),
         }))
+    }
+
+    /// Sends a version in review back to its creator with what to change. Returns the refreshed overview.
+    pub fn staff_request_changes(&self, id: &str, message: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        let message = message.trim();
+        if !(3..=1000).contains(&message.chars().count()) {
+            return Err(invalid("Say what the creator should change (3 to 1000 characters)."));
+        }
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "message": message })).with_token(Some(token)), &format!("staff/versions/{id}/changes"))?;
+        self.staff_overview()
+    }
+
+    /// Takes a staff alert ("I am on it"): it leaves every moderator's list. Returns the refreshed overview.
+    pub fn staff_alert_seen(&self, id: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("staff/alerts/{id}/seen"))?;
+        self.staff_overview()
     }
 
     /// Runs a version's automatic release checks again (e.g. after a crashed run). Returns the refreshed overview.
@@ -105,7 +126,10 @@ impl Backend {
         let (token, _) = self.require_member()?;
         check_id(id)?;
         if kind == "report" {
-            // A report is closed, not approved: "handled" or "dismissed", and a dismissal needs the note.
+            // A report is closed, not approved: "handled" or "dismissed", always with a note (what was done, or why it is fine).
+            if message.trim().chars().count() < 3 {
+                return Err(invalid(if approve { "Say what was done about the report." } else { "Say why the report is fine." }));
+            }
             let body = json!({ "action": if approve { "actioned" } else { "dismissed" }, "note": message.trim() });
             self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("staff/reports/{id}/resolve"))?;
             return self.staff_overview();

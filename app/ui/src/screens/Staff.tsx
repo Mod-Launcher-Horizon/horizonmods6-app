@@ -3,7 +3,7 @@ import { Carousel } from "../components/Gallery";
 import { Icon, type IconName } from "../components/icons";
 import { Empty, Segmented } from "../components/ui";
 import { forgetShots } from "../lib/shots";
-import type { ReleaseChecks, ReviewScan, RevocationReason, StaffGallery, StaffLevel, StaffOverview, StaffRevocation, StaffVersion, VersionFiles } from "../ipc/contract";
+import type { ReleaseChecks, ReviewScan, RevocationReason, StaffAlert, StaffGallery, StaffLevel, StaffOverview, StaffRevocation, StaffVersion, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { ago, isLate } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
@@ -64,24 +64,59 @@ function RevocationItem({ r, me, onData }: { r: StaffRevocation; me: string; onD
 }
 
 /** `blocked`: why approving is not possible yet (the button is disabled and the reason shown next to it). */
-function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", blocked, onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; blocked?: string; onApprove(): void; onReject(reason: string): void }) {
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
-  if (!rejecting) {
+/**
+ * `approveNote`: approving also needs a note (closing a report: what was done). `onChanges`: a third way, sending the
+ * version back to its creator with what to change.
+ */
+function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", blocked, approveNote, onApprove, onReject, onChanges }: {
+  approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; blocked?: string;
+  approveNote?: { label: string; placeholder: string };
+  onApprove(note: string): void; onReject(reason: string): void; onChanges?(message: string): void;
+}) {
+  const [mode, setMode] = useState<null | "reject" | "approve" | "changes">(null);
+  const [text, setText] = useState("");
+  const open = (m: "reject" | "approve" | "changes") => { setMode(m); setText(""); };
+  if (!mode) {
     return (
       <div className="qi-actions">
-        <button type="button" className="btn btn-primary btn-s" disabled={!!blocked} onClick={onApprove}>{approveLabel}</button>
+        <button type="button" className="btn btn-primary btn-s" disabled={!!blocked} onClick={() => (approveNote ? open("approve") : onApprove(""))}>{approveNote ? `${approveLabel}…` : approveLabel}</button>
         {blocked && <span className="muted small">{blocked}</span>}
-        <button type="button" className="btn btn-s" onClick={() => setRejecting(true)}>{rejectLabel}</button>
+        {onChanges && <button type="button" className="btn btn-s" onClick={() => open("changes")}>Ask for changes…</button>}
+        <button type="button" className="btn btn-s" onClick={() => open("reject")}>{rejectLabel}</button>
       </div>
     );
   }
+  const form = {
+    reject: { label: "Reason", hint: placeholder, send: sendLabel, go: onReject },
+    approve: { label: "Note", hint: approveNote?.placeholder ?? "", send: approveNote?.label ?? approveLabel, go: onApprove },
+    changes: { label: "What to change", hint: "What the creator should fix before the next version", send: "Send to the creator", go: (m: string) => onChanges?.(m) },
+  }[mode];
   return (
-    <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); onReject(reason.trim()); }}>
-      <input className="input grow" aria-label="Reason" placeholder={placeholder} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} />
-      <button type="submit" className="btn btn-s" disabled={reason.trim().length < 3}>{sendLabel}</button>
-      <button type="button" className="btn btn-ghost btn-s" onClick={() => setRejecting(false)}>Cancel</button>
+    <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); form.go(text.trim()); }}>
+      <input className="input grow" aria-label={form.label} placeholder={form.hint} value={text} autoFocus onChange={(e) => setText(e.target.value)} />
+      <button type="submit" className="btn btn-s" disabled={text.trim().length < 3}>{form.send}</button>
+      <button type="button" className="btn btn-ghost btn-s" onClick={() => setMode(null)}>Cancel</button>
     </form>
+  );
+}
+
+const ALERT_TEXT: Record<StaffAlert["kind"], string> = { malware_report: "Malware report", emergency_revocation: "Emergency revocation to confirm" };
+
+/** What every moderator must see at once, on top of the queue until one of them takes it. */
+function Alerts({ alerts, onData }: { alerts: StaffAlert[]; onData(d: StaffOverview): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  if (alerts.length === 0) return null;
+  return (
+    <section aria-label="Alerts" className="qi-alerts">
+      {alerts.map((a) => (
+        <div key={a.id} className="qi-alert" role="alert">
+          <Icon name="shield" size={16} />
+          <span><strong>{ALERT_TEXT[a.kind]}</strong>: <span className="mono">{a.target}</span>{a.detail && <> · {a.detail}</>} <span className="muted small">{ago(a.at)}</span></span>
+          <button type="button" className="btn btn-s" onClick={() => void act(() => backend.staff.alertSeen(a.id), "Taken").then((d) => d && onData(d))}>I&apos;m on it</button>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -348,6 +383,8 @@ export function Staff() {
         </div>
       </header>
 
+      <Alerts alerts={data.alerts ?? []} onData={setData} />
+
       {total === 0 && <div className="all-clear"><Icon name="inbox" size={28} /><strong>All clear</strong><p>New applications, reports and versions show up here, oldest first.</p></div>}
 
       {decides && show("application") && (
@@ -380,11 +417,11 @@ export function Staff() {
                 {r.status !== undefined && !r.assignee && <> · <button type="button" className="btn btn-s btn-ghost" onClick={() => assign(r.id, true)}>Take it</button></>}
                 {r.assignee && r.assignee === me && <> · <button type="button" className="btn btn-s btn-ghost" onClick={() => assign(r.id, false)}>Hand back</button></>}
               </>}
-              decision={<Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />}>
+              decision={<Decision approveLabel="Mark handled" approveNote={{ label: "Mark handled", placeholder: "What was done? Kept in the log" }} rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={(note) => decide("report", r.id, true, note)} onReject={(why) => decide("report", r.id, false, why)} />}>
               {r.detail && <p className="qi-about">{r.detail}</p>}
               {r.kind === "mod" && <button type="button" className="btn btn-s btn-ghost" onClick={() => setToolIdent(r.target)}>Pull or restore this mod…</button>}
               {r.kind === "comment" && decides && (
-                <button type="button" className="btn btn-s" onClick={() => void act(async () => { await backend.catalog.deleteComment(r.target); return backend.staff.decide("report", r.id, true, ""); }, "Comment deleted").then((d) => d && setData(d))}>Delete comment</button>
+                <button type="button" className="btn btn-s" onClick={() => void act(async () => { await backend.catalog.deleteComment(r.target); return backend.staff.decide("report", r.id, true, "Comment deleted"); }, "Comment deleted").then((d) => d && setData(d))}>Delete comment</button>
               )}
             </Item>
           ))}
@@ -412,7 +449,8 @@ export function Staff() {
           {versions.map((v) => (
             <Item key={v.id} icon="package" at={v.createdAt} title={<><span className="mono">{v.ident}</span> <span className="pill">{v.rev}</span> <span className="pill">{v.channel}</span>{v.adult && <span className="pill adult-pill">18+</span>}</>}
               meta={<>By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>} · <span className="muted">{formatBytes(v.size)}</span></>}
-              decision={<Decision approveLabel="Publish" blocked={checksBlock(v) ?? scanBlock(v.id)} onApprove={() => decide("version", v.id, true, "", scans[v.id])} onReject={(r) => decide("version", v.id, false, r)} />}>
+              decision={<Decision approveLabel="Publish" blocked={checksBlock(v) ?? scanBlock(v.id)} onApprove={() => decide("version", v.id, true, "", scans[v.id])} onReject={(r) => decide("version", v.id, false, r)}
+                onChanges={(m) => void act(() => backend.staff.requestChanges(v.id, m), "Sent back to the creator").then((d) => d && setData(d))} />}>
               {v.checks && (
                 <p className="small">
                   <span className={`status status-${CHECKS_LABEL[v.checks].tone}`}>{CHECKS_LABEL[v.checks].text}</span>

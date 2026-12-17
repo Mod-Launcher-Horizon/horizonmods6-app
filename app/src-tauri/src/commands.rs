@@ -119,6 +119,7 @@ commands! {
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
+    hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
@@ -163,6 +164,8 @@ commands! {
     hz_staff_yank_version(ident: String, rev: String, reason: String) -> () = |b| b.staff_yank_version(&ident, &rev, &reason);
     hz_staff_restore_mod(ident: String, reason: String) -> () = |b| b.staff_restore_mod(&ident, &reason);
     hz_staff_recheck(id: String) -> Value = |b| b.staff_recheck(&id);
+    hz_staff_request_changes(id: String, message: String) -> Value = |b| b.staff_request_changes(&id, &message);
+    hz_staff_alert_seen(id: String) -> Value = |b| b.staff_alert_seen(&id);
     hz_staff_revocation_decide(id: String, action: String, message: String) -> Value = |b| b.staff_revocation_decide(&id, &action, &message);
     hz_staff_revoke(ident: String, rev: Option<String>, reason: String, detail: String, emergency: bool) -> Value = |b| b.staff_revoke(&ident, rev.as_deref(), &reason, &detail, emergency);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();

@@ -930,7 +930,7 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
 
-    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None };
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None, commit: None };
     let err = e.b.workshop_publish(&req).unwrap_err();
     assert!(err.message.contains("Sign in"), "{err}");
     assert!(e.b.workshop_create_project("Proj", "ann/proj", false).is_err());
@@ -1095,7 +1095,7 @@ fn signed_in_creator_publishes_and_sees_review_status() {
     let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
     let listing = json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": [{"rev": "1.0.0", "channel": "release", "status": "in_review", "createdAt": "2026-12-01T00:00:00Z"}]}]});
     e.api.on("creator/projects", Ok(listing.to_string()));
-    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into(), repo: None };
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into(), repo: None, commit: None };
     let p = e.b.workshop_publish(&req).unwrap();
     assert_eq!(p.versions[0].status, WorkshopStatus::InReview);
     assert!(lock(&e.api.seen).iter().any(|s| s.contains("channel=beta&changelog=first+%26+best")));
@@ -1185,6 +1185,50 @@ fn recent_commit_subjects_help_with_the_changelog() {
     }
     assert_eq!(e.b.workshop_recent_commits(repo.to_str().unwrap()).unwrap(), ["Second thing", "First thing"]);
     assert!(e.b.workshop_recent_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn only_pushed_commits_are_offered_to_publish_from() {
+    let e = Env::new();
+    let remote = e.scratch.path().join("remote.git");
+    let repo = e.scratch.path().join("pushed-repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |dir: &std::path::Path, args: &[&str]| std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(e.scratch.path(), &["init", "-q", "--bare", remote.to_str().unwrap()]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    git(&repo, &["init", "-q", "-b", "main"]).unwrap();
+    std::fs::write(repo.join("f.txt"), "one").unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "-q", "-m", "Pack 1.0.0"]).unwrap();
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+    git(&repo, &["push", "-q", "-u", "origin", "main"]).unwrap();
+    std::fs::write(repo.join("f.txt"), "two").unwrap();
+    git(&repo, &["commit", "-q", "-am", "Not pushed yet"]).unwrap();
+    let commits = e.b.workshop_pushed_commits(repo.to_str().unwrap()).unwrap();
+    assert_eq!(commits.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["Pack 1.0.0"]);
+    assert_eq!(commits[0].sha.len(), 40);
+    assert!(e.b.workshop_pushed_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn reports_close_with_a_note_and_versions_can_go_back_to_the_creator() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    let posted = |path: &str| lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with(path));
+    assert!(e.b.staff_decide("report", "rep1", true, "", None).is_err(), "handled needs a note");
+    e.b.staff_decide("report", "rep1", true, "pulled the version", None).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"action": "actioned", "note": "pulled the version"}));
+    assert!(e.b.staff_request_changes("v1", "no").is_err());
+    let overview = e.b.staff_request_changes("v1", "List the textures you reused").unwrap();
+    assert!(posted("staff/versions/v1/changes"));
+    assert_eq!(overview["alerts"], json!([]));
+    e.b.staff_alert_seen("al1").unwrap();
+    assert!(posted("staff/alerts/al1/seen"));
 }
 
 #[test]
