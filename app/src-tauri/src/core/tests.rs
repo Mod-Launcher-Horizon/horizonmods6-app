@@ -246,10 +246,13 @@ fn a_plugin_launch_carries_the_plugin_loader_and_stock_launch_takes_it_away() {
     wait_idle(&e.b);
     assert!(!e.game.join("version.dll").exists(), "no plugin is switched on, so the game is left alone");
     e.b.library_set_enabled("ann/cfg-only", false).unwrap();
-    e.mod_on("ann/plug", "1.0.0", "plugins/p.dll");
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
-    assert!(e.game.join("version.dll").is_file() && e.game.join("horizon/plugins/p.dll").is_file());
+    assert!(e.game.join("version.dll").is_file() && e.game.join("horizon/plugins/ann/plug/p.dll").is_file());
+    assert_eq!(std::fs::read_to_string(e.game.join("horizon/plugins.list")).unwrap(), "horizon/plugins/ann/plug/p.dll");
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
     assert_eq!(e.snapshot(), stock);

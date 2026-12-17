@@ -98,25 +98,26 @@ fn log(game: &Path, line: &str) {
     }
 }
 
-/// Loads every `.dll` directly inside `plugins`, in name order; one that fails is logged and skipped.
-/// Returns how many loaded.
-pub fn load_plugins(game: &Path, plugins: &Path) -> usize {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(plugins)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")))
-        .collect();
-    found.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()));
+/// Loads the DLLs named in `horizon/plugins.list` (one game-relative path per line, written by HorizonMods in the order the
+/// person set); one that fails is logged and skipped, one that points outside the game folder is refused. Returns how many loaded.
+pub fn load_list(game: &Path) -> usize {
+    let Ok(list) = std::fs::read_to_string(game.join("horizon").join("plugins.list")) else {
+        log(game, "no horizon/plugins.list, nothing to load");
+        return 0;
+    };
     let mut loaded = 0;
-    for p in found {
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    for line in list.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let inside = !line.starts_with('/') && !line.contains(['\\', ':']) && line.split('/').all(|s| !s.is_empty() && s != "..");
+        if !inside {
+            log(game, &format!("refused {line}"));
+            continue;
+        }
+        let p = game.join(line);
         let h = unsafe { LoadLibraryExW(wide(&p).as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
         if h.is_null() {
-            log(game, &format!("failed  {name} (error {})", std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));
+            log(game, &format!("failed  {line} (error {})", std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));
         } else {
-            log(game, &format!("loaded  {name}"));
+            log(game, &format!("loaded  {line}"));
             loaded += 1;
         }
     }
@@ -128,11 +129,8 @@ fn start_plugins() {
     let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
     let exe = PathBuf::from(std::ffi::OsString::from_wide(&buf[..n.min(buf.len())]));
     let Some(game) = exe.parent() else { return };
-    let plugins = game.join("horizon").join("plugins");
-    if plugins.is_dir() {
-        let n = load_plugins(game, &plugins);
-        log(game, &format!("done    {n} plugin(s)"));
-    }
+    let n = load_list(game);
+    log(game, &format!("done    {n} plugin(s)"));
 }
 
 #[unsafe(no_mangle)]
@@ -168,18 +166,29 @@ mod tests {
     }
 
     #[test]
-    fn plugins_load_in_name_order_and_a_broken_one_is_skipped() {
+    fn listed_plugins_load_in_the_listed_order_and_bad_lines_are_skipped() {
         let game = temp("game");
-        let plugins = game.join("horizon").join("plugins");
-        std::fs::create_dir_all(&plugins).unwrap();
-        let real = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("winmm.dll");
-        std::fs::copy(&real, plugins.join("b-good.dll")).unwrap();
-        std::fs::write(plugins.join("a-broken.dll"), b"not a library").unwrap();
-        std::fs::write(plugins.join("notes.txt"), b"ignored").unwrap();
-        assert_eq!(load_plugins(&game, &plugins), 1);
+        let dir = game.join("horizon").join("plugins").join("ann").join("pack");
+        std::fs::create_dir_all(&dir).unwrap();
+        let sys = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        std::fs::copy(sys.join("winmm.dll"), dir.join("z-good.dll")).unwrap();
+        std::fs::write(dir.join("a-broken.dll"), b"not a library").unwrap();
+        std::fs::write(
+            game.join("horizon").join("plugins.list"),
+            "horizon/plugins/ann/pack/z-good.dll\n\n../outside.dll\nC:/Windows/x.dll\nhorizon/plugins/ann/pack/a-broken.dll\n",
+        )
+        .unwrap();
+        assert_eq!(load_list(&game), 1);
         let log = std::fs::read_to_string(game.join("horizon").join("logs").join("loader.log")).unwrap();
-        let (broken, good) = (log.find("failed  a-broken.dll").unwrap(), log.find("loaded  b-good.dll").unwrap());
-        assert!(broken < good && !log.contains("notes.txt"));
+        let at = |s: &str| log.find(s).unwrap_or_else(|| panic!("{s} missing in {log}"));
+        assert!(at("loaded  horizon/plugins/ann/pack/z-good.dll") < at("refused ../outside.dll") && at("refused C:/Windows/x.dll") < at("failed  horizon/plugins/ann/pack/a-broken.dll"));
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn no_list_means_nothing_is_loaded() {
+        let game = temp("empty");
+        assert_eq!(load_list(&game), 0);
         let _ = std::fs::remove_dir_all(&game);
     }
 }

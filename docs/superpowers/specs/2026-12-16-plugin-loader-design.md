@@ -17,7 +17,7 @@ Lua/scripting, injection from outside the process, a mod API, per-port special c
 
 ## Design
 - New crate `app/crates/hz-loader`, `cdylib`, output `version.dll`, Windows x64 only. The Cargo `cdylib` is built in CI next to the app.
-- On `DLL_PROCESS_ATTACH` it spawns a thread (never loads under the loader lock). The thread lists `<exe dir>/horizon/plugins/*.dll` in name order and calls `LoadLibraryW` on each; failures are logged and skipped. Log: `horizon/logs/loader.log` (one line per DLL: loaded / error code).
+- On `DLL_PROCESS_ATTACH` it spawns a thread (never loads under the loader lock). The thread reads `<exe dir>/horizon/plugins.list` (written by the app: the `entry` DLLs of the switched-on plugin packs, wherever their `place` rules put them, in Sequence order) and calls `LoadLibraryExW` on each (a scan of `horizon/plugins/` was dropped: real packs install into `plugins/<author>/<name>/` and ship helper DLLs that must not be loaded as plugins); failures are logged and skipped. Log: `horizon/logs/loader.log` (one line per DLL: loaded / error code).
 - Exports: forward all `version.dll` functions to `%SystemRoot%\System32\version.dll` (loaded by full path, so it cannot recurse into itself).
 - App integration: the built DLL ships as a Tauri resource. At Modded/Safe launch, if any enabled mod places files under `horizon/plugins/`, the planner adds a synthetic pack `horizon-loader` that places `version.dll` at the game root. The existing deployer tracks and reverts it like any mod file, so Stock launch and uninstall restore the folder.
 - Conflict: if the game folder already has an unrelated `version.dll` (another loader), do not overwrite it; the launch continues and the app shows a clear warning that plugins will not load.
