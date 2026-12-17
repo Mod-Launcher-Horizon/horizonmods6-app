@@ -425,6 +425,84 @@ fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
     Ok(())
 }
 
+/// Where a copy of this port that the person installed themselves is likely to be: the program named like the repository, a few
+/// folders down from the places people keep programs. The app's own ports folder is skipped.
+pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBuf> {
+    let want = format!("{}.exe", repo.to_lowercase());
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from) {
+        roots.extend(["Desktop", "Downloads", "Documents", "Games", "AppData/Local/Programs"].map(|d| home.join(d)));
+        roots.push(home);
+    }
+    #[cfg(windows)]
+    roots.extend(('C'..='H').map(|d| PathBuf::from(format!("{d}:\\"))).filter(|p| p.is_dir()));
+    let mut seen = 0usize;
+    for root in roots {
+        let mut level = vec![root];
+        for depth in 0..4 {
+            let mut next = Vec::new();
+            for dir in level {
+                for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    seen += 1;
+                    if seen > 40_000 {
+                        return None;
+                    }
+                    let p = e.path();
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    if p.is_file() && name == want {
+                        return Some(p);
+                    }
+                    let skipped = name.starts_with('.') || name.starts_with('$') || matches!(name.as_str(), "windows" | "appdata" | "node_modules" | "target" | "program files" | "program files (x86)" | "programdata" | "steamapps");
+                    if depth < 3 && !skipped && p.is_dir() && !p.starts_with(skip) && std::fs::read_link(&p).is_err() {
+                        next.push(p);
+                    }
+                }
+            }
+            level = next;
+        }
+    }
+    None
+}
+
+impl Backend {
+    /// The copy of this port the person already has on the PC, if one can be found. Nothing is started or changed.
+    pub fn ports_detect(&self, url: &str) -> Option<String> {
+        let r = parse_repo(url)?;
+        find_existing(&r.name, &self.dirs.root.join("ports")).map(|p| p.display().to_string())
+    }
+
+    /// Uses a copy of an installable port that the person installed themselves, in place: it keeps its own settings, shaders, pipelines and
+    /// saves, HorizonMods does not move or delete anything there. `path` is the program or the folder that holds it.
+    pub fn ports_use_existing(&self, display: &str, url: &str, path: &str) -> Res<PortInstalled> {
+        let r = parse_repo(url).ok_or_else(|| invalid("HorizonMods does not know this port."))?;
+        let given = std::path::Path::new(path.trim());
+        if !given.is_absolute() {
+            return Err(invalid("Choose the folder of the port, or its program."));
+        }
+        let exe = if given.is_file() && given.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+            given.to_path_buf()
+        } else if given.is_dir() {
+            given.join(find_launcher(given, &r.name)?)
+        } else {
+            return Err(invalid("Choose the folder of the port, or its program."));
+        };
+        self.register_port(super::port_store::InstalledPort {
+            id: format!("{}-{}", r.owner, r.name),
+            name: display.to_owned(),
+            url: url.to_owned(),
+            exe: exe.display().to_string(),
+            args: String::new(),
+            standalone: true,
+            folder: String::new(),
+            home: String::new(),
+            own_folder: true,
+        })?;
+        let _ = self.ports_follow(display, url);
+        let launcher = self.launcher_get();
+        Ok(PortInstalled { folder: exe.parent().map(|p| p.display().to_string()).unwrap_or_default(), tag: "local".into(), launcher, note: String::new() })
+    }
+}
+
 /// The program that starts the port, relative to `root`: an `.exe` at the top or one folder down. The one named like the repository
 /// wins, then one called a launcher, then the only one there is. Helper tools of the port are never picked by guesswork.
 fn find_launcher(root: &std::path::Path, repo: &str) -> Res<PathBuf> {

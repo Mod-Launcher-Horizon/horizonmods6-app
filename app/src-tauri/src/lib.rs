@@ -209,6 +209,8 @@ pub fn run() {
             commands::hz_ports_activate,
             commands::hz_ports_uninstall,
             commands::hz_ports_use_folder,
+            commands::hz_ports_detect,
+            commands::hz_ports_use_existing,
             commands::hz_ports_followed,
             commands::hz_ports_follow,
             commands::hz_ports_unfollow,

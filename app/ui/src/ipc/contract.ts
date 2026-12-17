@@ -359,6 +359,10 @@ export interface Backend {
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
     /** A port the person already has, as an unpacked folder or the .zip it came in (larp). A folder is started in place; a .zip is unpacked into the app's ports folder. */
     useFolder(name: string, path: string): Promise<PortInstalled>;
+    /** Looks for a copy of a port that can be installed here which the person installed themselves; its program's path, or null. */
+    detect(url: string): Promise<string | null>;
+    /** Uses that copy in place, with its own settings, shaders and saves. `path` is its program or folder. */
+    useExisting(name: string, url: string, path: string): Promise<PortInstalled>;
     /** The ports installed here, and which one starts the game. */
     installed(): Promise<InstalledPort[]>;
     /** Makes another installed port the one that starts the game. Its saves are the same as the others', so the story carries over. Needs the game closed. */
