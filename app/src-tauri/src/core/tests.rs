@@ -1118,6 +1118,22 @@ fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() 
 }
 
 #[test]
+fn hiding_and_showing_a_mod_ask_the_server_and_only_work_on_your_own() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide/hide", Ok(json!({"ident": "ann/tide", "hidden": true}).to_string()));
+    e.api.on("creator/projects/tide/unhide", Ok(json!({"ident": "ann/tide", "hidden": false}).to_string()));
+    e.b.workshop_set_hidden("ann/tide", true).unwrap();
+    e.b.workshop_set_hidden("ann/tide", false).unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.contains("POST") && s.ends_with("creator/projects/tide/hide")));
+    assert!(seen.iter().any(|s| s.contains("POST") && s.ends_with("creator/projects/tide/unhide")));
+    assert!(e.b.workshop_set_hidden("bob/tide", true).is_err(), "only your own mods");
+}
+
+#[test]
 fn deleting_a_mod_asks_the_server_and_only_works_on_your_own() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

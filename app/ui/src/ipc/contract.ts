@@ -160,7 +160,7 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
 export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number };
-export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean };
+export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: "github" | "radicle"; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
@@ -297,6 +297,8 @@ export interface Backend {
     markAdult(ident: string): Promise<void>;
     /** Takes one of your mods off the site. The team can bring it back; copies people already installed keep working. */
     deleteProject(ident: string): Promise<void>;
+    /** Hides your mod from the site, search and downloads, or shows it again. Copies people installed are not affected. */
+    setHidden(ident: string, hidden: boolean): Promise<void>;
     /** The screenshots of one of your mods as the server has them. */
     gallery(ident: string): Promise<GalleryState>;
     /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */

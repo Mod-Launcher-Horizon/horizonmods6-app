@@ -56,7 +56,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at, size: v.get("size").and_then(Value::as_u64).unwrap_or(0), downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0) })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
         })
         .collect()
 }
@@ -282,7 +282,7 @@ impl Backend {
             .map(|l| {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
-                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.is_some_and(|r| r.adult) }
+                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.is_some_and(|r| r.adult), hidden: theirs.is_some_and(|r| r.hidden) }
             })
             .collect();
         out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
@@ -318,7 +318,7 @@ impl Backend {
         all.retain(|l| l.ident != ident); // an id taken before (and deleted on the server) is replaced, not listed twice
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -368,7 +368,15 @@ impl Backend {
         Ok(())
     }
 
-    /// Takes one of your mods off the site. Nothing is erased: the team can bring it back, and copies people installed keep working.
+    /// Hides one of your mods from the site, search and downloads, or shows it again. Your own choice; copies people installed keep working.
+    pub fn workshop_set_hidden(&self, ident: &str, hidden: bool) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        let path = if hidden { "hide" } else { "unhide" };
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/{path}"))?;
+        Ok(())
+    }
+
+    /// Deletes one of your mods. For 30 days the team can bring it back; after that it is erased for good. Copies people installed keep working.
     pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;

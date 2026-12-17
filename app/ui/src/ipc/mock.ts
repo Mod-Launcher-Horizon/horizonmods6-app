@@ -89,7 +89,7 @@ export class MockBackend implements Backend {
   private cfg: Settings;
   private acct: Account = { kind: "guest" };
   private born: AgeStatus = { adult: false, birthSet: false };
-  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, versions: [
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0 },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
@@ -495,7 +495,7 @@ export class MockBackend implements Backend {
   readonly workshop: Backend["workshop"] = {
     projects: () => tick(structuredClone(this.projects)),
     createProject: async (title, ident, adult = false) => {
-      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult };
+      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult, hidden: false };
       this.projects.push(p);
       return structuredClone(p);
     },
@@ -505,6 +505,7 @@ export class MockBackend implements Backend {
       this.waitingGalleries = [...this.waitingGalleries.filter((g) => g.ident !== ident), { ident, creator: ident.split("/")[0]!, source: "github", repo: ident, commit: "c".repeat(40), createdAt: "2026-12-13T16:00:00Z", images: paths.map((path, n) => ({ id: "i" + n, path, size: 500_000 })) }];
     },
     deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
+    setHidden: async (ident, hidden) => { this.projects = this.projects.map((x) => (x.ident === ident ? { ...x, hidden } : x)); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
