@@ -1766,3 +1766,25 @@ fn the_index_never_reuses_the_updater_or_atlas_key() {
     }
     assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| *a != updater), "an Atlas key is the app updater's key");
 }
+
+#[test]
+fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "plug-dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/plug", "1.0.0", &pack);
+    e.b.catalog_install("ann/plug", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    assert!(e.b.library_repair("ann/plug").unwrap_err().message.contains("look fine"));
+
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll");
+    std::fs::write(&dll, b"MZ swapped").unwrap();
+    assert!(e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap_err().message.contains("Press Repair"));
+    e.b.library_repair("ann/plug").unwrap();
+    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    assert_eq!(std::fs::read(&dll).unwrap(), b"MZ reviewed");
+    e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
