@@ -89,6 +89,7 @@ export const tauriBackend: Backend = {
     removeImage: (kind) => call("hz_account_image_remove", { kind }),
     setLook: (change) => call("hz_account_set_look", { avatar: change.avatar ?? null, banner: change.banner ?? null, theme: change.theme ?? null }),
     signOut: () => call("hz_account_sign_out"),
+    signOutEverywhere: () => call("hz_account_sign_out_everywhere"),
     age: () => call("hz_account_age"),
     setBirth: (year, month) => call("hz_account_set_birth", { year, month }),
   },

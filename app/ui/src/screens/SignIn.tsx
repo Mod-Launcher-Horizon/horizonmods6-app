@@ -18,7 +18,7 @@ export function SignInPanel({ reason }: { reason?: string }) {
   return (
     <div className="signin">
       {account.kind === "member" ? (
-        <Profile handle={account.handle} onSignOut={() => void act(() => backend.account.signOut(), "Signed out").then(refresh)} />
+        <Profile handle={account.handle} onSignOut={() => void act(() => backend.account.signOut(), "Signed out").then(refresh)} onSignOutEverywhere={() => void act(() => backend.account.signOutEverywhere(), "Signed out everywhere").then(refresh)} />
       ) : (
         <div className="signin-card">
           <Cover ident="horizonmods/workshop" size="panel" />
@@ -47,7 +47,7 @@ const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"]] 
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
-function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void }) {
+function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; onSignOut: () => void; onSignOutEverywhere: () => void }) {
   const backend = useBackend();
   const navigate = useNavigate();
   const [status, setStatus] = useState<CreatorStatus | null>(null);
@@ -89,6 +89,7 @@ function Profile({ handle, onSignOut }: { handle: string; onSignOut: () => void 
         <div className="profile-actions">
           <button type="button" className="btn" onClick={() => open(`/creators/${handle}`)}>View public page</button>
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
+          <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={onSignOutEverywhere}>Sign out everywhere</button>
         </div>
       </div>
       {draft === null ? (

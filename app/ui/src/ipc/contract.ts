@@ -274,6 +274,8 @@ export interface Backend {
     /** Opens the browser to sign in with Fluxer. The account arrives later on the "account" event. */
     signIn(): Promise<Account>;
     signOut(): Promise<Account>;
+    /** Ends the account's sessions on every device, then signs out here. */
+    signOutEverywhere(): Promise<Account>;
     /** The one line on the public profile (up to 160 characters); returns what was saved. */
     setBio(bio: string): Promise<string>;
     /** How the profile looks to others, with the source each image uses. */
