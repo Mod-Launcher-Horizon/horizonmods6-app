@@ -106,7 +106,14 @@ export type Settings = {
   onboarded: boolean;
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
-export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean; source?: string; repo?: string; commitSha?: string; path?: string };
+export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean; source?: string; repo?: string; commitSha?: string; path?: string; checks?: ReleaseChecks; checkRun?: string | null };
+/** The automatic release checks (GitHub Actions). "none": not checked (checks are off, or the version predates them). */
+export type ReleaseChecks = "none" | "queued" | "running" | "passed" | "failed" | "error";
+export type RevocationReason = "malware" | "stolen" | "licence" | "broken" | "withdrawn" | "other";
+export type StaffRevocation = {
+  id: string; kind: "version" | "mod"; label: string; reason: RevocationReason; detail: string; ref: string; status: "requested" | "approved" | "rejected";
+  emergency: boolean; needsConfirmation: boolean; at: string; decidedAt: string | null; requestedBy: string; decidedBy: string | null; confirmedBy: string | null;
+};
 export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[] };
 /** Screenshots a creator submitted, waiting for a reviewer. They are read from the creator's repository at one commit. */
 export type StaffGallery = { ident: string; creator: string; source: string; repo: string; commit: string; createdAt: string; images: { id: string; path: string; size: number }[] };
@@ -116,7 +123,7 @@ export type LogEntry = { id: string; at: string; actor: string; level: string; a
 export type TeamRole = "creator" | "modder" | "admin" | "none";
 /** `status`/`assignee`: "triaged" once a moderator took it; older servers send neither. */
 export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null; status?: "open" | "triaged"; assignee?: string | null };
-export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
+export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[]; revocations?: StaffRevocation[] };
 /** What the reviewer's malware scan of their copy of a version found. Publishing needs one that is clean. */
 export type ReviewScan = { tool: "defender" | "virustotal"; verdict: "clean" | "detected"; detail: string };
 /** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
@@ -419,6 +426,12 @@ export interface Backend {
     yankVersion(ident: string, rev: string, reason: string): Promise<void>;
     /** Brings back a mod its creator deleted. */
     restoreMod(ident: string, reason: string): Promise<void>;
+    /** Runs a version's automatic release checks again. */
+    recheck(id: string): Promise<StaffOverview>;
+    /** Approve or reject a revocation request, or confirm an emergency revocation. */
+    decideRevocation(id: string, action: "approve" | "reject" | "confirm", message: string): Promise<StaffOverview>;
+    /** Asks to revoke a version (`rev`) or a whole mod; `emergency` (admins, malware with evidence in `detail`) takes effect at once. */
+    revoke(r: { ident: string; rev?: string; reason: RevocationReason; detail: string; emergency: boolean }): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

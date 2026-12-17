@@ -587,7 +587,7 @@ export class MockBackend implements Backend {
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
     reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor", status: "open", assignee: null }],
-    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false, adult: false }],
+    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", checks: "passed", checkRun: "https://github.com/Mod-Launcher-Horizon/horizonmods6-index/actions/runs/1", approved: 2, trusted: false, adult: false }],
   };
 
   private logEntries: LogEntry[] = [
@@ -635,6 +635,31 @@ export class MockBackend implements Backend {
     },
     restoreMod: async (_ident, reason) => {
       if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
+    },
+    recheck: async (id) => {
+      this.review.versions = this.review.versions.map((v) => (v.id === id ? { ...v, checks: "queued" } : v));
+      return structuredClone(this.review);
+    },
+    decideRevocation: async (id, action, message) => {
+      if (action === "reject" && message.trim().length < 3) throw new Error("Say why the revocation is rejected.");
+      const me = this.acct.kind === "member" ? this.acct.handle : "";
+      this.review.revocations = (this.review.revocations ?? []).flatMap((r) => {
+        if (r.id !== id) return [r];
+        if (action === "confirm") return [];
+        if (r.requestedBy === me) throw new Error("Another moderator has to decide on a revocation you asked for.");
+        return [];
+      });
+      return structuredClone(this.review);
+    },
+    revoke: async (r) => {
+      if (r.emergency && (r.reason !== "malware" || r.detail.trim().length < 10)) throw new Error("Emergency revocation is for confirmed malware, with the evidence described.");
+      const me = this.acct.kind === "member" ? this.acct.handle : "";
+      const label = r.rev ? `${r.ident}@${r.rev}` : r.ident;
+      (this.review.revocations ??= []).push({
+        id: `rv-${(this.review.revocations?.length ?? 0) + 1}`, kind: r.rev ? "version" : "mod", label, reason: r.reason, detail: r.detail, ref: "", status: r.emergency ? "approved" : "requested",
+        emergency: r.emergency, needsConfirmation: r.emergency, at: "2026-12-17T10:00:00Z", decidedAt: null, requestedBy: me, decidedBy: r.emergency ? me : null, confirmedBy: null,
+      });
+      return structuredClone(this.review);
     },
     assignReport: async (id, take) => {
       const me = this.acct.kind === "member" ? this.acct.handle : "";

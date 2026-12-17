@@ -162,6 +162,9 @@ commands! {
     hz_staff_assign_report(id: String, take: bool) -> Value = |b| b.staff_assign_report(&id, take);
     hz_staff_yank_version(ident: String, rev: String, reason: String) -> () = |b| b.staff_yank_version(&ident, &rev, &reason);
     hz_staff_restore_mod(ident: String, reason: String) -> () = |b| b.staff_restore_mod(&ident, &reason);
+    hz_staff_recheck(id: String) -> Value = |b| b.staff_recheck(&id);
+    hz_staff_revocation_decide(id: String, action: String, message: String) -> Value = |b| b.staff_revocation_decide(&id, &action, &message);
+    hz_staff_revoke(ident: String, rev: Option<String>, reason: String, detail: String, emergency: bool) -> Value = |b| b.staff_revoke(&ident, rev.as_deref(), &reason, &detail, emergency);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();
     hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);
     hz_staff_gallery_decide(ident: String, action: String, message: String) -> () = |b| b.staff_gallery_decide(&ident, &action, &message);
