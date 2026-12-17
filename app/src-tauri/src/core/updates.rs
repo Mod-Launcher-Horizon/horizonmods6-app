@@ -35,7 +35,7 @@ impl Backend {
     }
 
     pub fn updates_check(&self) -> Res<UpdateReport> {
-        self.index_refresh_if_due();
+        self.index_refresh_unless_fresh(); // someone asked: offer what was approved minutes ago
         // With the signed index in use, updates are only reviewed releases; an expired index offers none.
         let index = self.index_for_install();
         let build = self.active_install().ok().and_then(|i| i.dto.build);

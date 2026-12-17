@@ -132,6 +132,13 @@ impl Backend {
     /// Before a modded launch: fetch the index unless it is under a minute old, and switch off what was revoked. Offline
     /// or a server error never blocks the launch (the cached index still applies).
     pub(crate) fn index_refresh_before_launch(&self) {
+        self.index_refresh_unless_fresh();
+    }
+
+    /// Fetches the index unless the cached copy is under a minute old (the gateway serves it with max-age 60). Used
+    /// before a launch, when a release is not in the cached copy, and when someone checks for updates: a release
+    /// approved minutes ago must not wait for the hourly refresh. A failed fetch keeps the cached copy.
+    pub(crate) fn index_refresh_unless_fresh(&self) {
         if !self.deps.index_verifier.enabled() {
             return;
         }
@@ -154,7 +161,14 @@ impl Backend {
 
     /// The reviewed release to install, when the index is in use. Revoked, withdrawn and unknown releases are refused.
     pub(crate) fn index_release(&self, ident: &str, rev: &str) -> Res<Option<Release>> {
-        let Some(index) = self.index_for_install()? else { return Ok(None) };
+        let Some(mut index) = self.index_for_install()? else { return Ok(None) };
+        if index.find(ident, rev).is_none() {
+            // Approved since the last refresh? The cached copy may simply be older than the release.
+            self.index_refresh_unless_fresh();
+            if let Some(fresh) = self.index_for_install()? {
+                index = fresh;
+            }
+        }
         if index.is_revoked(ident, rev) {
             return Err(invalid(format!("{ident} {rev} was revoked by HorizonMods moderators and cannot be installed.")));
         }
@@ -167,6 +181,12 @@ impl Backend {
 
     /// The newest reviewed release of a mod on the release channel, when the index is in use.
     pub(crate) fn index_latest(&self, ident: &str) -> Res<Option<Release>> {
+        let Some(index) = self.index_for_install()? else { return Ok(None) };
+        if index.find_mod(ident).is_some() {
+            return Ok(index.latest(ident, "release").cloned());
+        }
+        // A mod the cached copy does not know yet: fetch once, unless the copy is under a minute old.
+        self.index_refresh_unless_fresh();
         Ok(self.index_for_install()?.and_then(|i| i.latest(ident, "release").cloned()))
     }
 

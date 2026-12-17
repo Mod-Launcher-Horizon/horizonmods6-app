@@ -1791,3 +1791,24 @@ fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
     assert!(!e.b.library_list().unwrap()[0].code_changed, "a fresh reviewed copy clears it");
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
 }
+
+#[test]
+fn a_release_approved_after_the_last_refresh_installs_without_waiting_for_the_hourly_one() {
+    let e = Env::new();
+    let old = e.pack(PackFolder::new("ann/old", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "old.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/old", "releases": [release(&e, "1.0.0", &old)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    // Approved and signed a few minutes later.
+    let new = e.pack(PackFolder::new("ann/new", "1.0.0").file("g", b"2").place("g", Some("game:/horizon/g")), "new.hzpack");
+    serve_index(&e, 2, json!([{"ident": "ann/old", "releases": [release(&e, "1.0.0", &old)]}, {"ident": "ann/new", "releases": [release(&e, "1.0.0", &new)]}]), LIVE);
+    ticket_for(&e, "ann/new", "1.0.0", &new);
+
+    // Under a minute since the last fetch: no new request, the release is not known yet.
+    assert!(e.b.catalog_install("ann/new", Some("1.0.0")).unwrap_err().message.contains("not in the list of reviewed releases yet"));
+    // Minutes later, long before the hourly refresh: Get fetches the list once and installs.
+    e.clock.advance(5 * 60);
+    e.b.catalog_install("ann/new", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.index_status().seq, Some(2));
+}
