@@ -388,4 +388,7 @@ pub struct PublishRequest {
     pub pack_path: String,
     pub channel: String,
     pub changelog: String,
+    /// Which of the creator's verified repositories the pack is in; only needed when there are several.
+    #[serde(default)]
+    pub repo: Option<String>,
 }

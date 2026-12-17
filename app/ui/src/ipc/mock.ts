@@ -95,7 +95,11 @@ export class MockBackend implements Backend {
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
   private policies = new Map<string, UpdatePolicy>();
 
-  private creator: CreatorStatus = { role: "creator", level: "", request: null };
+  private creator: CreatorStatus = { role: "creator", level: "", repos: [], request: null };
+  private addRepo(p: { kind: "github" | "radicle"; ref: string; as: string }) {
+    this.creator.repos = [...this.creator.repos.filter((r) => r.ref.toLowerCase() !== p.ref.toLowerCase()), p];
+    if (this.creator.request) this.creator.request.verified = p;
+  }
 
   constructor(opts: MockOptions = {}) {
     this.creator.role = opts.role ?? "creator";
@@ -521,11 +525,15 @@ export class MockBackend implements Backend {
     verifyGithub: async (link) => {
       const m = /github\.com\/([^/\s]+\/[^/\s]+)/i.exec(link ?? this.creator.request?.link ?? "");
       if (!this.creator.request && m) this.creator.request = { status: "approved", message: "", link: `https://github.com/${m[1]}`, verified: null };
-      if (m && this.creator.request) this.creator.request.verified = { kind: "github", ref: m[1]!.replace(/\.git$/, ""), as: "marlow" };
+      if (m && this.creator.request) this.addRepo({ kind: "github", ref: m[1]!.replace(/\.git$/, ""), as: "marlow" });
       return structuredClone(this.creator);
     },
     verifyRadicle: async (rid) => {
-      if (this.creator.request) this.creator.request.verified = { kind: "radicle", ref: rid, as: "did:key:z6MkMock" };
+      if (this.creator.request) this.addRepo({ kind: "radicle", ref: rid, as: "did:key:z6MkMock" });
+      return structuredClone(this.creator);
+    },
+    removeRepo: async (repo) => {
+      this.creator.repos = this.creator.repos.filter((r) => r.ref.toLowerCase() !== repo.toLowerCase());
       return structuredClone(this.creator);
     },
     buildPack: async (folder, manifest): Promise<BuiltPack> => {

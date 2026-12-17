@@ -115,7 +115,7 @@ commands! {
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
-    hz_workshop_set_gallery(ident: String, paths: Vec<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths);
+    hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
@@ -125,6 +125,7 @@ commands! {
     hz_workshop_creator_apply(about: String, link: String) -> Value = |b| b.workshop_creator_apply(&about, &link);
     hz_workshop_verify_github(link: Option<String>) -> Value = |b| b.workshop_verify_github(link.as_deref());
     hz_workshop_verify_radicle(rid: String, passphrase: String) -> Value = |b| b.workshop_verify_radicle(&rid, &passphrase);
+    hz_workshop_remove_repo(repo: String) -> Value = |b| b.workshop_remove_repo(&repo);
     hz_workshop_build_pack(folder: String, manifest: Value) -> BuiltPack = |b| b.workshop_build_pack(&folder, &manifest);
     hz_workshop_publish(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish(&req);
     hz_workshop_publish_repo(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish_repo(&req);

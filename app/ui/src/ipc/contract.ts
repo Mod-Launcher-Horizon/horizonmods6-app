@@ -118,7 +118,7 @@ export type StaffReport = { id: string; kind: string; target: string; reason: st
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
 export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
-export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
+export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; /** Every repository the account proved it owns. */ repos: OwnershipProof[]; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 /** adult: 18 or older by the month the account gave. birthSet: it has been given. */
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
@@ -167,7 +167,7 @@ export type ImageFile = { path: string; size: number };
 export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
 /** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number; repoPath: string | null };
-export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string };
+export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string };
 
 // ---- events ----
 export type Events = {
@@ -300,7 +300,8 @@ export interface Backend {
     /** The screenshots of one of your mods as the server has them. */
     gallery(ident: string): Promise<GalleryState>;
     /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */
-    setGallery(ident: string, paths: string[]): Promise<void>;
+    /** `repo`: which verified repository the images come from; only needed when there are several. */
+    setGallery(ident: string, paths: string[], repo?: string): Promise<void>;
     scanFolder(folder: string): Promise<FolderScan>;
     /** One PNG or JPEG of the chosen folder (up to 2 MiB) for the screenshot picker and the live preview. */
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
@@ -317,6 +318,8 @@ export interface Backend {
     verifyGithub(link?: string): Promise<CreatorStatus>;
     /** Signs a server challenge with the Radicle key on this computer. The passphrase is only needed for encrypted keys and is never stored. */
     verifyRadicle(rid: string, passphrase: string): Promise<CreatorStatus>;
+    /** Takes a repository off the verified list. Versions already published from it keep pointing at it. */
+    removeRepo(repo: string): Promise<CreatorStatus>;
     buildPack(folder: string, manifest: unknown): Promise<BuiltPack>;
     publish(req: PublishRequest): Promise<WorkshopProject>;
     /** What the server offers: uploading a pack needs its storage; reading one from your repository does not. */

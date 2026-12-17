@@ -510,6 +510,23 @@ describe("Repository proof for an approved creator", () => {
   });
 });
 
+describe("Several verified repositories", () => {
+  it("adds a second repository next to the first, and takes one off the list", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/maps");
+    await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
+    expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/maps");
+    await user.click(screen.getByText("Add another repository"));
+    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/weather");
+    await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
+    await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Remove ThunRamiel/maps" }));
+    await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(1));
+    expect(screen.getByText(/Verified: you own/)).toHaveTextContent("ThunRamiel/weather");
+  });
+});
+
 describe("Creator application", () => {
   it("asks a plain user to apply, then shows the application as waiting", async () => {
     const { user } = setup("/workshop", { role: "user" });

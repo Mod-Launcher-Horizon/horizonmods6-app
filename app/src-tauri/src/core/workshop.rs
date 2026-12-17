@@ -378,10 +378,14 @@ impl Backend {
     }
 
     /// Replaces the waiting screenshots with these files of your verified repository. The server reads them itself, nothing is uploaded from here.
-    pub fn workshop_set_gallery(&self, ident: &str, paths: &[String]) -> Res<Value> {
+    pub fn workshop_set_gallery(&self, ident: &str, paths: &[String], repo: Option<&str>) -> Res<Value> {
         let (token, slug) = self.own_slug(ident)?;
         let paths: Vec<&str> = paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
-        let req = ApiRequest::json("PUT", String::new(), &json!({ "paths": paths })).with_token(Some(token));
+        let mut body = json!({ "paths": paths });
+        if let Some(repo) = repo.map(str::trim).filter(|r| !r.is_empty()) {
+            body["repo"] = json!(repo);
+        }
+        let req = ApiRequest::json("PUT", String::new(), &body).with_token(Some(token));
         let text = self.gateway(req, &format!("creator/projects/{slug}/gallery"))?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
@@ -394,6 +398,17 @@ impl Backend {
             return Err(invalid("You can only change your own mods."));
         }
         Ok((token, slug.to_owned()))
+    }
+
+    /// Takes one repository off the list of verified ones. Versions already published from it keep pointing at it. Returns the new status.
+    pub fn workshop_remove_repo(&self, repo: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let repo = repo.trim();
+        if repo.is_empty() || repo.len() > 200 {
+            return Err(invalid("Choose the repository to remove."));
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({ "ref": repo })).with_token(Some(token)), "creator/repos")?;
+        self.workshop_creator_status()
     }
 
     pub fn workshop_creator_apply(&self, about: &str, link: &str) -> Res<Value> {
@@ -490,7 +505,10 @@ impl Backend {
         check_release(req)?;
         let path = repo_pack_path(&req.pack_path)?;
         let slug = project.ident.rsplit('/').next().unwrap_or_default();
-        let body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
+        let mut body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
+        if let Some(repo) = req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            body["repo"] = json!(repo);
+        }
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/from-repo"))?;
         let all = self.workshop_projects()?;
         self.emit("workshop", &all);

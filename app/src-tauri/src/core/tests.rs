@@ -925,7 +925,7 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).is_err());
 
-    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new() };
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None };
     let err = e.b.workshop_publish(&req).unwrap_err();
     assert!(err.message.contains("Sign in"), "{err}");
     assert!(e.b.workshop_create_project("Proj", "ann/proj", false).is_err());
@@ -966,6 +966,20 @@ fn importing_from_radicle_works() {
     let (remote, name) = super::workshop::parse_repo(&rid).unwrap();
     let scan = e.b.import_from(&remote, &name).unwrap();
     assert!(!scan.files.is_empty() && scan.files.iter().all(|f| !f.starts_with(".git")), "{:?}", scan.files);
+}
+
+#[test]
+fn removing_a_verified_repository_asks_the_server_and_returns_the_new_status() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/repos", Ok(String::new()));
+    e.api.on("creator/request", Ok(json!({ "role": "creator", "repos": [{ "kind": "github", "ref": "ann/weather", "as": "ann" }], "request": null }).to_string()));
+    let status = e.b.workshop_remove_repo(" ann/maps ").unwrap();
+    assert_eq!(status["repos"][0]["ref"], "ann/weather");
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("creator/repos")));
+    assert!(e.b.workshop_remove_repo("  ").is_err(), "nothing to remove");
 }
 
 #[test]
@@ -1011,7 +1025,7 @@ fn signed_in_creator_publishes_and_sees_review_status() {
     let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
     let listing = json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": [{"rev": "1.0.0", "channel": "release", "status": "in_review", "createdAt": "2026-12-01T00:00:00Z"}]}]});
     e.api.on("creator/projects", Ok(listing.to_string()));
-    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into() };
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into(), repo: None };
     let p = e.b.workshop_publish(&req).unwrap();
     assert_eq!(p.versions[0].status, WorkshopStatus::InReview);
     assert!(lock(&e.api.seen).iter().any(|s| s.contains("channel=beta&changelog=first+%26+best")));
