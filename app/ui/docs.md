@@ -150,6 +150,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_unfollow` | `{ url }` |
 | ports | `hz_ports_mark_updated` | `{ url }` |
 | ports | `hz_ports_plan` | `{ url }` |
+| ports | `hz_ports_detect` | `{ url }` (looks for a copy of an installable port the person installed themselves; the program's path or nothing) |
+| ports | `hz_ports_use_existing` | `{ name, url, path }` (uses that copy in place: its own settings, shaders and saves are left alone) |
 | ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
 | ports | `hz_ports_check` | |
 | launcher | `hz_launcher_get` | |

@@ -370,6 +370,7 @@ fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loade
 fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_marked_updated() {
     let e = Env::new();
     let url = "https://github.com/ann/port";
+    e.b.set_kv("ports.installed", &json!([{"id": "ann-port", "name": "Ann Port", "url": url, "exe": "x.exe", "args": "", "standalone": true, "folder": "", "home": "", "ownFolder": true}]).to_string()).unwrap();
     assert!(e.b.ports_follow("Ann Port", "https://evil.example/ann/port").is_err());
     e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
     e.b.ports_follow("Ann Port", url).unwrap();
@@ -1218,6 +1219,40 @@ fn a_session_the_server_no_longer_accepts_signs_the_account_out() {
     assert!(e.b.workshop_creator_status().is_err());
     assert!(matches!(e.b.account_get(), super::dto::Account::Guest));
     assert!(!e.events("account").is_empty());
+}
+
+#[test]
+fn a_port_that_is_not_installed_is_forgotten_instead_of_reported() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.b.ports_follow("Ann Port", url).unwrap();
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    assert!(e.b.ports_check().is_empty(), "nothing is installed, so there is nothing to update");
+    assert!(e.b.ports_followed().is_empty());
+}
+
+#[test]
+fn a_copy_the_person_installed_themselves_is_used_in_place_and_left_alone() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    let dir = e.root.join("mine");
+    std::fs::create_dir_all(dir.join("shaders")).unwrap();
+    std::fs::write(dir.join("Port.exe"), b"x").unwrap();
+    std::fs::write(dir.join("shaders/cache.bin"), b"keep").unwrap();
+    assert!(e.b.ports_use_existing("Ann Port", url, "relative/dir").is_err());
+    assert!(e.b.ports_use_existing("Ann Port", "https://evil.example/a/b", &dir.display().to_string()).is_err());
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    let done = e.b.ports_use_existing("Ann Port", url, &dir.display().to_string()).unwrap();
+    assert!(done.launcher.exe.ends_with("Port.exe"));
+    let listed = e.b.ports_installed();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].keeps_files, "it stays where the person keeps it");
+    assert_eq!(e.b.ports_followed().len(), 1);
+    // taking it off forgets it and deletes nothing
+    e.b.ports_uninstall(&listed[0].id, true).unwrap();
+    assert!(dir.join("shaders/cache.bin").is_file() && dir.join("Port.exe").is_file());
+    assert!(e.b.ports_followed().is_empty(), "no longer followed once taken off");
 }
 
 #[test]

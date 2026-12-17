@@ -136,6 +136,8 @@ commands! {
     hz_workshop_capabilities() -> Value = |b| b.workshop_capabilities();
 
     hz_ports_use_folder(name: String, folder: String) -> crate::core::port_install::PortInstalled = |b| b.ports_use_folder(&name, &folder);
+    hz_ports_detect(url: String) -> Option<String> = |b| Ok(b.ports_detect(&url));
+    hz_ports_use_existing(name: String, url: String, path: String) -> crate::core::port_install::PortInstalled = |b| b.ports_use_existing(&name, &url, &path);
     hz_ports_installed() -> Vec<crate::core::port_store::InstalledView> = |b| Ok(b.ports_installed());
     hz_ports_activate(id: String) -> crate::core::launcher::Launcher = |b| b.ports_activate(&id);
     hz_ports_uninstall(id: String, remove_shaders: bool) -> Vec<crate::core::port_store::InstalledView> = |b| b.ports_uninstall(&id, remove_shaders);

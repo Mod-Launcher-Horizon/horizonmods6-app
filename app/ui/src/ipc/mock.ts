@@ -88,6 +88,7 @@ export class MockBackend implements Backend {
   };
   private cfg: Settings;
   private acct: Account = { kind: "guest" };
+  foundCopies: Record<string, string> = {};
   private born: AgeStatus = { adult: false, birthSet: false };
   /** Security of the mock account; tests switch it to "maximum" to see the confirm flow. */
   secLevel: "standard" | "maximum" = "standard";
@@ -418,6 +419,14 @@ export class MockBackend implements Backend {
       this.launcherSet = { exe: folder + "\\port-launcher.exe", args: "", standalone: true };
       this.installedPorts = [...this.installedPorts.filter((p) => p.id !== name), { id: name, name, exe: this.launcherSet.exe, sharesSaves: false, cacheBytes: null, keepsFiles: false }];
       return { folder, tag: "v1", launcher: { ...this.launcherSet }, note: "" };
+    },
+    /** Tests set this to pretend a copy of the port exists on the PC. */
+    detect: async (url) => (this.foundCopies[url] ?? null),
+    useExisting: async (name, url, path) => {
+      const id = name.toLowerCase();
+      this.installedPorts = [...this.installedPorts.filter((p) => p.id !== id), { id, name, exe: path, sharesSaves: false, cacheBytes: null, keepsFiles: true, folder: "", active: true } as (typeof this.installedPorts)[number]];
+      this.launcherSet = { exe: path, args: "", standalone: true };
+      return { folder: path, tag: "local", launcher: { ...this.launcherSet }, note: "" };
     },
     useFolder: async (name, path) => {
       if (!/larp/i.test(path)) throw new Error("This is not the larp folder: it has no bin\\larp.exe and bin\\launch.ps1.");
