@@ -149,6 +149,7 @@ pub fn run() {
             commands::hz_account_set_birth,
             commands::hz_workshop_mark_adult,
             commands::hz_workshop_delete_project,
+            commands::hz_workshop_set_hidden,
             commands::hz_workshop_gallery,
             commands::hz_workshop_image,
             commands::hz_workshop_recent_commits,

@@ -114,6 +114,7 @@ commands! {
     hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
+    hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);

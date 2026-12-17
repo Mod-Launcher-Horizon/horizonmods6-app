@@ -425,6 +425,20 @@ describe("Workshop details step", () => {
     await waitFor(async () => expect(await backend.workshop.projects()).toHaveLength(0));
   });
 
+  it("lets a creator hide their mod and show it again, without deleting anything", async () => {
+    const { user, backend } = setup("/workshop", { role: "creator" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Hide" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Hide / }));
+    expect(dialog.getByText(/already installed keep working/)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Hide mod" }));
+    expect(await screen.findByText("Hidden")).toBeInTheDocument();
+    expect((await backend.workshop.projects())[0]?.hidden).toBe(true);
+    await user.click(await screen.findByRole("button", { name: "Show again" }));
+    await waitFor(async () => expect((await backend.workshop.projects())[0]?.hidden).toBe(false));
+    expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
+  });
+
   it("lets staff take the 18+ mark off a project, with a reason, and nobody else", async () => {
     const { user, backend } = setup("/workshop", { role: "staff", level: "admin" });
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
