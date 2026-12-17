@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
+/// The licences a pack may declare (SPDX identifiers). The list is shared with the TypeScript validator.
+pub static LICENCES: LazyLock<Vec<String>> = LazyLock::new(|| serde_json::from_str(include_str!("../../../../shared/contracts/licences.json")).expect("licences.json is a list of strings"));
+
 pub const DEST_ROOT: &str = "game:/horizon/";
 const FIRST_PARTY: &str = "by horizonmods";
 
@@ -188,8 +191,8 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
             bad(format!("credits.{i}.link"), "must be a URL");
         }
     }
-    if !len_ok(&m.licence, 60) {
-        bad("licence".into(), "licence must be 1-60 characters");
+    if !LICENCES.contains(&m.licence) {
+        bad("licence".into(), "must be one of the supported licences (SPDX identifiers)");
     }
     if m.topics.len() > 12 || m.topics.iter().any(|t| !TOPIC_RE.is_match(t)) {
         bad("topics".into(), "up to 12 topics of 2-24 [a-z0-9-]");

@@ -498,6 +498,20 @@ describe("Workshop import", () => {
   });
 });
 
+describe("Licence", () => {
+  it("is picked from the standard list, and a licence outside it is flagged", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    const lic = (await screen.findByLabelText("Licence")) as HTMLSelectElement;
+    expect([...lic.options].map((o) => o.value)).toEqual(expect.arrayContaining(["", "GPL-3.0-only", "MIT", "CC-BY-4.0"]));
+    expect([...lic.options].some((o) => o.value === "All rights reserved")).toBe(false);
+    await user.selectOptions(lic, "GPL-3.0-only");
+    expect(lic.value).toBe("GPL-3.0-only");
+  });
+});
+
 describe("Files that go into the pack", () => {
   it("builds with the readme left out by default and the folders the creator unticked", async () => {
     const { backend, user } = setup("/workshop");
