@@ -153,6 +153,7 @@ impl Backend {
             review: self.review_state(&e.ident, &rev),
             revoked: self.revocation_reason(&e.ident, &rev),
             native_code: false,
+            code_changed: self.kv(&super::index::code_changed_key(&e.ident, &rev)).as_deref() == Some("1"),
         };
         let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
         let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))

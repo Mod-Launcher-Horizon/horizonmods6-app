@@ -25,6 +25,11 @@ pub(crate) fn is_native_code(path: &str) -> bool {
     [".dll", ".asi", ".exe"].iter().any(|ext| p.ends_with(ext))
 }
 
+/// Set when a launch was refused because a reviewed release's code changed: the Garage then offers Repair.
+pub(crate) fn code_changed_key(ident: &str, rev: &str) -> String {
+    format!("repair.code.{ident}@{rev}")
+}
+
 fn sha_key(ident: &str, rev: &str) -> String {
     format!("pack.sha.{ident}@{rev}")
 }
@@ -196,6 +201,7 @@ impl Backend {
                 return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}). Switch it off in the Garage.", m.ident, m.rev)));
             }
             if let Some(path) = self.changed_reviewed_code(&m.ident, &m.rev) {
+                let _ = self.set_kv(&code_changed_key(&m.ident, &m.rev), "1");
                 return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} changed since it was installed. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
             }
         }

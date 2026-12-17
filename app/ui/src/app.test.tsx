@@ -187,6 +187,21 @@ describe("Reviewed releases", () => {
   }, 15000);
 });
 
+describe("Repair after changed code", () => {
+  it("offers Repair, with the reason, once a launch was refused because a reviewed mod's code changed", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = await backend.library.list(); const first = list[0]!;
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, codeChanged: true } : m)));
+    const repair = vi.spyOn(backend.library, "repair");
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
+    await user.click((await screen.findAllByText(first.title))[0]!);
+    expect(await screen.findByText("Code changed on this PC")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Repair" }));
+    expect(repair).toHaveBeenCalledWith(first.ident);
+  });
+});
+
 describe("App update bar", () => {
   it("offers a newer app a few seconds after start, installs on request and goes away on Later", async () => {
     const backend = new MockBackend({ simulate: false });

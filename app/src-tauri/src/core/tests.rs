@@ -1782,9 +1782,12 @@ fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
 
     let dll = e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll");
     std::fs::write(&dll, b"MZ swapped").unwrap();
+    assert!(!e.b.library_list().unwrap()[0].code_changed, "nothing is offered before a launch notices it");
     assert!(e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap_err().message.contains("Press Repair"));
+    assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage now offers Repair");
     e.b.library_repair("ann/plug").unwrap();
     wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
     assert_eq!(std::fs::read(&dll).unwrap(), b"MZ reviewed");
+    assert!(!e.b.library_list().unwrap()[0].code_changed, "a fresh reviewed copy clears it");
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
 }

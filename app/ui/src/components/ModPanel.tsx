@@ -66,6 +66,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <p className="small">{mod.blurb}</p>
       {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
       {mod.revoked && <div className="note note-bad" role="alert"><strong>Revoked by HorizonMods moderators</strong> ({mod.revoked}). It stays switched off. Remove it, or install another version.</div>}
+      {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Code changed on this PC</strong> A DLL or program of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
       {mod.review === "unreviewed" && mod.nativeCode && <div className="note note-warn" role="note"><strong>Unreviewed code</strong> This copy holds a DLL or program that moderators did not review. Only switch it on if you trust where it came from.</div>}
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
@@ -101,7 +102,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       {mine.length > 0
         ? <button type="button" className="btn btn-primary" onClick={() => navigate("/sequence")}>Resolve clash</button>
         : <button type="button" className="btn btn-primary" onClick={() => void setEnabled(mod.ident, !mod.enabled)}>{mod.enabled ? "Turn off" : "Turn on"}</button>}
-      {mod.damaged && <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.repair(mod.ident), "Downloading the files again")}>Repair</button>}
+      {(mod.damaged || mod.codeChanged) && <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.repair(mod.ident), "Downloading the files again")}>Repair</button>}
       <button type="button" className="btn" onClick={() => setConfirm(true)}>Uninstall</button>
       {confirm && (
         <Confirm title={`Uninstall ${mod.title}?`} confirmLabel="Uninstall" onConfirm={() => void uninstall(mod.ident)} onClose={() => setConfirm(false)}>
