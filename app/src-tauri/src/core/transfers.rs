@@ -217,6 +217,10 @@ impl Backend {
                 return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
             }
             let staged = hz_apply::stage(&path, &self.dirs.staging, Some(&sha))?;
+            if let Some(release) = self.index_release(&ident, &rev)? {
+                self.check_staged_against_index(&staged.dir, &release)?;
+            }
+            self.remember_pack_sha(&ident, &rev, &sha);
             self.register_installed(&staged, Source::Platform, std::fs::metadata(&path)?.len())
         })();
         let _ = std::fs::remove_file(&path);

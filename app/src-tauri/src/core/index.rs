@@ -1,0 +1,215 @@
+//! The signed mod index (hz-index): which releases moderators approved, the hashes of their archives and files, and what
+//! was revoked. Installs and updates take their facts from it; revoked releases are switched off and stay off.
+//!
+//! The index is in use once a verified copy is cached. Before that (no keys in this build, or never fetched) everything
+//! works as before. An expired index (no refresh for its lifetime) pauses new installs and updates, never launches.
+use super::dto::IndexStatus;
+use super::time::iso_utc;
+use super::{Backend, Res};
+use crate::error::invalid;
+use hz_apply::PlanMod;
+use hz_index::{Index, IndexState, Release};
+use hz_kernel::{AppError, ErrorCode};
+use std::path::Path;
+
+/// How often the index is fetched again while the app runs.
+pub const REFRESH_EVERY_SECS: i64 = 6 * 60 * 60;
+
+/// Files the game or a loader can run: these are re-hashed before every launch.
+pub(crate) fn is_native_code(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    [".dll", ".asi", ".exe"].iter().any(|ext| p.ends_with(ext))
+}
+
+fn sha_key(ident: &str, rev: &str) -> String {
+    format!("pack.sha.{ident}@{rev}")
+}
+
+fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk_files(root, &p, out);
+        } else if let Ok(rel) = p.strip_prefix(root) {
+            out.push(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"));
+        }
+    }
+}
+
+impl Backend {
+    fn index_cached(&self) -> Option<hz_index::CachedIndex> {
+        if !self.deps.index_verifier.enabled() {
+            return None;
+        }
+        hz_index::load(&self.dirs.index, &self.deps.index_verifier, self.deps.clock.as_ref()).ok().flatten()
+    }
+
+    pub fn index_status(&self) -> IndexStatus {
+        let enabled = self.deps.index_verifier.enabled();
+        match self.index_cached() {
+            None => IndexStatus { enabled, state: if enabled { "missing" } else { "off" }, seq: None, fetched_at: None },
+            Some(c) => IndexStatus {
+                enabled,
+                state: match c.state {
+                    IndexState::Fresh => "fresh",
+                    IndexState::Stale => "stale",
+                    IndexState::Expired => "expired",
+                },
+                seq: Some(c.index.seq),
+                fetched_at: Some(iso_utc(c.fetched_at)),
+            },
+        }
+    }
+
+    /// Fetches the signed index. A bad signature or an older index is refused and the cached copy stays. Then revoked
+    /// releases that are installed are switched off.
+    pub fn index_refresh(&self) -> Res<IndexStatus> {
+        if !self.deps.index_verifier.enabled() {
+            return Ok(self.index_status());
+        }
+        let raw = self.gateway_get_text("index")?;
+        hz_index::store(&self.dirs.index, &raw, &self.deps.index_verifier, self.deps.clock.as_ref())?;
+        let off = self.apply_revocations()?;
+        if !off.is_empty() {
+            self.notice("revoked", &format!("Switched off because HorizonMods moderators revoked {}: {}.", if off.len() == 1 { "it" } else { "them" }, off.join(", ")));
+        }
+        Ok(self.index_status())
+    }
+
+    /// From the background loop: refresh when the cached copy is older than REFRESH_EVERY_SECS (or missing).
+    pub(crate) fn index_refresh_if_due(&self) {
+        if !self.deps.index_verifier.enabled() {
+            return;
+        }
+        let due = self.index_cached().is_none_or(|c| self.deps.clock.now_unix() - c.fetched_at >= REFRESH_EVERY_SECS);
+        if due {
+            let _ = self.index_refresh();
+        }
+    }
+
+    /// The index for installs and updates: None when it is not in use yet, an error when it expired.
+    pub(crate) fn index_for_install(&self) -> Res<Option<Index>> {
+        match self.index_cached() {
+            None => Ok(None),
+            Some(c) if c.state == IndexState::Expired => Err(invalid(
+                "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Connect to the internet and open the app again; installed mods keep working.",
+            )),
+            Some(c) => Ok(Some(c.index)),
+        }
+    }
+
+    /// The reviewed release to install, when the index is in use. Revoked, withdrawn and unknown releases are refused.
+    pub(crate) fn index_release(&self, ident: &str, rev: &str) -> Res<Option<Release>> {
+        let Some(index) = self.index_for_install()? else { return Ok(None) };
+        if index.is_revoked(ident, rev) {
+            return Err(invalid(format!("{ident} {rev} was revoked by HorizonMods moderators and cannot be installed.")));
+        }
+        let r = index.find(ident, rev).ok_or_else(|| invalid(format!("{ident} {rev} is not in the list of reviewed releases yet. Try again in a few minutes.")))?;
+        if r.withdrawn {
+            return Err(invalid(format!("{ident} {rev} was withdrawn and is no longer offered.")));
+        }
+        Ok(Some(r.clone()))
+    }
+
+    /// The newest reviewed release of a mod on the release channel, when the index is in use.
+    pub(crate) fn index_latest(&self, ident: &str) -> Res<Option<Release>> {
+        Ok(self.index_for_install()?.and_then(|i| i.latest(ident, "release").cloned()))
+    }
+
+    /// Remembers the archive hash an installed release came from, to tell reviewed copies from others later.
+    pub(crate) fn remember_pack_sha(&self, ident: &str, rev: &str, sha256: &str) {
+        let _ = self.set_kv(&sha_key(ident, rev), &sha256.to_ascii_lowercase());
+    }
+
+    /// After staging a download: every file must be exactly the reviewed release's (no extra, none missing or changed).
+    pub(crate) fn check_staged_against_index(&self, dir: &Path, release: &Release) -> Res<()> {
+        match hz_index::check_files(dir, &release.files)? {
+            Ok(()) => Ok(()),
+            Err(diff) => {
+                let _ = std::fs::remove_dir_all(dir);
+                Err(AppError::new(ErrorCode::Unsafe, "The pack does not match the release moderators reviewed, so it was not installed.").with("files", format!("{diff:?}")))
+            }
+        }
+    }
+
+    /// Revoked releases among the installed ones, with the reason.
+    pub(crate) fn revocation_reason(&self, ident: &str, rev: &str) -> Option<String> {
+        let index = self.index_cached()?.index;
+        let m = index.find_mod(ident)?;
+        if let Some(r) = &m.revoked {
+            return Some(r.reason.clone());
+        }
+        m.releases.iter().find(|r| r.rev == rev).and_then(|r| r.revoked.as_ref()).map(|r| r.reason.clone())
+    }
+
+    /// Switches off, in the active loadout, every mod whose installed release was revoked. Returns their idents.
+    pub(crate) fn apply_revocations(&self) -> Res<Vec<String>> {
+        if self.index_cached().is_none() {
+            return Ok(Vec::new());
+        }
+        self.edit_entries(|entries, installed| {
+            let mut off = Vec::new();
+            for e in entries.iter_mut().filter(|e| e.enabled) {
+                let Some(rev) = installed.get(&e.ident).and_then(|r| Self::effective_rev(e, r)) else { continue };
+                if self.revocation_reason(&e.ident, &rev).is_some() {
+                    e.enabled = false;
+                    off.push(e.ident.clone());
+                }
+            }
+            Ok(off)
+        })
+    }
+
+    /// "reviewed", "unreviewed" or "unknown" (index not in use) for an installed release.
+    pub(crate) fn review_state(&self, ident: &str, rev: &str) -> &'static str {
+        let Some(c) = self.index_cached() else { return "unknown" };
+        let ours = self.kv(&sha_key(ident, rev));
+        match (c.index.find(ident, rev), ours) {
+            (Some(r), Some(sha)) if r.archive.sha256.eq_ignore_ascii_case(&sha) => "reviewed",
+            _ => "unreviewed",
+        }
+    }
+
+    /// Before a launch: revoked mods are refused, and the native code of reviewed releases is hashed again, so a DLL
+    /// changed on disk since install is never loaded. Mods that are not reviewed releases are not checked here (the
+    /// launch preview warns about their code).
+    pub(crate) fn verify_before_launch(&self, mods: &[PlanMod]) -> Res<()> {
+        let Some(c) = self.index_cached() else { return Ok(()) };
+        for m in mods {
+            if let Some(reason) = self.revocation_reason(&m.ident, &m.rev) {
+                return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}). Switch it off in the Garage.", m.ident, m.rev)));
+            }
+            if self.review_state(&m.ident, &m.rev) != "reviewed" {
+                continue;
+            }
+            let Some(release) = c.index.find(&m.ident, &m.rev) else { continue };
+            let mut on_disk = Vec::new();
+            walk_files(&m.staged, &m.staged, &mut on_disk);
+            for path in on_disk.iter().filter(|p| is_native_code(p)) {
+                let listed = release.files.iter().find(|f| &f.path == path);
+                let same = listed.is_some_and(|f| hz_pack::hash::sha256_file(&m.staged.join(path)).is_ok_and(|h| h == f.sha256));
+                if !same {
+                    return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} changed since it was installed. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Launch-preview warnings: switched-on mods with native code that moderators did not review.
+    pub(crate) fn unreviewed_code_warnings(&self, mods: &[PlanMod]) -> Vec<String> {
+        if self.index_cached().is_none() {
+            return Vec::new();
+        }
+        mods.iter()
+            .filter(|m| self.review_state(&m.ident, &m.rev) != "reviewed")
+            .filter(|m| {
+                let mut files = Vec::new();
+                walk_files(&m.staged, &m.staged, &mut files);
+                files.iter().any(|f| is_native_code(f))
+            })
+            .map(|m| format!("{} contains a DLL or program that HorizonMods moderators did not review. Only use it if you trust where it came from.", m.ident))
+            .collect()
+    }
+}

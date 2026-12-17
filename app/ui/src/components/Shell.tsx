@@ -92,6 +92,12 @@ export function Shell() {
     const t = setTimeout(() => void backend.updates.check().then((r) => r.app.available && setAppUpdate({ available: r.app.available, current: r.app.current }), () => undefined), 6000);
     return () => clearTimeout(t);
   }, [backend]);
+  // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
+  const [indexExpired, setIndexExpired] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => void backend.updates.indexStatus().then((s) => setIndexExpired(s.state === "expired"), () => undefined), 3000);
+    return () => clearTimeout(t);
+  }, [backend]);
   const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
   // at start: have the ports the person follows changed? (a few seconds in, so start-up is not slowed)
   useEffect(() => {
@@ -212,6 +218,12 @@ export function Shell() {
           <span>HorizonMods {appUpdate.available} is ready. You have {appUpdate.current}.</span>
           <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
           <button type="button" className="btn btn-s btn-ghost" onClick={() => setAppUpdate(null)}>Later</button>
+        </div>
+      )}
+      {indexExpired && (
+        <div className="update-bar" role="alert">
+          <span>The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Installed mods keep working.</span>
+          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => s && setIndexExpired(s.state === "expired"))}>Try again</button>
         </div>
       )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}

@@ -126,6 +126,7 @@ fn open(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: 
         probe: Arc::new(DiskProbe(scratch.join("pd"))),
         spawner: spawner.clone(),
         verifier: Verifier::embedded().unwrap(),
+        index_verifier: hz_index::IndexVerifier::new(&[("test-index", ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).verifying_key().to_bytes())]).unwrap(),
     };
     let b = Backend::open(root, deps).unwrap();
     // the fakes answer on the local development address, not the production default
@@ -1568,4 +1569,142 @@ fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
     assert_eq!(lock(&e.spawner.started).len(), 1, "the game started anyway");
     assert!(e.b.saves_get().unwrap().snapshots.is_empty());
     assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
+}
+
+// ---- the signed mod index ----
+
+/// Seed of the index key this test build trusts (see `open`); public, tests only.
+const TEST_INDEX_SEED: [u8; 32] = [0x17; 32];
+
+/// Every file of a pack with its sha256 and size, sorted by path, as the index lists them.
+fn index_files(e: &Env, pack: &std::path::Path) -> Value {
+    let dir = e.scratch.path().join(format!("hash-{}", pack.file_name().unwrap().to_string_lossy()));
+    let staged = hz_apply::stage(pack, &dir, None).unwrap();
+    let mut out = Vec::new();
+    fn walk(root: &std::path::Path, d: &std::path::Path, out: &mut Vec<Value>) {
+        for f in std::fs::read_dir(d).unwrap().flatten() {
+            let p = f.path();
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else {
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                out.push(json!({"path": rel, "sha256": hz_pack::hash::sha256_file(&p).unwrap(), "size": std::fs::metadata(&p).unwrap().len()}));
+            }
+        }
+    }
+    walk(&staged.dir, &staged.dir, &mut out);
+    out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    Value::Array(out)
+}
+
+fn release(e: &Env, rev: &str, pack: &std::path::Path) -> Value {
+    let bytes = std::fs::read(pack).unwrap();
+    json!({"rev": rev, "channel": "release", "builds": [], "archive": {"sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "at": "x"}, "files": index_files(e, pack)})
+}
+
+/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15.
+fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": "2027-01-01T00:00:00Z", "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
+    let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
+    let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
+    e.api.on("/v1/index", Ok(raw.to_string()));
+}
+
+const LIVE: &str = "2027-01-29T00:00:00Z";
+
+#[test]
+fn without_an_index_everything_works_as_before() {
+    let e = Env::new();
+    assert_eq!(e.b.index_status().state, "missing");
+    assert!(e.b.index_refresh().is_err(), "no index served: the error is reported, nothing is blocked");
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert_eq!(e.b.library_list().unwrap()[0].review, "unknown");
+}
+
+#[test]
+fn installs_take_only_the_reviewed_file_and_check_every_file_after_staging() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    let other = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"2").place("f", Some("game:/horizon/f")), "other.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    assert_eq!(e.b.index_refresh().unwrap().state, "fresh");
+
+    // The server offering a different file than the reviewed one: nothing is downloaded.
+    ticket_for(&e, "ann/one", "1.0.0", &other);
+    let err = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Unsafe, "{err}");
+    assert!(e.b.catalog_install("ann/one", Some("2.0.0")).unwrap_err().message.contains("not in the list of reviewed releases"));
+
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", None).unwrap(); // the newest reviewed release
+    wait_until("the transfer", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.library_list().unwrap()[0].review, "reviewed");
+}
+
+#[test]
+fn revoked_releases_are_switched_off_and_stay_off() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].review, "reviewed", "a file from elsewhere that is exactly the reviewed release");
+
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let m = &e.b.library_list().unwrap()[0];
+    assert_eq!((m.enabled, m.revoked.as_deref()), (false, Some("malware")));
+    assert!(e.b.library_set_enabled("ann/one", true).unwrap_err().message.contains("revoked"));
+    assert!(e.b.library_install_from_file(pack.to_str().unwrap()).unwrap_err().message.contains("revoked"));
+
+    // An older index cannot bring it back.
+    serve_index(&e, 1, json!([]), LIVE);
+    assert!(e.b.index_refresh().is_err());
+    assert!(e.b.library_list().unwrap()[0].revoked.is_some());
+}
+
+#[test]
+fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_flagged() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "ann_plug-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    let q = PackFolder::new("bob/code", "1.0.0").file("x.asi", b"MZ").place("x.asi", Some("game:/horizon/x.asi"));
+    e.b.library_install_from_file(e.pack(q, "bob_code-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/code", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    let warnings = e.b.unreviewed_code_warnings(&mods);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("bob/code contains a DLL"), "only the unreviewed mod with code: {warnings:?}");
+    let lib = e.b.library_list().unwrap();
+    assert!(lib.iter().any(|m| m.ident == "bob/code" && m.native_code && m.review == "unreviewed"));
+
+    std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("changed since it was installed"), "{err}");
+}
+
+#[test]
+fn an_expired_index_pauses_installs_and_updates_but_not_launches() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), "2027-01-10T00:00:00Z");
+    e.b.index_refresh().unwrap();
+    assert_eq!(e.b.index_status().state, "expired");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("paused"));
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
 }

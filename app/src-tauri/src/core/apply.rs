@@ -87,7 +87,9 @@ impl Backend {
         if mode == LaunchMode::Safe {
             warnings.push("Safe launch starts with about half of your mods and narrows down over several launches.".to_owned());
         }
-        let plan = hz_apply::plan(&self.enabled_plan_mods()?)?;
+        let plan_mods = self.enabled_plan_mods()?;
+        warnings.extend(self.unreviewed_code_warnings(&plan_mods));
+        let plan = hz_apply::plan(&plan_mods)?;
         let existing = plan.files.iter().filter(|f| std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
         if existing > 0 {
             warnings.push(format!("{existing} original game file(s) will be backed up and put back when you reset or launch stock."));
@@ -173,6 +175,7 @@ impl Backend {
                 if mods.is_empty() {
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
+                self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
                 if let (Some(_), Some((id, _))) = (&custom, &loader) {
                     return Err(invalid(format!("A launcher is set in Settings and the mod loader {id} is switched on. Use one: remove the launcher in Settings or switch the loader off.")));

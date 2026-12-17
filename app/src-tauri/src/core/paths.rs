@@ -7,6 +7,8 @@ pub struct Dirs {
     pub root: PathBuf,
     pub db: PathBuf,
     pub atlas: PathBuf,
+    /// The last verified signed mod index (hz-index), with the highest seq seen.
+    pub index: PathBuf,
     /// Holds the Ledger and the install lock; the emergency reset reads nothing else.
     pub state: PathBuf,
     pub staging: PathBuf,
@@ -22,6 +24,7 @@ impl Dirs {
             root: root.to_path_buf(),
             db: root.join("vault.db"),
             atlas: root.join("atlas.json"),
+            index: root.join("index.json"),
             state: root.join("state"),
             staging: root.join("staging"),
             downloads: root.join("downloads"),

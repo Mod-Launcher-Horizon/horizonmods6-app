@@ -1953,6 +1953,7 @@ dependencies = [
  "hz-apply",
  "hz-atlas",
  "hz-bench",
+ "hz-index",
  "hz-kernel",
  "hz-locate",
  "hz-pack",

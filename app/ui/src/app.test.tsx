@@ -159,6 +159,34 @@ describe("Repair", () => {
   });
 });
 
+describe("Reviewed releases", () => {
+  it("marks a revoked mod and warns about unreviewed code in its panel", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = await backend.library.list();
+    const [first, second] = [list[0]!, list[1]!];
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, revoked: "malware", review: "reviewed" as const } : i === 1 ? { ...m, review: "unreviewed" as const, nativeCode: true } : m)));
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
+    await user.click((await screen.findAllByText(first.title))[0]!);
+    expect(await screen.findByText("Revoked by HorizonMods moderators")).toBeInTheDocument();
+    await user.click((await screen.findAllByText(second.title))[0]!);
+    expect(await screen.findByText("Unreviewed code")).toBeInTheDocument();
+  });
+
+  it("says when installs and updates are paused because the index expired, and tries again", async () => {
+    const backend = new MockBackend({ simulate: false });
+    backend.indexState = "expired";
+    const refresh = vi.spyOn(backend.updates, "refreshIndex");
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByText(/new installs and updates are paused/, {}, { timeout: 8000 })).toBeInTheDocument();
+    backend.indexState = "fresh";
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refresh).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText(/new installs and updates are paused/)).toBeNull());
+  }, 15000);
+});
+
 describe("App update bar", () => {
   it("offers a newer app a few seconds after start, installs on request and goes away on Later", async () => {
     const backend = new MockBackend({ simulate: false });

@@ -5,7 +5,7 @@ import type {
   Note, MyLook,
   StaffGallery, ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
-  PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
+  IndexStatus, PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
 const SHA = "a".repeat(64);
@@ -346,7 +346,11 @@ export class MockBackend implements Backend {
     this.emit("transfers", this.tr.map((x) => ({ ...x })));
   }
 
+  /** Tests set this to see the expired-index banner. */
+  indexState: IndexStatus["state"] = "fresh";
   readonly updates: Backend["updates"] = {
+    indexStatus: async () => ({ enabled: true, state: this.indexState, seq: 12, fetchedAt: DAY }),
+    refreshIndex: async () => ({ enabled: true, state: this.indexState, seq: 12, fetchedAt: DAY }),
     check: async (): Promise<UpdateReport> => ({
       checkedAt: DAY,
       mods: [
