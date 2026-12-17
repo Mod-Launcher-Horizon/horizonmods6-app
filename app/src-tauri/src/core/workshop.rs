@@ -474,7 +474,8 @@ impl Backend {
 
     /// Validates the manifest with the same rules the server applies, writes it into the folder as
     /// `pack.json`, and builds a reproducible `.hzpack` in the app's builds folder.
-    pub fn workshop_build_pack(&self, raw: &str, manifest: &Value) -> Res<BuiltPack> {
+    /// `exclude`: files and folders of the chosen folder that stay out of the pack (a repository holds a lot that is not the mod).
+    pub fn workshop_build_pack(&self, raw: &str, manifest: &Value, exclude: &[String]) -> Res<BuiltPack> {
         let folder = existing_dir(raw)?;
         let m = hz_pack::validate(manifest).map_err(|issues| {
             let first = issues.first().map(|i| i.message.clone()).unwrap_or_default();
@@ -482,7 +483,7 @@ impl Backend {
         })?;
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
         write_atomic(&folder.join("pack.json"), &text)?;
-        let bytes = hz_pack::build_pack(&folder)?;
+        let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
         let slug = m.ident.rsplit('/').next().unwrap_or("pack");
         let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
         write_atomic(&out, &bytes)?;
@@ -495,7 +496,8 @@ impl Backend {
         });
         let mut files = Vec::new();
         walk(&folder, "", 0, &mut files)?;
-        Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: files.len(), repo_path })
+        let kept = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).count();
+        Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: kept, repo_path })
     }
 
     /// What the server can do right now: uploading a pack needs its storage, reading one from your repository does not.

@@ -126,7 +126,7 @@ commands! {
     hz_workshop_verify_github(link: Option<String>) -> Value = |b| b.workshop_verify_github(link.as_deref());
     hz_workshop_verify_radicle(rid: String, passphrase: String) -> Value = |b| b.workshop_verify_radicle(&rid, &passphrase);
     hz_workshop_remove_repo(repo: String) -> Value = |b| b.workshop_remove_repo(&repo);
-    hz_workshop_build_pack(folder: String, manifest: Value) -> BuiltPack = |b| b.workshop_build_pack(&folder, &manifest);
+    hz_workshop_build_pack(folder: String, manifest: Value, exclude: Option<Vec<String>>) -> BuiltPack = |b| b.workshop_build_pack(&folder, &manifest, &exclude.unwrap_or_default());
     hz_workshop_publish(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish(&req);
     hz_workshop_publish_repo(req: PublishRequest) -> WorkshopProject = |b| b.workshop_publish_repo(&req);
     hz_workshop_capabilities() -> Value = |b| b.workshop_capabilities();

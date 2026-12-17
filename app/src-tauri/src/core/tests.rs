@@ -917,13 +917,13 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     let scan = e.b.workshop_scan_folder(folder.to_str().unwrap()).unwrap();
     assert_eq!(scan.files, ["bin/x.dll"]);
     let mut manifest = PackFolder::new("ann/proj", "0.1.0").file("bin/x.dll", b"").place("bin/x.dll", Some("game:/horizon/x.dll")).manifest();
-    let built = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).unwrap();
-    let again = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).unwrap();
+    let built = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    let again = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
     assert_eq!((built.sha256.clone(), built.file_count), (again.sha256, 2), "builds are reproducible");
     assert!(built.path.ends_with("proj-0.1.0.hzpack") && PathBuf::from(&built.path).starts_with(&e.b.dirs.builds));
 
     manifest["ident"] = json!("NOT VALID");
-    assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest).is_err());
+    assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
 
     let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None };
     let err = e.b.workshop_publish(&req).unwrap_err();
@@ -966,6 +966,25 @@ fn importing_from_radicle_works() {
     let (remote, name) = super::workshop::parse_repo(&rid).unwrap();
     let scan = e.b.import_from(&remote, &name).unwrap();
     assert!(!scan.files.is_empty() && scan.files.iter().all(|f| !f.starts_with(".git")), "{:?}", scan.files);
+}
+
+#[test]
+fn files_the_creator_leaves_out_stay_out_of_the_built_pack() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("mod");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("assets/a.cfg"), "a").unwrap();
+    std::fs::write(folder.join("src/main.rs"), "fn main() {}").unwrap();
+    std::fs::write(folder.join("README.md"), "x").unwrap();
+    let manifest = json!({"ident": "ann/one", "title": "One", "rev": "1.0.0", "blurb": "By Ann. Does a thing.", "credits": [{"who": "Ann", "role": "author"}], "licence": "MIT", "class": "asset", "topics": [],
+        "target": {"game": "gta6", "builds": ["1.0"]}, "place": [{"src": "assets/", "dest": "game:/horizon/one/"}]});
+    let all = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    assert_eq!(all.file_count, 4);
+    let kept = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &["src/".into(), "README.md".into()]).unwrap();
+    assert_eq!(kept.file_count, 2, "pack.json and the one asset");
+    assert!(kept.size < all.size);
+    assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &["assets/".into()]).is_err(), "nothing would be left for the place rule");
 }
 
 #[test]
@@ -1136,10 +1155,10 @@ fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it
     assert!(e.b.workshop_image(f, "../x.png").is_err() && e.b.workshop_image(f, "bin/x.dll").is_err());
 
     let manifest = PackFolder::new("ann/tide", "1.0.0").file("bin/x.dll", b"").place("bin/x.dll", Some("game:/horizon/x.dll")).manifest();
-    let built = e.b.workshop_build_pack(f, &manifest).unwrap();
+    let built = e.b.workshop_build_pack(f, &manifest, &[]).unwrap();
     assert_eq!(built.repo_path.as_deref(), Some("packs/tide-1.0.0.hzpack"));
     assert!(root.join("packs/tide-1.0.0.hzpack").is_file());
-    let again = e.b.workshop_build_pack(f, &manifest).unwrap();
+    let again = e.b.workshop_build_pack(f, &manifest, &[]).unwrap();
     assert_eq!(built.sha256, again.sha256, "a pack saved earlier does not change the next one");
     assert!(super::workshop::remote_ref("rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5/z6MkAbc").is_some_and(|(k, n)| k == "radicle" && n == "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5"));
     assert!(super::workshop::remote_ref("https://gitlab.com/a/b.git").is_none());
