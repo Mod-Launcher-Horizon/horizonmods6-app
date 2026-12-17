@@ -969,6 +969,23 @@ fn importing_from_radicle_works() {
 }
 
 #[test]
+fn a_project_id_is_listed_once_even_when_it_was_created_again_or_saved_twice() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/test"}).to_string()));
+    e.b.workshop_create_project("test", "ann/test", false).unwrap();
+    e.b.workshop_create_project("test", "ann/test", false).unwrap(); // the same id again, after the first one was deleted on the server
+    // what an older version may already have written
+    e.b.set_kv("workshop.projects", &json!([{"ident": "ann/test", "title": "test", "folder": null}, {"ident": "ann/test", "title": "test", "folder": null}]).to_string()).unwrap();
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/test", "title": "test", "versions": []}]}).to_string()));
+    assert_eq!(e.b.workshop_projects().unwrap().iter().filter(|p| p.ident == "ann/test").count(), 1);
+    e.api.on("creator/projects", Err(crate::error::offline("down")));
+    assert_eq!(e.b.workshop_projects().unwrap().iter().filter(|p| p.ident == "ann/test").count(), 1, "also from the local list alone");
+}
+
+#[test]
 fn removing_a_verified_repository_asks_the_server_and_returns_the_new_status() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
