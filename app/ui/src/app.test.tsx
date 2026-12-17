@@ -594,6 +594,54 @@ describe("Creator application", () => {
   });
 });
 
+describe("Withdrawing a version", () => {
+  it("asks why, then withdraws a published version", async () => {
+    const { backend, user } = setup("/workshop");
+    const withdraw = vi.spyOn(backend.workshop, "withdrawVersion");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Withdraw 1.4.2…" }));
+    const send = screen.getByRole("button", { name: "Withdraw version" });
+    expect(send).toBeDisabled();
+    await user.type(screen.getByLabelText(/Why withdraw 1.4.2/), "Crashes on load");
+    await user.click(send);
+    expect(withdraw).toHaveBeenCalledWith("marlow/low-tide-traffic", "1.4.2", "Crashes on load");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw 1.4.2…" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Withdraw 1.4.1…" })).toBeInTheDocument();
+  });
+});
+
+describe("Staff mod tools", () => {
+  it("lets an admin pull a version and anyone on the team restore a mod, with a reason", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "admin" });
+    const pull = vi.spyOn(backend.staff, "yankVersion");
+    const restore = vi.spyOn(backend.staff, "restoreMod");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    await user.click(await screen.findByRole("button", { name: "Pull or restore this mod…" }));
+    const tools = screen.getByRole("region", { name: "Mod tools" });
+    expect(within(tools).getByLabelText("Mod (owner/name)")).toHaveValue("marlow/tide-lines");
+    await user.type(within(tools).getByLabelText("Version to pull"), "0.1.0");
+    expect(within(tools).getByRole("button", { name: "Pull version" })).toBeDisabled();
+    await user.type(within(tools).getByLabelText("Why pull it"), "Contains a stealer");
+    await user.click(within(tools).getByRole("button", { name: "Pull version" }));
+    expect(pull).toHaveBeenCalledWith("marlow/tide-lines", "0.1.0", "Contains a stealer");
+    await user.type(within(tools).getByLabelText("Why restore it"), "Deleted by mistake");
+    await user.click(within(tools).getByRole("button", { name: "Restore mod" }));
+    expect(restore).toHaveBeenCalledWith("marlow/tide-lines", "Deleted by mistake");
+  });
+
+  it("lets a modder restore but not pull", async () => {
+    const { user } = setup("/", { role: "staff", level: "modder" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const tools = await screen.findByRole("region", { name: "Mod tools" });
+    expect(within(tools).queryByRole("button", { name: "Pull version" })).not.toBeInTheDocument();
+    expect(within(tools).getByRole("button", { name: "Restore mod" })).toBeInTheDocument();
+  });
+});
+
 describe("Staff review", () => {
   it("shows the Review tab to staff only, and decides items", async () => {
     const plain = setup("/", { role: "creator" });

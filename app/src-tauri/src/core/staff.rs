@@ -72,6 +72,25 @@ impl Backend {
         self.staff_overview()
     }
 
+    /// Pulls a published version of anyone's mod (admin and up): it stops downloading at once and the creator sees the reason.
+    pub fn staff_yank_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        crate::core::require_ident(ident)?;
+        super::workshop::check_rev(rev)?;
+        let body = json!({ "message": super::workshop::withdraw_reason(reason)? });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("staff/mods/{ident}/versions/{rev}/yank"))?;
+        Ok(())
+    }
+
+    /// Brings back a mod its creator deleted. Logged with the reason.
+    pub fn staff_restore_mod(&self, ident: &str, reason: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        crate::core::require_ident(ident)?;
+        let body = json!({ "ident": ident, "reason": super::workshop::withdraw_reason(reason)? });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "staff/mods/restore")?;
+        Ok(())
+    }
+
     /// Manifest and file list of a version, for the reviewer.
     pub fn staff_version_files(&self, id: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;

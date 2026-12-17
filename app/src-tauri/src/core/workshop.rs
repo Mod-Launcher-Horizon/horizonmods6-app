@@ -220,6 +220,23 @@ fn clear_readonly(dir: &Path) {
     }
 }
 
+/// A version number goes into a URL path, so only the characters a version can have pass (1.2.0, 1.0.0-beta.1, 2.0.0+build).
+pub(super) fn check_rev(rev: &str) -> Res<()> {
+    if rev.is_empty() || rev.len() > 64 || !rev.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)) || rev.starts_with('.') {
+        return Err(invalid("That version number is not valid."));
+    }
+    Ok(())
+}
+
+/// The reason for withdrawing or pulling a version: players and the team read it, so a few words are needed.
+pub(super) fn withdraw_reason(reason: &str) -> Res<&str> {
+    let r = reason.trim();
+    if r.chars().count() < 3 || r.chars().count() > 500 {
+        return Err(invalid("Say in a few words why (3 to 500 characters)."));
+    }
+    Ok(r)
+}
+
 /// Git marks its object files read-only, which makes a plain delete fail on Windows.
 fn remove_tree(dir: &Path) -> Res<()> {
     if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
@@ -410,6 +427,16 @@ impl Backend {
     pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
+    }
+
+    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
+    /// The reason is shown to players and kept in the team's log.
+    pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        let body = json!({ "action": "yank", "reason": withdraw_reason(reason)? });
+        self.gateway(ApiRequest::json("PATCH", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}"))?;
         Ok(())
     }
 

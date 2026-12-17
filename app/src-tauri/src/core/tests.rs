@@ -1207,6 +1207,29 @@ fn publishing_a_version_sends_the_reviewers_scan_and_needs_one() {
 }
 
 #[test]
+fn withdrawing_pulling_and_restoring_send_checked_names_and_a_reason() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/", Ok("{}".to_owned()));
+    e.api.on("staff/mods/", Ok("{}".to_owned()));
+    e.b.workshop_withdraw_version("ann/tide", "1.2.0-beta.1", "  crashes on load ").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PATCH ") && s.ends_with("creator/projects/tide/versions/1.2.0-beta.1")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"action": "yank", "reason": "crashes on load"}));
+    assert!(e.b.workshop_withdraw_version("bob/tide", "1.0.0", "crashes on load").is_err(), "only your own mods");
+    assert!(e.b.workshop_withdraw_version("ann/tide", "../1", "crashes on load").is_err(), "the version is checked");
+    assert!(e.b.workshop_withdraw_version("ann/tide", "1.0.0", "x").is_err(), "a reason is needed");
+
+    e.b.staff_yank_version("bob/tide", "1.0.0", "contains a stealer").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("staff/mods/bob/tide/versions/1.0.0/yank")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"message": "contains a stealer"}));
+    assert!(e.b.staff_yank_version("Bob/../x", "1.0.0", "contains a stealer").is_err());
+    e.b.staff_restore_mod("bob/tide", "deleted by mistake").unwrap();
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"ident": "bob/tide", "reason": "deleted by mistake"}));
+}
+
+#[test]
 fn taking_a_report_asks_the_server_and_rereads_the_queue() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
