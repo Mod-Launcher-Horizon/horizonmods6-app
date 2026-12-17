@@ -64,6 +64,14 @@ impl Backend {
         self.staff_overview()
     }
 
+    /// Takes an open report (`take`), so other moderators see who handles it, or hands back one you took.
+    pub fn staff_assign_report(&self, id: &str, take: bool) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "take": take })).with_token(Some(token)), &format!("staff/reports/{id}/assign"))?;
+        self.staff_overview()
+    }
+
     /// Manifest and file list of a version, for the reviewer.
     pub fn staff_version_files(&self, id: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;

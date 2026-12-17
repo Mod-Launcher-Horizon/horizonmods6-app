@@ -582,7 +582,7 @@ export class MockBackend implements Backend {
 
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
-    reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor" }],
+    reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor", status: "open", assignee: null }],
     versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false, adult: false }],
   };
 
@@ -625,6 +625,11 @@ export class MockBackend implements Backend {
       if (role === "creator") this.members.push({ handle, role: "creator", level: "", ...base });
       else if (role !== "none") this.members.push({ handle, role: "staff", level: role, ...base });
       return structuredClone(this.members);
+    },
+    assignReport: async (id, take) => {
+      const me = this.acct.kind === "member" ? this.acct.handle : "";
+      this.review.reports = this.review.reports.map((r) => (r.id === id ? { ...r, status: take ? "triaged" : "open", assignee: take ? me : null } : r));
+      return structuredClone(this.review);
     },
     decide: async (kind, id, approve, _message, scan) => {
       // Like the server: a version is published only with the reviewer's clean scan.

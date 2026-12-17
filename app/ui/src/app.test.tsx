@@ -657,6 +657,21 @@ describe("Staff review", () => {
     expect(decide).toHaveBeenCalledWith("version", expect.any(String), true, "", expect.objectContaining({ tool: "defender", verdict: "clean" }));
   });
 
+  it("lets a moderator take a report and hand it back", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const assign = vi.spyOn(backend.staff, "assignReport");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const reports = await screen.findByRole("region", { name: "Reports" });
+    await user.click(within(reports).getByRole("button", { name: "Take it" }));
+    expect(await within(reports).findByText("You have this one")).toBeInTheDocument();
+    expect(assign).toHaveBeenCalledWith("rep-1", true);
+    await user.click(within(reports).getByRole("button", { name: "Hand back" }));
+    expect(await within(reports).findByRole("button", { name: "Take it" })).toBeInTheDocument();
+    expect(assign).toHaveBeenLastCalledWith("rep-1", false);
+  });
+
   it("shows reports and dismisses one with a note", async () => {
     const { user } = setup("/", { role: "staff", level: "modder" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
