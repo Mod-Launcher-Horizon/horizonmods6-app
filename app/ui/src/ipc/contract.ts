@@ -120,6 +120,11 @@ export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: stri
 export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; /** Every repository the account proved it owns. */ repos: OwnershipProof[]; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 /** adult: 18 or older by the month the account gave. birthSet: it has been given. */
+export type SecurityInfo = {
+  level: "standard" | "maximum"; downgradeAt: string | null; recoveryCodesLeft: number; confirmedUntil: string | null;
+  passkeys: { id: string; name: string; synced: boolean; createdAt: string; lastUsedAt: string | null }[];
+  sessions: { id: string; label: string; createdAt: string; lastSeen: string; current: boolean }[];
+};
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null };
@@ -274,8 +279,14 @@ export interface Backend {
     /** Opens the browser to sign in with Fluxer. The account arrives later on the "account" event. */
     signIn(): Promise<Account>;
     signOut(): Promise<Account>;
-    /** Ends the account's sessions on every device, then signs out here. */
+    /** Ends the account's sessions on every device, then signs out here. On a Maximum account this first needs a passkey check (see confirmCode). */
     signOutEverywhere(): Promise<Account>;
+    /** The account's security as the server has it. Passkeys are managed on the website only. */
+    security(): Promise<SecurityInfo>;
+    /** Ends one of the other sign-ins of this account. */
+    endSession(id: string): Promise<void>;
+    /** A one-time code for the website's confirm page: the passkey is checked there and this app's sign-in then counts as confirmed for 5 minutes. */
+    confirmCode(): Promise<string>;
     /** The one line on the public profile (up to 160 characters); returns what was saved. */
     setBio(bio: string): Promise<string>;
     /** How the profile looks to others, with the source each image uses. */

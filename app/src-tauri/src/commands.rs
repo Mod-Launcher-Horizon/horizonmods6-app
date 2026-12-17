@@ -107,6 +107,9 @@ commands! {
     hz_account_sign_in() -> Account = |b| b.account_sign_in();
     hz_account_sign_out() -> Account = |b| b.account_sign_out();
     hz_account_sign_out_everywhere() -> Account = |b| b.account_sign_out_everywhere();
+    hz_account_security() -> Value = |b| b.account_security();
+    hz_account_end_session(id: String) -> () = |b| b.account_end_session(&id);
+    hz_account_confirm_code() -> String = |b| b.account_confirm_code();
     hz_account_age() -> Value = |b| b.account_age();
     hz_account_set_birth(year: i32, month: u32) -> Value = |b| b.account_set_birth(year, month);
 

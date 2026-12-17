@@ -89,6 +89,13 @@ export class MockBackend implements Backend {
   private cfg: Settings;
   private acct: Account = { kind: "guest" };
   private born: AgeStatus = { adult: false, birthSet: false };
+  /** Security of the mock account; tests switch it to "maximum" to see the confirm flow. */
+  secLevel: "standard" | "maximum" = "standard";
+  private confirmed = false;
+  private sessions = [
+    { id: "s1", label: "HorizonMods (Tauri)", createdAt: "2026-12-15T09:00:00Z", lastSeen: "2026-12-17T20:00:00Z", current: true },
+    { id: "s2", label: "Mozilla/5.0 Chrome/131", createdAt: "2026-12-10T18:00:00Z", lastSeen: "2026-12-16T12:00:00Z", current: false },
+  ];
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0 },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
@@ -481,7 +488,22 @@ export class MockBackend implements Backend {
     removeImage: async (kind) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "auto", avatar: null } : { ...this.mine, bannerMode: "theme", banner: null }; return { ...this.mine }; },
     setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner ?? this.mine.bannerMode, theme: t }; return { ...this.mine }; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
-    signOutEverywhere: async () => { this.acct = { kind: "guest" }; return this.acct; },
+    signOutEverywhere: async () => {
+      if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
+      this.acct = { kind: "guest" };
+      return this.acct;
+    },
+    security: async () => ({
+      level: this.secLevel, downgradeAt: null, recoveryCodesLeft: this.secLevel === "maximum" ? 10 : 0, confirmedUntil: this.confirmed ? new Date(Date.now() + 300_000).toISOString() : null,
+      passkeys: this.secLevel === "maximum" ? [{ id: "k1", name: "Laptop", synced: false, createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null }, { id: "k2", name: "Phone", synced: true, createdAt: "2026-12-02T10:00:00Z", lastUsedAt: "2026-12-10T10:00:00Z" }] : [],
+      sessions: this.sessions.map((s) => ({ ...s })),
+    }),
+    endSession: async (id) => {
+      if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
+      this.sessions = this.sessions.filter((s) => s.id !== id || s.current);
+    },
+    // in the mock the person "confirms in the browser" as soon as the code is handed out
+    confirmCode: async () => { this.confirmed = true; return "mock-confirm-code"; },
     age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),
     setBirth: async (year, month) => {
       if (this.born.birthSet) throw new Error("Your date of birth is already set; ask an admin to change it.");
