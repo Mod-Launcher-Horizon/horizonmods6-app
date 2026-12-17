@@ -5,7 +5,7 @@ import { Confirm, Cover, Modal } from "../components/ui";
 import { AdultMark } from "./Staff";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
-import type { BuiltPack, CreatorStatus, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, OwnershipProof, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -85,8 +85,8 @@ const STEPS = ["Source and screenshots", "Details", "Publish"];
 const MAX_SHOTS = 5;
 const MAX_SHOT_BYTES = 2 * 1024 * 1024;
 const KIND_LABEL = { github: "GitHub", radicle: "Radicle" } as const;
-type Proof = { kind: "github" | "radicle"; ref: string } | null;
-const sameRepo = (r: RepoRef | null, p: Proof) => !!r && !!p && r.kind === p.kind && r.name.toLowerCase() === p.ref.toLowerCase();
+type Proof = { kind: "github" | "radicle"; ref: string };
+const sameRepo = (r: RepoRef | null, proofs: Proof[]) => !!r && proofs.some((p) => r.kind === p.kind && r.name.toLowerCase() === p.ref.toLowerCase());
 
 function Stepper({ at, reach, go }: { at: number; reach: number; go(n: number): void }) {
   return (
@@ -181,7 +181,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; ident: string; adult: boolean; proof: Proof }) {
+function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; ident: string; adult: boolean; repos: Proof[] }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
@@ -221,7 +221,9 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
   const builds = (v.json?.target as { builds?: string[] } | undefined)?.builds ?? [];
   const topics = (v.json?.topics as string[] | undefined) ?? [];
   const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
-  const matches = sameRepo(repo, proof);
+  const matches = sameRepo(repo, repos);
+  /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
+  const from = matches ? repo?.name : undefined;
   const prefix = repo?.prefix ?? "";
   const sources = useMemo(() => shots.map((p) => thumbs[p]).filter((s): s is string => !!s), [shots, thumbs]);
 
@@ -272,13 +274,13 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
   const send = async (publish: () => Promise<unknown>, done: string) => {
     if (description.trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
     const sent = await act(publish, done);
-    if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
+    if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from), "Screenshots sent for review");
     forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
   /** Screenshots on their own: for a version that is already out, or when they did not go with it. */
   const sendShots = async () => {
-    await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p)), "Screenshots sent for review");
+    await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from), "Screenshots sent for review");
     forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
@@ -329,7 +331,7 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
             {folder && (repo ? (
               <p className={matches ? "status-ok small" : "status-warn small"}>
                 {KIND_LABEL[repo.kind]} repository <span className="mono">{repo.name}</span>
-                {matches ? ", the one you verified." : proof ? `. You verified ${proof.ref}, so publishing from this one will be refused.` : ". Your account has no verified repository yet; verify it above before publishing."}
+                {matches ? ", one of those you verified." : repos.length > 0 ? `. You verified ${repos.map((r) => r.ref).join(", ")}, so publishing from this one will be refused.` : ". Your account has no verified repository yet; verify it above before publishing."}
               </p>
             ) : (
               <p className="status-warn small">No GitHub or Radicle remote found for this folder. You can still build a pack, but publishing reads it from your verified repository.</p>
@@ -414,7 +416,7 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
             <h3><i>3</i> Build the pack</h3>
             <ul className="ws-check small">
               <li className="status-ok">Manifest is valid.</li>
-              <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, the one you verified.` : repo ? `Repository ${repo.name} is not the one you verified.` : "No repository found for this folder."}</li>
+              <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, one of those you verified.` : repo ? `Repository ${repo.name} is not one you verified.` : "No repository found for this folder."}</li>
               <li className="muted">{shots.length === 0 ? "No screenshots chosen." : `${shots.length} screenshot${shots.length === 1 ? "" : "s"} will be sent for review.`}</li>
               {onServer && onServer.items.length > 0 && <li className="muted">On the server now: {onServer.items.length} ({onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "approved"}). Sending new ones replaces them.</li>}
             </ul>
@@ -444,12 +446,12 @@ function PackBuilder({ projectId, ident, adult, proof }: { projectId: string; id
                   ) : (
                     <p className="ws-help">Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your repository (any folder, like <span className="mono">packs/</span>), commit and push it{repo?.kind === "radicle" ? ", run rad sync," : ""} and enter its path below.</p>
                   )}
-                  <p className="ws-hint">The repository must be public and the one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there. <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/docs#publish")}>Read the full guide</button></p>
+                  <p className="ws-hint">The repository must be public and one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there. <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/docs#publish")}>Read the full guide</button></p>
                   <div className="toolbar">
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
                     <button type="button" className={caps.packUpload ? "btn" : "btn btn-primary"} disabled={!changelog.trim() || !repoPath.trim()}
-                      onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog }), "Sent for review")}>Publish from repository</button>
+                      onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from }), "Sent for review")}>Publish from repository</button>
                   </div>
                 </div>
               )}
@@ -505,20 +507,21 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   const [pass, setPass] = useState("");
   const [link, setLink] = useState("");
   const proof = status.request?.verified;
+  const repos = status.repos ?? [];
   // The GitHub sign-in finishes in the browser: look again when this window gets the focus back.
   useEffect(() => {
-    if (!choose || proof) return;
+    if (!choose) return;
     const look = () => void backend.workshop.creatorStatus().then(onChange, () => undefined);
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
-  }, [choose, proof, backend, onChange]);
-  if (proof) return <p className="ws-note ws-ok">Verified: you own <span className="mono">{proof.ref}</span> ({proof.kind === "github" ? "GitHub, signed in as " + proof.as : "Radicle"}).</p>;
+  }, [choose, backend, onChange]);
+  const how = (p: OwnershipProof) => (p.kind === "github" ? "GitHub, signed in as " + p.as : "Radicle");
+  if (!choose && proof) return <p className="ws-note ws-ok">Verified: you own <span className="mono">{proof.ref}</span> ({how(proof)}).</p>;
   const GH = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?$/i;
   const github = choose || GH.test(status.request?.link ?? "");
-  return (
-    <div className="ws-verify">
-      {!choose && <h3>Prove the repository is yours</h3>}
-      <p className="ws-hint">{choose ? "Players download your packs from this repository, so the server needs proof that it is yours. You can do this once; it is kept for all your mods." : "Reviewers see this next to your application. It stops anyone from applying with somebody else's work."}</p>
+  const form = (
+    <>
+      <p className="ws-hint">{choose ? "Players download your packs from this repository, so the server needs proof that it is yours. You can verify several repositories; they are kept for all your mods." : "Reviewers see this next to your application. It stops anyone from applying with somebody else's work."}</p>
       {choose && <label className="field">GitHub repository<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>}
       {github && <div><button type="button" className="btn" disabled={choose && !GH.test(link.trim())} onClick={() => void act(() => backend.workshop.verifyGithub(choose ? link.trim() : undefined), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
       <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
@@ -527,6 +530,25 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
         <span className="ws-hint">Your key signs a short code on this computer. The key and the passphrase never leave it.</span>
         <div><button type="submit" className="btn" disabled={!/^rad:[1-9A-HJ-NP-Za-km-z]{20,64}$/.test(rid.trim())}>Sign and verify</button></div>
       </form>
+    </>
+  );
+  if (choose && repos.length > 0) {
+    return (
+      <div className="ws-verify">
+        <ul className="ws-repos">
+          {repos.map((r) => (
+            <li key={r.ref} className="ws-note ws-ok">Verified: you own <span className="mono">{r.ref}</span> ({how(r)}).
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Remove ${r.ref}`} onClick={() => void act(() => backend.workshop.removeRepo(r.ref), "Repository removed").then((s) => s && onChange(s))}>Remove</button></li>
+          ))}
+        </ul>
+        <details className="ws-more"><summary>Add another repository</summary>{form}</details>
+      </div>
+    );
+  }
+  return (
+    <div className="ws-verify">
+      {!choose && <h3>Prove the repository is yours</h3>}
+      {form}
     </div>
   );
 }
@@ -639,7 +661,7 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator && (creator.request?.verified
+        {creator && (creator.repos.length > 0
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
           : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
@@ -673,7 +695,7 @@ export function Workshop() {
                   <div><dt>Live version</dt><dd className="mono">{project.versions.find((v) => v.status === "published")?.rev ?? "none yet"}</dd></div>
                 </dl>
                 {project.versions.length === 0 ? (
-                  <FirstSteps verified={!!creator?.request?.verified} />
+                  <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />
                 ) : (
                   <ul className="ws-timeline">{project.versions.map((v) => (
                     <li key={v.rev}>
@@ -687,7 +709,7 @@ export function Workshop() {
                 )}
               </section>
               <PageText key={`text-${project.id}`} ident={project.ident} />
-              <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} proof={creator?.request?.verified ?? null} />
+              <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} />
             </div>
           )}
         </div>

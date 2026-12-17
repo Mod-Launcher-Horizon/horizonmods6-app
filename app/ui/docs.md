@@ -101,7 +101,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
 | workshop | `hz_workshop_delete_project` | `{ ident }` (hides your mod; the team can restore it) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
-| workshop | `hz_workshop_set_gallery` | `{ ident, paths }` |
+| workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_image` | `{ folder, rel }` |
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
@@ -124,6 +124,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_fix_birth` | `{ handle, year, month, reason }` |
 | staff | `hz_staff_log` | `{ actor, action, before }` (audit log, admin or owner; empty strings mean no filter) |
 | staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message }` (a report is handled or dismissed; a dismissal needs the note) |
+| workshop | `hz_workshop_remove_repo` | `{ repo }` (takes one repository off the verified list; published versions keep pointing at it) |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest }` (shell re-validates with its own checker) |
 | workshop | `hz_workshop_publish` | `{ req }` |
