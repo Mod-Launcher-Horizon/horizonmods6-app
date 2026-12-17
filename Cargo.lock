@@ -2036,6 +2036,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hz-loader"
+version = "0.1.0"
+
+[[package]]
 name = "hz-locate"
 version = "0.1.0"
 dependencies = [
