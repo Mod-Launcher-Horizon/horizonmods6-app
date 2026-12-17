@@ -1,6 +1,6 @@
 //! The 117 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
-    Account, ApplyPreview, BuiltPack, FileHash, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    Account, ApplyPreview, BuiltPack, FileHash, FolderScan, ScanResult, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
 };
 use crate::core::Backend;
@@ -152,6 +152,7 @@ commands! {
     hz_system_loader_wanted() -> bool = |b| Ok(b.system_loader_wanted());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
     hz_system_file_hash(path: String) -> FileHash = |b| b.file_hash(&path);
+    hz_system_defender_scan(path: String) -> ScanResult = |b| b.defender_scan(&path);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();
     hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);

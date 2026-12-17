@@ -12,23 +12,37 @@ const mb = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : 
 /** Computes the SHA-256 of a file the person picked and compares it with the one its author published. Nothing is opened or run. */
 export function CheckFile({ onClose }: { onClose(): void }) {
   const backend = useBackend();
-  const [file, setFile] = useState<{ name: string; sha256: string; size: number } | null>(null);
+  const [file, setFile] = useState<{ path: string; name: string; sha256: string; size: number } | null>(null);
+  const [scan, setScan] = useState<{ clean: boolean; detail: string } | "running" | null>(null);
   const [expected, setExpected] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const choose = async () => {
     setError("");
+    setScan(null);
     const path = await backend.system.pickFile([]);
     if (!path) return;
     setBusy(true);
     try {
-      setFile({ name: path.split(/[\\/]/).pop() ?? path, ...(await backend.system.fileHash(path)) });
+      setFile({ path, name: path.split(/[\\/]/).pop() ?? path, ...(await backend.system.fileHash(path)) });
     } catch (e) {
       setFile(null);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const runScan = async () => {
+    if (!file) return;
+    setScan("running");
+    setError("");
+    try {
+      setScan(await backend.system.defenderScan(file.path));
+    } catch (e) {
+      setScan(null);
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -49,6 +63,13 @@ export function CheckFile({ onClose }: { onClose(): void }) {
           <label className="field">Hash from the author
             <input className="input" value={expected} onChange={(e) => setExpected(e.target.value)} placeholder="Paste the SHA-256 here" spellCheck={false} autoComplete="off" />
           </label>
+          <p className="small muted">Two more checks. VirusTotal shows what dozens of antivirus programs say about this exact file, but only if someone has uploaded it there before; only its hash is sent, never the file. Windows Defender scans the file on this PC.</p>
+          <p className="row-end" style={{ justifyContent: "flex-start" }}>
+            <button type="button" className="btn btn-ghost" onClick={() => void backend.system.openUrl(`https://www.virustotal.com/gui/file/${file.sha256}`)}>Look up on VirusTotal</button>
+            <button type="button" className="btn btn-ghost" disabled={scan === "running"} onClick={() => void runScan()}>Scan with Windows Defender</button>
+          </p>
+          {scan === "running" && <p className="muted" role="status">Scanning…</p>}
+          {scan && scan !== "running" && <p role={scan.clean ? "status" : "alert"} className={scan.clean ? "status-ok" : "status-bad"}>{scan.detail}</p>}
           {verdict === "match" && <p role="status" className="status-ok">Match. This is the file the author published.</p>}
           {verdict === "differ" && <p role="alert" className="status-bad">No match. This is not the file the author published. Do not use it.</p>}
           {verdict === "bad" && <p role="alert" className="status-bad">A SHA-256 is 64 letters and digits (0-9, a-f).</p>}
