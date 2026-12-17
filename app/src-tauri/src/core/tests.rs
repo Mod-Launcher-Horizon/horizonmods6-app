@@ -1569,3 +1569,21 @@ fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
     assert!(e.b.saves_get().unwrap().snapshots.is_empty());
     assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
 }
+
+#[test]
+fn the_garage_shows_what_a_schema_2_pack_says_it_does() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/menu", "1.0.0")
+        .file("f.bin", b"x")
+        .place("f.bin", Some("game:/horizon/a.cfg"))
+        .field("schema", json!(2))
+        .field("licence", json!("CC-BY-4.0"))
+        .field("features", json!({"spawns": true, "network": false}));
+    e.b.library_install_from_file(e.pack(p, "menu.hzpack").to_str().unwrap()).unwrap();
+    e.mod_on("bob/old", "1.0.0", "b.cfg");
+    let lib = e.b.library_list().unwrap();
+    let m = lib.iter().find(|m| m.ident == "ann/menu").unwrap();
+    assert_eq!((m.licence.as_str(), m.features.clone(), m.permissions.clone()), ("CC-BY-4.0", vec!["spawns".to_owned()], vec![]));
+    let old = lib.iter().find(|m| m.ident == "bob/old").unwrap();
+    assert_eq!((old.licence.as_str(), old.features.len()), ("MIT", 0), "schema 1: only the licence");
+}

@@ -139,6 +139,9 @@ impl Backend {
             host_note: None,
             starts_game: false,
             damaged: false,
+            licence: String::new(),
+            permissions: vec![],
+            features: vec![],
         };
         let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
         let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
@@ -170,6 +173,19 @@ impl Backend {
             files,
             tunables,
             starts_game: m.launch.is_some(),
+            licence: m.licence.clone(),
+            permissions: m.permissions.clone().unwrap_or_default(),
+            features: m
+                .features
+                .as_ref()
+                .map(|f| {
+                    [("menu", f.menu), ("spawns", f.spawns), ("playerState", f.player_state), ("economy", f.economy), ("network", f.network)]
+                        .into_iter()
+                        .filter(|(_, on)| *on == Some(true))
+                        .map(|(name, _)| name.to_owned())
+                        .collect()
+                })
+                .unwrap_or_default(),
             host_note: m.requires.as_ref().and_then(|r| super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os())),
             ..base
         }

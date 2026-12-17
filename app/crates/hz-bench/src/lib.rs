@@ -92,11 +92,18 @@ pub struct PackFolder {
     needs: Vec<(String, String)>,
     launch: Option<(String, Vec<String>)>,
     plugins: Vec<String>,
+    /// Extra top-level manifest fields (e.g. schema 2's `schema`, `licence`, `features`), set last.
+    extra: Vec<(String, serde_json::Value)>,
 }
 
 impl PackFolder {
     pub fn new(ident: &str, rev: &str) -> Self {
-        Self { ident: ident.into(), rev: rev.into(), files: vec![], place: vec![], needs: vec![], launch: None, plugins: vec![] }
+        Self { ident: ident.into(), rev: rev.into(), files: vec![], place: vec![], needs: vec![], launch: None, plugins: vec![], extra: vec![] }
+    }
+    /// Sets a top-level manifest field, overriding the default.
+    pub fn field(mut self, key: &str, value: serde_json::Value) -> Self {
+        self.extra.push((key.into(), value));
+        self
     }
     pub fn file(mut self, path: &str, bytes: &[u8]) -> Self {
         self.files.push((path.into(), bytes.to_vec()));
@@ -140,6 +147,9 @@ impl PackFolder {
         if let Some((exe, args)) = &self.launch {
             m["class"] = "hook".into();
             m["launch"] = serde_json::json!({"exe": exe, "args": args});
+        }
+        for (k, v) in &self.extra {
+            m[k.as_str()] = v.clone();
         }
         m
     }

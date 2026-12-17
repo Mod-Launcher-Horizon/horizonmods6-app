@@ -53,6 +53,12 @@ export type LibraryMod = {
   startsGame: boolean;
   /** The kept files are gone or unreadable; `library.repair` downloads them again. */
   damaged: boolean;
+  /** SPDX licence of the installed release. */
+  licence?: string;
+  /** What the code may do (pack.json schema 2): hook, memory.read, memory.write, frame, menu. */
+  permissions?: string[];
+  /** What the mod does that players should know (schema 2): menu, spawns, playerState, economy, network. */
+  features?: string[];
 };
 
 // ---- loadouts / sequence ----
