@@ -1,0 +1,60 @@
+import { useState } from "react";
+import { useBackend } from "../state/store";
+import { Modal } from "./ui";
+
+/** What the author wrote, reduced to the 64 hex digits: spaces, case and a leading "SHA-256:" do not matter. */
+export function cleanHash(text: string): string {
+  return text.trim().toLowerCase().replace(/^sha-?256\s*[:=]?\s*/, "").replace(/\s+/g, "");
+}
+
+const mb = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+
+/** Computes the SHA-256 of a file the person picked and compares it with the one its author published. Nothing is opened or run. */
+export function CheckFile({ onClose }: { onClose(): void }) {
+  const backend = useBackend();
+  const [file, setFile] = useState<{ name: string; sha256: string; size: number } | null>(null);
+  const [expected, setExpected] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const choose = async () => {
+    setError("");
+    const path = await backend.system.pickFile([]);
+    if (!path) return;
+    setBusy(true);
+    try {
+      setFile({ name: path.split(/[\\/]/).pop() ?? path, ...(await backend.system.fileHash(path)) });
+    } catch (e) {
+      setFile(null);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const want = cleanHash(expected);
+  const verdict = !file || !want ? null : !/^[0-9a-f]{64}$/.test(want) ? "bad" : want === file.sha256 ? "match" : "differ";
+
+  return (
+    <Modal title="Check a file" onClose={onClose}>
+      <p className="muted">Pick a file you downloaded and paste the SHA-256 its author published. Only the file's fingerprint is computed; the file is not opened or run.</p>
+      <p><button type="button" className="btn" disabled={busy} onClick={() => void choose()}>{file ? "Choose another file" : "Choose a file"}</button></p>
+      {error && <p role="alert" className="status-bad">{error}</p>}
+      {busy && <p className="muted" role="status">Reading the file…</p>}
+      {file && (
+        <>
+          <p><strong>{file.name}</strong> <span className="muted small">{mb(file.size)}</span></p>
+          <p className="small muted">SHA-256 of this file</p>
+          <p><code className="mono" style={{ wordBreak: "break-all" }}>{file.sha256}</code></p>
+          <label className="field">Hash from the author
+            <input className="input" value={expected} onChange={(e) => setExpected(e.target.value)} placeholder="Paste the SHA-256 here" spellCheck={false} autoComplete="off" />
+          </label>
+          {verdict === "match" && <p role="status" className="status-ok">Match. This is the file the author published.</p>}
+          {verdict === "differ" && <p role="alert" className="status-bad">No match. This is not the file the author published. Do not use it.</p>}
+          {verdict === "bad" && <p role="alert" className="status-bad">A SHA-256 is 64 letters and digits (0-9, a-f).</p>}
+        </>
+      )}
+      <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Close</button></div>
+    </Modal>
+  );
+}

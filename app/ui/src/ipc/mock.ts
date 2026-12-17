@@ -557,6 +557,7 @@ export class MockBackend implements Backend {
   readonly system: Backend["system"] = {
     pickFolder: () => tick("C:/Projects/tide-lines"),
     pickFile: (filters) => tick(filters.includes("hzloadout") ? "C:/Downloads/friends.hzloadout" : "C:/Downloads/tide-lines.hzpack"),
+    fileHash: () => tick({ sha256: "0123456789abcdef".repeat(4), size: 4_200_000 }),
     isOnline: () => tick(this.online),
     loaderWanted: async () => false,
     openUrl: async () => {},

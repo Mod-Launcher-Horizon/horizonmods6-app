@@ -54,6 +54,14 @@ pub struct Tunable {
     pub value: Value,
 }
 
+/// The SHA-256 of a file the person picked, to compare with the one its author published.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHash {
+    pub sha256: String,
+    pub size: u64,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryMod {

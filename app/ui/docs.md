@@ -129,7 +129,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_publish_repo` | `{ req }` |
 | workshop | `hz_workshop_capabilities` | none |
 | system | `hz_system_pick_folder` | |
-| system | `hz_system_pick_file` | `{ filters }` (extensions without dot) |
+| system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
+| system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
 | ports | `hz_ports_list` | |
 | ports | `hz_ports_installed` | |
 | ports | `hz_ports_activate` | `{ id }` (switch the port in use; saves carry over, needs the game closed) |
