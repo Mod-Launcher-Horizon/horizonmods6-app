@@ -252,8 +252,12 @@ fn git_clone(remote: &str, dest: &Path) -> Res<()> {
 }
 
 impl Backend {
+    /// The projects remembered on this computer, each id once (older versions of the app could write the same one twice).
     fn local_projects(&self) -> Vec<Local> {
-        self.kv_json(PROJECTS_KEY).unwrap_or_default()
+        let mut all: Vec<Local> = self.kv_json(PROJECTS_KEY).unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        all.retain(|l| seen.insert(l.ident.clone()));
+        all
     }
 
     /// Server view when reachable (and remembered for offline), merged with projects only known locally.
@@ -311,6 +315,7 @@ impl Backend {
         let body = json!({ "slug": slug, "title": title, "blurb": title, "class": "asset", "nsfw": adult });
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "creator/projects")?;
         let mut all = self.local_projects();
+        all.retain(|l| l.ident != ident); // an id taken before (and deleted on the server) is replaced, not listed twice
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None });
         self.set_kv_json(PROJECTS_KEY, &all)?;
         let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult };
