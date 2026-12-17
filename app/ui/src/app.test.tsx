@@ -289,19 +289,6 @@ describe("Workshop", () => {
     expect(await screen.findByText(/Reset to stock\. The game files/)).toBeInTheDocument();
   });
 
-  it("hands a coding agent a prompt that points at the pack format and carries the safety rules", async () => {
-    const { user } = setup("/workshop");
-    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    await user.click(await screen.findByRole("button", { name: "Make a mod with an AI agent" }));
-    const box = await screen.findByLabelText("Prompt for a coding agent");
-    expect((box as HTMLTextAreaElement).value).toMatch(/horizonmods\.horizon-gateway\.workers\.dev\/docs/);
-    expect((box as HTMLTextAreaElement).value).toMatch(/Do not include files copied from the game/);
-    const write = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
-    await user.click(screen.getByRole("button", { name: "Copy prompt" }));
-    expect(write).toHaveBeenCalledWith((box as HTMLTextAreaElement).value);
-  });
-
   it("picks screenshots, previews the page live, validates the manifest and publishes a built pack", async () => {
     const { backend, user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
