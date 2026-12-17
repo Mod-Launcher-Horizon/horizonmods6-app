@@ -27,47 +27,6 @@ const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "publi
 const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
 const count = (n: number) => new Intl.NumberFormat().format(n);
 
-const DOCS_URL = "https://horizonmods.horizon-gateway.workers.dev/docs";
-
-/** The text a person hands to a coding agent so it builds a pack in the HorizonMods format. It points at the live format page instead of copying it, so it cannot go out of date. */
-export function agentPrompt(owner: string): string {
-  return [
-    "I want to make a mod for GTA VI on PC, to be shipped as a HorizonMods pack (.hzpack).",
-    "",
-    `First read the pack format here and follow it exactly: ${DOCS_URL}`,
-    "",
-    "Before you write anything, ask me what the mod should do and which game files or settings it touches.",
-    "",
-    "Then create a project folder with:",
-    `- a pack.json whose ident is ${owner}/<short-name-in-lowercase-with-dashes>`,
-    "- the files the mod ships, placed where the docs say",
-    "- a short README that says what the mod does and how to remove it",
-    "",
-    "Rules:",
-    "- Use only fields the docs list. If something is missing from the docs, tell me instead of guessing.",
-    "- Keep every path inside the pack. Never use .. or absolute paths.",
-    "- Do not include files copied from the game, or from other people's mods without their permission.",
-    "- Do not add executables or DLLs unless the mod truly needs one, and tell me clearly if it does.",
-    "",
-    "When you are done, list every file you made, then tell me how to zip it (pack.json at the root of the ZIP, extension .hzpack) and how to test it by dropping the file on the HorizonMods window.",
-  ].join("\n");
-}
-
-function MakeWithAgent({ owner, onClose }: { owner: string; onClose(): void }) {
-  const act = useApp((s) => s.act);
-  const text = agentPrompt(owner);
-  return (
-    <Modal title="Make a mod with an AI agent" onClose={onClose} wide>
-      <p className="muted small">Copy this and paste it into any coding agent. It points the agent at the HorizonMods pack format and sets the safety rules, so you only describe the idea.</p>
-      <textarea className="input" readOnly rows={14} aria-label="Prompt for a coding agent" value={text} onFocus={(e) => e.currentTarget.select()} />
-      <div className="row-end">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
-        <button type="button" className="btn btn-primary" onClick={() => void act(async () => { await navigator.clipboard.writeText(text); return true; }, "Prompt copied")}>Copy prompt</button>
-      </div>
-    </Modal>
-  );
-}
-
 /** Where a version is on its way to Discover. Only shown while it is still moving. */
 function Track({ status }: { status: WorkshopStatus }) {
   const at = STAGES.indexOf(status);
@@ -637,7 +596,6 @@ export function Workshop() {
   const [deleting, setDeleting] = useState(false);
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
-  const [agent, setAgent] = useState(false);
   const member = account.kind !== "guest";
   // If the server cannot be reached the form stays hidden; publishing then fails with its own message.
   useEffect(() => {
@@ -658,14 +616,12 @@ export function Workshop() {
 
   return (
     <div className="ws">
-      {agent && <MakeWithAgent owner={owner} onClose={() => setAgent(false)} />}
       <header className="ws-head">
         <div>
           <h1>Workshop</h1>
           <p>{creator?.role === "user" ? "Apply to publish your mods. Once a reviewer approves you, you can build packs from your files and share them with the community." : "Share your mods with the community. Create a project, build a pack from your files and publish it."}</p>
         </div>
         <div className="row-end">
-          <button type="button" className="btn btn-ghost" onClick={() => setAgent(true)}>Make a mod with an AI agent</button>
           {guided && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>}
         </div>
       </header>
