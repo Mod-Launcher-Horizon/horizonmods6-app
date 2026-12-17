@@ -90,7 +90,8 @@ pub(crate) mod tests {
                     {"rev":"2.2.0","channel":"stable","builds":["1.0.2.1"],
                      "archive":{"sha256":"d".repeat(64),"size":3,"at":"github:novaridge/dusk@0123456789abcdef0123456789abcdef01234567:dusk2.hzpack"},
                      "files":[],"revoked":{"at":"2026-12-17T09:30:00Z","reason":"malware","ref":"rev-12"}},
-                    {"rev":"3.0.0-beta.1","channel":"beta","archive":{"sha256":"e".repeat(64),"size":3,"at":"x"},"files":[]}]},
+                    {"rev":"3.0.0-beta.1","channel":"beta","archive":{"sha256":"e".repeat(64),"size":3,"at":"x"},"files":[]},
+                    {"rev":"9.0.0","channel":"stable","archive":{"sha256":"0".repeat(64),"size":3,"at":"x"},"files":[],"withdrawn":true}]},
                 {"ident":"bad/actor","revoked":{"at":"2026-12-16T00:00:00Z","reason":"stolen work"},"releases":[
                     {"rev":"1.0.0","archive":{"sha256":"f".repeat(64),"size":1,"at":"x"},"files":[]}]}]})
     }
@@ -146,7 +147,8 @@ pub(crate) mod tests {
     #[test]
     fn lookups() {
         let i = verifier().verify(&sign(&index_json(1), [1; 32], "k1")).unwrap();
-        assert_eq!(i.latest("novaridge/dusk", "stable").unwrap().rev, "2.1.0"); // 2.2.0 is revoked
+        assert_eq!(i.latest("novaridge/dusk", "stable").unwrap().rev, "2.1.0"); // 2.2.0 is revoked, 9.0.0 withdrawn
+        assert!(!i.is_revoked("novaridge/dusk", "9.0.0"), "withdrawn is not revoked");
         assert_eq!(i.latest("novaridge/dusk", "beta").unwrap().rev, "3.0.0-beta.1");
         assert!(i.latest("bad/actor", "stable").is_none());
         assert!(i.is_revoked("novaridge/dusk", "2.2.0") && i.is_revoked("bad/actor", "1.0.0") && !i.is_revoked("novaridge/dusk", "2.1.0"));

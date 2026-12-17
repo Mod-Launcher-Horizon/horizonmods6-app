@@ -51,7 +51,7 @@ pub struct FileHash {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     pub rev: String,
-    #[serde(default = "stable")]
+    #[serde(default = "release")]
     pub channel: String,
     #[serde(default)]
     pub builds: Vec<String>,
@@ -60,10 +60,14 @@ pub struct Release {
     pub files: Vec<FileHash>,
     #[serde(default)]
     pub revoked: Option<Revocation>,
+    /// Withdrawn by its creator or by staff (yanked, or the mod deleted): no longer offered for install or update, but copies
+    /// already installed keep working. Only `revoked` disables them.
+    #[serde(default)]
+    pub withdrawn: bool,
 }
 
-fn stable() -> String {
-    "stable".into()
+fn release() -> String {
+    "release".into()
 }
 
 impl Index {
@@ -81,12 +85,12 @@ impl Index {
         self.find_mod(ident).is_some_and(|m| m.revoked.is_some() || m.releases.iter().any(|r| r.rev == rev && r.revoked.is_some()))
     }
 
-    /// The highest installable release on `channel` (semver order; revisions that do not parse are skipped).
+    /// The highest installable release on `channel`: not revoked, not withdrawn (semver order; revisions that do not parse are skipped).
     pub fn latest(&self, ident: &str, channel: &str) -> Option<&Release> {
         let m = self.find_mod(ident).filter(|m| m.revoked.is_none())?;
         m.releases
             .iter()
-            .filter(|r| r.channel == channel && r.revoked.is_none())
+            .filter(|r| r.channel == channel && r.revoked.is_none() && !r.withdrawn)
             .filter_map(|r| semver::Version::parse(&r.rev).ok().map(|v| (v, r)))
             .max_by(|a, b| a.0.cmp(&b.0))
             .map(|(_, r)| r)
