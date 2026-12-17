@@ -236,7 +236,8 @@ impl Backend {
         let installed = self.installed_revs()?;
         let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
-        if self.manifest_of(ident, &rev).is_some() {
+        // Missing files, or a reviewed release's code that changed on disk (the launch refuses it): both download again.
+        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_code(ident, &rev).is_none() {
             return Err(invalid(format!("The files of {ident} look fine.")));
         }
         let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);

@@ -223,26 +223,31 @@ impl Backend {
     /// changed on disk since install is never loaded. Mods that are not reviewed releases are not checked here (the
     /// launch preview warns about their code).
     pub(crate) fn verify_before_launch(&self, mods: &[PlanMod]) -> Res<()> {
-        let Some(c) = self.index_cached() else { return Ok(()) };
         for m in mods {
             if let Some(reason) = self.revocation_reason(&m.ident, &m.rev) {
                 return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}). Switch it off in the Garage.", m.ident, m.rev)));
             }
-            if self.review_state(&m.ident, &m.rev) != "reviewed" {
-                continue;
-            }
-            let Some(release) = c.index.find(&m.ident, &m.rev) else { continue };
-            let mut on_disk = Vec::new();
-            walk_files(&m.staged, &m.staged, &mut on_disk);
-            for path in on_disk.iter().filter(|p| is_native_code(p)) {
-                let listed = release.files.iter().find(|f| &f.path == path);
-                let same = listed.is_some_and(|f| hz_pack::hash::sha256_file(&m.staged.join(path)).is_ok_and(|h| h == f.sha256));
-                if !same {
-                    return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} changed since it was installed. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
-                }
+            if let Some(path) = self.changed_reviewed_code(&m.ident, &m.rev) {
+                return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} changed since it was installed. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
             }
         }
         Ok(())
+    }
+
+    /// For a reviewed release: the first DLL, ASI plugin or program on disk that is not exactly the reviewed one.
+    pub(crate) fn changed_reviewed_code(&self, ident: &str, rev: &str) -> Option<String> {
+        let c = self.index_cached()?;
+        if self.review_state(ident, rev) != "reviewed" {
+            return None;
+        }
+        let release = c.index.find(ident, rev)?;
+        let dir = self.staged_dir(ident, rev);
+        let mut on_disk = Vec::new();
+        walk_files(&dir, &dir, &mut on_disk);
+        on_disk.into_iter().filter(|p| is_native_code(p)).find(|path| {
+            let listed = release.files.iter().find(|f| &f.path == path);
+            !listed.is_some_and(|f| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == f.sha256))
+        })
     }
 
     /// Launch-preview warnings: switched-on mods with native code that moderators did not review.
