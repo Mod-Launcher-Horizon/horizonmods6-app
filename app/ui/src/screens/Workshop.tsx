@@ -1,4 +1,4 @@
-import { LICENCES, checkPack } from "@horizon/contracts";
+import { checkPack } from "@horizon/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { Confirm, Cover, Modal } from "../components/ui";
@@ -386,13 +386,9 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label></div>
                 {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
                 <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people in pack.json."}</span></div>
-                <div className="ws-fld"><label className="field">Licence
-                  <select className="input" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)}>
-                    <option value="">Choose a licence</option>
-                    {LICENCES.map((l) => <option key={l} value={l}>{l}</option>)}
-                    {!!v.json?.licence && !LICENCES.includes(String(v.json.licence)) && <option value={String(v.json.licence)}>{String(v.json.licence)} (not supported)</option>}
-                  </select></label>
-                  <span className={err("licence") ? "ws-hint ws-err" : "ws-hint"}>{err("licence") ?? "What others may do with your files, as an SPDX name. Only standard licences are accepted."}</span></div>
+                <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)} /></label>
+                  <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /><option value="All rights reserved" /></datalist>
+                  <span className={err("licence") ? "ws-hint ws-err" : "ws-hint"}>{err("licence") ?? "What others may do with your files. Pick one or type its SPDX name."}</span></div>
                 <ListField label="Game versions" hint="The game build(s) it works with, separated by commas." error={err("target")} value={builds} placeholder="1.0.0.0"
                   onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: b })} />
                 <ListField label="Topics" hint="Optional tags for search, like lighting, weather. Lowercase, up to 12." error={err("topics")} value={topics} placeholder="lighting, weather" norm={(x) => x.toLowerCase().replace(/\s+/g, "-")}
