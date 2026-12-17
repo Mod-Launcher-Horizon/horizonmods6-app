@@ -626,7 +626,9 @@ export class MockBackend implements Backend {
       else if (role !== "none") this.members.push({ handle, role: "staff", level: role, ...base });
       return structuredClone(this.members);
     },
-    decide: async (kind, id) => {
+    decide: async (kind, id, approve, _message, scan) => {
+      // Like the server: a version is published only with the reviewer's clean scan.
+      if (kind === "version" && approve && scan?.verdict !== "clean") throw new Error(scan ? "The scan found something, so this version cannot be published." : "Scan your copy of the pack first (Windows Defender or VirusTotal).");
       if (kind === "application") this.review.applications = this.review.applications.filter((a) => a.id !== id);
       else if (kind === "report") this.review.reports = this.review.reports.filter((r) => r.id !== id);
       else this.review.versions = this.review.versions.filter((v) => v.id !== id);

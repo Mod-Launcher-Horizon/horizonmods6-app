@@ -168,7 +168,7 @@ commands! {
     hz_staff_suspend(handle: String, reason: String, lift: bool) -> () = |b| b.staff_suspend(&handle, &reason, lift);
     hz_staff_log(actor: String, action: String, before: String) -> Value = |b| b.staff_log(&actor, &action, &before);
     hz_staff_overview() -> Value = |b| b.staff_overview();
-    hz_staff_decide(kind: String, id: String, approve: bool, message: String) -> Value = |b| b.staff_decide(&kind, &id, approve, &message);
+    hz_staff_decide(kind: String, id: String, approve: bool, message: String, scan: Option<Value>) -> Value = |b| b.staff_decide(&kind, &id, approve, &message, scan.as_ref());
 }
 
 fn extension_ok(e: &str) -> bool {

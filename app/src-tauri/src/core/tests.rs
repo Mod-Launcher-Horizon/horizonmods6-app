@@ -24,6 +24,8 @@ impl Notifier for Rec {
 struct FakeApi {
     routes: Mutex<Vec<(String, Result<String, AppError>)>>,
     seen: Mutex<Vec<String>>,
+    /// The body of every request that had one, as text, in order.
+    bodies: Mutex<Vec<String>>,
 }
 
 impl FakeApi {
@@ -35,6 +37,9 @@ impl FakeApi {
 impl Api for FakeApi {
     fn call(&self, req: ApiRequest) -> Result<String, AppError> {
         lock(&self.seen).push(format!("{} {}", req.method, req.url));
+        if let Some((_, body)) = &req.body {
+            lock(&self.bodies).push(String::from_utf8_lossy(body).into_owned());
+        }
         lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
     }
 }
@@ -1180,6 +1185,25 @@ fn recent_commit_subjects_help_with_the_changelog() {
     }
     assert_eq!(e.b.workshop_recent_commits(repo.to_str().unwrap()).unwrap(), ["Second thing", "First thing"]);
     assert!(e.b.workshop_recent_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn publishing_a_version_sends_the_reviewers_scan_and_needs_one() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    let err = e.b.staff_decide("version", "v1", true, "", None).unwrap_err();
+    assert!(err.message.contains("Scan your copy"), "{err}");
+    assert!(!lock(&e.api.seen).iter().any(|s| s.contains("staff/versions/v1/approve")), "nothing is sent without a scan");
+    let scan = json!({"tool": "defender", "verdict": "clean", "detail": "no threats"});
+    e.b.staff_decide("version", "v1", true, "", Some(&scan)).unwrap();
+    let sent: Value = serde_json::from_str(lock(&e.api.bodies).last().unwrap()).unwrap();
+    assert_eq!(sent["scan"], scan);
+    // Rejecting needs no scan.
+    e.b.staff_decide("version", "v1", false, "crashes on load", None).unwrap();
 }
 
 #[test]

@@ -3,7 +3,7 @@ import { Carousel } from "../components/Gallery";
 import { Icon, type IconName } from "../components/icons";
 import { Empty, Segmented } from "../components/ui";
 import { forgetShots } from "../lib/shots";
-import type { StaffGallery, StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
+import type { ReviewScan, StaffGallery, StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { ago, isLate } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
@@ -14,13 +14,15 @@ const SOURCE_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab
 type Kind = "application" | "version" | "report";
 type Filter = "all" | Kind | "gallery";
 
-function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; onApprove(): void; onReject(reason: string): void }) {
+/** `blocked`: why approving is not possible yet (the button is disabled and the reason shown next to it). */
+function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", blocked, onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; blocked?: string; onApprove(): void; onReject(reason: string): void }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   if (!rejecting) {
     return (
       <div className="qi-actions">
-        <button type="button" className="btn btn-primary btn-s" onClick={onApprove}>{approveLabel}</button>
+        <button type="button" className="btn btn-primary btn-s" disabled={!!blocked} onClick={onApprove}>{approveLabel}</button>
+        {blocked && <span className="muted small">{blocked}</span>}
         <button type="button" className="btn btn-s" onClick={() => setRejecting(true)}>{rejectLabel}</button>
       </div>
     );
@@ -90,16 +92,21 @@ export function AdultMark({ ident, adult, onDone }: { ident: string; adult: bool
   );
 }
 
-/** What is inside a version: manifest facts and every file, with the code the game loads first. */
-function Inspect({ id }: { id: string }) {
+/**
+ * What is inside a version: manifest facts and every file, with the code the game loads first.
+ * `onScan` receives the reviewer's scan of their copy (Windows Defender here, or what they saw on VirusTotal); publishing needs a clean one.
+ */
+function Inspect({ id, onScan }: { id: string; onScan(scan: ReviewScan | null): void }) {
   const backend = useBackend();
   const [data, setData] = useState<VersionFiles | null>(null);
   const [open, setOpen] = useState(false);
   const act = useApp((s) => s.act);
   const [copy, setCopy] = useState<{ path: string; sha256: string; size: number } | null>(null);
   const [scan, setScan] = useState<{ clean: boolean; detail: string } | "running" | null>(null);
+  const [vt, setVt] = useState(false);
   const take = async () => {
     setScan(null);
+    onScan(null);
     const c = await act(() => backend.staff.downloadVersion(id));
     if (c) setCopy(c);
   };
@@ -108,6 +115,7 @@ function Inspect({ id }: { id: string }) {
     setScan("running");
     const r = await act(() => backend.system.defenderScan(copy.path));
     setScan(r ?? null);
+    if (r) onScan({ tool: "defender", verdict: r.clean ? "clean" : "detected", detail: r.detail.slice(0, 300) });
   };
   const toggle = () => {
     setOpen(!open);
@@ -139,8 +147,15 @@ function Inspect({ id }: { id: string }) {
               <button type="button" className="btn btn-s" onClick={() => void take()}>{copy ? "Download again" : "Download ZIP to check"}</button>
               {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.staff.revealCopy(copy.path)}>Show in folder</button>}
               {copy && <button type="button" className="btn btn-s btn-ghost" disabled={scan === "running"} onClick={() => void runScan()}>Scan with Windows Defender</button>}
-              {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl(`https://www.virustotal.com/gui/file/${copy.sha256}`)}>Look up on VirusTotal</button>}
+              {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setVt(true); void backend.system.openUrl(`https://www.virustotal.com/gui/file/${copy.sha256}`); }}>Look up on VirusTotal</button>}
             </div>
+            {copy && vt && (
+              <div className="toolbar" aria-label="VirusTotal result">
+                <span className="small">What did VirusTotal show?</span>
+                <button type="button" className="btn btn-s btn-ghost" onClick={() => onScan({ tool: "virustotal", verdict: "clean", detail: `no detections for ${copy.sha256.slice(0, 12)}` })}>No detections</button>
+                <button type="button" className="btn btn-s btn-ghost" onClick={() => onScan({ tool: "virustotal", verdict: "detected", detail: `detections for ${copy.sha256.slice(0, 12)}` })}>Detections found</button>
+              </div>
+            )}
             {copy && <p className="status-ok small">Saved and checked: {formatBytes(copy.size)}, the same size and SHA-256 the server holds. <span className="mono">{copy.path}</span></p>}
             {scan === "running" && <p className="muted small" role="status">Scanning…</p>}
             {scan && scan !== "running" && <p role={scan.clean ? "status" : "alert"} className={scan.clean ? "status-ok small" : "status-bad small"}>{scan.detail}</p>}
@@ -171,8 +186,21 @@ export function Staff() {
     return () => window.removeEventListener("focus", load);
   }, [backend, load]);
   const decides = level === "admin" || level === "owner"; // modders review versions only
-  const decide = (kind: Kind, id: string, approve: boolean, message: string) =>
-    void act(() => backend.staff.decide(kind, id, approve, message), approve ? "Done" : "Rejected").then((d) => d && setData(d));
+  // The reviewer's scan of each version's copy, kept until the version is decided; publishing sends it along.
+  const [scans, setScans] = useState<Record<string, ReviewScan>>({});
+  const noteScan = useCallback((id: string, scan: ReviewScan | null) => setScans((all) => {
+    const next = { ...all };
+    if (scan) next[id] = scan;
+    else delete next[id];
+    return next;
+  }), []);
+  const decide = (kind: Kind, id: string, approve: boolean, message: string, scan?: ReviewScan) =>
+    void act(() => backend.staff.decide(kind, id, approve, message, scan), approve ? "Done" : "Rejected").then((d) => d && setData(d));
+  const scanBlock = (id: string) => {
+    const s = scans[id];
+    if (!s) return "Scan a copy first: Inspect files, then Windows Defender or VirusTotal.";
+    return s.verdict === "clean" ? undefined : "The scan found something. Reject it, or report it as malware.";
+  };
 
   if (denied) return <div className="page"><h1>Review</h1><Empty title="Staff only">This account cannot review applications or versions.</Empty></div>;
   if (!data) return <div className="page"><h1>Review</h1><p className="muted" role="status">Loading</p></div>;
@@ -254,10 +282,10 @@ export function Staff() {
           {versions.map((v) => (
             <Item key={v.id} icon="package" at={v.createdAt} title={<><span className="mono">{v.ident}</span> <span className="pill">{v.rev}</span> <span className="pill">{v.channel}</span>{v.adult && <span className="pill adult-pill">18+</span>}</>}
               meta={<>By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>} · <span className="muted">{formatBytes(v.size)}</span></>}
-              decision={<Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />}>
+              decision={<Decision approveLabel="Publish" blocked={scanBlock(v.id)} onApprove={() => decide("version", v.id, true, "", scans[v.id])} onReject={(r) => decide("version", v.id, false, r)} />}>
               <p className="small muted mono qi-hash">sha256 {v.sha256}</p>
               {v.source && v.source in SOURCE_LABEL && <p className="small muted">Pack read from {SOURCE_LABEL[v.source]} <span className="mono">{v.repo}</span> at <span className="mono">{(v.commitSha ?? "").slice(0, 8)}</span>, file <span className="mono">{v.path}</span></p>}
-              <Inspect id={v.id} />
+              <Inspect id={v.id} onScan={(scan) => noteScan(v.id, scan)} />
               <AdultMark ident={v.ident} adult={v.adult} onDone={() => void load()} />
             </Item>
           ))}

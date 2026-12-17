@@ -116,6 +116,8 @@ export type LogEntry = { id: string; at: string; actor: string; level: string; a
 export type TeamRole = "creator" | "modder" | "admin" | "none";
 export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null };
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
+/** What the reviewer's malware scan of their copy of a version found. Publishing needs one that is clean. */
+export type ReviewScan = { tool: "defender" | "virustotal"; verdict: "clean" | "detected"; detail: string };
 /** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
 export type Forge = "github" | "gitlab" | "codeberg";
 export type RepoKind = Forge | "radicle";
@@ -407,7 +409,7 @@ export interface Backend {
     markAdult(ident: string, adult: boolean, reason: string): Promise<void>;
     fixBirth(handle: string, year: number, month: number, reason: string): Promise<void>;
     log(actor: string, action: string, before: string): Promise<LogEntry[]>;
-    decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string): Promise<StaffOverview>;
+    decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string, scan?: ReviewScan): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

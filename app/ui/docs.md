@@ -123,7 +123,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_mark_adult` | `{ ident, adult, reason }` |
 | staff | `hz_staff_fix_birth` | `{ handle, year, month, reason }` |
 | staff | `hz_staff_log` | `{ actor, action, before }` (audit log, admin or owner; empty strings mean no filter) |
-| staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message }` (a report is handled or dismissed; a dismissal needs the note) |
+| staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message, scan }` (a report is handled or dismissed; a dismissal needs the note. Publishing a version needs `scan: { tool: "defender"\|"virustotal", verdict: "clean"\|"detected", detail }`, the reviewer's scan of their copy) |
 | workshop | `hz_workshop_remove_repo` | `{ repo }` (takes one repository off the verified list; published versions keep pointing at it) |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest, exclude }` (shell re-validates with its own checker; exclude: optional files and folders of the folder that stay out of the pack) |
