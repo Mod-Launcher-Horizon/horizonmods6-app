@@ -1256,6 +1256,13 @@ fn a_copy_the_person_installed_themselves_is_used_in_place_and_left_alone() {
 }
 
 #[test]
+fn a_pack_over_100_mib_is_refused_when_it_is_built_and_says_how_big_it_is() {
+    assert!(super::workshop::check_pack_size(100 * 1024 * 1024).is_ok());
+    let e = super::workshop::check_pack_size(100 * 1024 * 1024 + 1).unwrap_err();
+    assert!(crate::error::user_message(&e).contains("101 MiB"));
+}
+
+#[test]
 fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
     for msg in ["this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {
         let e = Env::new();

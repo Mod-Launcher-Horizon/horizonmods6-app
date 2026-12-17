@@ -14,6 +14,14 @@ use std::time::{Duration, Instant};
 const MAX_SCAN_FILES: usize = 20_000;
 const MAX_SCAN_DEPTH: usize = 16;
 const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
+
+/// A pack for the platform may weigh 100 MiB at most (the server reads it whole to check it). Said when it is built, not at the end.
+pub(crate) fn check_pack_size(bytes: u64) -> Res<()> {
+    if bytes > MAX_UPLOAD {
+        return Err(invalid(format!("This pack is {} MiB. A mod for the platform may weigh 100 MiB at most: leave out what players do not need, or compress the textures.", bytes.div_ceil(1024 * 1024))));
+    }
+    Ok(())
+}
 const MAX_IMPORT: u64 = 500 * 1024 * 1024;
 const CLONE_TIMEOUT: Duration = Duration::from_secs(180);
 const PROJECTS_KEY: &str = "workshop.projects";
@@ -492,6 +500,7 @@ impl Backend {
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
         write_atomic(&folder.join("pack.json"), &text)?;
         let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
+        check_pack_size(bytes.len() as u64)?;
         let slug = m.ident.rsplit('/').next().unwrap_or("pack");
         let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
         write_atomic(&out, &bytes)?;
@@ -540,9 +549,7 @@ impl Backend {
             return Err(invalid("The changelog is too long (2000 characters at most)."));
         }
         let path = existing_file(&req.pack_path, "hzpack")?;
-        if std::fs::metadata(&path)?.len() > MAX_UPLOAD {
-            return Err(invalid("The pack is larger than the 100 MiB upload limit."));
-        }
+        check_pack_size(std::fs::metadata(&path)?.len())?;
         let manifest = super::transfers::read_pack_manifest(&path)?;
         if manifest.ident != project.ident {
             return Err(invalid(format!("This pack is {}, not {}.", manifest.ident, project.ident)));
