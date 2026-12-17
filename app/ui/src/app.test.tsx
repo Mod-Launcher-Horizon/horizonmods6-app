@@ -520,11 +520,30 @@ describe("Repository proof for an approved creator", () => {
   it("asks for the repository, then shows it as verified", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    const verify = await screen.findByRole("button", { name: "Verify with GitHub" });
-    expect(verify).toBeDisabled();
-    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/LocalTorrent");
-    await user.click(verify);
+    expect(await screen.findByRole("button", { name: "Verify repository" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/LocalTorrent");
+    await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/LocalTorrent");
+  });
+
+  it("names the forge from the address: GitLab projects in groups and Codeberg repositories", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    const address = await screen.findByLabelText("Repository to verify");
+    await user.type(address, "https://gitlab.com/lights/sub/glow/-/tree/main");
+    expect(screen.getByRole("button", { name: "Verify repository" })).toBeDisabled(); // a page inside the project, not the project
+    await user.clear(address);
+    await user.type(address, "https://gitlab.com/lights/sub/glow");
+    expect(screen.getByText(/Maintainer or Owner/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Verify with GitLab" }));
+    expect(await screen.findByText(/you own/)).toHaveTextContent("lights/sub/glow (GitLab, signed in as marlow)");
+    await user.click(screen.getByText("Add another repository"));
+    await user.type(screen.getByLabelText("Repository to verify"), "https://codeberg.org/cora/glow");
+    await user.click(screen.getByRole("button", { name: "Verify with Codeberg" }));
+    await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(2));
+    expect(screen.getByText("cora/glow").closest("li")).toHaveTextContent("cora/glow (Codeberg, signed in as marlow)");
+    await user.click(screen.getByRole("button", { name: "Remove lights/sub/glow" }));
+    await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(1));
   });
 });
 
@@ -532,11 +551,11 @@ describe("Several verified repositories", () => {
   it("adds a second repository next to the first, and takes one off the list", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/maps");
+    await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/maps");
     await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/maps");
     await user.click(screen.getByText("Add another repository"));
-    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/weather");
+    await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/weather");
     await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(2));
     await user.click(screen.getByRole("button", { name: "Remove ThunRamiel/maps" }));

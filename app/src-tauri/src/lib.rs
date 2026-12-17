@@ -181,7 +181,7 @@ pub fn run() {
             commands::hz_staff_mark_adult,
             commands::hz_staff_fix_birth,
             commands::hz_workshop_creator_apply,
-            commands::hz_workshop_verify_github,
+            commands::hz_workshop_verify_forge,
             commands::hz_workshop_verify_radicle,
             commands::hz_workshop_remove_repo,
             commands::hz_system_open_url,

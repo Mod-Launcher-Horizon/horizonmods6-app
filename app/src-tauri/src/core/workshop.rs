@@ -92,20 +92,53 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
     Ok(())
 }
 
-/// The GitHub or Radicle repository a git remote address points to: (kind, name).
+/// The forges besides Radicle whose repositories can be proven and published from: (kind, host).
+const FORGES: [(&str, &str); 3] = [("github", "github.com"), ("gitlab", "gitlab.com"), ("codeberg", "codeberg.org")];
+
+/// The repository path in a forge address: https, `git@host:`, `ssh://git@host/` or a bare `host/...`, with or without `.git`.
+/// GitHub and Codeberg take `owner/repo`; GitLab also takes nested groups (`group/sub/project`). Every part is checked, so nothing
+/// can be read as a git option, and GitLab's own pages (`/-/tree/...`) are refused.
+fn forge_path(raw: &str) -> Option<(&'static str, String)> {
+    let u = raw.trim().trim_end_matches('/');
+    let (kind, rest) = FORGES.iter().find_map(|&(kind, host)| {
+        [format!("https://{host}/"), format!("git@{host}:"), format!("ssh://git@{host}/"), format!("{host}/")]
+            .iter()
+            .find_map(|pre| u.strip_prefix(pre.as_str()))
+            .map(|rest| (kind, rest))
+    })?;
+    let path = rest.strip_suffix(".git").unwrap_or(rest);
+    forge_path_ok(kind, path).then(|| (kind, path.to_owned()))
+}
+
+fn forge_path_ok(kind: &str, path: &str) -> bool {
+    let name_ok = |p: &str, max: usize| (1..=max).contains(&p.len()) && !p.starts_with(['-', '.']) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    let parts: Vec<&str> = path.split('/').collect();
+    match kind {
+        // GitHub owners have no "_" or "." and at most 39 characters.
+        "github" => matches!(parts[..], [owner, repo] if name_ok(owner, 39) && !owner.contains(['_', '.']) && name_ok(repo, 100)),
+        "codeberg" => matches!(parts[..], [owner, repo] if name_ok(owner, 40) && name_ok(repo, 100)),
+        // A project in up to 20 levels of groups.
+        "gitlab" => (2..=21).contains(&parts.len()) && parts.iter().all(|p| name_ok(p, 255)),
+        _ => false,
+    }
+}
+
+/// The repository a git remote address points to, on a forge or on Radicle: (kind, name). The name is what the server
+/// stores for a proven repository: `owner/repo`, a GitLab project path, or the `rad:` id.
 pub(super) fn remote_ref(url: &str) -> Option<(&'static str, String)> {
     let u = url.trim();
     if let Some(r) = u.strip_prefix("rad://").or_else(|| u.strip_prefix("rad:")) {
         let rid = format!("rad:{}", r.split('/').next()?);
         return parse_repo(&rid).ok().map(|_| ("radicle", rid));
     }
-    let p = u.strip_prefix("https://github.com/").or_else(|| u.strip_prefix("git@github.com:")).or_else(|| u.strip_prefix("ssh://git@github.com/"))?;
-    let p = p.trim_end_matches('/');
-    let p = p.strip_suffix(".git").unwrap_or(p);
-    parse_repo(p).ok().map(|_| ("github", p.to_owned()))
+    // Only full addresses: a remote is never written as a bare owner/repo.
+    if !u.contains("://") && !u.starts_with("git@") {
+        return None;
+    }
+    forge_path(u)
 }
 
-/// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub or Radicle remote makes the folder part of that repository.
+/// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub, GitLab, Codeberg or Radicle remote makes the folder part of that repository.
 fn detect_repo(folder: &Path) -> Option<(RepoRef, std::path::PathBuf)> {
     let root = folder.ancestors().take(16).find(|d| d.join(".git").is_dir())?;
     let config = std::fs::read_to_string(root.join(".git").join("config")).ok()?;
@@ -144,7 +177,8 @@ fn is_image_name(rel: &str) -> bool {
     (l.ends_with(".png") || l.ends_with(".jpg") || l.ends_with(".jpeg")) && !rel.split('/').any(|p| p.starts_with('.'))
 }
 
-/// Accepts `https://github.com/owner/repo(.git)`, `owner/repo` or a Radicle id (`rad:z...` / `rad://z...`).
+/// Accepts a GitHub, GitLab or Codeberg address (`https://github.com/owner/repo(.git)`, `gitlab.com/group/project`,
+/// `codeberg.org/owner/repo`, ...), a bare `owner/repo` (GitHub) or a Radicle id (`rad:z...` / `rad://z...`).
 /// Returns the git remote and a folder name; both are built from checked parts, so nothing can be read as a git option.
 pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
     let s = raw.trim().trim_end_matches('/');
@@ -156,14 +190,18 @@ pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
         }
         return Ok((format!("rad://{rid}"), format!("rad-{}", &rid[1..9])));
     }
-    let path = s.strip_prefix("https://github.com/").or_else(|| s.strip_prefix("github.com/")).unwrap_or(s);
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let name_ok = |p: &str, max: usize| (1..=max).contains(&p.len()) && !p.starts_with(['-', '.']) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-    match path.split_once('/') {
-        Some((owner, repo)) if name_ok(owner, 39) && !owner.contains(['_', '.']) && name_ok(repo, 100) => {
-            Ok((format!("https://github.com/{owner}/{repo}.git"), repo.to_lowercase()))
+    let found = forge_path(s).or_else(|| {
+        // A bare owner/repo means GitHub, as before.
+        let bare = s.strip_suffix(".git").unwrap_or(s);
+        (!s.contains(':') && forge_path_ok("github", bare)).then(|| ("github", bare.to_owned()))
+    });
+    match found {
+        Some((kind, path)) => {
+            let host = FORGES.iter().find(|(k, _)| *k == kind).map(|(_, h)| *h).unwrap_or("github.com");
+            let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
+            Ok((format!("https://{host}/{path}.git"), name))
         }
-        _ => Err(invalid("Use a GitHub address like github.com/you/your-mod, owner/repo, or a Radicle id (rad:z...).")),
+        None => Err(invalid("Use a repository address like github.com/you/your-mod, gitlab.com/you/your-mod or codeberg.org/you/your-mod, owner/repo for GitHub, or a Radicle id (rad:z...).")),
     }
 }
 
@@ -342,7 +380,7 @@ impl Backend {
         Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
     }
 
-    /// Imports a creator's repository (GitHub or Radicle) and scans it like a chosen folder. The repository itself is never
+    /// Imports a creator's repository (GitHub, GitLab, Codeberg or Radicle) and scans it like a chosen folder. The repository itself is never
     /// uploaded or made public: only the pack the creator builds and publishes leaves the computer.
     pub fn workshop_import_repo(&self, url: &str) -> Res<FolderScan> {
         let (remote, name) = parse_repo(url)?;
@@ -592,6 +630,44 @@ mod tests {
         assert_eq!(parse_repo(rid).unwrap().0, "rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5");
         for bad in ["", "ann", "--upload-pack=x/y", "ann/--evil", "-ann/x", "ann/x/tree/main", "https://evil.com/ann/x", "file:///c/x", "ann/..", "ann/x y", "rad:abc", "rad:z0OIl0OIl0OIl0OIl0OIl0OIl", "a_b/x"] {
             assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn gitlab_and_codeberg_addresses_are_parsed_strictly() {
+        assert_eq!(parse_repo("https://gitlab.com/lights/sub/Glow.git").unwrap(), ("https://gitlab.com/lights/sub/Glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("gitlab.com/ann/tide").unwrap().0, "https://gitlab.com/ann/tide.git");
+        assert_eq!(parse_repo("https://codeberg.org/cora/glow/").unwrap(), ("https://codeberg.org/cora/glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("codeberg.org/cora_b/glow").unwrap().0, "https://codeberg.org/cora_b/glow.git", "Codeberg owners may have _");
+        for bad in [
+            "https://gitlab.com/ann/x/-/tree/main", // a GitLab page, not a project
+            "https://gitlab.com/ann",
+            "https://gitlab.com/ann/../x",
+            "https://gitlab.com/ann/--evil",
+            "https://codeberg.org/cora/glow/src/branch/main",
+            "https://codeberg.org/cora",
+            "https://gitlab.example.com/ann/x", // self-managed instances are not supported yet
+        ] {
+            assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn remotes_on_every_forge_are_recognised() {
+        let cases = [
+            ("https://github.com/ann/tide.git", Some(("github", "ann/tide"))),
+            ("git@github.com:ann/tide.git", Some(("github", "ann/tide"))),
+            ("https://gitlab.com/lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("git@gitlab.com:lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("ssh://git@gitlab.com/lights/glow.git", Some(("gitlab", "lights/glow"))),
+            ("https://codeberg.org/cora/glow", Some(("codeberg", "cora/glow"))),
+            ("git@codeberg.org:cora/glow.git", Some(("codeberg", "cora/glow"))),
+            ("https://gitlab.com/lights/glow/-/tree/main", None),
+            ("https://bitbucket.org/ann/tide.git", None),
+            ("ann/tide", None), // a remote is always a full address
+        ];
+        for (url, want) in cases {
+            assert_eq!(remote_ref(url).as_ref().map(|(k, n)| (*k, n.as_str())), want, "{url}");
         }
     }
 

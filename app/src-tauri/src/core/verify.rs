@@ -1,5 +1,5 @@
 //! Proof that the applicant owns the repository they linked in a creator application.
-//! GitHub: the server runs the OAuth sign-in in the browser. Radicle: the Radicle key signs a server challenge here, on this computer.
+//! GitHub, GitLab and Codeberg: the server runs the OAuth sign-in in the browser. Radicle: the Radicle key signs a server challenge here, on this computer.
 use super::api::ApiRequest;
 use super::{Backend, Res, browser};
 use crate::error::invalid;
@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 /// Must match the namespace the server accepts.
 const NAMESPACE: &str = "horizonmods";
+/// The forges whose sign-in the server runs; each answers `<forge>_off` until the server has its OAuth app.
+const OAUTH_FORGES: [&str; 3] = ["github", "gitlab", "codeberg"];
 const B58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 fn base58(bytes: &[u8]) -> String {
@@ -60,11 +62,14 @@ fn sign_challenge(path: &std::path::Path, passphrase: &str, challenge: &str) -> 
 }
 
 impl Backend {
-    /// Opens GitHub's sign-in in the browser; the server records the result and the UI re-reads the status.
+    /// Opens the sign-in of `forge` (github, gitlab or codeberg) in the browser; the server records the result and the UI re-reads the status.
     /// `link` names the repository to prove; only an approved creator can choose one, an application that is still waiting keeps its own link.
-    pub fn workshop_verify_github(&self, link: Option<&str>) -> Res<Value> {
+    pub fn workshop_verify_forge(&self, forge: &str, link: Option<&str>) -> Res<Value> {
+        if !OAUTH_FORGES.contains(&forge) {
+            return Err(invalid("Choose GitHub, GitLab or Codeberg."));
+        }
         let (token, _) = self.require_member()?;
-        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "link": link.map(str::trim).filter(|l| !l.is_empty()) })).with_token(Some(token)), "creator/request/github")?;
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "link": link.map(str::trim).filter(|l| !l.is_empty()) })).with_token(Some(token)), &format!("creator/request/{forge}"))?;
         let url = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["url"].as_str().map(str::to_owned)).ok_or_else(|| invalid("The server sent something unexpected."))?;
         browser::open(&url)?;
         self.workshop_creator_status()

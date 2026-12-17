@@ -361,7 +361,7 @@ pub struct FolderScan {
     pub draft: Value,
     /// PNG and JPEG files in the folder (paths relative to it), for the screenshot picker.
     pub images: Vec<ImageFile>,
-    /// The GitHub or Radicle repository the folder belongs to, when it could be told.
+    /// The GitHub, GitLab, Codeberg or Radicle repository the folder belongs to, when it could be told.
     pub repo: Option<RepoRef>,
 }
 
@@ -371,7 +371,7 @@ pub struct ImageFile {
     pub size: u64,
 }
 
-/// `kind` is "github" or "radicle"; `name` is owner/repo or the rad: id; `prefix` is where the chosen folder sits inside the repository ("" for its root, else "dir/sub/").
+/// `kind` is "github", "gitlab", "codeberg" or "radicle"; `name` is owner/repo, a GitLab project path (group/sub/project) or the rad: id; `prefix` is where the chosen folder sits inside the repository ("" for its root, else "dir/sub/").
 #[derive(Debug, Clone, Serialize)]
 pub struct RepoRef {
     pub kind: String,

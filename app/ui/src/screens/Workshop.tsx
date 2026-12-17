@@ -6,7 +6,7 @@ import { AdultMark } from "./Staff";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
-import type { BuiltPack, CreatorStatus, OwnershipProof, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, ReleaseChannel, RepoKind, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -85,8 +85,25 @@ const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 const STEPS = ["Source and screenshots", "Details", "Publish"];
 const MAX_SHOTS = 5;
 const MAX_SHOT_BYTES = 2 * 1024 * 1024;
-const KIND_LABEL = { github: "GitHub", radicle: "Radicle" } as const;
-type Proof = { kind: "github" | "radicle"; ref: string };
+const KIND_LABEL = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg", radicle: "Radicle" } as const;
+type Proof = { kind: RepoKind; ref: string };
+/** How the server names a verified repository: GitLab and Codeberg paths carry their forge, so the same path on two forges is told apart. */
+const repoArg = (kind: RepoKind, name: string) => (kind === "gitlab" || kind === "codeberg" ? `${kind}:${name}` : name);
+/** The forge of a full repository address (https://host/owner/repo, or a GitLab project in groups), if it is one the server can verify. */
+function forgeOf(link: string): Forge | null {
+  const l = link.trim();
+  if (/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?$/i.test(l)) return "github";
+  // GitLab pages inside a project (/-/tree/...) are not a project address.
+  if (/^https:\/\/gitlab\.com\/(?:[^/\s]+\/)+[^/\s]+\/?$/i.test(l) && !/\/-(\/|$)/.test(l)) return "gitlab";
+  if (/^https:\/\/codeberg\.org\/[^/\s]+\/[^/\s]+\/?$/i.test(l)) return "codeberg";
+  return null;
+}
+/** What each forge requires of the account that signs in. */
+const NEEDS: Record<Forge, string> = {
+  github: "You need admin rights on the repository.",
+  gitlab: "You need to be a Maintainer or Owner of the project, and it must be public.",
+  codeberg: "You need admin rights on the repository, and it must be public.",
+};
 const sameRepo = (r: RepoRef | null, proofs: Proof[]) => !!r && proofs.some((p) => r.kind === p.kind && r.name.toLowerCase() === p.ref.toLowerCase());
 
 function Stepper({ at, reach, go }: { at: number; reach: number; go(n: number): void }) {
@@ -225,7 +242,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
   const matches = sameRepo(repo, repos);
   /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
-  const from = matches ? repo?.name : undefined;
+  const from = matches && repo ? repoArg(repo.kind, repo.name) : undefined;
   const prefix = repo?.prefix ?? "";
   const sources = useMemo(() => shots.map((p) => thumbs[p]).filter((s): s is string => !!s), [shots, thumbs]);
 
@@ -314,14 +331,14 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
         <>
           <div className="ws-card ws-folder">
             <h3><i>1</i> Choose the folder with your mod</h3>
-            <p className="ws-help">Pick the folder that holds your finished files, laid out the way the game expects them. If it is a clone of your GitHub or Radicle repository, HorizonMods finds the repository and the screenshot paths on its own.</p>
+            <p className="ws-help">Pick the folder that holds your finished files, laid out the way the game expects them. If it is a clone of your GitHub, GitLab, Codeberg or Radicle repository, HorizonMods finds the repository and the screenshot paths on its own.</p>
             <div className="toolbar">
               <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
               <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
             </div>
             {!folder && last && <div className="toolbar"><span className="small muted">Last time:</span><span className="mono small ws-path">{last}</span><button type="button" className="btn btn-s" onClick={() => void open(last)}>Use again</button></div>}
             <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
-              <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, or rad:z..." value={repoAddress} onChange={(e) => setRepoAddress(e.target.value)} /></label>
+              <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, gitlab.com/..., codeberg.org/..., or rad:z..." value={repoAddress} onChange={(e) => setRepoAddress(e.target.value)} /></label>
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
             </form>
             <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
@@ -338,7 +355,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                 {matches ? ", one of those you verified." : repos.length > 0 ? `. You verified ${repos.map((r) => r.ref).join(", ")}, so publishing from this one will be refused.` : ". Your account has no verified repository yet; verify it above before publishing."}
               </p>
             ) : (
-              <p className="status-warn small">No GitHub or Radicle remote found for this folder. You can still build a pack, but publishing reads it from your verified repository.</p>
+              <p className="status-warn small">No GitHub, GitLab, Codeberg or Radicle remote found for this folder. You can still build a pack, but publishing reads it from your verified repository.</p>
             ))}
           </div>
 
@@ -446,7 +463,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                 <div className="ws-repo">
                   <h4>{caps.packUpload ? "Or publish from your repository" : "Publish from your repository"}</h4>
                   {built.repoPath ? (
-                    <p className="ws-help">The pack is saved in your repository as <span className="mono">{built.repoPath}</span>. Commit and push it{shots.length > 0 ? ` and your ${shots.length === 1 ? "screenshot" : "screenshots"}` : ""}{repo?.kind === "radicle" ? ", run rad sync" : ""}, wait a few minutes so GitHub and the seeds catch up, then publish.</p>
+                    <p className="ws-help">The pack is saved in your repository as <span className="mono">{built.repoPath}</span>. Commit and push it{shots.length > 0 ? ` and your ${shots.length === 1 ? "screenshot" : "screenshots"}` : ""}{repo?.kind === "radicle" ? ", run rad sync" : ""}, wait a few minutes so the forge or the Radicle seeds catch up, then publish.</p>
                   ) : (
                     <p className="ws-help">Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your repository (any folder, like <span className="mono">packs/</span>), commit and push it{repo?.kind === "radicle" ? ", run rad sync," : ""} and enter its path below.</p>
                   )}
@@ -512,22 +529,30 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   const [link, setLink] = useState("");
   const proof = status.request?.verified;
   const repos = status.repos ?? [];
-  // The GitHub sign-in finishes in the browser: look again when this window gets the focus back.
+  // The forge sign-in finishes in the browser: look again when this window gets the focus back.
   useEffect(() => {
     if (!choose) return;
     const look = () => void backend.workshop.creatorStatus().then(onChange, () => undefined);
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
   }, [choose, backend, onChange]);
-  const how = (p: OwnershipProof) => (p.kind === "github" ? "GitHub, signed in as " + p.as : "Radicle");
+  const how = (p: OwnershipProof) => (p.kind === "radicle" ? "Radicle" : `${KIND_LABEL[p.kind]}, signed in as ${p.as}`);
   if (!choose && proof) return <p className="ws-note ws-ok">Verified: you own <span className="mono">{proof.ref}</span> ({how(proof)}).</p>;
-  const GH = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?$/i;
-  const github = choose || GH.test(status.request?.link ?? "");
+  // An approved creator types the address; a waiting application is proven for the link it was sent with.
+  const target = forgeOf(choose ? link : status.request?.link ?? "");
   const form = (
     <>
       <p className="ws-hint">{choose ? "Players download your packs from this repository, so the server needs proof that it is yours. You can verify several repositories; they are kept for all your mods." : "Reviewers see this next to your application. It stops anyone from applying with somebody else's work."}</p>
-      {choose && <label className="field">GitHub repository<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>}
-      {github && <div><button type="button" className="btn" disabled={choose && !GH.test(link.trim())} onClick={() => void act(() => backend.workshop.verifyGithub(choose ? link.trim() : undefined), "GitHub sign-in opened in your browser").then((s) => s && onChange(s))}>Verify with GitHub</button><span className="ws-hint"> You need admin rights on the repository. Finish in your browser; this page updates by itself.</span></div>}
+      {choose && <label className="field">Repository to verify<input className="input" type="url" placeholder="https://github.com/you/your-mods" value={link} onChange={(e) => setLink(e.target.value)} /></label>}
+      {(choose || target) && (
+        <div>
+          <button type="button" className="btn" disabled={!target}
+            onClick={() => target && void act(() => backend.workshop.verifyForge(target, choose ? link.trim() : undefined), `${KIND_LABEL[target]} sign-in opened in your browser`).then((s) => s && onChange(s))}>
+            {target ? `Verify with ${KIND_LABEL[target]}` : "Verify repository"}
+          </button>
+          <span className="ws-hint"> {target ? `${NEEDS[target]} Finish in your browser; this page updates by itself.` : "Enter a GitHub, GitLab or Codeberg address. For Radicle, use the form below."}</span>
+        </div>
+      )}
       <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void act(() => backend.workshop.verifyRadicle(rid, pass), "Radicle repository verified").then((s) => { setPass(""); if (s) onChange(s); }); }}>
         <label className="field">Radicle repository id<input className="input mono" placeholder="rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5" value={rid} onChange={(e) => setRid(e.target.value)} /></label>
         <label className="field">Key passphrase (only if your Radicle key has one)<input className="input" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
@@ -541,8 +566,8 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
       <div className="ws-verify">
         <ul className="ws-repos">
           {repos.map((r) => (
-            <li key={r.ref} className="ws-note ws-ok">Verified: you own <span className="mono">{r.ref}</span> ({how(r)}).
-              <button type="button" className="btn btn-s btn-ghost" aria-label={`Remove ${r.ref}`} onClick={() => void act(() => backend.workshop.removeRepo(r.ref), "Repository removed").then((s) => s && onChange(s))}>Remove</button></li>
+            <li key={`${r.kind}:${r.ref}`} className="ws-note ws-ok">Verified: you own <span className="mono">{r.ref}</span> ({how(r)}).
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Remove ${r.ref}`} onClick={() => void act(() => backend.workshop.removeRepo(repoArg(r.kind, r.ref)), "Repository removed").then((s) => s && onChange(s))}>Remove</button></li>
           ))}
         </ul>
         <details className="ws-more"><summary>Add another repository</summary>{form}</details>
@@ -564,7 +589,7 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   const [about, setAbout] = useState("");
   const [link, setLink] = useState("");
   const req = status.request;
-  // While the application waits, the server changes underneath us: a GitHub sign-in finishes in the browser, a reviewer decides.
+  // While the application waits, the server changes underneath us: a forge sign-in finishes in the browser, a reviewer decides.
   // Re-read it every few seconds and when the window regains focus, so nobody has to press a button to see it.
   const latest = useRef({ status, onChange });
   latest.current = { status, onChange };
@@ -667,7 +692,7 @@ export function Workshop() {
         <>
         {creator && (creator.repos.length > 0
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
-          : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
+          : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub, GitLab, Codeberg or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>

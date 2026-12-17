@@ -106,10 +106,10 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_image` | `{ folder, rel }` |
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
-| workshop | `hz_workshop_import_repo` | `{ url }` (GitHub or Radicle; cloned with the creator's own git sign-in) |
+| workshop | `hz_workshop_import_repo` | `{ url }` (GitHub, GitLab, Codeberg or Radicle; cloned with the creator's own git sign-in) |
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
 | workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
-| workshop | `hz_workshop_verify_github` | `{ link }` (optional; opens GitHub sign-in to prove you administer the repository. Only an approved creator can choose the repository, otherwise it is the application link) |
+| workshop | `hz_workshop_verify_forge` | `{ forge: "github"\|"gitlab"\|"codeberg", link }` (link optional; opens that forge's sign-in to prove you may publish from the repository: admin on GitHub and Codeberg, Maintainer or Owner on GitLab. Only an approved creator can choose the repository, otherwise it is the application link) |
 | system | `hz_system_open_url` | `{ url }` (https or localhost only) |
 | system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
 | staff | `hz_staff_overview` | none (open creator applications and versions in review; the server requires the staff role) |

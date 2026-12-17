@@ -4,7 +4,7 @@ import { autoSort, computeClashes } from "../lib/sequence";
 import type {
   Note, MyLook,
   StaffGallery, ModComment,
-  Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, OwnershipProof, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
@@ -96,7 +96,7 @@ export class MockBackend implements Backend {
   private policies = new Map<string, UpdatePolicy>();
 
   private creator: CreatorStatus = { role: "creator", level: "", repos: [], request: null };
-  private addRepo(p: { kind: "github" | "radicle"; ref: string; as: string }) {
+  private addRepo(p: OwnershipProof) {
     this.creator.repos = [...this.creator.repos.filter((r) => r.ref.toLowerCase() !== p.ref.toLowerCase()), p];
     if (this.creator.request) this.creator.request.verified = p;
   }
@@ -522,10 +522,14 @@ export class MockBackend implements Backend {
       this.creator.request = { status: "pending", message: "", link, verified: null };
       return structuredClone(this.creator);
     },
-    verifyGithub: async (link) => {
-      const m = /github\.com\/([^/\s]+\/[^/\s]+)/i.exec(link ?? this.creator.request?.link ?? "");
-      if (!this.creator.request && m) this.creator.request = { status: "approved", message: "", link: `https://github.com/${m[1]}`, verified: null };
-      if (m && this.creator.request) this.addRepo({ kind: "github", ref: m[1]!.replace(/\.git$/, ""), as: "marlow" });
+    verifyForge: async (forge, link) => {
+      const host = { github: "github.com", gitlab: "gitlab.com", codeberg: "codeberg.org" }[forge];
+      const raw = (link ?? this.creator.request?.link ?? "").trim().replace(/\/+$/, "").replace(/\.git$/, "");
+      const at = raw.toLowerCase().indexOf(`${host}/`);
+      const ref = at >= 0 ? raw.slice(at + host.length + 1) : "";
+      if (!ref.includes("/")) return structuredClone(this.creator);
+      if (!this.creator.request) this.creator.request = { status: "approved", message: "", link: `https://${host}/${ref}`, verified: null };
+      this.addRepo({ kind: forge, ref, as: "marlow" });
       return structuredClone(this.creator);
     },
     verifyRadicle: async (rid) => {
@@ -533,7 +537,9 @@ export class MockBackend implements Backend {
       return structuredClone(this.creator);
     },
     removeRepo: async (repo) => {
-      this.creator.repos = this.creator.repos.filter((r) => r.ref.toLowerCase() !== repo.toLowerCase());
+      // GitLab and Codeberg repositories are named with their forge ("gitlab:group/project"), like the server does.
+      const named = (r: OwnershipProof) => (r.kind === "gitlab" || r.kind === "codeberg" ? `${r.kind}:${r.ref}` : r.ref);
+      this.creator.repos = this.creator.repos.filter((r) => named(r).toLowerCase() !== repo.toLowerCase());
       return structuredClone(this.creator);
     },
     buildPack: async (folder, manifest): Promise<BuiltPack> => {

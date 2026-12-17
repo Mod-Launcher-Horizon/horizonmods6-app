@@ -116,7 +116,10 @@ export type LogEntry = { id: string; at: string; actor: string; level: string; a
 export type TeamRole = "creator" | "modder" | "admin" | "none";
 export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null };
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
-export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
+/** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
+export type Forge = "github" | "gitlab" | "codeberg";
+export type RepoKind = Forge | "radicle";
+export type OwnershipProof = { kind: RepoKind; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; /** Every repository the account proved it owns. */ repos: OwnershipProof[]; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 /** adult: 18 or older by the month the account gave. birthSet: it has been given. */
@@ -162,7 +165,7 @@ export type WorkshopStatus = "uploading" | "processing" | "in_review" | "publish
 export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
-export type RepoRef = { kind: "github" | "radicle"; name: string; prefix: string };
+export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
 export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
 /** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
@@ -309,13 +312,13 @@ export interface Backend {
     recentCommits(folder: string): Promise<string[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
-    /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
+    /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */
     creatorStatus(): Promise<CreatorStatus>;
     applyCreator(about: string, link: string): Promise<CreatorStatus>;
-    /** Opens GitHub's sign-in in the browser to prove you administer the linked repository; re-read the status afterwards. */
-    verifyGithub(link?: string): Promise<CreatorStatus>;
+    /** Opens the forge's sign-in in the browser to prove you may publish from the linked repository; re-read the status afterwards. */
+    verifyForge(forge: Forge, link?: string): Promise<CreatorStatus>;
     /** Signs a server challenge with the Radicle key on this computer. The passphrase is only needed for encrypted keys and is never stored. */
     verifyRadicle(rid: string, passphrase: string): Promise<CreatorStatus>;
     /** Takes a repository off the verified list. Versions already published from it keep pointing at it. */
@@ -325,7 +328,7 @@ export interface Backend {
     publish(req: PublishRequest): Promise<WorkshopProject>;
     /** What the server offers: uploading a pack needs its storage; reading one from your repository does not. */
     capabilities(): Promise<{ packUpload: boolean; repoPacks: boolean }>;
-    /** Publishes a pack you committed to your verified GitHub repository. `packPath` is its path inside the repository. */
+    /** Publishes a pack you committed to one of your verified repositories. `packPath` is its path inside the repository. */
     publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
   };
   /** Listed only: HorizonMods never downloads or starts a port. */
