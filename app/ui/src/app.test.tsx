@@ -357,8 +357,11 @@ describe("Workshop", () => {
     await user.click(await screen.findByRole("button", { name: "Add recent commits" }));
     expect(((await screen.findByLabelText("Changelog")) as HTMLTextAreaElement).value).toContain("- Smoother tide lines near the pier");
     await user.type(screen.getByLabelText("Changelog"), "\nFirst cut");
-    await user.click(screen.getByRole("button", { name: "Publish version" }));
-    expect((await screen.findAllByText("Uploading")).length).toBeGreaterThan(0); // the badge and its place on the review track
+    expect(screen.queryByRole("button", { name: "Publish version" })).toBeNull(); // uploading a pack from a folder is switched off
+    const path = screen.getByRole("textbox", { name: "Path of the pack in your repository" }) as HTMLInputElement;
+    if (!path.value) await user.type(path, "packs/x-0.2.0.hzpack");
+    await user.click(screen.getByRole("button", { name: "Publish from repository" }));
+    expect((await screen.findAllByText("In review")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
   });
 });
