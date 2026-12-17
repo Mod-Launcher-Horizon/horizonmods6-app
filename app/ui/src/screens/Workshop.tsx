@@ -8,7 +8,7 @@ import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "..
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
 import type { BuiltPack, CreatorStatus, OwnershipProof, GalleryState, ImageFile, ReleaseChannel, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
-import { useApp, useBackend } from "../state/store";
+import { useApp, useBackend, useAppStore } from "../state/store";
 import { SignInPanel } from "./SignIn";
 
 export const STATUS_LABEL: Record<WorkshopStatus, string> = {
@@ -624,6 +624,12 @@ export function Workshop() {
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
   const member = account.kind !== "guest";
+  // Opening the Workshop always shows what the server says now: a reviewer may have decided, or a version been withdrawn,
+  // since the app started. Offline, the projects already shown stay.
+  const store = useAppStore();
+  useEffect(() => {
+    if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined);
+  }, [member, backend, store]);
   // If the server cannot be reached the form stays hidden; publishing then fails with its own message.
   useEffect(() => {
     if (member) backend.workshop.creatorStatus().then(setCreator, () => setCreator(null));
