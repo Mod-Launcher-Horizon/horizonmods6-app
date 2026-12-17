@@ -1747,3 +1747,22 @@ fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
     assert!(!e.game.join("horizon/a.cfg").exists(), "the revoked mod's file is not deployed");
     assert!(e.game.join("horizon/b.cfg").exists());
 }
+
+/// The index, the Atlas and the app updater each have their own key: a leak of one never lets anyone sign for another.
+/// This fails if a production index key is ever pasted in as a copy of the updater's or the Atlas's.
+#[test]
+fn the_index_never_reuses_the_updater_or_atlas_key() {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let conf: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    let text = String::from_utf8(b64.decode(conf["plugins"]["updater"]["pubkey"].as_str().unwrap()).unwrap()).unwrap();
+    // minisign public key: "Ed", an 8-byte key id, then the 32-byte ed25519 key.
+    let raw = b64.decode(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!((raw.len(), &raw[..2]), (42, &b"Ed"[..]));
+    let updater: [u8; 32] = raw[10..].try_into().unwrap();
+    for (id, key) in hz_index::keys::EMBEDDED {
+        assert_ne!(*key, updater, "index key {id} is the app updater's key");
+        assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| a != key), "index key {id} is also an Atlas key");
+    }
+    assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| *a != updater), "an Atlas key is the app updater's key");
+}
