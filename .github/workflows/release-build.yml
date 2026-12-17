@@ -23,6 +23,7 @@ jobs:
       - run: pnpm install
       - name: Build the installer (no updater signature)
         working-directory: app/src-tauri
+        shell: bash
         run: pnpm exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Wrap it in the setup window
         shell: bash
