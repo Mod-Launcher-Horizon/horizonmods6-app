@@ -1,16 +1,24 @@
-//! Checks a signed index: `{ index, keyId, signature }`, the same envelope as the Atlas but with the index key table and
-//! a payload that must say `kind: "horizon.index"`, so an Atlas signature can never pass as an index.
+//! Checks a signed index. Two envelopes, one payload (`index`, which must say `kind: "horizon.index"`):
+//! - production, keyless: `{ index, bundle }`, a Sigstore bundle over the canonical JSON of `index`, signed by the pinned
+//!   index workflow (see `keyless`);
+//! - development and tests: `{ index, keyId, signature }`, ed25519 with a key from `keys::EMBEDDED`, which is empty in
+//!   release builds, so release builds accept keyless signatures only.
+use crate::keyless::KeylessVerifier;
 use crate::keys::EMBEDDED;
+use hz_atlas::canon::canonical_json;
 use crate::model::Index;
 use crate::time::parse_utc;
 use hz_atlas::Verifier;
 use hz_kernel::{AppError, ErrorCode};
+use std::sync::{Arc, RwLock};
 
 pub const KIND: &str = "horizon.index";
 
 pub struct IndexVerifier {
     inner: Verifier,
-    enabled: bool,
+    has_keys: bool,
+    /// Swappable: a refreshed Sigstore trusted root replaces it while the app runs.
+    keyless: RwLock<Option<Arc<KeylessVerifier>>>,
 }
 
 fn invalid(msg: &str) -> AppError {
@@ -22,23 +30,49 @@ fn is_hex64(s: &str) -> bool {
 }
 
 impl IndexVerifier {
+    /// ed25519 keys only (development and tests); no keyless signer.
     pub fn new(keys: &[(&str, [u8; 32])]) -> Result<Self, AppError> {
-        Ok(Self { inner: Verifier::new(keys)?, enabled: !keys.is_empty() })
+        Ok(Self { inner: Verifier::new(keys)?, has_keys: !keys.is_empty(), keyless: RwLock::new(None) })
     }
 
-    /// The keys built into this binary. In a release build before the production key exists the table is empty and
-    /// `enabled()` is false: callers then keep today's behaviour instead of blocking installs.
+    /// Also accept keyless signatures from this signer.
+    pub fn with_keyless(self, keyless: KeylessVerifier) -> Self {
+        self.set_keyless(keyless);
+        self
+    }
+
+    /// Replaces the keyless signer, e.g. with the same policy over a newer Sigstore trusted root.
+    pub fn set_keyless(&self, keyless: KeylessVerifier) {
+        *self.keyless.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(keyless));
+    }
+
+    /// What this build trusts: the production keyless signer, with the Sigstore trusted root it was built with, and (in
+    /// debug builds only) the development key.
     pub fn embedded() -> Result<Self, AppError> {
-        Self::new(EMBEDDED)
+        Ok(Self::new(EMBEDDED)?.with_keyless(KeylessVerifier::embedded()?))
     }
 
+    /// Something can be verified. When false, callers keep today's behaviour instead of blocking installs.
     pub fn enabled(&self) -> bool {
-        self.enabled
+        self.has_keys || self.keyless().is_some()
+    }
+
+    /// The current keyless signer, if this verifier accepts keyless signatures.
+    pub fn keyless(&self) -> Option<Arc<KeylessVerifier>> {
+        self.keyless.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Verifies the signature, then the payload's kind, schema, timestamps and hash formats.
     pub fn verify(&self, raw: &str) -> Result<Index, AppError> {
-        let value = self.inner.verify_envelope(raw, "index")?;
+        let doc: serde_json::Value = serde_json::from_str(raw).map_err(|e| AppError::new(ErrorCode::Invalid, e.to_string()))?;
+        let value = match (doc.get("bundle"), doc.get("index")) {
+            (Some(bundle), Some(index)) => {
+                let keyless = self.keyless().ok_or_else(|| AppError::new(ErrorCode::Signature, "this build does not accept keyless signatures"))?;
+                keyless.verify_bytes(canonical_json(index).as_bytes(), bundle)?;
+                index.clone()
+            }
+            _ => self.inner.verify_envelope(raw, "index")?,
+        };
         if value.get("kind").and_then(|k| k.as_str()) != Some(KIND) {
             return Err(AppError::new(ErrorCode::Signature, "not a mod index (wrong kind)"));
         }
@@ -170,5 +204,26 @@ pub(crate) mod tests {
     #[test]
     fn an_empty_key_table_is_disabled() {
         assert!(!IndexVerifier::new(&[]).unwrap().enabled());
+    }
+
+    /// A release build: no ed25519 key, only the production keyless signer.
+    fn release_like() -> IndexVerifier {
+        IndexVerifier::new(&[]).unwrap().with_keyless(crate::keyless::KeylessVerifier::embedded().unwrap())
+    }
+
+    #[test]
+    fn release_builds_accept_keyless_signatures_only() {
+        let v = release_like();
+        assert!(v.enabled() && v.keyless().is_some());
+        // The development key's envelope is refused.
+        let e = v.verify(&sign(&index_json(1), DEV_SEED, crate::keys::DEV_KEY_ID)).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::Signature, "unknown keyId"));
+        // A real Sigstore bundle, but from another workflow and over other bytes: refused.
+        let bundle: Value = serde_json::from_str(include_str!("../tests/data/sigstore/workflow.sigstore.json")).unwrap();
+        let e = v.verify(&json!({"index": index_json(1), "bundle": bundle}).to_string()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Signature);
+        // A verifier without a keyless signer refuses bundles outright.
+        let e = verifier().verify(&json!({"index": index_json(1), "bundle": bundle}).to_string()).unwrap_err();
+        assert_eq!(e.message, "this build does not accept keyless signatures");
     }
 }

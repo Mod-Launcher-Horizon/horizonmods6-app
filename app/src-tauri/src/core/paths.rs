@@ -9,6 +9,8 @@ pub struct Dirs {
     pub atlas: PathBuf,
     /// The last verified signed mod index (hz-index), with the highest seq seen.
     pub index: PathBuf,
+    /// Sigstore's trusted root, kept current through its TUF repository (hz-index `trust`).
+    pub sigstore: PathBuf,
     /// Holds the Ledger and the install lock; the emergency reset reads nothing else.
     pub state: PathBuf,
     pub staging: PathBuf,
@@ -25,6 +27,7 @@ impl Dirs {
             db: root.join("vault.db"),
             atlas: root.join("atlas.json"),
             index: root.join("index.json"),
+            sigstore: root.join("sigstore"),
             state: root.join("state"),
             staging: root.join("staging"),
             downloads: root.join("downloads"),
