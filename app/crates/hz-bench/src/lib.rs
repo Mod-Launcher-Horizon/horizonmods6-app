@@ -91,11 +91,12 @@ pub struct PackFolder {
     place: Vec<(String, Option<String>)>,
     needs: Vec<(String, String)>,
     launch: Option<(String, Vec<String>)>,
+    plugins: Vec<String>,
 }
 
 impl PackFolder {
     pub fn new(ident: &str, rev: &str) -> Self {
-        Self { ident: ident.into(), rev: rev.into(), files: vec![], place: vec![], needs: vec![], launch: None }
+        Self { ident: ident.into(), rev: rev.into(), files: vec![], place: vec![], needs: vec![], launch: None, plugins: vec![] }
     }
     pub fn file(mut self, path: &str, bytes: &[u8]) -> Self {
         self.files.push((path.into(), bytes.to_vec()));
@@ -109,6 +110,11 @@ impl PackFolder {
     /// Makes this a mod loader (class `hook`) that starts the game with `exe` (a placed file) and `args`.
     pub fn loader(mut self, exe: &str, args: &[&str]) -> Self {
         self.launch = Some((exe.into(), args.iter().map(|a| (*a).to_owned()).collect()));
+        self
+    }
+    /// Makes this a plugin pack whose entry is `file` (a placed DLL).
+    pub fn plugin(mut self, file: &str) -> Self {
+        self.plugins.push(file.into());
         self
     }
     pub fn needs(mut self, ident: &str, range: &str) -> Self {
@@ -127,6 +133,10 @@ impl PackFolder {
             "needs": self.needs.iter().map(|(i, r)| serde_json::json!({"ident": i, "range": r})).collect::<Vec<_>>(),
             "place": self.place.iter().map(|(s, d)| serde_json::json!({"src": s, "dest": d})).collect::<Vec<_>>(),
         });
+        if !self.plugins.is_empty() {
+            m["class"] = "plugin".into();
+            m["entry"] = self.plugins.iter().map(|f| serde_json::json!({"file": f, "kind": "pulse"})).collect();
+        }
         if let Some((exe, args)) = &self.launch {
             m["class"] = "hook".into();
             m["launch"] = serde_json::json!({"exe": exe, "args": args});
