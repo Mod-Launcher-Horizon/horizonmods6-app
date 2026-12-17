@@ -592,6 +592,8 @@ export class MockBackend implements Backend {
 
   readonly staff: Backend["staff"] = {
     overview: () => tick(structuredClone(this.review)),
+    downloadVersion: async (id) => ({ path: `C:\\Users\\you\\AppData\\Roaming\\HorizonMods\\review\\${id}.zip`, sha256: "ab12".repeat(16), size: 5_300_000 }),
+    revealCopy: async () => undefined,
     versionFiles: () => tick({ ident: "marlow/tide-lines", rev: "0.2.0", size: 5_300_000, sha256: "ab12".repeat(16), manifest: { licence: "MIT", class: "plugin", credits: [{ who: "Marlow", role: "author" }], needs: [], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] }, files: [{ path: "pack.json", size: 1200, entry: false, code: false }, { path: "plugin/tide.dll", size: 880_000, entry: true, code: true }, { path: "assets/tide.ytd", size: 4_200_000, entry: false, code: false }], contents: false }),
     team: () => tick(structuredClone(this.members)),
     galleries: async () => structuredClone(this.waitingGalleries),

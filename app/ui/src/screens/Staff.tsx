@@ -92,6 +92,20 @@ function Inspect({ id }: { id: string }) {
   const backend = useBackend();
   const [data, setData] = useState<VersionFiles | null>(null);
   const [open, setOpen] = useState(false);
+  const act = useApp((s) => s.act);
+  const [copy, setCopy] = useState<{ path: string; sha256: string; size: number } | null>(null);
+  const [scan, setScan] = useState<{ clean: boolean; detail: string } | "running" | null>(null);
+  const take = async () => {
+    setScan(null);
+    const c = await act(() => backend.staff.downloadVersion(id));
+    if (c) setCopy(c);
+  };
+  const runScan = async () => {
+    if (!copy) return;
+    setScan("running");
+    const r = await act(() => backend.system.defenderScan(copy.path));
+    setScan(r ?? null);
+  };
   const toggle = () => {
     setOpen(!open);
     if (!data) void backend.staff.versionFiles(id).then(setData, () => {});
@@ -115,7 +129,19 @@ function Inspect({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-          <p className="small muted">{data.contents ? "" : "File contents and download need pack storage, which is not enabled yet. Judge by the names, sizes and the code marked above."}</p>
+          <div className="inspect-copy">
+            <p className="small">The names and sizes above come from the pack the creator sent. To judge it, take a copy: it is saved as a ZIP you can open, scan and compare with the checksum below. It is never installed or run.</p>
+            <p className="small mono muted">SHA-256 {data.sha256}</p>
+            <div className="toolbar">
+              <button type="button" className="btn btn-s" onClick={() => void take()}>{copy ? "Download again" : "Download ZIP to check"}</button>
+              {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.staff.revealCopy(copy.path)}>Show in folder</button>}
+              {copy && <button type="button" className="btn btn-s btn-ghost" disabled={scan === "running"} onClick={() => void runScan()}>Scan with Windows Defender</button>}
+              {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl(`https://www.virustotal.com/gui/file/${copy.sha256}`)}>Look up on VirusTotal</button>}
+            </div>
+            {copy && <p className="status-ok small">Saved and checked: {formatBytes(copy.size)}, the same size and SHA-256 the server holds. <span className="mono">{copy.path}</span></p>}
+            {scan === "running" && <p className="muted small" role="status">Scanning…</p>}
+            {scan && scan !== "running" && <p role={scan.clean ? "status" : "alert"} className={scan.clean ? "status-ok small" : "status-bad small"}>{scan.detail}</p>}
+          </div>
         </div>
       )}
     </div>

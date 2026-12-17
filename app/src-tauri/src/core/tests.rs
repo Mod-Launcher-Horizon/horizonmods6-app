@@ -969,6 +969,35 @@ fn importing_from_radicle_works() {
 }
 
 #[test]
+fn a_reviewer_gets_a_checked_zip_copy_of_a_version_and_nothing_the_server_did_not_vouch_for() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let id = "00d3ad1b-c7c2-4453-917b-08b652045e36";
+    let bytes = b"PK pretend pack".to_vec();
+    let url = "http://localhost:8787/v1/depot/t-review";
+    lock(&e.http.0).insert(url.to_owned(), bytes.clone());
+    let ticket = |sha: &str, url: &str| json!({"url": url, "sha256": sha, "size": bytes.len(), "expiresAt": "x", "ident": "ann/one", "rev": "1.0.0"}).to_string();
+    let good = hz_pack::hash::sha256_hex(&bytes);
+
+    e.api.on("staff/versions/", Ok(ticket(&"0".repeat(64), url)));
+    assert!(e.b.staff_download_version(id).is_err(), "a copy that does not match the server's checksum is thrown away");
+    assert!(std::fs::read_dir(e.b.dirs.root.join("review")).unwrap().next().is_none(), "nothing is left behind");
+    e.api.on("staff/versions/", Ok(ticket(&good, "https://evil.example/depot/x")));
+    assert!(e.b.staff_download_version(id).is_err(), "only the gateway's own download address is followed");
+
+    e.api.on("staff/versions/", Ok(ticket(&good, url)));
+    let copy = e.b.staff_download_version(id).unwrap();
+    assert_eq!((copy.sha256.as_str(), copy.size), (good.as_str(), bytes.len() as u64));
+    assert!(copy.path.ends_with("ann_one-1.0.0.zip"), "{}", copy.path);
+    assert_eq!(std::fs::read(&copy.path).unwrap(), bytes);
+    e.b.staff_reveal_copy(&copy.path).unwrap();
+    assert!(e.b.staff_reveal_copy(&e.b.dirs.root.join("vault.db").display().to_string()).is_err(), "only copies from the review folder");
+    assert!(e.b.staff_download_version("../x").is_err());
+}
+
+#[test]
 fn a_project_id_is_listed_once_even_when_it_was_created_again_or_saved_twice() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

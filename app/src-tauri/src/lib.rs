@@ -198,6 +198,8 @@ pub fn run() {
             commands::hz_system_pick_file,
             commands::hz_system_file_hash,
             commands::hz_system_defender_scan,
+            commands::hz_staff_download_version,
+            commands::hz_staff_reveal_copy,
             commands::hz_ports_list,
             commands::hz_ports_installed,
             commands::hz_ports_activate,

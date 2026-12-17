@@ -1,8 +1,15 @@
 //! Staff review: creator applications and versions waiting for review. The server enforces the role; these calls just carry it.
 use super::api::ApiRequest;
+use super::dto::ReviewCopy;
 use super::{Backend, Res, browser};
 use crate::error::invalid;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::PathBuf;
+
+/// A pack is far smaller than this; the cap only stops a server that never ends.
+const MAX_COPY: u64 = 1_000_000_000;
 
 /// Ids are UUIDs and go into a URL path, so nothing else may pass.
 fn check_id(id: &str) -> Res<()> {
@@ -143,6 +150,81 @@ impl Backend {
         }
         let path = format!("staff/log?{}", q.finish());
         Ok(self.staff_get(&token, &path)?.get("items").cloned().unwrap_or_else(|| json!([])))
+    }
+
+    /// Where reviewers' copies go.
+    fn review_dir(&self) -> PathBuf {
+        self.dirs.root.join("review")
+    }
+
+    /// Takes a copy of a version's pack (any status) for the reviewer to open, scan and compare. It is saved as a ZIP so any file manager opens it,
+    /// checked against the size and SHA-256 the server holds, and never installed or run.
+    pub fn staff_download_version(&self, id: &str) -> Res<ReviewCopy> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        let t = self.staff_get(&token, &format!("staff/versions/{id}/download"))?;
+        let (url, want, size) = (t["url"].as_str().unwrap_or_default(), t["sha256"].as_str().unwrap_or_default().to_ascii_lowercase(), t["size"].as_u64().unwrap_or(0));
+        // The address is only followed when it is the gateway's own download address.
+        let depot = format!("{}/depot/", self.gateway_base()?.as_str().trim_end_matches('/'));
+        if !url.starts_with(&depot) || want.len() != 64 || size == 0 || size > MAX_COPY {
+            return Err(invalid("The server sent something unexpected."));
+        }
+        let name: String = format!("{}-{}", t["ident"].as_str().unwrap_or("pack").replace('/', "_"), t["rev"].as_str().unwrap_or("0"))
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+            .collect();
+        let dir = self.review_dir();
+        std::fs::create_dir_all(&dir)?;
+        let (part, dest) = (dir.join(format!("{name}.part")), dir.join(format!("{name}.zip")));
+        let got = (|| -> Res<(String, u64)> {
+            let mut resp = self.deps.http.get(url, 0)?;
+            let mut file = std::fs::File::create(&part)?;
+            let (mut h, mut buf, mut n) = (Sha256::new(), vec![0u8; 256 * 1024], 0u64);
+            loop {
+                let k = resp.body.read(&mut buf)?;
+                if k == 0 {
+                    break;
+                }
+                n += k as u64;
+                if n > MAX_COPY.min(size) {
+                    return Err(invalid("The download is larger than the server said."));
+                }
+                h.update(&buf[..k]);
+                file.write_all(&buf[..k])?;
+            }
+            Ok((hex::encode(h.finalize()), n))
+        })();
+        let (sum, n) = match got {
+            Ok(g) => g,
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                return Err(e);
+            }
+        };
+        if n != size || sum != want {
+            let _ = std::fs::remove_file(&part);
+            return Err(invalid("The copy does not match the size and checksum the server holds for it, so it was thrown away."));
+        }
+        let _ = std::fs::remove_file(&dest);
+        std::fs::rename(&part, &dest)?;
+        Ok(ReviewCopy { path: dest.display().to_string(), sha256: sum, size: n })
+    }
+
+    /// Shows a reviewer's copy in the file manager. Only files in the review folder.
+    pub fn staff_reveal_copy(&self, raw: &str) -> Res<()> {
+        let path = std::path::Path::new(raw.trim()).canonicalize().map_err(|_| invalid("That copy is not there any more."))?;
+        let dir = self.review_dir().canonicalize().map_err(|_| invalid("There are no copies yet."))?;
+        if !path.starts_with(&dir) || !path.is_file() {
+            return Err(invalid("Only copies taken for review can be shown."));
+        }
+        if cfg!(test) {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        let shown = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display().to_string().trim_start_matches(r"\\?\"))).spawn();
+        #[cfg(not(windows))]
+        let shown = std::process::Command::new("xdg-open").arg(&dir).spawn();
+        shown.map(|_| ()).map_err(|_| invalid("The file manager could not be opened."))
     }
 
     /// Opens a web address in the default browser (only https or localhost, see `browser::open`).
