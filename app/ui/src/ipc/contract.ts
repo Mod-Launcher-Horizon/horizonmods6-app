@@ -366,7 +366,10 @@ export interface Backend {
   };
   system: {
     pickFolder(): Promise<string | null>;
+    /** An empty list of extensions allows any file. */
     pickFile(filters: string[]): Promise<string | null>;
+    /** SHA-256 (lowercase hex) and size of any file, to compare with the hash its author published. */
+    fileHash(path: string): Promise<{ sha256: string; size: number }>;
     isOnline(): Promise<boolean>;
     /** True once after a setup in which the person asked to choose a mod loader. */
     loaderWanted(): Promise<boolean>;

@@ -1,6 +1,6 @@
 //! The 117 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
-    Account, ApplyPreview, BuiltPack, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    Account, ApplyPreview, BuiltPack, FileHash, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
 };
 use crate::core::Backend;
@@ -151,6 +151,7 @@ commands! {
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_loader_wanted() -> bool = |b| Ok(b.system_loader_wanted());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
+    hz_system_file_hash(path: String) -> FileHash = |b| b.file_hash(&path);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();
     hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);
@@ -211,7 +212,9 @@ pub async fn hz_system_pick_file(app: AppHandle, filters: Vec<String>) -> CmdRes
     }
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let exts: Vec<&str> = filters.iter().map(String::as_str).collect();
-        app.dialog().file().add_filter("Files", &exts).blocking_pick_file()
+        // no filter means any file
+        let dialog = app.dialog().file();
+        if exts.is_empty() { dialog } else { dialog.add_filter("Files", &exts) }.blocking_pick_file()
     })
     .await
     .map_err(|e| e.to_string())?;

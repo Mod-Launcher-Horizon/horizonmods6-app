@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
 import type { Compat } from "../ipc/contract";
@@ -18,6 +19,7 @@ export function Garage() {
   const [sort, setSort] = useState<SortKey>("title");
   const [checked, setChecked] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
+  const [check, setCheck] = useState(false);
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
 
   const rows = mods
@@ -33,7 +35,7 @@ export function Garage() {
   return (
     <div className="home">
       <div className="home-main">
-        <div className="row-between"><h1>Garage</h1><span className="head-actions"><span className="muted small drop-hint">or drop a .hzpack file on the window</span><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></span></div>
+        <div className="row-between"><h1>Garage</h1><span className="head-actions"><span className="muted small drop-hint">or drop a .hzpack file on the window</span><button type="button" className="btn btn-ghost" onClick={() => setCheck(true)}>Check a file</button><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></span></div>
         <div className="toolbar">
           <label className="search"><span className="sr-only">Search the Garage</span><input className="input" type="search" placeholder="Search installed mods" value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <label className="small muted">Compatibility{" "}
@@ -74,6 +76,7 @@ export function Garage() {
         </section>
       </div>
       <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
+      {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
         <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of checked) await uninstall(id); setChecked([]); })()}>
           <p>They are removed from the game on the next launch.</p>

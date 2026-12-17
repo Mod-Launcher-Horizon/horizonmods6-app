@@ -1,5 +1,5 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
-use super::dto::{Compat, LibraryMod, Transfer, Tunable};
+use super::dto::{Compat, FileHash, LibraryMod, Transfer, Tunable};
 use super::{Backend, Res, require_ident, require_rev};
 use crate::error::{invalid, not_found};
 use hz_apply::StagedPack;
@@ -173,6 +173,15 @@ impl Backend {
             host_note: m.requires.as_ref().and_then(|r| super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os())),
             ..base
         }
+    }
+
+    /// Hashes any file (a download, before it is packed or installed). Nothing is opened or run.
+    pub fn file_hash(&self, raw: &str) -> Res<FileHash> {
+        let path = std::path::Path::new(raw.trim()).canonicalize().map_err(|_| not_found(format!("File not found: {raw}")))?;
+        if !path.is_file() {
+            return Err(invalid("Pick a file."));
+        }
+        Ok(FileHash { sha256: hz_pack::hash::sha256_file(&path)?, size: std::fs::metadata(&path)?.len() })
     }
 
     pub fn library_install_from_file(&self, raw: &str) -> Res<LibraryMod> {

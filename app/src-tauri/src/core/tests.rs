@@ -237,6 +237,17 @@ fn modded_launch_applies_and_stock_launch_restores_byte_exact() {
 }
 
 #[test]
+fn a_files_sha256_is_computed_for_any_file_and_a_folder_is_refused() {
+    let e = Env::new();
+    let f = e.scratch.path().join("download.zip");
+    std::fs::write(&f, b"abc").unwrap();
+    let h = e.b.file_hash(f.to_str().unwrap()).unwrap();
+    assert_eq!((h.sha256.as_str(), h.size), ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 3));
+    assert!(e.b.file_hash(e.scratch.path().to_str().unwrap()).is_err());
+    assert!(e.b.file_hash(e.scratch.path().join("nope").to_str().unwrap()).is_err());
+}
+
+#[test]
 #[cfg(windows)] // the loader is only built for Windows games
 fn a_plugin_launch_carries_the_plugin_loader_and_stock_launch_takes_it_away() {
     let e = Env::new();
