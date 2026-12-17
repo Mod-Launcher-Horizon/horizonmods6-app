@@ -26,7 +26,9 @@ produce the same signature for the same payload; regenerate it with `HZ_WRITE_GO
   file must be present.
 
 ## In the app (`app/src-tauri/src/core/index.rs`)
-- Fetched at start and every 6 hours (`index_refresh`), cached in `index.json` in the app data folder.
+- Fetched at start, every hour, and before every modded launch unless the cached copy is under a minute old
+  (`index_refresh_before_launch`), cached in `index.json` in the app data folder. An emergency revocation therefore
+  reaches a player's next launch, not their next hourly refresh; a failed fetch never blocks the launch.
 - In use once a verified copy is cached; before that (no keys in this build, or never fetched) everything works as before.
 - Installs: the release must be in the index (not revoked, not withdrawn); the download ticket must name the reviewed
   archive (sha256 and size), and after staging every file must match (`check_files`). The newest install is the index's.

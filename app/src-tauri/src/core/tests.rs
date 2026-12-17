@@ -113,15 +113,21 @@ struct Env {
     http: Arc<FakeHttp>,
     procs: Arc<Procs>,
     spawner: Arc<FakeSpawner>,
+    clock: Arc<FakeClock>,
     b: Arc<Backend>,
 }
 
 fn open(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>) -> Arc<Backend> {
+    open_with_clock(root, scratch, rec, api, http, procs, spawner, Arc::new(FakeClock::new(1_800_000_000)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_with_clock(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>, clock: Arc<FakeClock>) -> Arc<Backend> {
     let deps = Deps {
         notifier: rec.clone(),
         api: api.clone(),
         http: http.clone(),
-        clock: Arc::new(FakeClock::new(1_800_000_000)),
+        clock,
         procs: procs.clone(),
         probe: Arc::new(DiskProbe(scratch.join("pd"))),
         spawner: spawner.clone(),
@@ -147,9 +153,10 @@ impl Env {
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
         let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default() });
-        let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+        let clock = Arc::new(FakeClock::new(1_800_000_000));
+        let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
         b.rescan().unwrap();
-        Self { root, game, scratch, rec, api, http, procs, spawner, b }
+        Self { root, game, scratch, rec, api, http, procs, spawner, clock, b }
     }
 
     fn pack(&self, p: PackFolder, file: &str) -> PathBuf {
@@ -626,7 +633,7 @@ fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     wait_idle(&e.b);
     assert_ne!(e.snapshot(), stock);
 
-    let Env { root, game, scratch, rec, api, http, procs, spawner, b } = e;
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b, .. } = e;
     wait_until("background threads", || Arc::strong_count(&b) == 1);
     drop(b);
     std::fs::write(root.join("vault.db"), b"this is not a database").unwrap();
@@ -1227,7 +1234,7 @@ fn startup_recovery_leaves_a_complete_apply_alone() {
     e.mod_on("ann/one", "1.0.0", "a.cfg");
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
-    let Env { root, game, scratch, rec, api, http, procs, spawner, b } = e;
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b, .. } = e;
     wait_until("background threads", || Arc::strong_count(&b) == 1);
     drop(b);
     let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
@@ -1707,4 +1714,36 @@ fn an_expired_index_pauses_installs_and_updates_but_not_launches() {
     assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("paused"));
     e.mod_on("bob/other", "1.0.0", "b.cfg");
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+#[test]
+fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    let mut rel = release(&e, "1.0.0", &pack);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    // Moderators revoke it in an emergency; the signed index has it a few minutes later.
+    rel["revoked"] = json!({"at": "2027-01-15T08:05:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+
+    // Under a minute since the last fetch: the launch uses the cached index (no request per click).
+    e.b.index_refresh_before_launch();
+    assert!(e.b.library_list().unwrap().iter().any(|m| m.ident == "ann/one" && m.enabled));
+
+    // A few minutes later, long before the hourly refresh: the launch fetches it and runs without the revoked mod.
+    e.clock.advance(5 * 60);
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let lib = e.b.library_list().unwrap();
+    let revoked = lib.iter().find(|m| m.ident == "ann/one").unwrap();
+    assert_eq!((revoked.enabled, revoked.revoked.as_deref()), (false, Some("malware")));
+    assert!(lib.iter().any(|m| m.ident == "bob/other" && m.enabled), "the rest still launches");
+    assert!(!e.game.join("horizon/a.cfg").exists(), "the revoked mod's file is not deployed");
+    assert!(e.game.join("horizon/b.cfg").exists());
 }

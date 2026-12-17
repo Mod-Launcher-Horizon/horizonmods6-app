@@ -13,7 +13,11 @@ use hz_kernel::{AppError, ErrorCode};
 use std::path::Path;
 
 /// How often the index is fetched again while the app runs.
-pub const REFRESH_EVERY_SECS: i64 = 6 * 60 * 60;
+pub const REFRESH_EVERY_SECS: i64 = 60 * 60;
+/// Before a modded launch the index is fetched again unless the cached copy is younger than this (the gateway serves it
+/// with max-age 60). This is what makes an emergency revocation reach players at once: the next launch, minutes after the
+/// moderator pressed the button, runs without the revoked mod.
+pub const LAUNCH_FRESH_SECS: i64 = 60;
 
 /// Files the game or a loader can run: these are re-hashed before every launch.
 pub(crate) fn is_native_code(path: &str) -> bool {
@@ -84,6 +88,18 @@ impl Backend {
         }
         let due = self.index_cached().is_none_or(|c| self.deps.clock.now_unix() - c.fetched_at >= REFRESH_EVERY_SECS);
         if due {
+            let _ = self.index_refresh();
+        }
+    }
+
+    /// Before a modded launch: fetch the index unless it is under a minute old, and switch off what was revoked. Offline
+    /// or a server error never blocks the launch (the cached index still applies).
+    pub(crate) fn index_refresh_before_launch(&self) {
+        if !self.deps.index_verifier.enabled() {
+            return;
+        }
+        let fresh = self.index_cached().is_some_and(|c| self.deps.clock.now_unix() - c.fetched_at < LAUNCH_FRESH_SECS);
+        if !fresh {
             let _ = self.index_refresh();
         }
     }

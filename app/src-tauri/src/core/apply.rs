@@ -171,6 +171,8 @@ impl Backend {
                 deployer.reset_to_stock()?;
             }
             LaunchMode::Modded | LaunchMode::Safe => {
+                // Revocations reach this launch, not one six hours later: an emergency revocation must not wait.
+                self.index_refresh_before_launch();
                 let mut mods = self.enabled_plan_mods()?;
                 if mods.is_empty() {
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
