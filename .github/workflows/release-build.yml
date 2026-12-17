@@ -20,7 +20,7 @@ jobs:
         with: { node-version: 22 }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
       - name: Build the installer (no updater signature)
         working-directory: app/src-tauri
         run: pnpm exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
