@@ -133,6 +133,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
 | system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
+| staff | `hz_staff_download_version` | `{ id }` (moderator, admin, owner: a ZIP copy of a version's pack, checked against the server's size and SHA-256, saved in the review folder, never installed) |
+| staff | `hz_staff_reveal_copy` | `{ path }` (shows a copy from the review folder in the file manager) |
 | system | `hz_system_defender_scan` | `{ path }` (local Windows Defender scan of one file, nothing is uploaded or removed) |
 | ports | `hz_ports_list` | |
 | ports | `hz_ports_installed` | |

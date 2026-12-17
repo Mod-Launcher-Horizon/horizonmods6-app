@@ -393,6 +393,10 @@ export interface Backend {
     galleryImage(id: string): Promise<string>;
     decideGallery(ident: string, action: "approve" | "reject" | "remove", message: string): Promise<void>;
     versionFiles(id: string): Promise<VersionFiles>;
+    /** A ZIP copy of a version's pack for the reviewer, checked against the server's size and SHA-256. Never installed. */
+    downloadVersion(id: string): Promise<{ path: string; sha256: string; size: number }>;
+    /** Shows a copy taken with downloadVersion in the file manager. */
+    revealCopy(path: string): Promise<void>;
     team(): Promise<TeamMember[]>;
     setRole(handle: string, role: TeamRole, reason: string): Promise<TeamMember[]>;
     suspend(handle: string, reason: string, lift: boolean): Promise<void>;

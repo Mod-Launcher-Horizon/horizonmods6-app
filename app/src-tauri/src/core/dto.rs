@@ -62,6 +62,15 @@ pub struct ScanResult {
     pub detail: String,
 }
 
+/// A reviewer's copy of a version: a ZIP on this computer, already checked against the size and SHA-256 the server holds for it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewCopy {
+    pub path: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
 /// The SHA-256 of a file the person picked, to compare with the one its author published.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

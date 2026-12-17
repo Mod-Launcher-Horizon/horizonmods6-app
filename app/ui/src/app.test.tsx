@@ -579,6 +579,22 @@ describe("Staff review", () => {
     expect(screen.queryByText(/Creator applications/)).not.toBeInTheDocument();
   });
 
+  it("lets a moderator take a ZIP copy of a version and check it", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const open = vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    await user.click(await screen.findByRole("button", { name: "Inspect files" }));
+    expect(screen.queryByRole("button", { name: "Scan with Windows Defender" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Download ZIP to check" }));
+    expect(await screen.findByText(/Saved and checked/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Look up on VirusTotal" }));
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/www\.virustotal\.com\/gui\/file\/[0-9a-f]{64}$/));
+    await user.click(screen.getByRole("button", { name: "Scan with Windows Defender" }));
+    expect(await screen.findByText(/found no threats/)).toBeInTheDocument();
+  });
+
   it("shows reports and dismisses one with a note", async () => {
     const { user } = setup("/", { role: "staff", level: "modder" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
