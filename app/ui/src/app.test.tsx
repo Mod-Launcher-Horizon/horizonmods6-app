@@ -118,6 +118,42 @@ describe("Profile", () => {
   });
 });
 
+describe("Security in the profile", () => {
+  async function openSecurity(level: "standard" | "maximum") {
+    const { user, backend } = setup("/");
+    backend.secLevel = level;
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: /^Security/ }));
+    return { user, backend };
+  }
+
+  it("shows the level, what the website holds, and ends another sign-in but not this computer's", async () => {
+    const { user } = await openSecurity("standard");
+    expect(await screen.findByRole("heading", { name: /Standard/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set up Maximum on the website" })).toBeInTheDocument();
+    expect(screen.getByText("This computer")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "End" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "End" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "End" })).toBeNull());
+  });
+
+  it("on Maximum, asks for the passkey in the browser before signing out everywhere, then goes through", async () => {
+    const { user, backend } = await openSecurity("maximum");
+    expect(await screen.findByRole("heading", { name: /Maximum/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Summary" })).toHaveTextContent(/2 passkeys: Laptop, Phone/);
+    const open = vi.spyOn(backend.system, "openUrl");
+    await user.click(screen.getAllByRole("button", { name: "Sign out everywhere" })[0]!);
+    const banner = await screen.findByRole("alert");
+    expect(within(banner).getByText("This needs your passkey")).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "I confirmed, continue" })).toBeDisabled();
+    await user.click(within(banner).getByRole("button", { name: "Confirm in the browser" }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/stepup\?code=mock-confirm-code$/)));
+    await user.click(within(banner).getByRole("button", { name: "I confirmed, continue" }));
+    await waitFor(async () => expect((await backend.account.get()).kind).toBe("guest"));
+  });
+});
+
 describe("A link that started the app", () => {
   it("opens the mod it names instead of staying on Home", async () => {
     const backend = new MockBackend({ simulate: false });

@@ -1221,6 +1221,39 @@ fn a_session_the_server_no_longer_accepts_signs_the_account_out() {
 }
 
 #[test]
+fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
+    for msg in ["this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {
+        let e = Env::new();
+        for (k, v) in [("account.token", "old"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+            e.b.set_kv(k, v).unwrap();
+        }
+        e.api.on("me/security", Err(crate::error::invalid(msg)));
+        assert!(e.b.account_security().is_err());
+        assert!(matches!(e.b.account_get(), super::dto::Account::Guest), "{msg}");
+    }
+}
+
+#[test]
+fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/security", Ok(json!({"level": "maximum", "passkeys": [], "sessions": []}).to_string()));
+    assert_eq!(e.b.account_security().unwrap()["level"], "maximum");
+    e.api.on("me/sessions/abc-123", Ok(String::new()));
+    e.b.account_end_session("abc-123").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("DELETE") && s.ends_with("me/sessions/abc-123")));
+    for bad in ["", "../x", "a/b", "a b", &"x".repeat(65)] {
+        assert!(e.b.account_end_session(bad).is_err(), "{bad:?}");
+    }
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time"}).to_string()));
+    assert_eq!(e.b.account_confirm_code().unwrap(), "one-time");
+    e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
+    assert!(e.b.account_confirm_code().is_err());
+}
+
+#[test]
 fn updates_only_offer_compatible_newer_versions() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");
