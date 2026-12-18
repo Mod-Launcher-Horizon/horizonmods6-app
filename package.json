@@ -5,6 +5,7 @@
   "scripts": {
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
+    "check:licences": "node scripts/check-licences.mjs",
     "dev": "pnpm --filter @horizon/app-ui dev",
     "tauri": "tauri"
   },

@@ -15,6 +15,7 @@ import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
+import { PasskeyAsk } from "./PasskeyAsk";
 import type { PortUpdate } from "../ipc/contract";
 
 const TABS = [
@@ -93,6 +94,12 @@ export function Shell() {
   // at start: is a newer signed build of the app ready? Nothing is downloaded until the person says so
   useEffect(() => {
     const t = setTimeout(() => void backend.updates.check().then((r) => r.app.available && setAppUpdate({ available: r.app.available, current: r.app.current }), () => undefined), 6000);
+    return () => clearTimeout(t);
+  }, [backend]);
+  // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
+  const [indexExpired, setIndexExpired] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => void backend.updates.indexStatus().then((s) => setIndexExpired(s.state === "expired"), () => undefined), 3000);
     return () => clearTimeout(t);
   }, [backend]);
   const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
@@ -241,7 +248,14 @@ export function Shell() {
           <button type="button" className="btn btn-s btn-ghost" onClick={() => setAppUpdate(null)}>Later</button>
         </div>
       )}
+      {indexExpired && (
+        <div className="update-bar" role="alert">
+          <span>The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Installed mods keep working.</span>
+          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => s && setIndexExpired(s.state === "expired"))}>Try again</button>
+        </div>
+      )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
+      <PasskeyAsk />
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>

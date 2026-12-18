@@ -1,0 +1,2 @@
+# Signed test data: the exact bytes matter, never convert line endings.
+app/crates/hz-index/tests/data/** -text

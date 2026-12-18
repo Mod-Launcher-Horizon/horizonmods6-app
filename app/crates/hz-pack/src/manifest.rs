@@ -1,5 +1,6 @@
 //! `pack.json` types and validation; the rules mirror contracts/src/pack.ts and share its issue codes.
 use crate::safe_path::is_safe_rel_path;
+use crate::spdx::{self, SpdxExpr};
 use hz_kernel::graph::parse_range;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ pub struct Place {
 pub enum EntryKind {
     Pulse,
     Script,
+    /// An ASI plugin (schema 2).
+    Asi,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,9 +100,82 @@ pub struct Launch {
     pub args: Vec<String>,
 }
 
+/// One built file and its hash (schema 2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildOutput {
+    pub file: String,
+    pub sha256: String,
+}
+
+/// How the shipped binaries were built from the source commit (schema 2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Build {
+    pub toolchain: String,
+    pub command: String,
+    pub reproducible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    pub outputs: Vec<BuildOutput>,
+}
+
+/// Where the source of a code-bearing pack lives (schema 2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub repo: String,
+    pub commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<Build>,
+}
+
+/// Someone else's work in the pack (schema 2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reuse {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ident: Option<String>,
+    pub url: String,
+    pub author: String,
+    pub licence: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
+}
+
+/// What the pack does, shown to players (schema 2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Features {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawns: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_state: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economy: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
+    /// 2 for schema 2 packs; absent for schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<u8>,
     pub ident: String,
     pub title: String,
     pub rev: String,
@@ -124,6 +200,18 @@ pub struct PackManifest {
     pub launch: Option<Launch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires: Option<Requires>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    #[serde(default, rename = "licenceFile", skip_serializing_if = "Option::is_none")]
+    pub licence_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuses: Option<Vec<Reuse>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<Features>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provides: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -131,10 +219,17 @@ pub struct PackIssue {
     pub code: &'static str,
     pub path: String,
     pub message: String,
+    /// A review note passes validation and is shown to moderators; everything else is an error.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
 }
 
 fn issue(code: &'static str, path: impl Into<String>, message: impl Into<String>) -> PackIssue {
-    PackIssue { code, path: path.into(), message: message.into() }
+    PackIssue { code, path: path.into(), message: message.into(), review: false }
+}
+
+fn note(code: &'static str, path: impl Into<String>, message: impl Into<String>) -> PackIssue {
+    PackIssue { review: true, ..issue(code, path, message) }
 }
 
 static IDENT_RE: LazyLock<Regex> =
@@ -153,13 +248,40 @@ fn dest_ok(d: &str) -> bool {
 
 /// Validates an untrusted manifest value; returns every issue found at the first failing stage.
 pub fn validate(input: &serde_json::Value) -> Result<PackManifest, Vec<PackIssue>> {
+    validate_full(input).map(|(m, _)| m)
+}
+
+/// Like `validate`, and also returns the review notes (issues that pass, for moderators).
+pub fn validate_full(input: &serde_json::Value) -> Result<(PackManifest, Vec<PackIssue>), Vec<PackIssue>> {
     let m: PackManifest = serde_json::from_value(input.clone()).map_err(|e| vec![issue("schema", "", e.to_string())])?;
     let schema = schema_issues(&m);
     if !schema.is_empty() {
         return Err(schema);
     }
-    let semantic = semantic_issues(&m);
-    if semantic.is_empty() { Ok(m) } else { Err(semantic) }
+    let mut all = semantic_issues(&m);
+    if m.schema == Some(2) {
+        all.extend(v2_issues(&m));
+    } else {
+        for (field, used) in [
+            ("source", m.source.is_some()),
+            ("licenceFile", m.licence_file.is_some()),
+            ("reuses", m.reuses.is_some()),
+            ("permissions", m.permissions.is_some()),
+            ("features", m.features.is_some()),
+            ("provides", m.provides.is_some()),
+        ] {
+            if used {
+                all.push(issue("needs_schema_2", field, format!("{field} needs \"schema\": 2")));
+            }
+        }
+        for (i, e) in m.entry.iter().enumerate() {
+            if e.kind == EntryKind::Asi {
+                all.push(issue("needs_schema_2", format!("entry.{i}.kind"), "asi entries need \"schema\": 2"));
+            }
+        }
+    }
+    let (notes, errors): (Vec<_>, Vec<_>) = all.into_iter().partition(|i| i.review);
+    if errors.is_empty() { Ok((m, notes)) } else { Err(errors.into_iter().chain(notes).collect()) }
 }
 
 fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
@@ -250,13 +372,91 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
             bad(format!("tunables.{i}.choices"), "needs at least 2 non-empty choices");
         }
     }
+    if m.schema.is_some_and(|v| v != 2) {
+        bad("schema".into(), "schema must be 2 (or absent)");
+    }
+    if let Some(src) = &m.source {
+        if !source_repo_ok(&src.repo) {
+            bad("source.repo".into(), "must be an https address on github.com, gitlab.com or codeberg.org, or a rad: id");
+        }
+        if !COMMIT_RE.is_match(&src.commit) {
+            bad("source.commit".into(), "must be a full 40-character commit sha, not a branch");
+        }
+        if src.tag.as_deref().is_some_and(|t| !len_ok(t, 100)) {
+            bad("source.tag".into(), "tag must be 1-100 characters");
+        }
+        if src.path.as_deref().is_some_and(|p| !is_safe_rel_path(p)) {
+            bad("source.path".into(), "must be a safe relative path");
+        }
+        if let Some(b) = &src.build {
+            if !len_ok(&b.toolchain, 120) || !len_ok(&b.command, 500) {
+                bad("source.build".into(), "toolchain (1-120) and command (1-500 characters) are required");
+            }
+            if b.attestation.as_deref().is_some_and(|a| a != "github" && a != "slsa") {
+                bad("source.build.attestation".into(), "must be github or slsa");
+            }
+            if b.workflow.as_deref().is_some_and(|w| !is_safe_rel_path(w)) {
+                bad("source.build.workflow".into(), "must be a safe relative path");
+            }
+            if b.outputs.is_empty() || b.outputs.len() > 200 || b.outputs.iter().any(|o| !is_safe_rel_path(&o.file) || !SHA256_RE.is_match(&o.sha256)) {
+                bad("source.build.outputs".into(), "1-200 outputs, each a safe path and a sha256");
+            }
+        }
+    }
+    if m.licence_file.as_deref().is_some_and(|f| !is_safe_rel_path(f)) {
+        bad("licenceFile".into(), "must be a safe relative path");
+    }
+    if let Some(reuses) = &m.reuses {
+        if reuses.len() > 100 {
+            bad("reuses".into(), "at most 100 reuses");
+        }
+        for (i, r) in reuses.iter().enumerate() {
+            let fields_ok = len_ok(&r.name, 80) && len_ok(&r.author, 80) && len_ok(&r.licence, 120) && url::Url::parse(&r.url).is_ok()
+                && r.ident.as_deref().is_none_or(|x| IDENT_RE.is_match(x))
+                && r.permission.as_deref().is_none_or(|p| url::Url::parse(p).is_ok())
+                && r.files.as_ref().is_none_or(|f| f.len() <= 500 && f.iter().all(|p| is_safe_rel_path(p)));
+            if !fields_ok {
+                bad(format!("reuses.{i}"), "name and author 1-80, licence 1-120 characters, url and permission URLs, safe file paths");
+            }
+        }
+    }
+    if let Some(p) = &m.permissions
+        && (p.len() > 5 || p.iter().any(|x| !PERMISSIONS.contains(&x.as_str())))
+    {
+        bad("permissions".into(), "hook, memory.read, memory.write, frame and/or menu");
+    }
+    if let Some(p) = &m.provides
+        && (p.len() > 2 || p.iter().any(|x| x != "pulse-1" && x != "asi-loader"))
+    {
+        bad("provides".into(), "pulse-1 and/or asi-loader");
+    }
     out
+}
+
+const PERMISSIONS: [&str; 5] = ["hook", "memory.read", "memory.write", "frame", "menu"];
+static COMMIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("static regex"));
+static SHA256_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("static regex"));
+static RAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^rad:z[1-9A-HJ-NP-Za-km-z]{20,60}$").expect("static regex"));
+
+fn source_repo_ok(repo: &str) -> bool {
+    if RAD_RE.is_match(repo) {
+        return true;
+    }
+    url::Url::parse(repo).is_ok_and(|u| {
+        u.scheme() == "https"
+            && matches!(u.host_str(), Some("github.com" | "gitlab.com" | "codeberg.org"))
+            && u.path_segments().is_some_and(|s| s.filter(|x| !x.is_empty()).count() >= 2)
+            && u.query().is_none()
+            && u.fragment().is_none()
+    })
 }
 
 fn semantic_issues(m: &PackManifest) -> Vec<PackIssue> {
     let mut out = Vec::new();
     let blurb = m.blurb.to_lowercase();
-    if !(m.credits.iter().any(|c| blurb.contains(&c.who.to_lowercase())) || blurb.contains(FIRST_PARTY)) {
+    // Schema 2 matches whole words ("Ann" does not match "Annual"); schema 1 keeps its substring match so existing packs stay valid.
+    let has = |name: &str| if m.schema == Some(2) { mentions(&blurb, &name.to_lowercase()) } else { blurb.contains(&name.to_lowercase()) };
+    if !(m.credits.iter().any(|c| has(&c.who)) || has(FIRST_PARTY)) {
         out.push(issue("blurb_credit", "blurb", "blurb must name an author from credits (or say 'By HorizonMods')"));
     }
     if m.needs.iter().any(|n| n.ident == m.ident) {
@@ -308,6 +508,155 @@ fn semantic_issues(m: &PackManifest) -> Vec<PackIssue> {
     }
     if m.class == PackClass::Plugin && m.entry.is_empty() {
         out.push(issue("plugin_entry", "entry", "a plugin pack needs at least one entry"));
+    }
+    out
+}
+
+/// `name` appears in `text` as a whole word or phrase (both lowercase): not inside a longer word.
+fn mentions(text: &str, name: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    text.match_indices(name).any(|(at, _)| !word(text[..at].chars().next_back()) && !word(text[at + name.len()..].chars().next()))
+}
+
+/// Which pack licences may include a copyleft work; any other pair is a review note. Same table as contracts/src/pack.ts.
+const COPYLEFT_OK: [(&str, &[&str]); 8] = [
+    ("GPL-2.0-only", &["GPL-2.0-only"]),
+    ("GPL-2.0-or-later", &["GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-only", "AGPL-3.0-or-later"]),
+    ("GPL-3.0-only", &["GPL-3.0-only", "AGPL-3.0-only"]),
+    ("GPL-3.0-or-later", &["GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-only", "AGPL-3.0-or-later"]),
+    ("AGPL-3.0-only", &["AGPL-3.0-only"]),
+    ("AGPL-3.0-or-later", &["AGPL-3.0-only", "AGPL-3.0-or-later"]),
+    ("CC-BY-SA-3.0", &["CC-BY-SA-3.0", "CC-BY-SA-4.0"]),
+    ("CC-BY-SA-4.0", &["CC-BY-SA-4.0", "GPL-3.0-only", "GPL-3.0-or-later"]),
+];
+
+fn is_copyleft(id: &str) -> bool {
+    ["GPL-", "AGPL-", "LGPL-", "CC-BY-SA-", "CC-BY-NC-SA-"].iter().any(|p| id.starts_with(p))
+}
+
+/// The schema 2 rules; codes and order match v2Issues in contracts/src/pack.ts.
+fn v2_issues(m: &PackManifest) -> Vec<PackIssue> {
+    let mut out = Vec::new();
+    let lic: Option<SpdxExpr> = match spdx::parse(&m.licence) {
+        Ok(e) => Some(e),
+        Err(e) => {
+            out.push(issue("licence_spdx", "licence", format!("not a valid SPDX licence expression: {e}")));
+            None
+        }
+    };
+    let code = !m.entry.is_empty() || matches!(m.class, PackClass::Plugin | PackClass::Hook) || m.launch.is_some();
+    if let Some(e) = &lic {
+        if code && !spdx::is_osi(e) {
+            out.push(issue("code_licence", "licence", "a pack with code needs an open-source (OSI-approved) licence; CC licences and LicenseRef do not qualify"));
+        }
+        if spdx::ids(e).iter().any(|id| id.starts_with("LicenseRef-")) && m.licence_file.is_none() {
+            out.push(issue("licence_file", "licenceFile", "a LicenseRef licence needs licenceFile, the file in the pack with its text"));
+        }
+    }
+
+    let build = m.source.as_ref().and_then(|s| s.build.as_ref());
+    if code && m.source.is_none() {
+        out.push(issue("source_required", "source", "a pack with code needs source: the public repository and commit it was built from"));
+    }
+    if !m.entry.is_empty() && m.source.is_some() && build.is_none() {
+        out.push(issue("pulse_build", "source.build", "a pack with entries needs source.build: how the binaries were built"));
+    }
+    if let Some(b) = build {
+        if !b.reproducible && b.attestation.is_none() {
+            out.push(issue("pulse_provenance", "source.build", "a build that is not reproducible needs an attestation"));
+        }
+        if b.attestation.is_some() && b.workflow.is_none() {
+            out.push(issue("attest_workflow", "source.build.workflow", "an attested build names the workflow that built it"));
+        }
+    }
+    let outputs: BTreeSet<&str> = build.map(|b| b.outputs.iter().map(|o| o.file.as_str()).collect()).unwrap_or_default();
+    let entry_files: BTreeSet<&str> = m.entry.iter().map(|e| e.file.as_str()).collect();
+    if let Some(b) = build {
+        for (i, e) in m.entry.iter().enumerate() {
+            if !outputs.contains(e.file.as_str()) {
+                out.push(issue("pulse_unlisted", format!("entry.{i}.file"), format!("{} must be listed in source.build.outputs", e.file)));
+            }
+        }
+        for (i, o) in b.outputs.iter().enumerate() {
+            if !entry_files.contains(o.file.as_str()) && m.launch.as_ref().is_none_or(|l| l.exe != o.file) {
+                out.push(issue("output_unknown", format!("source.build.outputs.{i}.file"), format!("{} is not an entry or the launch program", o.file)));
+            }
+        }
+    }
+    if let Some(l) = &m.launch
+        && !outputs.contains(l.exe.as_str())
+    {
+        out.push(issue("launch_unlisted", "launch.exe", format!("{} must be listed in source.build.outputs", l.exe)));
+    }
+
+    for (i, e) in m.entry.iter().enumerate() {
+        let ext = e.file.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+        match e.kind {
+            EntryKind::Script => out.push(issue("entry_script", format!("entry.{i}.kind"), "scripts are not supported; entries are native DLLs (pulse) or ASI plugins (asi)")),
+            EntryKind::Pulse if ext != "dll" => out.push(issue("entry_ext", format!("entry.{i}.file"), "a pulse entry must be a .dll file")),
+            EntryKind::Asi if ext != "asi" => out.push(issue("entry_ext", format!("entry.{i}.file"), "a asi entry must be a .asi file")),
+            _ => {}
+        }
+    }
+
+    let provides = m.provides.as_deref().unwrap_or_default();
+    if !provides.is_empty() && m.class != PackClass::Hook {
+        out.push(issue("provides_hook_only", "provides", "only a hook pack can provide a loader contract"));
+    }
+    if m.class == PackClass::Hook && m.launch.is_none() && provides.is_empty() {
+        out.push(issue("provides_hook_only", "launch", "a hook pack must declare launch, provides, or both"));
+    }
+
+    let perms = m.permissions.as_deref().unwrap_or_default();
+    if m.entry.iter().any(|e| e.kind == EntryKind::Pulse) && perms.is_empty() {
+        out.push(issue("perm_missing", "permissions", "a pulse plugin must declare the permissions it uses"));
+    }
+    let features = m.features.clone().unwrap_or_default();
+    if features.menu.unwrap_or(false) != perms.iter().any(|p| p == "menu") {
+        out.push(issue("menu_perm", "features.menu", "features.menu and the menu permission must agree"));
+    }
+    if features.network.unwrap_or(false) {
+        out.push(note("network_declared", "features.network", "the pack opens its own network connections: the release notes must say what it connects to and why"));
+    }
+
+    let credited: BTreeSet<&str> = m.credits.iter().map(|c| c.who.as_str()).collect();
+    let pack_ids: Option<Vec<&str>> = match &lic {
+        Some(SpdxExpr::Licence { id, .. }) => Some(vec![id.as_str()]),
+        _ => None, // only a single pack licence is compared
+    };
+    for (i, r) in m.reuses.as_deref().unwrap_or_default().iter().enumerate() {
+        let at = format!("reuses.{i}");
+        if !credited.contains(r.author.as_str()) {
+            out.push(issue("reuse_uncredited", format!("{at}.author"), format!("{} must also be named in credits", r.author)));
+        }
+        let rl = match spdx::parse(&r.licence) {
+            Ok(e) => e,
+            Err(e) => {
+                out.push(issue("licence_spdx", format!("{at}.licence"), format!("not a valid SPDX licence expression: {e}")));
+                continue;
+            }
+        };
+        let ids = spdx::ids(&rl);
+        if ids.iter().any(|id| id.starts_with("LicenseRef-")) && r.permission.is_none() {
+            out.push(issue("reuse_no_grant", format!("{at}.permission"), "a reuse under a custom licence needs permission, a link to the author's permission"));
+        }
+        if ids.iter().any(|id| id.contains("-ND-") || id.ends_with("-ND")) && r.modified.unwrap_or(true) && r.permission.is_none() {
+            out.push(issue("reuse_nd", format!("{at}.modified"), "a no-derivatives work cannot be modified without the author's permission"));
+        }
+        if ids.iter().any(|id| id.contains("-NC-") || id.ends_with("-NC")) {
+            out.push(note("reuse_nc", format!("{at}.licence"), "a non-commercial licence: check the pack is not sold or monetised"));
+        }
+        for id in ids.iter().copied().filter(|id| is_copyleft(id)) {
+            let allowed = COPYLEFT_OK.iter().find(|(k, _)| *k == id).map(|(_, v)| *v);
+            match (allowed, &pack_ids) {
+                (Some(allowed), Some(pack)) => {
+                    if !pack.iter().all(|p| allowed.contains(p)) {
+                        out.push(issue("copyleft_conflict", format!("{at}.licence"), format!("{id} work can only be included in a pack under {}", allowed.join(", "))));
+                    }
+                }
+                _ => out.push(note("copyleft_unknown", format!("{at}.licence"), format!("check that {id} allows the pack's licence {}", m.licence))),
+            }
+        }
     }
     out
 }
