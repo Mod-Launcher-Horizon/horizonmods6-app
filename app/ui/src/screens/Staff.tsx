@@ -166,6 +166,39 @@ function Inspect({ id, onScan }: { id: string; onScan(scan: ReviewScan | null): 
   );
 }
 
+const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
+
+/**
+ * Acting on a mod outside the queue: pulling a published version (admins, for malware or stolen work found after
+ * publishing) and bringing back a mod its creator deleted. Both are logged with the reason.
+ */
+function ModTools({ canPull, ident, onIdent }: { canPull: boolean; ident: string; onIdent(i: string): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [rev, setRev] = useState("");
+  const [why, setWhy] = useState("");
+  const [restoreWhy, setRestoreWhy] = useState("");
+  const okIdent = IDENT.test(ident.trim());
+  return (
+    <section aria-label="Mod tools" className="qi-tools">
+      <h2 className="qi-group">Pull or bring back a mod</h2>
+      <label className="field">Mod (owner/name)<input className="input mono" value={ident} placeholder="tidewater/gulf-coast-dusk" onChange={(e) => onIdent(e.target.value)} /></label>
+      {canPull && (
+        <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.yankVersion(ident.trim(), rev.trim(), why.trim()).then(() => true), `${ident.trim()} ${rev.trim()} pulled`).then((ok) => { if (ok) { setRev(""); setWhy(""); } }); }}>
+          <input className="input mono" aria-label="Version to pull" placeholder="1.2.0" value={rev} onChange={(e) => setRev(e.target.value)} />
+          <input className="input grow" aria-label="Why pull it" placeholder="Reason the creator sees, kept in the log" value={why} onChange={(e) => setWhy(e.target.value)} />
+          <button type="submit" className="btn btn-s btn-danger" disabled={!okIdent || !rev.trim() || why.trim().length < 3}>Pull version</button>
+        </form>
+      )}
+      <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.restoreMod(ident.trim(), restoreWhy.trim()).then(() => true), `${ident.trim()} restored`).then((ok) => { if (ok) setRestoreWhy(""); }); }}>
+        <input className="input grow" aria-label="Why restore it" placeholder="Why bring back this deleted mod? Kept in the log" value={restoreWhy} onChange={(e) => setRestoreWhy(e.target.value)} />
+        <button type="submit" className="btn btn-s" disabled={!okIdent || restoreWhy.trim().length < 3}>Restore mod</button>
+      </form>
+      <p className="muted small">Pulling stops downloads at once and resets the creator&apos;s trusted status. Copies already installed are not removed yet.</p>
+    </section>
+  );
+}
+
 /** For staff accounts: everything waiting for a decision, oldest first. */
 export function Staff() {
   const backend = useBackend();
@@ -195,6 +228,7 @@ export function Staff() {
     return next;
   }), []);
   const me = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  const [toolIdent, setToolIdent] = useState("");
   const assign = (id: string, take: boolean) => void act(() => backend.staff.assignReport(id, take), take ? "Taken" : "Handed back").then((d) => d && setData(d));
   const decide = (kind: Kind, id: string, approve: boolean, message: string, scan?: ReviewScan) =>
     void act(() => backend.staff.decide(kind, id, approve, message, scan), approve ? "Done" : "Rejected").then((d) => d && setData(d));
@@ -269,6 +303,7 @@ export function Staff() {
               </>}
               decision={<Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />}>
               {r.detail && <p className="qi-about">{r.detail}</p>}
+              {r.kind === "mod" && <button type="button" className="btn btn-s btn-ghost" onClick={() => setToolIdent(r.target)}>Pull or restore this mod…</button>}
               {r.kind === "comment" && decides && (
                 <button type="button" className="btn btn-s" onClick={() => void act(async () => { await backend.catalog.deleteComment(r.target); return backend.staff.decide("report", r.id, true, ""); }, "Comment deleted").then((d) => d && setData(d))}>Delete comment</button>
               )}
@@ -300,6 +335,8 @@ export function Staff() {
           ))}
         </section>
       )}
+
+      {filter === "all" && <ModTools canPull={decides} ident={toolIdent} onIdent={setToolIdent} />}
     </div>
   );
 }

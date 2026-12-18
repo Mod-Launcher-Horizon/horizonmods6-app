@@ -647,6 +647,8 @@ export function Workshop() {
   const [adding, setAdding] = useState(false);
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  const [why, setWhy] = useState("");
   const [hiding, setHiding] = useState(false);
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
@@ -737,6 +739,22 @@ export function Workshop() {
                       {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
                       <p className="small muted">{STATUS_HINT[v.status]}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
+                      {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
+                      )}
+                      {withdrawing === v.rev && (
+                        <form className="ws-new" onSubmit={(e) => {
+                          e.preventDefault();
+                          void act(() => backend.workshop.withdrawVersion(project.ident, v.rev, why.trim()).then(() => true), `${v.rev} withdrawn`).then((ok) => { if (ok) { setWithdrawing(null); refresh(); } });
+                        }}>
+                          <label className="field">Why withdraw {v.rev}? Players see this.<input className="input" autoFocus value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} placeholder="Crashes on load with the latest game update" /></label>
+                          <span className="ws-hint">It stops downloading at once and cannot be published again under this number. Copies already installed are not removed.</span>
+                          <div className="toolbar">
+                            <button type="submit" className="btn btn-s btn-danger" disabled={why.trim().length < 3}>Withdraw version</button>
+                            <button type="button" className="btn btn-s btn-ghost" onClick={() => setWithdrawing(null)}>Cancel</button>
+                          </div>
+                        </form>
+                      )}
                     </li>
                   ))}</ul>
                 )}

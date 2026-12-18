@@ -117,6 +117,7 @@ commands! {
     hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
+    hz_workshop_withdraw_version(ident: String, rev: String, reason: String) -> () = |b| b.workshop_withdraw_version(&ident, &rev, &reason);
     hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
@@ -165,6 +166,8 @@ commands! {
     hz_staff_reveal_copy(path: String) -> () = |b| b.staff_reveal_copy(&path);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
     hz_staff_assign_report(id: String, take: bool) -> Value = |b| b.staff_assign_report(&id, take);
+    hz_staff_yank_version(ident: String, rev: String, reason: String) -> () = |b| b.staff_yank_version(&ident, &rev, &reason);
+    hz_staff_restore_mod(ident: String, reason: String) -> () = |b| b.staff_restore_mod(&ident, &reason);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();
     hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);
     hz_staff_gallery_decide(ident: String, action: String, message: String) -> () = |b| b.staff_gallery_decide(&ident, &action, &message);

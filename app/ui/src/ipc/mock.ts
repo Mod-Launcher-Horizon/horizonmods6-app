@@ -536,6 +536,10 @@ export class MockBackend implements Backend {
       this.waitingGalleries = [...this.waitingGalleries.filter((g) => g.ident !== ident), { ident, creator: ident.split("/")[0]!, source: "github", repo: ident, commit: "c".repeat(40), createdAt: "2026-12-13T16:00:00Z", images: paths.map((path, n) => ({ id: "i" + n, path, size: 500_000 })) }];
     },
     deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
+    withdrawVersion: async (ident, rev, reason) => {
+      if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
+      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, status: "rejected" as const, note: "Withdrawn by you." } : v)) }));
+    },
     setHidden: async (ident, hidden) => { this.projects = this.projects.map((x) => (x.ident === ident ? { ...x, hidden } : x)); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
@@ -657,6 +661,12 @@ export class MockBackend implements Backend {
       if (role === "creator") this.members.push({ handle, role: "creator", level: "", ...base });
       else if (role !== "none") this.members.push({ handle, role: "staff", level: role, ...base });
       return structuredClone(this.members);
+    },
+    yankVersion: async (_ident, _rev, reason) => {
+      if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
+    },
+    restoreMod: async (_ident, reason) => {
+      if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
     },
     assignReport: async (id, take) => {
       const me = this.acct.kind === "member" ? this.acct.handle : "";

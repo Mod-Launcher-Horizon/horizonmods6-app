@@ -103,6 +103,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
 | workshop | `hz_workshop_delete_project` | `{ ident }` (deletes your mod: the team can restore it for 30 days, then it is erased) |
+| workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
@@ -119,6 +120,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_overview` | none (open creator applications and versions in review; the server requires the staff role) |
 | staff | `hz_staff_version_files` | `{ id }` (manifest and file list of a version in review) |
 | staff | `hz_staff_assign_report` | `{ id, take }` (take an open report so others see who handles it, or hand back one you took) |
+| staff | `hz_staff_yank_version` | `{ ident, rev, reason }` (admin: pulls a published version of anyone's mod; the creator sees the reason) |
+| staff | `hz_staff_restore_mod` | `{ ident, reason }` (brings back a mod its creator deleted; logged with the reason) |
 | staff | `hz_staff_team` | none (accounts with a special role; admin or owner) |
 | staff | `hz_staff_set_role` | `{ handle, role: "creator"\|"modder"\|"admin"\|"none", reason }` (removal needs a reason) |
 | staff | `hz_staff_suspend` | `{ handle, reason, lift }` |

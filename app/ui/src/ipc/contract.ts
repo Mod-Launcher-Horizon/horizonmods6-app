@@ -314,6 +314,8 @@ export interface Backend {
     markAdult(ident: string): Promise<void>;
     /** Takes one of your mods off the site. The team can bring it back; copies people already installed keep working. */
     deleteProject(ident: string): Promise<void>;
+    /** Withdraws one of your versions (published or in review): it stops downloading at once, and players see the reason. */
+    withdrawVersion(ident: string, rev: string, reason: string): Promise<void>;
     /** Hides your mod from the site, search and downloads, or shows it again. Copies people installed are not affected. */
     setHidden(ident: string, hidden: boolean): Promise<void>;
     /** The screenshots of one of your mods as the server has them. */
@@ -430,6 +432,10 @@ export interface Backend {
     decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string, scan?: ReviewScan): Promise<StaffOverview>;
     /** Takes an open report, or hands back one you took. */
     assignReport(id: string, take: boolean): Promise<StaffOverview>;
+    /** Admin: pulls a published version of anyone's mod. */
+    yankVersion(ident: string, rev: string, reason: string): Promise<void>;
+    /** Brings back a mod its creator deleted. */
+    restoreMod(ident: string, reason: string): Promise<void>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

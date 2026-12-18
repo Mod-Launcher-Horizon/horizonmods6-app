@@ -101,6 +101,7 @@ export const tauriBackend: Backend = {
     createProject: (title, ident, adult = false) => call("hz_workshop_create_project", { title, ident, adult }),
     markAdult: (ident) => call("hz_workshop_mark_adult", { ident }),
     deleteProject: async (ident) => { await call("hz_workshop_delete_project", { ident }); },
+    withdrawVersion: async (ident, rev, reason) => { await call("hz_workshop_withdraw_version", { ident, rev, reason }); },
     setHidden: async (ident, hidden) => { await call("hz_workshop_set_hidden", { ident, hidden }); },
     gallery: (ident) => call("hz_workshop_gallery", { ident }),
     setGallery: async (ident, paths, repo) => { await call("hz_workshop_set_gallery", { ident, paths, repo }); },
@@ -172,6 +173,8 @@ export const tauriBackend: Backend = {
     log: (actor, action, before) => call("hz_staff_log", { actor, action, before }),
     decide: (kind, id, approve, message, scan) => call("hz_staff_decide", { kind, id, approve, message, scan }),
     assignReport: (id, take) => call("hz_staff_assign_report", { id, take }),
+    yankVersion: async (ident, rev, reason) => { await call("hz_staff_yank_version", { ident, rev, reason }); },
+    restoreMod: async (ident, reason) => { await call("hz_staff_restore_mod", { ident, reason }); },
   },
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe {
     const pending = listen<Events[E]>(`hz://${event}`, (e) => handler(e.payload));
