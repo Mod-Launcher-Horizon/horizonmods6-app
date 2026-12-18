@@ -31,7 +31,7 @@ pnpm tauri dev          # the real app
 
 | Path | What is there |
 | --- | --- |
-| `app/crates/` | Core crates: `hz-pack` (pack format and validation), `hz-apply` (installing), `hz-locate` (finding the game), `hz-vault` (local storage), `hz-atlas` (signed catalogue), `hz-kernel`, `hz-wire`, `hz-bench` |
+| `app/crates/` | Core crates: `hz-pack` (pack format and validation), `hz-apply` (installing), `hz-locate` (finding the game), `hz-vault` (local storage), `hz-atlas` (signed catalogue), `hz-index` (signed mod index), `hz-kernel`, `hz-wire`, `hz-bench` |
 | `app/src-tauri/` | The Tauri shell and the IPC commands the UI calls |
 | `app/ui/` | The React UI, with a mock backend for tests and the browser |
 | `app/setup/` | The small setup program |

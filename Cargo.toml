@@ -27,6 +27,7 @@ windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_Sys
 hz-kernel = { path = "app/crates/hz-kernel" }
 hz-pack = { path = "app/crates/hz-pack" }
 hz-atlas = { path = "app/crates/hz-atlas" }
+hz-index = { path = "app/crates/hz-index" }
 hz-locate = { path = "app/crates/hz-locate" }
 hz-vault = { path = "app/crates/hz-vault" }
 hz-wire = { path = "app/crates/hz-wire" }
