@@ -19,6 +19,10 @@ pub const REFRESH_EVERY_SECS: i64 = 60 * 60;
 /// moderator pressed the button, runs without the revoked mod.
 pub const LAUNCH_FRESH_SECS: i64 = 60;
 
+/// How often Sigstore's trusted root is refreshed through TUF (it also is when a signature fails to verify).
+pub const TRUST_REFRESH_SECS: i64 = 60 * 60;
+const TRUST_AT: &str = "sigstore.root.at";
+
 /// Files the game or a loader can run: these are re-hashed before every launch.
 pub(crate) fn is_native_code(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
@@ -71,14 +75,42 @@ impl Backend {
         }
     }
 
+    /// Refreshes Sigstore's trusted root through TUF (or, offline, reads the last one fetched) and verifies keyless
+    /// signatures with it from now on. Nothing to do when this build has no keyless signer (development and tests).
+    pub(crate) fn trust_refresh(&self) -> Res<()> {
+        let Some(current) = self.deps.index_verifier.keyless() else { return Ok(()) };
+        let root = hz_index::trust::fetch(&self.dirs.sigstore, false).or_else(|online| hz_index::trust::fetch(&self.dirs.sigstore, true).map_err(|_| online))?;
+        self.deps.index_verifier.set_keyless(hz_index::KeylessVerifier::from_root(&root, current.policy().clone())?);
+        self.set_kv(TRUST_AT, &self.deps.clock.now_unix().to_string())?;
+        Ok(())
+    }
+
+    fn trust_refresh_if_due(&self) {
+        let at: i64 = self.kv(TRUST_AT).and_then(|s| s.parse().ok()).unwrap_or(0);
+        if self.deps.clock.now_unix() - at >= TRUST_REFRESH_SECS {
+            let _ = self.trust_refresh();
+        }
+    }
+
     /// Fetches the signed index. A bad signature or an older index is refused and the cached copy stays. Then revoked
     /// releases that are installed are switched off.
     pub fn index_refresh(&self) -> Res<IndexStatus> {
         if !self.deps.index_verifier.enabled() {
             return Ok(self.index_status());
         }
+        self.trust_refresh_if_due();
         let raw = self.gateway_get_text("index")?;
-        hz_index::store(&self.dirs.index, &raw, &self.deps.index_verifier, self.deps.clock.as_ref())?;
+        let store = || hz_index::store(&self.dirs.index, &raw, &self.deps.index_verifier, self.deps.clock.as_ref());
+        match store() {
+            // A signature that does not verify may be signed under a newer Sigstore root (a key rotation): refresh the
+            // root once and try again, so an emergency revocation is not held up by a rotation.
+            Err(e) if e.code == ErrorCode::Signature && self.deps.index_verifier.keyless().is_some() && self.trust_refresh().is_ok() => {
+                store()?;
+            }
+            other => {
+                other?;
+            }
+        }
         let off = self.apply_revocations()?;
         if !off.is_empty() {
             self.notice("revoked", &format!("Switched off because HorizonMods moderators revoked {}: {}.", if off.len() == 1 { "it" } else { "them" }, off.join(", ")));

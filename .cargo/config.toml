@@ -1,0 +1,3 @@
+[env]
+# aws-lc-sys (the crypto behind Sigstore verification in hz-index) needs NASM on Windows; its prebuilt objects avoid that.
+AWS_LC_SYS_PREBUILT_NASM = "1"

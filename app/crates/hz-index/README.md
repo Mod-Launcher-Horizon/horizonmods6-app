@@ -5,18 +5,32 @@ files, and what was revoked. The index is built and signed by a GitHub Actions w
 gateway only serves the signed bytes (`GET /v1/index`).
 
 ## Signing contract
-The same envelope as the Atlas (`hz_atlas::Verifier::verify_envelope`): `{ "index": {...}, "keyId", "signature" }`, an
-ed25519 signature over the canonical JSON of `index`. Two things keep it apart from the Atlas:
-- a **separate key table** (`keys.rs`): Atlas keys never verify an index, and index keys never verify an Atlas;
-- the payload must say `"kind": "horizon.index"`.
+Two envelopes around the same payload (`index`, which must say `"kind": "horizon.index"`):
+- **Production, keyless:** `{ "index": {...}, "bundle": <Sigstore bundle> }`, a message signature over the canonical JSON
+  of `index`. Accepted only when the bundle verifies against Sigstore's trusted root (certificate chain, certificate
+  transparency, Rekor inclusion proof) and the signer is exactly the pinned one (`keyless::KeylessPolicy::production`):
+  - identity `https://github.com/Mod-Launcher-Horizon/horizonmods6-index/.github/workflows/sign-index.yml@refs/heads/main`
+  - issuer `https://token.actions.githubusercontent.com`
+  - the organisation's numeric id, and the repository's once it exists (`INDEX_REPO_ID`, to fill in)
+  - ref `refs/heads/main`, a GitHub-hosted runner, and the trigger `workflow_dispatch` or `schedule`
 
-`tests/golden-index.json` is signed with the public dev seed (32 bytes of 0x49). The workflow's TypeScript signer must
-produce the same signature for the same payload; regenerate it with `HZ_WRITE_GOLDEN=1 cargo test -p hz-index write_golden`.
+  A signature proves which workflow signed, not that anyone approved: branch protection on the index repository's
+  `main` is what makes that workflow trustworthy.
+- **Development and tests:** `{ index, keyId, signature }`, ed25519 with a key from `keys.rs`. The table is empty in
+  release builds, so release builds accept keyless signatures only. `tests/golden-index.json` is signed with the
+  public dev seed (32 bytes of 0x49); the index repository's signer must reproduce it.
+
+**Sigstore's trusted root** (`trust`, feature `tuf`): refreshed through Sigstore's TUF repository at start, hourly, and
+once more when a signature fails to verify (a key rotation), then cached in the app data folder. The root built into
+the crate is the starting point and the last resort. TUF checks Sigstore's own signatures, so neither the network nor
+the gateway can slip in another certificate authority.
+
+On Windows, `aws-lc-sys` (the crypto behind `sigstore-verify`) is built with its prebuilt objects
+(`AWS_LC_SYS_PREBUILT_NASM=1` in `.cargo/config.toml`), so NASM is not needed.
 
 ## Public API
-- `IndexVerifier::{new, embedded}.verify(raw) -> Index`: signature, kind, schema 1, UTC timestamps with `expiresAt` after
-  `issuedAt`, lowercase sha256 hashes, and `files` sorted by path. `enabled()` is false when no key is built in (release
-  builds until the production key exists): callers then keep today's behaviour.
+- `IndexVerifier::{new, embedded, with_keyless, set_keyless}.verify(raw) -> Index`: signature (keyless or ed25519), kind,
+  schema 1, UTC timestamps with `expiresAt` after `issuedAt`, lowercase sha256 hashes, and `files` sorted by path.
 - `Index::{find, latest, is_revoked, by_archive, revoked_among}`: lookups. A revoked mod revokes every release; revoked
   releases stay in the index for good, so a launcher that was offline still finds them.
 - `store` / `load`: disk cache. `store` refuses a lower `seq` than any seen, or the same `seq` with different content

@@ -252,6 +252,7 @@ impl Backend {
         std::thread::spawn(move || {
             if let Some(b) = weak.upgrade() {
                 let _ = b.refresh_atlas();
+                let _ = b.trust_refresh(); // before anything is verified against it
                 let _ = b.index_refresh();
                 let _ = b.rescan();
             }

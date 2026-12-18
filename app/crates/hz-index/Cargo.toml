@@ -11,9 +11,16 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
+sigstore-verify.workspace = true
+sigstore-trust-root.workspace = true
+tokio = { workspace = true, optional = true }
 semver.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 ed25519-dalek.workspace = true
 base64.workspace = true
+
+[features]
+# Refresh Sigstore's trusted root through its TUF repository (network; the app enables it).
+tuf = ["sigstore-trust-root/tuf", "sigstore-trust-root/rustls", "dep:tokio"]
