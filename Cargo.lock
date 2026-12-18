@@ -2094,6 +2094,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hz-probe"
+version = "0.1.0"
+
+[[package]]
 name = "hz-setup"
 version = "0.1.0"
 dependencies = [
