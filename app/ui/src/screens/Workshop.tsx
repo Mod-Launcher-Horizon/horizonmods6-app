@@ -137,6 +137,8 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
 }
 
 type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[] };
+/** Uploading a pack made from a folder is switched off until the server has storage for it: packs are published from your repository. */
+const FOLDER_UPLOAD = false;
 const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
 function readDraft(project: string, folder: string): Draft | null {
   try {
@@ -355,7 +357,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                 {matches ? ", one of those you verified." : repos.length > 0 ? `. You verified ${repos.map((r) => r.ref).join(", ")}, so publishing from this one will be refused.` : ". Your account has no verified repository yet; verify it above before publishing."}
               </p>
             ) : (
-              <p className="status-warn small">No GitHub, GitLab, Codeberg or Radicle remote found for this folder. You can still build a pack, but publishing reads it from your verified repository.</p>
+              <p className="status-warn small">No GitHub, GitLab, Codeberg or Radicle remote found for this folder. Mods are published from your verified repository, so choose a clone of it.</p>
             ))}
           </div>
 
@@ -442,7 +444,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               {onServer && onServer.items.length > 0 && <li className="muted">On the server now: {onServer.items.length} ({onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "approved"}). Sending new ones replaces them.</li>}
             </ul>
             <div className="toolbar">
-              <button type="button" className="btn btn-primary" disabled={!folder || v.issues.length > 0} onClick={() => void build()}>Build pack</button>
+              <button type="button" className="btn btn-primary" disabled={!folder || !repo || v.issues.length > 0} onClick={() => void build()}>Build pack</button>
               {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
             </div>
             {built && <p className="mono muted small ws-path">{built.path}</p>}
@@ -458,10 +460,10 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
               {!changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
-              {caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
+              {FOLDER_UPLOAD && caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
               {caps.repoPacks && (
                 <div className="ws-repo">
-                  <h4>{caps.packUpload ? "Or publish from your repository" : "Publish from your repository"}</h4>
+                  <h4>Publish from your repository</h4>
                   {built.repoPath ? (
                     <p className="ws-help">The pack is saved in your repository as <span className="mono">{built.repoPath}</span>. Commit and push it{shots.length > 0 ? ` and your ${shots.length === 1 ? "screenshot" : "screenshots"}` : ""}{repo?.kind === "radicle" ? ", run rad sync" : ""}, wait a few minutes so the forge or the Radicle seeds catch up, then publish.</p>
                   ) : (
@@ -471,7 +473,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                   <div className="toolbar">
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
-                    <button type="button" className={caps.packUpload ? "btn" : "btn btn-primary"} disabled={!changelog.trim() || !repoPath.trim()}
+                    <button type="button" className="btn btn-primary" disabled={!changelog.trim() || !repoPath.trim()}
                       onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from }), "Sent for review")}>Publish from repository</button>
                   </div>
                 </div>
@@ -645,6 +647,7 @@ export function Workshop() {
   const [adding, setAdding] = useState(false);
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [hiding, setHiding] = useState(false);
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
   const member = account.kind !== "guest";
@@ -714,9 +717,10 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}<button type="button" className="btn btn-s btn-ghost" onClick={() => setDeleting(true)}>Delete</button></div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}<button type="button" className="btn btn-s btn-ghost" onClick={() => setDeleting(true)}>Delete</button></div>
                 {project.adult && creator?.role === "staff" && <AdultMark ident={project.ident} adult onDone={() => refresh()} />}
-                {deleting && <Confirm title={`Delete ${project.title}?`} confirmLabel="Delete mod" onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident), "Mod deleted").then(() => refresh())} onClose={() => setDeleting(false)}><p>It disappears from the site and from search, and nobody can download it. Copies people already installed keep working. The team can bring it back if you ask. You cannot reuse its name yourself.</p></Confirm>}
+                {deleting && <Confirm title={`Delete ${project.title}?`} confirmLabel="Delete mod" onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident), "Mod deleted").then(() => refresh())} onClose={() => setDeleting(false)}>{project.versions.length === 0 ? <p>This project has not been sent to review, so it exists only on this computer. Deleting it is final here. Your files and your repository are not touched.</p> : <p>It disappears from the site and from search, and nobody can download it. Copies people already installed keep working. For 30 days the team can bring it back if you ask, and its name stays yours. After that it is erased for good and cannot be recovered; then the name is free again.</p>}</Confirm>}
+                {hiding && <Confirm title={`Hide ${project.title}?`} confirmLabel="Hide mod" danger={false} onConfirm={() => void act(() => backend.workshop.setHidden(project.ident, true), "Mod hidden").then(() => refresh())} onClose={() => setHiding(false)}><p>It disappears from the site, search and bundles, and nobody can download it or get updates. Copies people already installed keep working and are not removed. You can show it again whenever you like.</p></Confirm>}
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
                 <dl className="ws-stats">
                   <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>
