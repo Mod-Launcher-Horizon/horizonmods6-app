@@ -253,8 +253,9 @@ function Inspect({ id, onScan }: { id: string; onScan(scan: ReviewScan | null): 
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
 /**
- * Acting on a mod outside the queue: pulling a published version (admins, for malware or stolen work found after
- * publishing) and bringing back a mod its creator deleted. Both are logged with the reason.
+ * Acting on a mod outside the queue, each action in its own box under one mod field: revoking a version or the whole
+ * mod, pulling a published version (admins, for malware or stolen work found after publishing), and bringing back a
+ * mod its creator deleted. All are logged with the reason.
  */
 function ModTools({ canPull, ident, onIdent, onData }: { canPull: boolean; ident: string; onIdent(i: string): void; onData(d: StaffOverview): void }) {
   const backend = useBackend();
@@ -275,36 +276,48 @@ function ModTools({ canPull, ident, onIdent, onData }: { canPull: boolean; ident
   const okIdent = IDENT.test(ident.trim());
   return (
     <section aria-label="Mod tools" className="qi-tools">
-      <h2 className="qi-group">Pull or bring back a mod</h2>
+      <h2 className="qi-group">Act on a mod</h2>
       <label className="field">Mod (owner/name)<input className="input mono" value={ident} placeholder="tidewater/gulf-coast-dusk" onChange={(e) => onIdent(e.target.value)} /></label>
-      {canPull && (
-        <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.yankVersion(ident.trim(), rev.trim(), why.trim()).then(() => true), `${ident.trim()} ${rev.trim()} pulled`).then((ok) => { if (ok) { setRev(""); setWhy(""); } }); }}>
-          <input className="input mono" aria-label="Version to pull" placeholder="1.2.0" value={rev} onChange={(e) => setRev(e.target.value)} />
-          <input className="input grow" aria-label="Why pull it" placeholder="Reason the creator sees, kept in the log" value={why} onChange={(e) => setWhy(e.target.value)} />
-          <button type="submit" className="btn btn-s btn-danger" disabled={!okIdent || !rev.trim() || why.trim().length < 3}>Pull version</button>
-        </form>
-      )}
-      <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.restoreMod(ident.trim(), restoreWhy.trim()).then(() => true), `${ident.trim()} restored`).then((ok) => { if (ok) setRestoreWhy(""); }); }}>
-        <input className="input grow" aria-label="Why restore it" placeholder="Why bring back this deleted mod? Kept in the log" value={restoreWhy} onChange={(e) => setRestoreWhy(e.target.value)} />
-        <button type="submit" className="btn btn-s" disabled={!okIdent || restoreWhy.trim().length < 3}>Restore mod</button>
-      </form>
-      <p className="muted small">Pulling stops downloads at once and resets the creator&apos;s trusted status. Copies already installed are not removed yet.</p>
+      <p className="muted small">The three actions below are separate. Each one applies to this mod and is logged with its reason.</p>
 
-      <h2 className="qi-group">Revoke</h2>
-      <p className="muted small">A revoked version is disabled on every machine. Another moderator approves it; a version is withdrawn from downloads while it waits. Leave the version empty to revoke the whole mod.</p>
-      <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); revoke(); }}>
-        <input className="input mono" aria-label="Version to revoke" placeholder="1.2.0 (empty: whole mod)" value={revokeRev} onChange={(e) => setRevokeRev(e.target.value)} />
-        <select className="input" aria-label="Revocation reason" value={urgent ? "malware" : reason} disabled={urgent} onChange={(e) => setReason(e.target.value as RevocationReason)}>
-          {REASONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-        </select>
-        <input className="input grow" aria-label="Revocation details" placeholder={urgent ? "Evidence: scan results, what it does" : "What is wrong, kept in the log"} value={detail} onChange={(e) => setDetail(e.target.value)} />
-        <button type="submit" className="btn btn-s btn-danger" disabled={!revokeOk}>{urgent ? "Revoke now" : "Ask to revoke"}</button>
-      </form>
+      <div className="qi-tool" role="group" aria-labelledby="tool-revoke">
+        <h3 id="tool-revoke">Revoke</h3>
+        <p className="muted small">Disables a version (or the whole mod) on every machine that installed it. Another moderator approves it; a version is withdrawn from downloads while it waits. Leave the version empty to revoke the whole mod.</p>
+        <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); revoke(); }}>
+          <input className="input mono" aria-label="Version to revoke" placeholder="1.2.0 (empty: whole mod)" value={revokeRev} onChange={(e) => setRevokeRev(e.target.value)} />
+          <select className="input" aria-label="Revocation reason" value={urgent ? "malware" : reason} disabled={urgent} onChange={(e) => setReason(e.target.value as RevocationReason)}>
+            {REASONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+          <input className="input grow" aria-label="Revocation details" placeholder={urgent ? "Evidence: scan results, what it does" : "What is wrong, kept in the log"} value={detail} onChange={(e) => setDetail(e.target.value)} />
+          <button type="submit" className="btn btn-s btn-danger" disabled={!revokeOk}>{urgent ? "Revoke now" : "Ask to revoke"}</button>
+        </form>
+        {canPull && (
+          <label className="check small">
+            <input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} /> Emergency: confirmed malware. Revoke at once, without waiting for a second moderator (they confirm it afterwards).
+          </label>
+        )}
+      </div>
+
       {canPull && (
-        <label className="check small">
-          <input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} /> Emergency: confirmed malware. Revoke at once, without waiting for a second moderator (they confirm it afterwards).
-        </label>
+        <div className="qi-tool" role="group" aria-labelledby="tool-pull">
+          <h3 id="tool-pull">Pull a version</h3>
+          <p className="muted small">Stops downloads of one version at once and resets the creator&apos;s trusted status. Copies already installed keep working: revoke the version to disable them.</p>
+          <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.yankVersion(ident.trim(), rev.trim(), why.trim()).then(() => true), `${ident.trim()} ${rev.trim()} pulled`).then((ok) => { if (ok) { setRev(""); setWhy(""); } }); }}>
+            <input className="input mono" aria-label="Version to pull" placeholder="1.2.0" value={rev} onChange={(e) => setRev(e.target.value)} />
+            <input className="input grow" aria-label="Why pull it" placeholder="Reason the creator sees, kept in the log" value={why} onChange={(e) => setWhy(e.target.value)} />
+            <button type="submit" className="btn btn-s btn-danger" disabled={!okIdent || !rev.trim() || why.trim().length < 3}>Pull version</button>
+          </form>
+        </div>
       )}
+
+      <div className="qi-tool" role="group" aria-labelledby="tool-restore">
+        <h3 id="tool-restore">Bring back a deleted mod</h3>
+        <p className="muted small">Undoes a creator&apos;s delete: the mod and its published versions come back.</p>
+        <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.restoreMod(ident.trim(), restoreWhy.trim()).then(() => true), `${ident.trim()} restored`).then((ok) => { if (ok) setRestoreWhy(""); }); }}>
+          <input className="input grow" aria-label="Why restore it" placeholder="Why bring it back? Kept in the log" value={restoreWhy} onChange={(e) => setRestoreWhy(e.target.value)} />
+          <button type="submit" className="btn btn-s" disabled={!okIdent || restoreWhy.trim().length < 3}>Restore mod</button>
+        </form>
+      </div>
     </section>
   );
 }
