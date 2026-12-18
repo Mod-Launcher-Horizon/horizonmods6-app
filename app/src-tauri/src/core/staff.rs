@@ -40,7 +40,8 @@ impl Backend {
     }
 
     /// `kind` is "application" or "version". Returns the refreshed overview.
-    pub fn staff_decide(&self, kind: &str, id: &str, approve: bool, message: &str) -> Res<Value> {
+    /// `scan`: for publishing a version, the reviewer's malware scan of their copy ({tool, verdict, detail}); the server refuses to publish without one.
+    pub fn staff_decide(&self, kind: &str, id: &str, approve: bool, message: &str, scan: Option<&Value>) -> Res<Value> {
         let (token, _) = self.require_member()?;
         check_id(id)?;
         if kind == "report" {
@@ -55,7 +56,10 @@ impl Backend {
             _ => return Err(invalid("Unknown kind of item.")),
         };
         let action = if approve { "approve" } else { "reject" };
-        let body = json!({ "message": message.trim() });
+        let mut body = json!({ "message": message.trim() });
+        if kind == "version" && approve {
+            body["scan"] = scan.cloned().ok_or_else(|| invalid("Scan your copy of the pack first (Windows Defender or VirusTotal)."))?;
+        }
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("{base}/{id}/{action}"))?;
         self.staff_overview()
     }

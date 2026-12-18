@@ -685,6 +685,31 @@ describe("Staff review", () => {
     expect(await screen.findByText(/found no threats/)).toBeInTheDocument();
   });
 
+  it("keeps Publish closed until the reviewer's scan of the copy is clean, and sends that scan along", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);
+    const decide = vi.spyOn(backend.staff, "decide");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const publish = await screen.findByRole("button", { name: "Publish" });
+    expect(publish).toBeDisabled();
+    expect(screen.getByText(/Scan a copy first/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Inspect files" }));
+    await user.click(await screen.findByRole("button", { name: "Download ZIP to check" }));
+    await screen.findByText(/Saved and checked/);
+    await user.click(screen.getByRole("button", { name: "Look up on VirusTotal" }));
+    await user.click(screen.getByRole("button", { name: "Detections found" }));
+    expect(publish).toBeDisabled();
+    expect(screen.getByText(/The scan found something/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Scan with Windows Defender" }));
+    await screen.findByText(/found no threats/);
+    expect(publish).toBeEnabled();
+    await user.click(publish);
+    expect(await screen.findByText("Versions in review (0)")).toBeInTheDocument();
+    expect(decide).toHaveBeenCalledWith("version", expect.any(String), true, "", expect.objectContaining({ tool: "defender", verdict: "clean" }));
+  });
+
   it("shows reports and dismisses one with a note", async () => {
     const { user } = setup("/", { role: "staff", level: "modder" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
