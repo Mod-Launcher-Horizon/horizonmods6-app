@@ -109,22 +109,25 @@ function PortsSection({ found, useMine, installed, ports, all, onAll, open, foll
       <h4>Available ports</h4>
       <p className="muted small">
         {card ? `Your graphics card: ${card} (${gpu.names.join(", ")}). Ports that support it are shown first.` : "Your graphics card could not be recognised as NVIDIA or AMD, so every port is shown."}
-        {" "}Install downloads the port, checks it against its published checksum when there is one and makes it the port in use. These are other people&apos;s programs, so install only ones you trust. You can install several and switch between them above. Follow updates tells you at start when a repository has changed.
+        {" "}Install downloads the port, checks it against its published checksum when there is one and makes it the port in use. These are other people&apos;s programs, so install only ones you trust.
       </p>
       {known && <label className="row-between setting"><span>Show ports for every card</span><input type="checkbox" checked={all} onChange={(e) => onAll(e.target.checked)} /></label>}
       {shown.length === 0 ? <p className="muted small">No listed port supports your card.</p> : (
         <ul className="fb-list">
           {shown.map((p) => (
-            <li key={p.url}>
-              <div className="row-between">
-                <span><strong>{p.name}</strong> {p.supported && <span className="pill">Supported</span>} <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
-                <span className="fb-actions">
+            <li key={p.url} className="port-row">
+              <div className="port-head"><strong>{p.name}</strong>{p.supported && <span className="pill pill-ok">Supported</span>}{installed.includes(p.name) && <span className="pill">Installed</span>}</div>
+              <p className="muted small port-meta">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</p>
+              {p.notes && <p className="muted small port-meta">{p.notes}</p>}
+              <div className="port-actions">
+                <span className="port-main">
                   {p.local && <><button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use the .zip of ${p.name}`} onClick={() => useCopy(p, "zip")}>Choose .zip</button><button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Use the folder of ${p.name}`} onClick={() => useCopy(p, "folder")}>Choose folder</button></>}
-                  {installed.includes(p.name) && <span className="muted small">Installed</span>}
                   {p.installable && <button type="button" className={`btn btn-s ${installed.includes(p.name) ? "" : "btn-primary"}`} disabled={busy !== null} aria-label={`Install ${p.name}`} onClick={() => install(p)}>{busy === p.url ? "Installing" : installed.includes(p.name) ? "Reinstall" : "Install"}</button>}
                   {p.installable && !installed.includes(p.name) && !found[p.url] && <button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Choose the folder of my copy of ${p.name}`} onClick={() => useMine(p, null)}>I already have it</button>}
-                  {canFollow(p.url) && <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>}
-                  <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>{canFollow(p.url) ? "Open repository" : "Open page"}</button>
+                  </span>
+                <span className="port-more">
+                  {canFollow(p.url) && <button type="button" className="btn btn-s btn-ghost" title="Tells you at start when the repository has changed" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>}
+                  <button type="button" className="btn btn-s btn-ghost" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>{canFollow(p.url) ? "Open repository" : "Open page"}</button>
                 </span>
               </div>
               {found[p.url] && !installed.includes(p.name) && (
@@ -133,7 +136,6 @@ function PortsSection({ found, useMine, installed, ports, all, onAll, open, foll
                   <button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use my copy of ${p.name}`} onClick={() => useMine(p, found[p.url]!)}>Use it</button>
                 </p>
               )}
-              {p.notes && <p className="muted small" style={{ margin: "4px 0 0" }}>{p.notes}</p>}
             </li>
           ))}
         </ul>
