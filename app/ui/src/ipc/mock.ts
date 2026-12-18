@@ -2,7 +2,7 @@
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type {
-  Note, MyLook,
+  Note, MyLook, LocalNotice,
   StaffGallery, ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
@@ -604,7 +604,13 @@ export class MockBackend implements Backend {
     loaderWanted: async () => false,
     openUrl: async () => {},
     pendingLink: async () => null,
+    notices: async () => this.notices.filter((n) => !this.noticesShown.has(n.id)),
+    noticesRead: async (ids) => { ids.forEach((id) => this.noticesShown.add(id)); },
   };
+
+  /** Messages the launcher left; tests push into it. */
+  notices: LocalNotice[] = [];
+  private noticesShown = new Set<number>();
 
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],

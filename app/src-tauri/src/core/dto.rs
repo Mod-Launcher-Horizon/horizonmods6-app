@@ -15,6 +15,17 @@ pub struct GameInstall {
     pub console_build: bool,
 }
 
+/// A message the launcher left for the person: a mod switched off, an interrupted launch rolled back, saves not copied.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalNotice {
+    pub id: i64,
+    /// recovery, loader, ports, saves, deeplink, revoked
+    pub kind: String,
+    pub body: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum AtlasState {

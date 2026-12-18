@@ -4,7 +4,8 @@ import type { AgeStatus,
   Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
 } from "../ipc/contract";
 
-export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string };
+/** `sticky`: stays until closed (messages the launcher left while no one was looking). */
+export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean };
 
 export type AppState = {
   ready: boolean;
@@ -26,7 +27,7 @@ export type AppState = {
   paletteOpen: boolean;
   setPalette(open: boolean): void;
   select(ident: string | null): void;
-  toast(kind: Toast["kind"], text: string): void;
+  toast(kind: Toast["kind"], text: string, sticky?: boolean): void;
   dismissToast(id: number): void;
   refresh(): Promise<void>;
   /** Runs a backend call; failures become a toast instead of an unhandled rejection. */
@@ -68,7 +69,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
-      toast: (kind, text) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text }] })),
+      toast: (kind, text, sticky) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text, sticky }] })),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
       refresh: async () => {
