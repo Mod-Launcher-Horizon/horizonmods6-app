@@ -92,6 +92,8 @@ export type ApplyPreview = {
   overwrites: { path: string; from: string; to: string }[];
   warnings: string[];
 };
+/** A message the launcher left: a mod switched off, an interrupted launch rolled back, saves not copied. */
+export type LocalNotice = { id: number; kind: string; body: string; createdAt: string };
 export type LaunchPhase = "idle" | "applying" | "verifying" | "starting" | "running" | "bisecting" | "failed";
 export type LaunchState = { phase: LaunchPhase; mode: LaunchMode | null; message: string; suspect: string | null };
 
@@ -446,6 +448,10 @@ export interface Backend {
     pendingLink(): Promise<{ kind: string; ident?: string } | null>;
     /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
+    /** Messages the launcher left that were not shown yet, oldest first. */
+    notices(): Promise<LocalNotice[]>;
+    /** Marks messages as shown, so they are not returned again. */
+    noticesRead(ids: number[]): Promise<void>;
   };
   /** Review of creator applications and versions. The server answers 403 unless the account is staff. */
   staff: {

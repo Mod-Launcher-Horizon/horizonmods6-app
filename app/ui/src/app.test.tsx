@@ -1193,3 +1193,22 @@ describe("Palette", () => {
     expect(await screen.findByRole("heading", { name: "Transfers" })).toBeInTheDocument();
   });
 });
+
+describe("Messages the launcher left", () => {
+  it("shows each one once, as a notification that stays until closed", async () => {
+    const { backend, user } = setup("/");
+    backend.notices.push({ id: 1, kind: "revoked", body: "Switched off because HorizonMods moderators revoked it: marshlight/storm-surge.", createdAt: "2026-12-18T01:55:00Z" });
+    const read = vi.spyOn(backend.system, "noticesRead");
+    await waitFor(() => {
+      window.dispatchEvent(new Event("focus"));
+      expect(screen.getByText(/moderators revoked it: marshlight\/storm-surge/)).toBeInTheDocument();
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledWith([1]));
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 50));
+    const shown = screen.getAllByText(/moderators revoked it/);
+    expect(shown).toHaveLength(1);
+    await user.click(within(shown[0]!.closest(".toast") as HTMLElement).getByRole("button", { name: "Dismiss notification" }));
+    expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument();
+  });
+});

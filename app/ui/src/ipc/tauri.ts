@@ -159,6 +159,8 @@ export const tauriBackend: Backend = {
     loaderWanted: () => call("hz_system_loader_wanted"),
     openUrl: (url) => call("hz_system_open_url", { url }),
     pendingLink: () => call("hz_system_pending_link"),
+    notices: () => call("hz_system_notices"),
+    noticesRead: async (ids) => { await call("hz_system_notices_read", { ids }); },
   },
   staff: {
     overview: () => call("hz_staff_overview"),

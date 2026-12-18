@@ -1,6 +1,6 @@
-//! The 117 IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
+//! The IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
-    Account, ApplyPreview, BuiltPack, FileHash, FolderScan, ReviewCopy, ScanResult, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    Account, ApplyPreview, BuiltPack, FileHash, FolderScan, LocalNotice, ReviewCopy, ScanResult, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
 };
 use crate::core::Backend;
@@ -163,6 +163,8 @@ commands! {
     hz_system_is_online() -> bool = |b| Ok(b.is_online());
     hz_system_loader_wanted() -> bool = |b| Ok(b.system_loader_wanted());
     hz_system_open_url(url: String) -> () = |b| b.open_url(&url);
+    hz_system_notices() -> Vec<LocalNotice> = |b| b.notices_unread();
+    hz_system_notices_read(ids: Vec<i64>) -> () = |b| b.notices_read(&ids);
     hz_system_file_hash(path: String) -> FileHash = |b| b.file_hash(&path);
     hz_system_defender_scan(path: String) -> ScanResult = |b| b.defender_scan(&path);
     hz_staff_download_version(id: String) -> ReviewCopy = |b| b.staff_download_version(&id);

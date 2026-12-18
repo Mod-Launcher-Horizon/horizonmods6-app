@@ -1862,6 +1862,20 @@ fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
     assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
 }
 
+#[test]
+fn notices_are_returned_once_oldest_first() {
+    let e = Env::new();
+    let before = e.b.notices_unread().unwrap().len();
+    e.b.notice("saves", "first");
+    e.b.notice("revoked", "second");
+    let list = e.b.notices_unread().unwrap();
+    let bodies: Vec<&str> = list.iter().skip(before).map(|n| n.body.as_str()).collect();
+    assert_eq!(bodies, ["first", "second"]);
+    assert_eq!(list.last().unwrap().kind, "revoked");
+    e.b.notices_read(&list.iter().map(|n| n.id).collect::<Vec<_>>()).unwrap();
+    assert!(e.b.notices_unread().unwrap().is_empty());
+}
+
 // ---- the signed mod index ----
 
 /// Seed of the index key this test build trusts (see `open`); public, tests only.

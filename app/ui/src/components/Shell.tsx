@@ -35,16 +35,19 @@ const WIDE = ["/discover", "/workshop", "/staff", "/team", "/log"];
 
 const TOAST_ICON = { ok: "check", error: "alert", info: "info" } as const;
 
-/** A notification: gone by itself after a few seconds (errors stay longer), and it waits while the pointer or focus is on it. */
+/**
+ * A notification: gone by itself after a few seconds (errors stay longer), and it waits while the pointer or focus is on it.
+ * A sticky one stays until closed.
+ */
 function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
   const [hold, setHold] = useState(false);
   const close = useRef(onDismiss);
   close.current = onDismiss;
   useEffect(() => {
-    if (hold) return;
+    if (hold || t.sticky) return;
     const id = window.setTimeout(() => close.current(), t.kind === "error" ? 10_000 : 5_000);
     return () => window.clearTimeout(id);
-  }, [hold, t.id, t.kind]);
+  }, [hold, t.id, t.kind, t.sticky]);
   return (
     <div className={`toast toast-${t.kind}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
@@ -161,6 +164,30 @@ export function Shell() {
     void backend.system.pendingLink().then((l) => l && go(l), () => undefined);
     return off;
   }, [backend, navigate]);
+  // Messages the launcher left (a revoked mod switched off, an interrupted launch rolled back): each shown once, and they
+  // stay until closed. Looked up at start, on focus, every 30 s and whenever a launch starts or ends.
+  const toast = useApp((s) => s.toast);
+  const phase = useApp((s) => s.launch.phase);
+  const noticesBusy = useRef(false);
+  useEffect(() => {
+    const show = () => {
+      if (noticesBusy.current) return;
+      noticesBusy.current = true;
+      backend.system.notices()
+        .then((list) => {
+          for (const n of list) toast(n.kind === "revoked" ? "error" : "info", n.body, true);
+          if (list.length === 0) return undefined;
+          void refresh(); // a notice often means mods changed in the background (switched off)
+          return backend.system.noticesRead(list.map((n) => n.id));
+        })
+        .catch(() => undefined)
+        .finally(() => { noticesBusy.current = false; });
+    };
+    show();
+    const id = window.setInterval(show, 30_000);
+    window.addEventListener("focus", show);
+    return () => { window.clearInterval(id); window.removeEventListener("focus", show); };
+  }, [backend, toast, refresh, phase]);
   const [q, setQ] = useState("");
   const live = transfers.filter((t) => t.state !== "done" && t.state !== "cancelled" && t.state !== "failed");
   const total = live.reduce((a, t) => a + t.bytesTotal, 0);

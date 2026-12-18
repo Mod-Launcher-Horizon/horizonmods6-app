@@ -193,6 +193,8 @@ pub fn run() {
             commands::hz_workshop_verify_radicle,
             commands::hz_workshop_remove_repo,
             commands::hz_system_open_url,
+            commands::hz_system_notices,
+            commands::hz_system_notices_read,
             commands::hz_staff_overview,
             commands::hz_staff_team,
             commands::hz_staff_version_files,

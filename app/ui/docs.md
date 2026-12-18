@@ -120,6 +120,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_verify_forge` | `{ forge: "github"\|"gitlab"\|"codeberg", link }` (link optional; opens that forge's sign-in to prove you may publish from the repository: admin on GitHub and Codeberg, Maintainer or Owner on GitLab. Only an approved creator can choose the repository, otherwise it is the application link) |
 | system | `hz_system_open_url` | `{ url }` (https or localhost only) |
 | system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
+| system | `hz_system_notices` | none (messages the launcher left and the UI has not shown yet, oldest first) |
+| system | `hz_system_notices_read` | `{ ids }` (shown: not returned again) |
 | staff | `hz_staff_overview` | none (open creator applications and versions in review; the server requires the staff role) |
 | staff | `hz_staff_version_files` | `{ id }` (manifest and file list of a version in review) |
 | staff | `hz_staff_assign_report` | `{ id, take }` (take an open report so others see who handles it, or hand back one you took) |

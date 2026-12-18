@@ -212,9 +212,26 @@ impl Backend {
         }
     }
 
-    /// Leaves a message in the notification center; failing to store it must not break the caller.
+    /// Leaves a message for the person, shown once by the UI; failing to store it must not break the caller.
     pub(crate) fn notice(&self, kind: &str, body: &str) {
         let _ = self.vault().add_notice(kind, body, self.now());
+    }
+
+    /// Messages not shown yet, oldest first. The UI shows each once, then marks it read.
+    pub fn notices_unread(&self) -> Res<Vec<dto::LocalNotice>> {
+        let mut list: Vec<dto::LocalNotice> = self.vault().notices(true)?.into_iter()
+            .map(|n| dto::LocalNotice { id: n.id, kind: n.kind, body: n.body, created_at: time::iso_utc(n.created_at) })
+            .collect();
+        list.reverse();
+        Ok(list)
+    }
+
+    pub fn notices_read(&self, ids: &[i64]) -> Res<()> {
+        let vault = self.vault();
+        for id in ids {
+            vault.mark_notice_read(*id)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn kv(&self, key: &str) -> Option<String> {
