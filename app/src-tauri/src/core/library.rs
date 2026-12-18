@@ -202,7 +202,10 @@ impl Backend {
                         .collect()
                 })
                 .unwrap_or_default(),
-            host_note: m.requires.as_ref().and_then(|r| super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os())),
+            host_note: m.requires.as_ref().and_then(|r| {
+                let port = if r.ports.is_empty() { None } else { self.active_port() };
+                super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os(), port.as_deref())
+            }),
             ..base
         }
     }

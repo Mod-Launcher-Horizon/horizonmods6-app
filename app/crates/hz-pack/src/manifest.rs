@@ -89,6 +89,9 @@ pub struct Requires {
     pub gpu: Vec<String>,
     #[serde(default)]
     pub os: Vec<String>,
+    /// Short lower-case names of the game ports the pack works with (kelvaroq, darner, ...). Empty means any.
+    #[serde(default)]
+    pub ports: Vec<String>,
 }
 
 /// How a `hook` pack (a mod loader or launcher) starts the game: `exe` is a placed file of the pack.
@@ -234,6 +237,11 @@ fn note(code: &'static str, path: impl Into<String>, message: impl Into<String>)
 
 static IDENT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{1,38}/[a-z0-9][a-z0-9-]{1,48}$").expect("static regex"));
+/// A port's short name: 2-30 characters, lower-case letters, digits and dashes, not starting with a dash.
+fn port_name_ok(s: &str) -> bool {
+    (2..=30).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !s.starts_with('-')
+}
+
 static BUILD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+(\.\d+){1,3}$").expect("static regex"));
 static TOPIC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]{2,24}$").expect("static regex"));
 static KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_]{0,31}$").expect("static regex"));
@@ -352,6 +360,9 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
         }
         if r.os.len() > 3 || r.os.iter().any(|o| o != "windows" && o != "linux" && o != "macos") {
             bad("requires.os".into(), "must be windows, linux and/or macos");
+        }
+        if r.ports.len() > 8 || r.ports.iter().any(|p| !port_name_ok(p)) {
+            bad("requires.ports".into(), "at most 8 port names, lower case letters, digits and dashes (like kelvaroq)");
         }
     }
     if let Some(l) = &m.launch {
@@ -494,9 +505,11 @@ fn semantic_issues(m: &PackManifest) -> Vec<PackIssue> {
         out.push(issue("dup_tunable", "tunables", "duplicate tunable key"));
     }
     if let Some(r) = &m.requires
-        && (r.gpu.iter().collect::<BTreeSet<_>>().len() != r.gpu.len() || r.os.iter().collect::<BTreeSet<_>>().len() != r.os.len())
+        && (r.gpu.iter().collect::<BTreeSet<_>>().len() != r.gpu.len()
+            || r.os.iter().collect::<BTreeSet<_>>().len() != r.os.len()
+            || r.ports.iter().collect::<BTreeSet<_>>().len() != r.ports.len())
     {
-        out.push(issue("requires_dup", "requires", "gpu and os values must not repeat"));
+        out.push(issue("requires_dup", "requires", "gpu, os and ports values must not repeat"));
     }
     if let Some(l) = &m.launch {
         if m.class != PackClass::Hook {
