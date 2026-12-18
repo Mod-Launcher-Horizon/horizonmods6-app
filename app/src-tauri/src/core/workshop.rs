@@ -14,6 +14,14 @@ use std::time::{Duration, Instant};
 const MAX_SCAN_FILES: usize = 20_000;
 const MAX_SCAN_DEPTH: usize = 16;
 const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
+
+/// A pack for the platform may weigh 100 MiB at most (the server reads it whole to check it). Said when it is built, not at the end.
+pub(crate) fn check_pack_size(bytes: u64) -> Res<()> {
+    if bytes > MAX_UPLOAD {
+        return Err(invalid(format!("This pack is {} MiB. A mod for the platform may weigh 100 MiB at most: leave out what players do not need, or compress the textures.", bytes.div_ceil(1024 * 1024))));
+    }
+    Ok(())
+}
 const MAX_IMPORT: u64 = 500 * 1024 * 1024;
 const CLONE_TIMEOUT: Duration = Duration::from_secs(180);
 const PROJECTS_KEY: &str = "workshop.projects";
@@ -24,7 +32,23 @@ struct Local {
     ident: String,
     title: String,
     folder: Option<String>,
+    /// The server knows this project, because a version of it was sent to review. Until then it exists only on this computer: the server
+    /// keeps projects that were sent to review, published, or deleted less than 30 days ago. Entries from older versions were all on the server.
+    #[serde(default = "yes")]
+    sent: bool,
+    /// What the creator chose before the first version was sent; it goes along with it.
+    #[serde(default)]
+    adult: bool,
+    #[serde(default)]
+    description: String,
 }
+
+fn yes() -> bool {
+    true
+}
+
+/// Packs made from a folder and uploaded to the server (not read from a repository) are switched off until the server has storage for them.
+const FOLDER_UPLOAD: bool = false;
 
 fn status_of(s: &str) -> (WorkshopStatus, Option<&'static str>) {
     match s {
@@ -56,7 +80,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at, size: v.get("size").and_then(Value::as_u64).unwrap_or(0), downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0) })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
         })
         .collect()
 }
@@ -315,6 +339,19 @@ impl Backend {
         all
     }
 
+    fn set_local(&self, ident: &str, f: impl FnOnce(&mut Local)) -> Res<()> {
+        let mut all = self.local_projects();
+        if let Some(l) = all.iter_mut().find(|l| l.ident == ident) {
+            f(l);
+        }
+        self.set_kv_json(PROJECTS_KEY, &all)
+    }
+
+    /// The project as it is on this computer only, when no version of it was ever sent to review.
+    fn unsent(&self, ident: &str) -> Option<Local> {
+        self.local_projects().into_iter().find(|l| l.ident == ident && !l.sent)
+    }
+
     /// Server view when reachable (and remembered for offline), merged with projects only known locally.
     pub fn workshop_projects(&self) -> Res<Vec<WorkshopProject>> {
         let local = self.local_projects();
@@ -331,13 +368,19 @@ impl Backend {
                 None => remote = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| parse_remote(&v)).unwrap_or_default(),
             }
         }
+        if fresh {
+            // a project that is on the server now was sent from somewhere (maybe another computer): this one knows it too
+            for l in local.iter().filter(|l| !l.sent && remote.iter().any(|r| r.ident == l.ident)) {
+                let _ = self.set_local(&l.ident, |x| x.sent = true);
+            }
+        }
         let mut out: Vec<WorkshopProject> = local
             .iter()
-            .filter(|l| !fresh || remote.iter().any(|r| r.ident == l.ident)) // a project the server no longer has (deleted) is not shown
+            .filter(|l| !fresh || !l.sent || remote.iter().any(|r| r.ident == l.ident)) // a project the server no longer has (deleted) is not shown; one never sent is only here
             .map(|l| {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
-                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.is_some_and(|r| r.adult) }
+                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden) }
             })
             .collect();
         out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
@@ -366,14 +409,16 @@ impl Backend {
         if owner != handle {
             return Err(invalid(format!("Project ids start with your handle: {handle}/...")));
         }
-        // The server refills title, blurb and class from the first uploaded pack; these only satisfy its form.
-        let body = json!({ "slug": slug, "title": title, "blurb": title, "class": "asset", "nsfw": adult });
-        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "creator/projects")?;
+        let _ = (token, slug);
+        // Nothing goes to the server now: the project is created there together with its first version sent to review.
+        if self.workshop_projects()?.iter().any(|p| p.ident == ident) {
+            return Err(invalid("You already have a project with that id."));
+        }
         let mut all = self.local_projects();
-        all.retain(|l| l.ident != ident); // an id taken before (and deleted on the server) is replaced, not listed twice
-        all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None });
+        all.retain(|l| l.ident != ident);
+        all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -419,13 +464,35 @@ impl Backend {
         if owner != handle {
             return Err(invalid("You can only mark your own mods."));
         }
+        if self.unsent(ident).is_some() {
+            return self.set_local(ident, |l| l.adult = true);
+        }
         self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "nsfw": true })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
         Ok(())
     }
 
-    /// Takes one of your mods off the site. Nothing is erased: the team can bring it back, and copies people installed keep working.
+    /// Hides one of your mods from the site, search and downloads, or shows it again. Your own choice; copies people installed keep working.
+    pub fn workshop_set_hidden(&self, ident: &str, hidden: bool) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            return Err(invalid("This project has not been sent to review yet, so it is not on the site and there is nothing to hide."));
+        }
+        let path = if hidden { "hide" } else { "unhide" };
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/{path}"))?;
+        Ok(())
+    }
+
+    /// Deletes one of your mods. For 30 days the team can bring it back; after that it is erased for good. Copies people installed keep working.
     pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            // only ever on this computer: it goes now, there is no 30 days
+            let mut all = self.local_projects();
+            all.retain(|l| l.ident != ident);
+            self.set_kv_json(PROJECTS_KEY, &all)?;
+            self.emit("workshop", &self.workshop_projects()?);
+            return Ok(());
+        }
         self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
         Ok(())
     }
@@ -443,6 +510,9 @@ impl Backend {
     /// The screenshots of one of your mods as the server has them (waiting for review or published).
     pub fn workshop_gallery(&self, ident: &str) -> Res<Value> {
         let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            return Ok(json!({ "items": [] }));
+        }
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/projects/{slug}/gallery"))?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
@@ -450,6 +520,9 @@ impl Backend {
     /// Replaces the waiting screenshots with these files of your verified repository. The server reads them itself, nothing is uploaded from here.
     pub fn workshop_set_gallery(&self, ident: &str, paths: &[String], repo: Option<&str>) -> Res<Value> {
         let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            return Err(invalid("Send the first version to review first. Screenshots can be added right after it."));
+        }
         let paths: Vec<&str> = paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
         let mut body = json!({ "paths": paths });
         if let Some(repo) = repo.map(str::trim).filter(|r| !r.is_empty()) {
@@ -533,6 +606,10 @@ impl Backend {
     /// Sets the long description shown on the mod's page.
     pub fn workshop_set_description(&self, ident: &str, text: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            // kept here and sent with the first version
+            return self.set_local(ident, |l| l.description = text.trim().to_owned());
+        }
         self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "description": text })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
         Ok(())
     }
@@ -549,6 +626,7 @@ impl Backend {
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
         write_atomic(&folder.join("pack.json"), &text)?;
         let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
+        check_pack_size(bytes.len() as u64)?;
         let slug = m.ident.rsplit('/').next().unwrap_or("pack");
         let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
         write_atomic(&out, &bytes)?;
@@ -581,7 +659,18 @@ impl Backend {
         if let Some(repo) = req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             body["repo"] = json!(repo);
         }
+        // the first version creates the project on the server, so what was chosen about it so far goes with it
+        let first = self.unsent(&project.ident);
+        if let Some(l) = &first {
+            body["nsfw"] = json!(l.adult);
+            if !l.description.is_empty() {
+                body["description"] = json!(l.description);
+            }
+        }
         self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/from-repo"))?;
+        if first.is_some() {
+            self.set_local(&project.ident, |l| l.sent = true)?;
+        }
         let all = self.workshop_projects()?;
         self.emit("workshop", &all);
         all.into_iter().find(|p| p.id == project.id).ok_or_else(|| not_found("The project disappeared after publishing."))
@@ -589,6 +678,9 @@ impl Backend {
 
     pub fn workshop_publish(&self, req: &PublishRequest) -> Res<WorkshopProject> {
         let (token, _) = self.require_member()?;
+        if !FOLDER_UPLOAD && !cfg!(test) {
+            return Err(invalid("Publishing a pack from a file is switched off for now. Commit the pack to your repository and publish it from there."));
+        }
         let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
         if !["release", "beta", "alpha"].contains(&req.channel.as_str()) {
             return Err(invalid("Choose release, beta or alpha."));
@@ -597,9 +689,7 @@ impl Backend {
             return Err(invalid("The changelog is too long (2000 characters at most)."));
         }
         let path = existing_file(&req.pack_path, "hzpack")?;
-        if std::fs::metadata(&path)?.len() > MAX_UPLOAD {
-            return Err(invalid("The pack is larger than the 100 MiB upload limit."));
-        }
+        check_pack_size(std::fs::metadata(&path)?.len())?;
         let manifest = super::transfers::read_pack_manifest(&path)?;
         if manifest.ident != project.ident {
             return Err(invalid(format!("This pack is {}, not {}.", manifest.ident, project.ident)));

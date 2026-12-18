@@ -107,6 +107,9 @@ commands! {
     hz_account_sign_in() -> Account = |b| b.account_sign_in();
     hz_account_sign_out() -> Account = |b| b.account_sign_out();
     hz_account_sign_out_everywhere() -> Account = |b| b.account_sign_out_everywhere();
+    hz_account_security() -> Value = |b| b.account_security();
+    hz_account_end_session(id: String) -> () = |b| b.account_end_session(&id);
+    hz_account_confirm_code() -> String = |b| b.account_confirm_code();
     hz_account_age() -> Value = |b| b.account_age();
     hz_account_set_birth(year: i32, month: u32) -> Value = |b| b.account_set_birth(year, month);
 
@@ -115,6 +118,7 @@ commands! {
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
     hz_workshop_withdraw_version(ident: String, rev: String, reason: String) -> () = |b| b.workshop_withdraw_version(&ident, &rev, &reason);
+    hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
@@ -133,6 +137,8 @@ commands! {
     hz_workshop_capabilities() -> Value = |b| b.workshop_capabilities();
 
     hz_ports_use_folder(name: String, folder: String) -> crate::core::port_install::PortInstalled = |b| b.ports_use_folder(&name, &folder);
+    hz_ports_detect(url: String) -> Option<String> = |b| Ok(b.ports_detect(&url));
+    hz_ports_use_existing(name: String, url: String, path: String) -> crate::core::port_install::PortInstalled = |b| b.ports_use_existing(&name, &url, &path);
     hz_ports_installed() -> Vec<crate::core::port_store::InstalledView> = |b| Ok(b.ports_installed());
     hz_ports_activate(id: String) -> crate::core::launcher::Launcher = |b| b.ports_activate(&id);
     hz_ports_uninstall(id: String, remove_shaders: bool) -> Vec<crate::core::port_store::InstalledView> = |b| b.ports_uninstall(&id, remove_shaders);

@@ -94,13 +94,17 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_sign_in` | |
 | account | `hz_account_sign_out` | |
 | account | `hz_account_sign_out_everywhere` | (ends every session of the account on the server, then signs out here) |
+| account | `hz_account_security` | (the account's security level, passkeys, recovery codes left and sign-ins, as the server has them) |
+| account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
+| account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
 | account | `hz_account_age` | |
 | account | `hz_account_set_birth` | `{ year, month }` |
 | workshop | `hz_workshop_projects` | |
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
-| workshop | `hz_workshop_delete_project` | `{ ident }` (hides your mod; the team can restore it) |
+| workshop | `hz_workshop_delete_project` | `{ ident }` (deletes your mod: the team can restore it for 30 days, then it is erased) |
 | workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
+| workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
@@ -150,6 +154,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_unfollow` | `{ url }` |
 | ports | `hz_ports_mark_updated` | `{ url }` |
 | ports | `hz_ports_plan` | `{ url }` |
+| ports | `hz_ports_detect` | `{ url }` (looks for a copy of an installable port the person installed themselves; the program's path or nothing) |
+| ports | `hz_ports_use_existing` | `{ name, url, path }` (uses that copy in place: its own settings, shaders and saves are left alone) |
 | ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
 | ports | `hz_ports_check` | |
 | launcher | `hz_launcher_get` | |
