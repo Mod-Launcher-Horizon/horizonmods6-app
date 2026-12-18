@@ -152,7 +152,7 @@ export function Home() {
       {preview && (
         <Modal title="What Launch will change" onClose={() => setPreview(null)}>
           <ul className="stack small">
-            <li>{preview.filesToWrite} files written, {preview.filesToRestore} originals restored</li>
+            <li>{preview.filesToWrite} {preview.filesToWrite === 1 ? "file" : "files"} written, {preview.filesToRestore} {preview.filesToRestore === 1 ? "original" : "originals"} restored</li>
             {preview.overwrites.map((o) => <li key={o.path} className="mono">{o.path}: {o.to} replaces {o.from}</li>)}
             {preview.warnings.map((w) => <li key={w} className="status-warn">{w}</li>)}
           </ul>
