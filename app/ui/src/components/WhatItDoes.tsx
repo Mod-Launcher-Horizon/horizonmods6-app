@@ -33,6 +33,7 @@ export function WhatItDoes({ licence, permissions, features, source }: {
   if (!licence && !said) return null;
   return (
     <section aria-label="What this mod does" className="what-it-does small">
+      {said && <h3>What this mod does</h3>}
       {said && (
         <ul>
           {(permissions ?? []).map((p) => <li key={`p-${p}`}>{PERMISSION_TEXT[p] ?? p}</li>)}

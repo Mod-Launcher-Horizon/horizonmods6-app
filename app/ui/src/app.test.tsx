@@ -265,6 +265,7 @@ describe("Discover", () => {
       source: { repo: "https://github.com/marlow/wave", commit: "c".repeat(40) },
     }));
     const what = await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("region", { name: "What this mod does" });
+    expect(within(what).getByRole("heading", { name: "What this mod does" })).toBeInTheDocument();
     expect(within(what).getByText("Hooks into the game's code")).toBeInTheDocument();
     expect(within(what).getByText("Changes the game's memory")).toBeInTheDocument();
     expect(within(what).getByText("Connects to the internet on its own")).toBeInTheDocument();
