@@ -1433,7 +1433,7 @@ fn a_project_never_sent_to_review_stays_on_this_computer_until_its_first_version
 
     // the first version creates it there, with what was chosen so far
     e.api.on("creator/projects/tide/versions/from-repo", Ok(json!({"rev": "1.0.0"}).to_string()));
-    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None };
+    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None, commit: None };
     e.b.workshop_publish_repo(&req).unwrap();
     let sent = lock(&e.api.bodies).iter().find(|b| b.contains("packs/tide-1.0.0.hzpack")).cloned().unwrap_or_default();
     assert!(sent.contains("\"nsfw\":true") && sent.contains("Long text."), "{sent}");
