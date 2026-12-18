@@ -11,6 +11,21 @@ function shown(ui: () => React.ReactNode, backend = new MockBackend({ simulate: 
   return { backend, user: userEvent.setup() };
 }
 
+describe("a port the person installed themselves", () => {
+  it("is found and used where it is, instead of being installed a second time", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const real = await backend.ports.list();
+    const p = real.items.find((i) => i.installable)!;
+    backend.foundCopies[p.url] = "D:\\Games\\Kelvaroq\\Kelvaroq.exe";
+    vi.spyOn(backend.ports, "list").mockResolvedValue({ ...real, gpu: { nvidia: true, amd: true, names: [] } });
+    const { user } = shown(() => <GamePorts />, backend);
+    expect(await screen.findByText(/Found your own copy/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Use my copy of ${p.name}` }));
+    await waitFor(async () => expect((await backend.launcher.get()).exe).toBe("D:\\Games\\Kelvaroq\\Kelvaroq.exe"));
+    await waitFor(() => expect(screen.queryByText(/Found your own copy/)).toBeNull());
+  });
+});
+
 describe("game ports", () => {
   it("shows the installed ports first, then the ones that can be installed", async () => {
     shown(() => <GamePorts />);
