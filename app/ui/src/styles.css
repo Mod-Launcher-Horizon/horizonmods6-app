@@ -682,6 +682,12 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .fb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; } .fb-list li { padding: 10px 0; border-bottom: 1px solid var(--hz-line-soft); }
 .fb-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fb-actions { display: inline-flex; gap: 4px; }
+.fb-list li.port-row { padding: 14px 0; }
+.port-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.port-meta { margin: 2px 0 0; }
+.port-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 10px; }
+.port-main, .port-more { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.pill-ok { color: var(--hz-accent); border-color: color-mix(in srgb, var(--hz-accent) 45%, var(--hz-line-soft)); }
 
 .update-bar { position: fixed; left: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: min(520px, calc(100vw - 32px)); padding: 12px 14px; background: var(--hz-panel); border: 1px solid var(--hz-line); border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-l); box-shadow: 0 18px 50px -20px rgba(0, 0, 0, .7); }
 .update-bar span { flex: 1 1 200px; }
