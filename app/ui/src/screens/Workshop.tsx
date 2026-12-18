@@ -436,11 +436,11 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                   onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: b })} />
                 <ListField label="Topics" hint="Optional tags for search, like lighting, weather. Lowercase, up to 12." error={err("topics")} value={topics} placeholder="lighting, weather" norm={(x) => x.toLowerCase().replace(/\s+/g, "-")}
                   onChange={(t) => setJson("topics", t)} />
-                <fieldset className="ws-fld" disabled={!v.json}>
+                <fieldset className="ws-fld ws-ports" disabled={!v.json}>
                   <legend>Works with these game ports</legend>
-                  <div className="sec-row">
+                  <div className="ws-chips">
                     {[...portNames, ...chosenPorts.filter((c) => !portNames.some((p) => p.id === c)).map((c) => ({ id: c, label: c }))].map((n) => (
-                      <label key={n.id} className="field inline"><input type="checkbox" checked={chosenPorts.includes(n.id)} onChange={(e) => setPorts(e.target.checked ? [...chosenPorts, n.id] : chosenPorts.filter((x) => x !== n.id))} /> {n.label}</label>
+                      <label key={n.id} className="ws-chip"><input type="checkbox" checked={chosenPorts.includes(n.id)} onChange={(e) => setPorts(e.target.checked ? [...chosenPorts, n.id] : chosenPorts.filter((x) => x !== n.id))} /> {n.label}</label>
                     ))}
                   </div>
                   <span className={err("requires.ports") ? "ws-hint ws-err" : "ws-hint"}>{err("requires.ports") ?? "Tick the ports you tested it on. Leave all unticked if it works with every port. A player on another port gets a warning, not a block."}</span>
