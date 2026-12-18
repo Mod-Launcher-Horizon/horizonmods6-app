@@ -1250,6 +1250,51 @@ fn withdrawing_pulling_and_restoring_send_checked_names_and_a_reason() {
 }
 
 #[test]
+fn revocations_and_rechecks_send_what_the_server_expects() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "admin"}).to_string()));
+    let last = || serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap();
+    let posted = |path: &str| lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with(path));
+
+    let overview = e.b.staff_revoke("bob/tide", Some("1.0.0"), "stolen", " textures from elsewhere ", false).unwrap();
+    assert!(posted("staff/revocations"));
+    assert_eq!(last(), json!({"kind": "version", "ident": "bob/tide", "rev": "1.0.0", "reason": "stolen", "detail": "textures from elsewhere"}));
+    assert!(overview.get("revocations").is_some(), "the overview carries the revocation queue");
+
+    e.b.staff_revoke("bob/tide", None, "malware", "VirusTotal 14/70, keylogger", true).unwrap();
+    assert!(posted("staff/revocations/emergency"));
+    assert_eq!(last(), json!({"kind": "mod", "ident": "bob/tide", "rev": null, "reason": "malware", "evidence": "VirusTotal 14/70, keylogger"}));
+    assert!(e.b.staff_revoke("bob/tide", None, "broken", "it crashes all the time", true).is_err(), "emergency is malware only");
+    assert!(e.b.staff_revoke("bob/tide", None, "malware", "short", true).is_err(), "emergency needs evidence");
+    assert!(e.b.staff_revoke("bob/tide", None, "because", "x", false).is_err(), "reasons are a fixed list");
+
+    e.b.staff_revocation_decide("rv1", "approve", "").unwrap();
+    assert!(posted("staff/revocations/rv1/approve"));
+    assert!(e.b.staff_revocation_decide("rv1", "reject", "no").is_err(), "rejecting needs a reason");
+    assert!(e.b.staff_revocation_decide("rv1", "delete", "x").is_err());
+    e.b.staff_recheck("ver1").unwrap();
+    assert!(posted("staff/versions/ver1/checks"));
+}
+
+#[test]
+fn an_older_gateway_without_revocations_still_shows_the_queue() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": [{"id": "v1"}]}).to_string()));
+    e.api.on("staff/revocations", Err(offline("no such route"))); // the last matching route wins
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    let o = e.b.staff_overview().unwrap();
+    assert_eq!(o["revocations"], json!([]));
+    assert_eq!(o["versions"], json!([{"id": "v1"}]));
+}
+
+#[test]
 fn taking_a_report_asks_the_server_and_rereads_the_queue() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

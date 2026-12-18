@@ -674,6 +674,10 @@ describe("Staff mod tools", () => {
     await user.click(await screen.findByRole("button", { name: "Pull or restore this mod…" }));
     const tools = screen.getByRole("region", { name: "Mod tools" });
     expect(within(tools).getByLabelText("Mod (owner/name)")).toHaveValue("marlow/tide-lines");
+    // Each action sits in its own box, so restoring is not mistaken for part of pulling or revoking.
+    expect(within(within(tools).getByRole("group", { name: "Revoke" })).getByRole("button", { name: "Ask to revoke" })).toBeInTheDocument();
+    expect(within(within(tools).getByRole("group", { name: "Pull a version" })).getByRole("button", { name: "Pull version" })).toBeInTheDocument();
+    expect(within(within(tools).getByRole("group", { name: "Bring back a deleted mod" })).getByRole("button", { name: "Restore mod" })).toBeInTheDocument();
     await user.type(within(tools).getByLabelText("Version to pull"), "0.1.0");
     expect(within(tools).getByRole("button", { name: "Pull version" })).toBeDisabled();
     await user.type(within(tools).getByLabelText("Why pull it"), "Contains a stealer");
@@ -771,6 +775,70 @@ describe("Staff review", () => {
     await user.click(within(reports).getByRole("button", { name: "Hand back" }));
     expect(await within(reports).findByRole("button", { name: "Take it" })).toBeInTheDocument();
     expect(assign).toHaveBeenLastCalledWith("rep-1", false);
+  });
+
+  it("keeps Publish disabled until the automatic checks pass, and re-runs failed ones", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const base = await backend.staff.overview();
+    const failed = { ...base.versions[0]!, checks: "failed" as const, source: "github", repo: "marlow/tide-lines", commitSha: "4f1c2a9e", path: "tide-lines.hzpack" };
+    // An uploaded pack is never checked automatically, so it has nothing to re-run.
+    const uploaded = { ...failed, id: "ver-2", ident: "marlow/other", source: "r2", repo: "", commitSha: "", path: "" };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, versions: [failed, uploaded] });
+    const recheck = vi.spyOn(backend.staff, "recheck");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const versions = await screen.findByRole("region", { name: "Versions in review" });
+    expect(within(versions).getAllByText("Automatic checks failed")).toHaveLength(2);
+    for (const b of within(versions).getAllByRole("button", { name: "Publish" })) expect(b).toBeDisabled();
+    expect(within(versions).getAllByText(/automatic checks failed: open the run/)).toHaveLength(2);
+    expect(within(versions).getAllByRole("button", { name: "Re-run checks" })).toHaveLength(1);
+    await user.click(within(versions).getByRole("button", { name: "Re-run checks" }));
+    expect(recheck).toHaveBeenCalledWith("ver-1");
+    expect(await within(versions).findByText("Automatic checks queued")).toBeInTheDocument();
+  });
+
+  it("asks to revoke a version, and lets an admin revoke malware at once", async () => {
+    const { backend, user } = setup("/", { role: "staff" });
+    const revoke = vi.spyOn(backend.staff, "revoke");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const tools = await screen.findByRole("region", { name: "Mod tools" });
+    await user.type(within(tools).getByLabelText("Mod (owner/name)"), "marlow/tide-lines");
+    await user.type(within(tools).getByLabelText("Version to revoke"), "0.1.0");
+    await user.selectOptions(within(tools).getByLabelText("Revocation reason"), "stolen");
+    await user.type(within(tools).getByLabelText("Revocation details"), "Textures from another game");
+    await user.click(within(tools).getByRole("button", { name: "Ask to revoke" }));
+    expect(revoke).toHaveBeenCalledWith({ ident: "marlow/tide-lines", rev: "0.1.0", reason: "stolen", detail: "Textures from another game", emergency: false });
+    const queue = await screen.findByRole("region", { name: "Revocations" });
+    expect(within(queue).getByText("Another moderator decides on it.")).toBeInTheDocument();
+
+    await user.type(within(tools).getByLabelText("Mod (owner/name)"), "x");
+    await user.clear(within(tools).getByLabelText("Mod (owner/name)"));
+    await user.type(within(tools).getByLabelText("Mod (owner/name)"), "marlow/tide-lines");
+    await user.click(within(tools).getByRole("checkbox", { name: /Emergency: confirmed malware/ }));
+    const now = within(tools).getByRole("button", { name: "Revoke now" });
+    await user.type(within(tools).getByLabelText("Revocation details"), "short");
+    expect(now).toBeDisabled();
+    await user.type(within(tools).getByLabelText("Revocation details"), ": VirusTotal 14/70, keylogger");
+    await user.click(now);
+    expect(revoke).toHaveBeenLastCalledWith({ ident: "marlow/tide-lines", rev: undefined, reason: "malware", detail: "short: VirusTotal 14/70, keylogger", emergency: true });
+    expect(await within(queue).findByText("Emergency revocation")).toBeInTheDocument();
+  });
+
+  it("lets another moderator approve a revocation request", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const base = await backend.staff.overview();
+    const request = { id: "rv-9", kind: "version" as const, label: "marlow/tide-lines@0.1.0", reason: "broken" as const, detail: "crashes", ref: "", status: "requested" as const, emergency: false, needsConfirmation: false, at: "2026-12-17T09:00:00Z", decidedAt: null, requestedBy: "someone", decidedBy: null, confirmedBy: null };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, revocations: [request] });
+    const decideRevocation = vi.spyOn(backend.staff, "decideRevocation").mockResolvedValue({ ...base, revocations: [] });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const queue = await screen.findByRole("region", { name: "Revocations" });
+    await user.click(within(queue).getByRole("button", { name: "Revoke" }));
+    expect(decideRevocation).toHaveBeenCalledWith("rv-9", "approve", "");
   });
 
   it("shows reports and dismisses one with a note", async () => {

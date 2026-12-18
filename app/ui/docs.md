@@ -122,6 +122,9 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_assign_report` | `{ id, take }` (take an open report so others see who handles it, or hand back one you took) |
 | staff | `hz_staff_yank_version` | `{ ident, rev, reason }` (admin: pulls a published version of anyone's mod; the creator sees the reason) |
 | staff | `hz_staff_restore_mod` | `{ ident, reason }` (brings back a mod its creator deleted; logged with the reason) |
+| staff | `hz_staff_recheck` | `{ id }` → `StaffOverview` (runs a version's automatic release checks again) |
+| staff | `hz_staff_revocation_decide` | `{ id, action: "approve" \| "reject" \| "confirm", message }` → `StaffOverview` (reject needs a message; confirm is for emergency revocations) |
+| staff | `hz_staff_revoke` | `{ ident, rev?, reason, detail, emergency }` → `StaffOverview` (asks to revoke a version, or a whole mod without `rev`; `emergency`: admins, malware with evidence, at once) |
 | staff | `hz_staff_team` | none (accounts with a special role; admin or owner) |
 | staff | `hz_staff_set_role` | `{ handle, role: "creator"\|"modder"\|"admin"\|"none", reason }` (removal needs a reason) |
 | staff | `hz_staff_suspend` | `{ handle, reason, lift }` |

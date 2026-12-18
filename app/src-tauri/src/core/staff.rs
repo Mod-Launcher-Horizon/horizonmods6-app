@@ -36,7 +36,67 @@ impl Backend {
             "applications": applications,
             "versions": items(self.staff_get(&token, "staff/queue")?),
             "reports": items(self.staff_get(&token, "staff/reports")?),
+            // Older gateways have no revocation queue: an empty list rather than a broken screen.
+            "revocations": self.staff_get(&token, "staff/revocations").map(items).unwrap_or_else(|_| json!([])),
         }))
+    }
+
+    /// Runs a version's automatic release checks again (e.g. after a crashed run). Returns the refreshed overview.
+    pub fn staff_recheck(&self, id: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("staff/versions/{id}/checks"))?;
+        self.staff_overview()
+    }
+
+    /// Decides a revocation: "approve" or "reject" a request (rejecting needs a message), or "confirm" an emergency revocation.
+    pub fn staff_revocation_decide(&self, id: &str, action: &str, message: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        check_id(id)?;
+        if !matches!(action, "approve" | "reject" | "confirm") {
+            return Err(invalid("Unknown revocation action."));
+        }
+        let message = message.trim();
+        if action == "reject" && message.chars().count() < 3 {
+            return Err(invalid("Say why the revocation is rejected."));
+        }
+        if message.chars().count() > 500 {
+            return Err(invalid("Keep the note under 500 characters."));
+        }
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "message": message })).with_token(Some(token)), &format!("staff/revocations/{id}/{action}"))?;
+        self.staff_overview()
+    }
+
+    /// Asks for a revocation of a version (`rev` given) or of a whole mod. With `emergency` (admins, malware only) it takes
+    /// effect at once and `detail` is the evidence. Returns the refreshed overview.
+    pub fn staff_revoke(&self, ident: &str, rev: Option<&str>, reason: &str, detail: &str, emergency: bool) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        crate::core::require_ident(ident)?;
+        if let Some(rev) = rev {
+            super::workshop::check_rev(rev)?;
+        }
+        const REASONS: [&str; 6] = ["malware", "stolen", "licence", "broken", "withdrawn", "other"];
+        if !REASONS.contains(&reason) {
+            return Err(invalid("Pick a reason."));
+        }
+        let detail = detail.trim();
+        if detail.chars().count() > 1000 {
+            return Err(invalid("Keep the details under 1000 characters."));
+        }
+        let kind = if rev.is_some() { "version" } else { "mod" };
+        let (path, body) = if emergency {
+            if reason != "malware" {
+                return Err(invalid("Emergency revocation is for confirmed malware only."));
+            }
+            if detail.chars().count() < 10 {
+                return Err(invalid("Describe the evidence (at least 10 characters)."));
+            }
+            ("staff/revocations/emergency", json!({ "kind": kind, "ident": ident, "rev": rev, "reason": "malware", "evidence": detail }))
+        } else {
+            ("staff/revocations", json!({ "kind": kind, "ident": ident, "rev": rev, "reason": reason, "detail": detail }))
+        };
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), path)?;
+        self.staff_overview()
     }
 
     /// `kind` is "application" or "version". Returns the refreshed overview.
