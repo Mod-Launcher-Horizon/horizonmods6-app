@@ -826,6 +826,9 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .group-h { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--hz-muted); margin: 4px 0 8px; }
 .tr-row progress { margin: 8px 0 6px; height: 8px; }
 .empty-list .ico { color: var(--hz-muted); }
+.what-it-does h3 { margin: 0 0 4px; font: 600 12.5px var(--hz-font-body); color: var(--hz-text); }
+.what-it-does ul { margin: 0 0 4px; padding-left: 18px; }
+.what-it-does p { margin: 0; }
 
 /* Security tab of the profile */
 .sec { display: grid; gap: 14px; max-width: 760px; }

@@ -293,6 +293,23 @@ describe("Discover", () => {
     expect(await within(card).findByRole("button", { name: "Queued" })).toBeDisabled();
   });
 
+  it("says on the mod page what a mod's code does, before installing", async () => {
+    const { backend } = setup("/discover?mod=marlow/low-tide-traffic");
+    const real = backend.catalog.detail.bind(backend.catalog);
+    vi.spyOn(backend.catalog, "detail").mockImplementation(async (ident) => ({
+      ...(await real(ident)), licence: "GPL-3.0-or-later", permissions: ["hook", "memory.write"], features: { network: true, spawns: false },
+      source: { repo: "https://github.com/marlow/wave", commit: "c".repeat(40) },
+    }));
+    const what = await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("region", { name: "What this mod does" });
+    expect(within(what).getByRole("heading", { name: "What this mod does" })).toBeInTheDocument();
+    expect(within(what).getByText("Hooks into the game's code")).toBeInTheDocument();
+    expect(within(what).getByText("Changes the game's memory")).toBeInTheDocument();
+    expect(within(what).getByText("Connects to the internet on its own")).toBeInTheDocument();
+    expect(within(what).queryByText(/Spawns/)).toBeNull();
+    expect(within(what).getByText("GPL-3.0-or-later")).toBeInTheDocument();
+    expect(within(what).getByText("cccccccc")).toBeInTheDocument();
+  });
+
   it("hides adult content until the user opts in", async () => {
     setup("/discover");
     await screen.findByRole("heading", { name: "Featured" });

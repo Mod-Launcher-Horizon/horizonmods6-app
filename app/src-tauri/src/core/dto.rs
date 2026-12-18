@@ -106,6 +106,12 @@ pub struct LibraryMod {
     pub starts_game: bool,
     /// The files kept for this mod are gone or unreadable: Repair downloads them again.
     pub damaged: bool,
+    /// SPDX licence of the installed release.
+    pub licence: String,
+    /// What the code may do (schema 2): hook, memory.read, memory.write, frame, menu.
+    pub permissions: Vec<String>,
+    /// What the mod does that players should know (schema 2), by name: menu, spawns, playerState, economy, network.
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
