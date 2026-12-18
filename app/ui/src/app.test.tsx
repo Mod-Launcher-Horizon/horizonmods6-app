@@ -266,6 +266,21 @@ describe("Home", () => {
     expect(await screen.findByRole("dialog", { name: "Game ports" })).toBeInTheDocument();
   });
 
+  it("offers a port the person already has, once, and sets it as the launcher", async () => {
+    const backend = new MockBackend();
+    const status = await backend.game.status();
+    vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
+    const url = (await backend.ports.list()).items.find((p) => p.installable)!.url;
+    backend.foundCopies[url] = "C:\\Users\\me\\AppData\\Local\\Programs\\Kelvaroq\\Kelvaroq.exe";
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    const offer = await screen.findByRole("region", { name: "Port found" });
+    expect(offer).toHaveTextContent(/Kelvaroq\.exe/);
+    await user.click(within(offer).getByRole("button", { name: /^Use / }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Port found" })).toBeNull());
+    expect(screen.queryByRole("region", { name: "Port needed" })).toBeNull();
+  });
+
   it("does not show the port notice while something that starts the game is switched on", async () => {
     const backend = new MockBackend();
     const status = await backend.game.status();

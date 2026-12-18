@@ -37,6 +37,38 @@ function FollowedReleases() {
   );
 }
 
+const OFFER_KEY = "hz.portOfferDismissed";
+
+/** A game port the person already installed themselves, found on this PC: offered once at start, so they do not have to look in Settings. */
+function FoundPort({ onUsed }: { onUsed(): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [found, setFound] = useState<{ name: string; url: string; path: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const dismissed: string[] = JSON.parse(localStorage.getItem(OFFER_KEY) ?? "[]");
+      for (const p of (await backend.ports.list()).items.filter((i) => i.installable && !dismissed.includes(i.url))) {
+        const path = await backend.ports.detect(p.url);
+        if (path) { if (live) setFound({ name: p.name, url: p.url, path }); return; }
+      }
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [backend]);
+  if (!found) return null;
+  const later = () => { localStorage.setItem(OFFER_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(OFFER_KEY) ?? "[]"), found.url])); setFound(null); };
+  return (
+    <section className="notice" aria-label="Port found">
+      <strong>Found {found.name} on this PC</strong>
+      <p className="muted small">It is at <code>{found.path}</code>. Use it to start the game, where it is: its settings and saves stay untouched.</p>
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.ports.useExisting(found.name, found.url, found.path), `${found.name} is set as your launcher`).then((r) => { if (r) { setFound(null); onUsed(); } })}>Use {found.name}</button>
+        <button type="button" className="btn" onClick={later}>Not now</button>
+      </div>
+    </section>
+  );
+}
+
 export function LoadHorizon() {
   const { mods, sequence } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence) };
   const segs = horizonSegments(sequence.order, mods, sequence.clashes);
@@ -94,6 +126,7 @@ export function Home() {
     <div className="home">
       <div className="home-main">
         <FollowedReleases />
+        {needsPort && <FoundPort onUsed={() => setLauncherSet(true)} />}
         {needsPort && (
           <section className="notice" aria-label="Port needed">
             <strong>This is the Xbox Series build of the game.</strong>
