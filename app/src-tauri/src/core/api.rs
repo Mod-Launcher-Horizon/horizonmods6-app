@@ -57,6 +57,17 @@ fn error_code(body: &str) -> Option<String> {
     v.pointer("/error/code")?.as_str().map(str::to_owned)
 }
 
+/// The gateway writes its messages in lower case without a full stop; shown alone in a toast they read as sentences.
+fn sentence(m: &str) -> String {
+    let mut c = m.trim().chars();
+    let Some(first) = c.next() else { return String::new() };
+    let mut s: String = first.to_uppercase().chain(c).collect();
+    if !s.ends_with(['.', '!', '?']) {
+        s.push('.');
+    }
+    s
+}
+
 /// The gateway always answers errors as `{"error":{"code","message"}}`.
 fn server_message(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
@@ -85,7 +96,7 @@ impl Api for ReqwestApi {
 
 /// What the app shows, and whether it counts as offline, when the gateway answers an error.
 fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
-    let msg = server_message(text).unwrap_or_else(|| format!("The server answered {status}."));
+    let msg = server_message(text).map(|m| sentence(&m)).unwrap_or_else(|| format!("The server answered {status}."));
     match error_code(text).as_deref() {
         Some("adult_only") => return invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it."),
         Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake."),
@@ -135,5 +146,12 @@ mod tests {
         }
         let down = server_error(unavailable, r#"{"error":{"code":"internal","message":"broken"}}"#);
         assert_eq!(down.code, ErrorCode::Io, "any other 5xx still means the server is unreachable");
+    }
+
+    #[test]
+    fn server_messages_read_as_sentences() {
+        assert_eq!(sentence("uploaded packs cannot be checked automatically"), "Uploaded packs cannot be checked automatically.");
+        assert_eq!(sentence("Already fine."), "Already fine.");
+        assert_eq!(sentence("  "), "");
     }
 }

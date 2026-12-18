@@ -4,12 +4,15 @@ import { Icon } from "../components/icons";
 import type { UpdatePolicy, UpdateReport } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
+/** Falls back to the mod's name when it is not in the Garage (its title is not known here). */
 const nice = (ident: string) => { const s = ident.split("/")[1] ?? ident; return s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()); };
 
 export function Updates() {
   const backend = useBackend();
   const { act, setPolicy, toast } = { act: useApp((s) => s.act), setPolicy: useApp((s) => s.setUpdatePolicy), toast: useApp((s) => s.toast) };
   const [report, setReport] = useState<UpdateReport | null>(null);
+  const mods = useApp((s) => s.mods);
+  const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const check = () => void act(() => backend.updates.check()).then((r) => r && setReport(r));
   useEffect(check, []); // once on open; check closes over stable store actions only
 
@@ -35,7 +38,7 @@ export function Updates() {
       <ul className="rows">
         {report?.mods.map((m) => (
           <li key={m.ident} className="row-card">
-            <div className="grow"><strong>{nice(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
+            <div className="grow"><strong>{title(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
               {!m.compatible && <span className="status-warn small">Not compatible with your game build, so it will not update on its own.</span>}
             </div>
             <label className="small muted">Policy{" "}

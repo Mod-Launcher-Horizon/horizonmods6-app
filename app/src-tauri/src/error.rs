@@ -10,6 +10,8 @@ pub fn user_message(e: &AppError) -> String {
         ErrorCode::Cancelled => "Cancelled.".to_owned(),
         ErrorCode::Unsupported => format!("Not supported by this version: {m}"),
         ErrorCode::Cycle => format!("These mods depend on each other in a loop: {m}"),
+        // Network messages are already whole sentences ("Can't reach the HorizonMods server", or what the server said).
+        ErrorCode::Io if is_offline(e) => m.clone(),
         ErrorCode::Io => format!("A file or network operation failed: {m}"),
         ErrorCode::Invalid | ErrorCode::NotFound | ErrorCode::Dependency | ErrorCode::Clash | ErrorCode::Internal => m.clone(),
     }
@@ -41,6 +43,12 @@ mod tests {
         assert_eq!(user_message(&invalid("Pick a name.")), "Pick a name.");
         assert!(user_message(&AppError::new(ErrorCode::Unsafe, "../x")).starts_with("Blocked"));
         assert_eq!(user_message(&AppError::new(ErrorCode::Cancelled, "x")), "Cancelled.");
+    }
+
+    #[test]
+    fn network_messages_are_shown_as_they_are() {
+        assert_eq!(user_message(&offline("GitHub did not start the checks; try again in a minute.")), "GitHub did not start the checks; try again in a minute.");
+        assert!(user_message(&AppError::new(ErrorCode::Io, "disk full")).starts_with("A file or network operation failed"));
     }
 
     #[test]
