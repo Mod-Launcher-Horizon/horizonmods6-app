@@ -135,7 +135,24 @@ impl Backend {
     pub fn account_security(&self) -> Res<serde_json::Value> {
         let (token, _) = self.require_member()?;
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me/security")?;
-        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        self.note_new_sign_ins(&v);
+        Ok(v)
+    }
+
+    /// Tells the person when a sign-in appeared that this app has not seen before (not this one). The first look only records what exists.
+    fn note_new_sign_ins(&self, security: &serde_json::Value) {
+        let Some(list) = security["sessions"].as_array() else { return };
+        let ids: Vec<&str> = list.iter().filter_map(|s| s["id"].as_str()).collect();
+        let known = self.kv("security.sessions");
+        if let Some(known) = known {
+            let known: Vec<&str> = known.split(',').collect();
+            for s in list.iter().filter(|s| s["current"] != true && s["id"].as_str().is_some_and(|id| !known.contains(&id))) {
+                let label = s["label"].as_str().unwrap_or("unknown device");
+                self.notice("security", &format!("New sign-in to your account: {label}. If it was not you, end it under Security and sign out everywhere."));
+            }
+        }
+        let _ = self.set_kv("security.sessions", &ids.join(","));
     }
 
     /// Ends one of this account's sign-ins (not this one: that is "Sign out").
