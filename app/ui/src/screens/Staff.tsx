@@ -430,7 +430,7 @@ export function Staff() {
                 <p className="small">
                   <span className={`status status-${CHECKS_LABEL[v.checks].tone}`}>{CHECKS_LABEL[v.checks].text}</span>
                   {v.checkRun && <> <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(v.checkRun!))}>Open the run <Icon name="arrow-up-right" size={14} /></button></>}
-                  {(v.checks === "failed" || v.checks === "error") && <> <button type="button" className="btn btn-s" onClick={() => recheck(v.id)}>Re-run checks</button></>}
+                  {(v.checks === "failed" || v.checks === "error") && v.source && v.source in SOURCE_LABEL && <> <button type="button" className="btn btn-s" onClick={() => recheck(v.id)}>Re-run checks</button></>}
                 </p>
               )}
               <p className="small muted mono qi-hash">sha256 {v.sha256}</p>

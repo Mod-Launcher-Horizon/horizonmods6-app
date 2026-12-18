@@ -727,15 +727,19 @@ describe("Staff review", () => {
   it("keeps Publish disabled until the automatic checks pass, and re-runs failed ones", async () => {
     const { backend, user } = setup("/", { role: "staff", level: "modder" });
     const base = await backend.staff.overview();
-    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, versions: base.versions.map((v) => ({ ...v, checks: "failed" as const })) });
+    const failed = { ...base.versions[0]!, checks: "failed" as const, source: "github", repo: "marlow/tide-lines", commitSha: "4f1c2a9e", path: "tide-lines.hzpack" };
+    // An uploaded pack is never checked automatically, so it has nothing to re-run.
+    const uploaded = { ...failed, id: "ver-2", ident: "marlow/other", source: "r2", repo: "", commitSha: "", path: "" };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, versions: [failed, uploaded] });
     const recheck = vi.spyOn(backend.staff, "recheck");
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("link", { name: "Review" }));
     const versions = await screen.findByRole("region", { name: "Versions in review" });
-    expect(within(versions).getByText("Automatic checks failed")).toBeInTheDocument();
-    expect(within(versions).getByRole("button", { name: "Publish" })).toBeDisabled();
-    expect(within(versions).getByText(/automatic checks failed: open the run/)).toBeInTheDocument();
+    expect(within(versions).getAllByText("Automatic checks failed")).toHaveLength(2);
+    for (const b of within(versions).getAllByRole("button", { name: "Publish" })) expect(b).toBeDisabled();
+    expect(within(versions).getAllByText(/automatic checks failed: open the run/)).toHaveLength(2);
+    expect(within(versions).getAllByRole("button", { name: "Re-run checks" })).toHaveLength(1);
     await user.click(within(versions).getByRole("button", { name: "Re-run checks" }));
     expect(recheck).toHaveBeenCalledWith("ver-1");
     expect(await within(versions).findByText("Automatic checks queued")).toBeInTheDocument();
