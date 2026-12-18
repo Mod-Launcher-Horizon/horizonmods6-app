@@ -132,7 +132,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     const was = s.getState().account;
     s.setState({ account });
     if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
-    else if (was.kind === "member") s.getState().toast("error", "Your session ended. Sign in again.");
+    else if (was.kind === "member") s.getState().toast("error", "You've been logged out");
   });
   return store;
 }
