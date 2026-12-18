@@ -27,6 +27,11 @@ windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_Sys
 hz-kernel = { path = "app/crates/hz-kernel" }
 hz-pack = { path = "app/crates/hz-pack" }
 hz-atlas = { path = "app/crates/hz-atlas" }
+hz-index = { path = "app/crates/hz-index" }
+# Keyless verification of the signed mod index. Exact versions: a young crate family, review the changelog on upgrade.
+sigstore-verify = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
+sigstore-trust-root = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 hz-locate = { path = "app/crates/hz-locate" }
 hz-vault = { path = "app/crates/hz-vault" }
 hz-wire = { path = "app/crates/hz-wire" }

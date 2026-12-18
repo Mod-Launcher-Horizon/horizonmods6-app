@@ -10,6 +10,7 @@ pub mod deeplink;
 pub mod demo;
 pub mod dto;
 pub mod game;
+pub mod index;
 pub mod launcher;
 pub mod library;
 pub mod loadouts;
@@ -111,6 +112,8 @@ pub struct Deps {
     pub probe: Arc<dyn Probe + Send + Sync>,
     pub spawner: Arc<dyn Spawner>,
     pub verifier: Verifier,
+    /// Keys of the signed mod index; empty in release builds until the production key exists (the index is then off).
+    pub index_verifier: hz_index::IndexVerifier,
 }
 
 impl Deps {
@@ -124,6 +127,7 @@ impl Deps {
             probe: Arc::new(SystemProbe),
             spawner: Arc::new(StdSpawner),
             verifier: Verifier::embedded()?,
+            index_verifier: hz_index::IndexVerifier::embedded()?,
         })
     }
 }
@@ -208,9 +212,26 @@ impl Backend {
         }
     }
 
-    /// Leaves a message in the notification center; failing to store it must not break the caller.
+    /// Leaves a message for the person, shown once by the UI; failing to store it must not break the caller.
     pub(crate) fn notice(&self, kind: &str, body: &str) {
         let _ = self.vault().add_notice(kind, body, self.now());
+    }
+
+    /// Messages not shown yet, oldest first. The UI shows each once, then marks it read.
+    pub fn notices_unread(&self) -> Res<Vec<dto::LocalNotice>> {
+        let mut list: Vec<dto::LocalNotice> = self.vault().notices(true)?.into_iter()
+            .map(|n| dto::LocalNotice { id: n.id, kind: n.kind, body: n.body, created_at: time::iso_utc(n.created_at) })
+            .collect();
+        list.reverse();
+        Ok(list)
+    }
+
+    pub fn notices_read(&self, ids: &[i64]) -> Res<()> {
+        let vault = self.vault();
+        for id in ids {
+            vault.mark_notice_read(*id)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn kv(&self, key: &str) -> Option<String> {
@@ -248,6 +269,8 @@ impl Backend {
         std::thread::spawn(move || {
             if let Some(b) = weak.upgrade() {
                 let _ = b.refresh_atlas();
+                let _ = b.trust_refresh(); // before anything is verified against it
+                let _ = b.index_refresh();
                 let _ = b.rescan();
             }
             loop {
@@ -264,6 +287,7 @@ impl Backend {
         }
         self.poll_workshop();
         self.count_playtime();
+        self.index_refresh_if_due();
     }
 }
 

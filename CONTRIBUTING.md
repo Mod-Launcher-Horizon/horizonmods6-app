@@ -16,9 +16,11 @@ pnpm install
 pnpm test && pnpm typecheck
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+pnpm run check:licences
+cargo deny check licenses sources   # cargo install cargo-deny
 ```
 
-A pull request must pass all of these. CI runs the same checks.
+A pull request must pass all of these. CI runs the same checks. The two licence checks keep copyleft licences (GPL, LGPL, AGPL) out of the launcher, which is MIT: a dependency with a licence not on the list in `scripts/check-licences.mjs` or `deny.toml` fails until someone confirms it is compatible and adds it.
 
 ## Pull requests
 

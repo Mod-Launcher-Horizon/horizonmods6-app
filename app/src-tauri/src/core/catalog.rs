@@ -209,8 +209,13 @@ impl Backend {
         require_ident(ident)?;
         let rev = match rev {
             Some(r) => super::require_rev(r)?.to_string(),
-            None => self.latest_rev(ident)?,
+            None => match self.index_latest(ident)? {
+                Some(r) => r.rev,
+                None => self.latest_rev(ident)?,
+            },
         };
+        // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
+        let reviewed = self.index_release(ident, &rev)?;
         let base = self.gateway_base()?;
         let ticket: Ticket = serde_json::from_str(&self.gateway_get_text(&format!("mods/{ident}/versions/{rev}/download"))?)
             .map_err(|_| invalid("The server sent an unusable download ticket."))?;
@@ -220,6 +225,11 @@ impl Backend {
         }
         if ticket.size == 0 || ticket.size > MAX_PACK_BYTES || ticket.sha256.len() != 64 || !ticket.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(invalid("The server sent unusable file details."));
+        }
+        if let Some(r) = &reviewed
+            && (!r.archive.sha256.eq_ignore_ascii_case(&ticket.sha256) || r.archive.size != ticket.size)
+        {
+            return Err(AppError::new(ErrorCode::Unsafe, "The server offered a different file than the one moderators reviewed, so nothing was downloaded."));
         }
         self.queue_download(ident, &rev, url.as_str(), ticket.size, &ticket.sha256.to_ascii_lowercase())
     }

@@ -31,19 +31,26 @@ impl Verifier {
         Self::new(EMBEDDED)
     }
 
-    /// Verifies the signature over the canonical `atlas` object, then parses it.
-    pub fn verify(&self, raw: &str) -> Result<Atlas, AppError> {
-        let doc: Value = serde_json::from_str(raw).map_err(|e| AppError::new(ErrorCode::Invalid, e.to_string()))?;
-        let field = |name: &str| doc.get(name).ok_or_else(|| AppError::new(ErrorCode::Invalid, "malformed signed atlas").with("missing", name));
+    /// Checks a signed envelope `{ <field>: payload, keyId, signature }`: the key is one of this verifier's, and the
+    /// signature covers the canonical JSON of the payload. Returns the payload, still to be parsed and checked by the caller.
+    /// The Atlas and the signed mod index use the same envelope with different fields and separate key tables.
+    pub fn verify_envelope(&self, raw: &str, payload_field: &str) -> Result<Value, AppError> {
+        let mut doc: Value = serde_json::from_str(raw).map_err(|e| AppError::new(ErrorCode::Invalid, e.to_string()))?;
+        let field = |name: &str| doc.get(name).ok_or_else(|| AppError::new(ErrorCode::Invalid, "malformed signed document").with("missing", name));
         let key_id = field("keyId")?.as_str().ok_or_else(|| sig_err("keyId must be a string"))?;
         let sig_b64 = field("signature")?.as_str().ok_or_else(|| sig_err("signature must be a string"))?;
-        let atlas_value = field("atlas")?;
+        let payload = field(payload_field)?;
 
         let key = self.keys.iter().find(|(id, _)| id == key_id).map(|(_, k)| k).ok_or_else(|| sig_err("unknown keyId").with("keyId", key_id))?;
         let sig_bytes = STANDARD.decode(sig_b64).map_err(|_| sig_err("signature is not base64"))?;
         let sig = Signature::from_slice(&sig_bytes).map_err(|_| sig_err("signature has the wrong length"))?;
-        key.verify_strict(canonical_json(atlas_value).as_bytes(), &sig).map_err(|_| sig_err("signature does not match"))?;
+        key.verify_strict(canonical_json(payload).as_bytes(), &sig).map_err(|_| sig_err("signature does not match"))?;
+        Ok(doc[payload_field].take())
+    }
 
+    /// Verifies the signature over the canonical `atlas` object, then parses it.
+    pub fn verify(&self, raw: &str) -> Result<Atlas, AppError> {
+        let atlas_value = &self.verify_envelope(raw, "atlas")?;
         let atlas: Atlas = serde_json::from_value(atlas_value.clone()).map_err(|e| AppError::new(ErrorCode::Invalid, e.to_string()))?;
         if atlas.schema != 1 || atlas.game != "gta6" {
             return Err(AppError::new(ErrorCode::Unsupported, "unsupported atlas schema or game"));

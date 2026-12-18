@@ -12,6 +12,17 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+/// Whether a staged pack holds native code (a DLL, ASI plugin or program).
+fn files_native(dir: &std::path::Path) -> bool {
+    fn walk(dir: &std::path::Path) -> bool {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let p = e.path();
+            if p.is_dir() { walk(&p) } else { super::index::is_native_code(&p.to_string_lossy()) }
+        })
+    }
+    walk(dir)
+}
+
 pub(crate) fn newest_first(revs: &mut [String]) {
     revs.sort_by_cached_key(|r| std::cmp::Reverse(Version::parse(r).ok()));
 }
@@ -97,7 +108,7 @@ impl Backend {
         Ok((lo, entries))
     }
 
-    fn edit_entries<R>(&self, f: impl FnOnce(&mut Vec<Entry>, &BTreeMap<String, Vec<String>>) -> Res<R>) -> Res<R> {
+    pub(crate) fn edit_entries<R>(&self, f: impl FnOnce(&mut Vec<Entry>, &BTreeMap<String, Vec<String>>) -> Res<R>) -> Res<R> {
         let (lo, mut entries) = self.active_entries()?;
         let installed = self.installed_revs()?;
         let out = f(&mut entries, &installed)?;
@@ -139,6 +150,13 @@ impl Backend {
             host_note: None,
             starts_game: false,
             damaged: false,
+            review: self.review_state(&e.ident, &rev),
+            revoked: self.revocation_reason(&e.ident, &rev),
+            native_code: false,
+            code_changed: self.kv(&super::index::code_changed_key(&e.ident, &rev)).as_deref() == Some("1"),
+            licence: String::new(),
+            permissions: vec![],
+            features: vec![],
         };
         let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
         let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
@@ -170,6 +188,20 @@ impl Backend {
             files,
             tunables,
             starts_game: m.launch.is_some(),
+            native_code: files_native(&self.staged_dir(&e.ident, &rev)),
+            licence: m.licence.clone(),
+            permissions: m.permissions.clone().unwrap_or_default(),
+            features: m
+                .features
+                .as_ref()
+                .map(|f| {
+                    [("menu", f.menu), ("spawns", f.spawns), ("playerState", f.player_state), ("economy", f.economy), ("network", f.network)]
+                        .into_iter()
+                        .filter(|(_, on)| *on == Some(true))
+                        .map(|(name, _)| name.to_owned())
+                        .collect()
+                })
+                .unwrap_or_default(),
             host_note: m.requires.as_ref().and_then(|r| super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os())),
             ..base
         }
@@ -186,8 +218,14 @@ impl Backend {
 
     pub fn library_install_from_file(&self, raw: &str) -> Res<LibraryMod> {
         let path = super::paths::existing_file(raw, "hzpack")?;
-        super::transfers::read_pack_manifest(&path)?;
+        let manifest = super::transfers::read_pack_manifest(&path)?;
+        // A file from elsewhere: if it is exactly a reviewed release it counts as one; a revoked release is refused.
+        let sha = hz_pack::hash::sha256_file(&path)?;
+        if let Some(reason) = self.revocation_reason(&manifest.ident, &manifest.rev) {
+            return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}), so it is not installed.", manifest.ident, manifest.rev)));
+        }
         let staged = hz_apply::stage(&path, &self.dirs.staging, None)?;
+        self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
         self.register_installed(&staged, Source::Local, std::fs::metadata(&path)?.len())?;
         let ident = staged.manifest.ident;
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))
@@ -215,7 +253,8 @@ impl Backend {
         let installed = self.installed_revs()?;
         let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
-        if self.manifest_of(ident, &rev).is_some() {
+        // Missing files, or a reviewed release's code that changed on disk (the launch refuses it): both download again.
+        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_code(ident, &rev).is_none() {
             return Err(invalid(format!("The files of {ident} look fine.")));
         }
         let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);
@@ -250,6 +289,12 @@ impl Backend {
 
     pub fn library_set_enabled(&self, ident: &str, enabled: bool) -> Res<()> {
         self.require_game_stopped()?;
+        if enabled
+            && let Some(m) = self.library_list()?.into_iter().find(|m| m.ident == ident)
+            && let Some(reason) = m.revoked
+        {
+            return Err(invalid(format!("{ident} {} was revoked by HorizonMods moderators ({reason}) and stays off. Remove it, or install another version.", m.rev)));
+        }
         if !enabled {
             self.refuse_if_needed(ident, "switch it off")?;
         }

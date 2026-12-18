@@ -4,7 +4,8 @@ import type { AgeStatus,
   Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
 } from "../ipc/contract";
 
-export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string };
+/** `sticky`: stays until closed (messages the launcher left while no one was looking). */
+export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean };
 
 export type AppState = {
   ready: boolean;
@@ -22,11 +23,13 @@ export type AppState = {
   launch: LaunchState;
   projects: WorkshopProject[];
   toasts: Toast[];
+  /** An action the server refused until the passkey is checked on the website; retry runs it again. */
+  passkeyAsk: { retry(): Promise<unknown> } | null;
   selected: string | null;
   paletteOpen: boolean;
   setPalette(open: boolean): void;
   select(ident: string | null): void;
-  toast(kind: Toast["kind"], text: string): void;
+  toast(kind: Toast["kind"], text: string, sticky?: boolean): void;
   dismissToast(id: number): void;
   refresh(): Promise<void>;
   /** Runs a backend call; failures become a toast instead of an unhandled rejection. */
@@ -55,7 +58,9 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (okText) get().toast("ok", okText);
         return r;
       } catch (e) {
-        get().toast("error", e instanceof Error ? e.message : String(e));
+        const text = e instanceof Error ? e.message : String(e);
+        if (/confirm with your passkey/i.test(text)) set({ passkeyAsk: { retry: () => act(fn, okText) } });
+        else get().toast("error", text);
         return undefined;
       }
     };
@@ -65,10 +70,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
-      toast: (kind, text) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text }] })),
+      toast: (kind, text, sticky) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text, sticky }] })),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
       refresh: async () => {

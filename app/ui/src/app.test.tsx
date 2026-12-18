@@ -195,6 +195,49 @@ describe("Repair", () => {
   });
 });
 
+describe("Reviewed releases", () => {
+  it("marks a revoked mod and warns about unreviewed code in its panel", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = await backend.library.list();
+    const [first, second] = [list[0]!, list[1]!];
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, revoked: "malware", review: "reviewed" as const } : i === 1 ? { ...m, review: "unreviewed" as const, nativeCode: true } : m)));
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
+    await user.click((await screen.findAllByText(first.title))[0]!);
+    expect(await screen.findByText("Revoked by HorizonMods moderators")).toBeInTheDocument();
+    await user.click((await screen.findAllByText(second.title))[0]!);
+    expect(await screen.findByText("Unreviewed code")).toBeInTheDocument();
+  });
+
+  it("says when installs and updates are paused because the index expired, and tries again", async () => {
+    const backend = new MockBackend({ simulate: false });
+    backend.indexState = "expired";
+    const refresh = vi.spyOn(backend.updates, "refreshIndex");
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByText(/new installs and updates are paused/, {}, { timeout: 8000 })).toBeInTheDocument();
+    backend.indexState = "fresh";
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refresh).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText(/new installs and updates are paused/)).toBeNull());
+  }, 15000);
+});
+
+describe("Repair after changed code", () => {
+  it("offers Repair, with the reason, once a launch was refused because a reviewed mod's code changed", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = await backend.library.list(); const first = list[0]!;
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, codeChanged: true } : m)));
+    const repair = vi.spyOn(backend.library, "repair");
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
+    await user.click((await screen.findAllByText(first.title))[0]!);
+    expect(await screen.findByText("Code changed on this PC")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Repair" }));
+    expect(repair).toHaveBeenCalledWith(first.ident);
+  });
+});
+
 describe("App update bar", () => {
   it("offers a newer app a few seconds after start, installs on request and goes away on Later", async () => {
     const backend = new MockBackend({ simulate: false });
@@ -293,6 +336,23 @@ describe("Discover", () => {
     expect(await within(card).findByRole("button", { name: "Queued" })).toBeDisabled();
   });
 
+  it("says on the mod page what a mod's code does, before installing", async () => {
+    const { backend } = setup("/discover?mod=marlow/low-tide-traffic");
+    const real = backend.catalog.detail.bind(backend.catalog);
+    vi.spyOn(backend.catalog, "detail").mockImplementation(async (ident) => ({
+      ...(await real(ident)), licence: "GPL-3.0-or-later", permissions: ["hook", "memory.write"], features: { network: true, spawns: false },
+      source: { repo: "https://github.com/marlow/wave", commit: "c".repeat(40) },
+    }));
+    const what = await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("region", { name: "What this mod does" });
+    expect(within(what).getByRole("heading", { name: "What this mod does" })).toBeInTheDocument();
+    expect(within(what).getByText("Hooks into the game's code")).toBeInTheDocument();
+    expect(within(what).getByText("Changes the game's memory")).toBeInTheDocument();
+    expect(within(what).getByText("Connects to the internet on its own")).toBeInTheDocument();
+    expect(within(what).queryByText(/Spawns/)).toBeNull();
+    expect(within(what).getByText("GPL-3.0-or-later")).toBeInTheDocument();
+    expect(within(what).getByText("cccccccc")).toBeInTheDocument();
+  });
+
   it("hides adult content until the user opts in", async () => {
     setup("/discover");
     await screen.findByRole("heading", { name: "Featured" });
@@ -363,6 +423,44 @@ describe("Workshop", () => {
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     expect((await screen.findAllByText("In review")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
+  });
+});
+
+describe("Workshop freshness", () => {
+  it("shows the server's current state each time the Workshop is opened, not only after a restart", async () => {
+    const { backend, user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect((await screen.findAllByText("Low Tide Traffic")).length).toBeGreaterThan(0);
+    // A reviewer decides while the app is open: the server now says "changes requested".
+    const now = await backend.workshop.projects();
+    const changed = now.map((p) => ({ ...p, versions: p.versions.map((v, i) => (i === 0 ? { ...v, status: "changes_requested" as const, note: "List the textures you reused" } : v)) }));
+    vi.spyOn(backend.workshop, "projects").mockResolvedValue(changed);
+    await user.click(screen.getByRole("link", { name: "Garage" }));
+    await user.click(await screen.findByRole("link", { name: "Workshop" }));
+    expect(await screen.findByText("List the textures you reused")).toBeInTheDocument();
+  });
+});
+
+describe("Workshop publish from a repository", () => {
+  it("publishes from a chosen pushed commit and shows the automatic checks while it waits", async () => {
+    const { backend, user } = setup("/workshop");
+    const fromRepo = vi.spyOn(backend.workshop, "publishFromRepo");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByText("Automatic checks: running")).toBeInTheDocument(); // the beta in review
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    const rev = await screen.findByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "0.2.0");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Build pack" }));
+    await user.type(await screen.findByLabelText("Changelog"), "First cut");
+    const pick = await screen.findByLabelText(/Commit to publish from/);
+    await user.selectOptions(pick, "9a0c".repeat(10));
+    const path = screen.getByLabelText("Path of the pack in your repository");
+    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-0.2.0.hzpack");
+    await user.click(screen.getByRole("button", { name: "Publish from repository" }));
+    expect(fromRepo).toHaveBeenCalledWith(expect.objectContaining({ commit: "9a0c".repeat(10) }));
   });
 });
 
@@ -573,11 +671,30 @@ describe("Repository proof for an approved creator", () => {
   it("asks for the repository, then shows it as verified", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    const verify = await screen.findByRole("button", { name: "Verify with GitHub" });
-    expect(verify).toBeDisabled();
-    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/LocalTorrent");
-    await user.click(verify);
+    expect(await screen.findByRole("button", { name: "Verify repository" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/LocalTorrent");
+    await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/LocalTorrent");
+  });
+
+  it("names the forge from the address: GitLab projects in groups and Codeberg repositories", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    const address = await screen.findByLabelText("Repository to verify");
+    await user.type(address, "https://gitlab.com/lights/sub/glow/-/tree/main");
+    expect(screen.getByRole("button", { name: "Verify repository" })).toBeDisabled(); // a page inside the project, not the project
+    await user.clear(address);
+    await user.type(address, "https://gitlab.com/lights/sub/glow");
+    expect(screen.getByText(/Maintainer or Owner/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Verify with GitLab" }));
+    expect(await screen.findByText(/you own/)).toHaveTextContent("lights/sub/glow (GitLab, signed in as marlow)");
+    await user.click(screen.getByText("Add another repository"));
+    await user.type(screen.getByLabelText("Repository to verify"), "https://codeberg.org/cora/glow");
+    await user.click(screen.getByRole("button", { name: "Verify with Codeberg" }));
+    await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(2));
+    expect(screen.getByText("cora/glow").closest("li")).toHaveTextContent("cora/glow (Codeberg, signed in as marlow)");
+    await user.click(screen.getByRole("button", { name: "Remove lights/sub/glow" }));
+    await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(1));
   });
 });
 
@@ -585,11 +702,11 @@ describe("Several verified repositories", () => {
   it("adds a second repository next to the first, and takes one off the list", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/maps");
+    await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/maps");
     await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/maps");
     await user.click(screen.getByText("Add another repository"));
-    await user.type(screen.getByLabelText("GitHub repository"), "https://github.com/ThunRamiel/weather");
+    await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/weather");
     await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     await waitFor(() => expect(screen.getAllByText(/Verified: you own/)).toHaveLength(2));
     await user.click(screen.getByRole("button", { name: "Remove ThunRamiel/maps" }));
@@ -625,6 +742,58 @@ describe("Creator application", () => {
     expect(await screen.findByText("Your application is waiting for a reviewer.")).toBeInTheDocument();
     await backend.workshop.verifyRadicle("rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5", ""); // the server records it while the user is in the browser
     expect(await screen.findByText(/Verified: you own/, undefined, { timeout: 6000 })).toBeInTheDocument();
+  });
+});
+
+describe("Withdrawing a version", () => {
+  it("asks why, then withdraws a published version", async () => {
+    const { backend, user } = setup("/workshop");
+    const withdraw = vi.spyOn(backend.workshop, "withdrawVersion");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Withdraw 1.4.2…" }));
+    const send = screen.getByRole("button", { name: "Withdraw version" });
+    expect(send).toBeDisabled();
+    await user.type(screen.getByLabelText(/Why withdraw 1.4.2/), "Crashes on load");
+    await user.click(send);
+    expect(withdraw).toHaveBeenCalledWith("marlow/low-tide-traffic", "1.4.2", "Crashes on load");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw 1.4.2…" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Withdraw 1.4.1…" })).toBeInTheDocument();
+  });
+});
+
+describe("Staff mod tools", () => {
+  it("lets an admin pull a version and anyone on the team restore a mod, with a reason", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "admin" });
+    const pull = vi.spyOn(backend.staff, "yankVersion");
+    const restore = vi.spyOn(backend.staff, "restoreMod");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    await user.click(await screen.findByRole("button", { name: "Pull or restore this mod…" }));
+    const tools = screen.getByRole("region", { name: "Mod tools" });
+    expect(within(tools).getByLabelText("Mod (owner/name)")).toHaveValue("marlow/tide-lines");
+    // Each action sits in its own box, so restoring is not mistaken for part of pulling or revoking.
+    expect(within(within(tools).getByRole("group", { name: "Revoke" })).getByRole("button", { name: "Ask to revoke" })).toBeInTheDocument();
+    expect(within(within(tools).getByRole("group", { name: "Pull a version" })).getByRole("button", { name: "Pull version" })).toBeInTheDocument();
+    expect(within(within(tools).getByRole("group", { name: "Bring back a deleted mod" })).getByRole("button", { name: "Restore mod" })).toBeInTheDocument();
+    await user.type(within(tools).getByLabelText("Version to pull"), "0.1.0");
+    expect(within(tools).getByRole("button", { name: "Pull version" })).toBeDisabled();
+    await user.type(within(tools).getByLabelText("Why pull it"), "Contains a stealer");
+    await user.click(within(tools).getByRole("button", { name: "Pull version" }));
+    expect(pull).toHaveBeenCalledWith("marlow/tide-lines", "0.1.0", "Contains a stealer");
+    await user.type(within(tools).getByLabelText("Why restore it"), "Deleted by mistake");
+    await user.click(within(tools).getByRole("button", { name: "Restore mod" }));
+    expect(restore).toHaveBeenCalledWith("marlow/tide-lines", "Deleted by mistake");
+  });
+
+  it("lets a modder restore but not pull", async () => {
+    const { user } = setup("/", { role: "staff", level: "modder" });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const tools = await screen.findByRole("region", { name: "Mod tools" });
+    expect(within(tools).queryByRole("button", { name: "Pull version" })).not.toBeInTheDocument();
+    expect(within(tools).getByRole("button", { name: "Restore mod" })).toBeInTheDocument();
   });
 });
 
@@ -666,6 +835,149 @@ describe("Staff review", () => {
     expect(await screen.findByText(/found no threats/)).toBeInTheDocument();
   });
 
+  it("keeps Publish closed until the reviewer's scan of the copy is clean, and sends that scan along", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);
+    const decide = vi.spyOn(backend.staff, "decide");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const publish = await screen.findByRole("button", { name: "Publish" });
+    expect(publish).toBeDisabled();
+    expect(screen.getByText(/Scan a copy first/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Inspect files" }));
+    await user.click(await screen.findByRole("button", { name: "Download ZIP to check" }));
+    await screen.findByText(/Saved and checked/);
+    await user.click(screen.getByRole("button", { name: "Look up on VirusTotal" }));
+    await user.click(screen.getByRole("button", { name: "Detections found" }));
+    expect(publish).toBeDisabled();
+    expect(screen.getByText(/The scan found something/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Scan with Windows Defender" }));
+    await screen.findByText(/found no threats/);
+    expect(publish).toBeEnabled();
+    await user.click(publish);
+    expect(await screen.findByText("Versions in review (0)")).toBeInTheDocument();
+    expect(decide).toHaveBeenCalledWith("version", expect.any(String), true, "", expect.objectContaining({ tool: "defender", verdict: "clean" }));
+  });
+
+  it("lets a moderator take a report and hand it back", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const assign = vi.spyOn(backend.staff, "assignReport");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const reports = await screen.findByRole("region", { name: "Reports" });
+    await user.click(within(reports).getByRole("button", { name: "Take it" }));
+    expect(await within(reports).findByText("You have this one")).toBeInTheDocument();
+    expect(assign).toHaveBeenCalledWith("rep-1", true);
+    await user.click(within(reports).getByRole("button", { name: "Hand back" }));
+    expect(await within(reports).findByRole("button", { name: "Take it" })).toBeInTheDocument();
+    expect(assign).toHaveBeenLastCalledWith("rep-1", false);
+  });
+
+  it("keeps Publish disabled until the automatic checks pass, and re-runs failed ones", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const base = await backend.staff.overview();
+    const failed = { ...base.versions[0]!, checks: "failed" as const, source: "github", repo: "marlow/tide-lines", commitSha: "4f1c2a9e", path: "tide-lines.hzpack" };
+    // An uploaded pack is never checked automatically, so it has nothing to re-run.
+    const uploaded = { ...failed, id: "ver-2", ident: "marlow/other", source: "r2", repo: "", commitSha: "", path: "" };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, versions: [failed, uploaded] });
+    const recheck = vi.spyOn(backend.staff, "recheck");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const versions = await screen.findByRole("region", { name: "Versions in review" });
+    expect(within(versions).getAllByText("Automatic checks failed")).toHaveLength(2);
+    for (const b of within(versions).getAllByRole("button", { name: "Publish" })) expect(b).toBeDisabled();
+    expect(within(versions).getAllByText(/automatic checks failed: open the run/)).toHaveLength(2);
+    expect(within(versions).getAllByRole("button", { name: "Re-run checks" })).toHaveLength(1);
+    await user.click(within(versions).getByRole("button", { name: "Re-run checks" }));
+    expect(recheck).toHaveBeenCalledWith("ver-1");
+    expect(await within(versions).findByText("Automatic checks queued")).toBeInTheDocument();
+  });
+
+  it("asks to revoke a version, and lets an admin revoke malware at once", async () => {
+    const { backend, user } = setup("/", { role: "staff" });
+    const revoke = vi.spyOn(backend.staff, "revoke");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const tools = await screen.findByRole("region", { name: "Mod tools" });
+    await user.type(within(tools).getByLabelText("Mod (owner/name)"), "marlow/tide-lines");
+    await user.type(within(tools).getByLabelText("Version to revoke"), "0.1.0");
+    await user.selectOptions(within(tools).getByLabelText("Revocation reason"), "stolen");
+    await user.type(within(tools).getByLabelText("Revocation details"), "Textures from another game");
+    await user.click(within(tools).getByRole("button", { name: "Ask to revoke" }));
+    expect(revoke).toHaveBeenCalledWith({ ident: "marlow/tide-lines", rev: "0.1.0", reason: "stolen", detail: "Textures from another game", emergency: false });
+    const queue = await screen.findByRole("region", { name: "Revocations" });
+    expect(within(queue).getByText("Another moderator decides on it.")).toBeInTheDocument();
+
+    await user.type(within(tools).getByLabelText("Mod (owner/name)"), "x");
+    await user.clear(within(tools).getByLabelText("Mod (owner/name)"));
+    await user.type(within(tools).getByLabelText("Mod (owner/name)"), "marlow/tide-lines");
+    await user.click(within(tools).getByRole("checkbox", { name: /Emergency: confirmed malware/ }));
+    const now = within(tools).getByRole("button", { name: "Revoke now" });
+    await user.type(within(tools).getByLabelText("Revocation details"), "short");
+    expect(now).toBeDisabled();
+    await user.type(within(tools).getByLabelText("Revocation details"), ": VirusTotal 14/70, keylogger");
+    await user.click(now);
+    expect(revoke).toHaveBeenLastCalledWith({ ident: "marlow/tide-lines", rev: undefined, reason: "malware", detail: "short: VirusTotal 14/70, keylogger", emergency: true });
+    expect(await within(queue).findByText("Emergency revocation")).toBeInTheDocument();
+  });
+
+  it("lets another moderator approve a revocation request", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const base = await backend.staff.overview();
+    const request = { id: "rv-9", kind: "version" as const, label: "marlow/tide-lines@0.1.0", reason: "broken" as const, detail: "crashes", ref: "", status: "requested" as const, emergency: false, needsConfirmation: false, at: "2026-12-17T09:00:00Z", decidedAt: null, requestedBy: "someone", decidedBy: null, confirmedBy: null };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, revocations: [request] });
+    const decideRevocation = vi.spyOn(backend.staff, "decideRevocation").mockResolvedValue({ ...base, revocations: [] });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const queue = await screen.findByRole("region", { name: "Revocations" });
+    await user.click(within(queue).getByRole("button", { name: "Revoke" }));
+    expect(decideRevocation).toHaveBeenCalledWith("rv-9", "approve", "");
+  });
+
+  it("marks a report handled only with a note, and sends a version back with what to change", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const decide = vi.spyOn(backend.staff, "decide");
+    const changes = vi.spyOn(backend.staff, "requestChanges");
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const reports = await screen.findByRole("region", { name: "Reports" });
+    await user.click(within(reports).getByRole("button", { name: "Mark handled…" }));
+    const send = within(reports).getByRole("button", { name: "Mark handled" });
+    expect(send).toBeDisabled();
+    await user.type(within(reports).getByLabelText("Note"), "Asked the creator for the sources");
+    await user.click(send);
+    expect(decide).toHaveBeenCalledWith("report", "rep-1", true, "Asked the creator for the sources", undefined);
+
+    const versions = screen.getByRole("region", { name: "Versions in review" });
+    await user.click(within(versions).getByRole("button", { name: "Ask for changes…" }));
+    await user.type(within(versions).getByLabelText("What to change"), "List the textures you reused");
+    await user.click(within(versions).getByRole("button", { name: "Send to the creator" }));
+    expect(changes).toHaveBeenCalledWith("ver-1", "List the textures you reused");
+    expect(await screen.findByText("Versions in review (0)")).toBeInTheDocument();
+  });
+
+  it("shows staff alerts on top until someone takes them", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const base = await backend.staff.overview();
+    const alert = { id: "al-1", kind: "malware_report" as const, target: "mod marlow/tide-lines", detail: "my antivirus flagged it", ref: "rep-1", at: "2026-12-17T09:00:00Z" };
+    vi.spyOn(backend.staff, "overview").mockResolvedValue({ ...base, alerts: [alert] });
+    const seen = vi.spyOn(backend.staff, "alertSeen").mockResolvedValue({ ...base, alerts: [] });
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    const alerts = await screen.findByRole("region", { name: "Alerts" });
+    expect(within(alerts).getByText("Malware report")).toBeInTheDocument();
+    await user.click(within(alerts).getByRole("button", { name: "I'm on it" }));
+    expect(seen).toHaveBeenCalledWith("al-1");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Alerts" })).not.toBeInTheDocument());
+  });
+
   it("shows reports and dismisses one with a note", async () => {
     const { user } = setup("/", { role: "staff", level: "modder" });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
@@ -694,7 +1006,7 @@ describe("Staff review", () => {
     await user.click(await screen.findByRole("link", { name: "Review" }));
     await user.click(await within(await screen.findByRole("region", { name: "Reports" })).findByRole("button", { name: "Delete comment" }));
     expect(del).toHaveBeenCalledWith("c-9");
-    expect(decide).toHaveBeenCalledWith("report", "rep-9", true, "");
+    expect(decide).toHaveBeenCalledWith("report", "rep-9", true, "Comment deleted");
     expect(await screen.findByText("Reports from players (0)")).toBeInTheDocument();
   });
 
@@ -879,5 +1191,24 @@ describe("Palette", () => {
     expect(box).toHaveFocus();
     await user.type(box, "transf{Enter}");
     expect(await screen.findByRole("heading", { name: "Transfers" })).toBeInTheDocument();
+  });
+});
+
+describe("Messages the launcher left", () => {
+  it("shows each one once, as a notification that stays until closed", async () => {
+    const { backend, user } = setup("/");
+    backend.notices.push({ id: 1, kind: "revoked", body: "Switched off because HorizonMods moderators revoked it: marshlight/storm-surge.", createdAt: "2026-12-18T01:55:00Z" });
+    const read = vi.spyOn(backend.system, "noticesRead");
+    await waitFor(() => {
+      window.dispatchEvent(new Event("focus"));
+      expect(screen.getByText(/moderators revoked it: marshlight\/storm-surge/)).toBeInTheDocument();
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledWith([1]));
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 50));
+    const shown = screen.getAllByText(/moderators revoked it/);
+    expect(shown).toHaveLength(1);
+    await user.click(within(shown[0]!.closest(".toast") as HTMLElement).getByRole("button", { name: "Dismiss notification" }));
+    expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument();
   });
 });
