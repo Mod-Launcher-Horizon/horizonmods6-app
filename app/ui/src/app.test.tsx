@@ -1212,3 +1212,20 @@ describe("Messages the launcher left", () => {
     expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument();
   });
 });
+
+describe("Review that cannot load", () => {
+  it("says what the server said, and Staff only only for an account that is not staff", async () => {
+    const { backend, user } = setup("/", { role: "staff", level: "modder" });
+    const overview = vi.spyOn(backend.staff, "overview").mockRejectedValue(new Error("No such column: checks."));
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Review" }));
+    expect(await screen.findByText("Review could not load")).toBeInTheDocument();
+    expect(screen.getByText(/No such column: checks\./)).toBeInTheDocument();
+    expect(screen.queryByText("Staff only")).not.toBeInTheDocument();
+
+    overview.mockRejectedValue(new Error("Requires staff level: modder. Sign in and try again."));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Staff only")).toBeInTheDocument();
+  });
+});

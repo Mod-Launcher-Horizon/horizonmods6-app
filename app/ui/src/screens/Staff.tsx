@@ -327,13 +327,14 @@ export function Staff() {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [data, setData] = useState<StaffOverview | null>(null);
-  const [denied, setDenied] = useState(false);
+  // Why the queue could not be loaded: a non-staff account, or what the server said.
+  const [denied, setDenied] = useState<string | null>(null);
   const [level, setLevel] = useState<StaffLevel>("");
   const [filter, setFilter] = useState<Filter>("all");
   const [galleries, setGalleries] = useState<StaffGallery[]>([]);
   const load = useCallback(() => {
     void backend.staff.galleries().then((g) => setGalleries(Array.isArray(g) ? g : []), () => setGalleries([]));
-    return backend.staff.overview().then(setData, () => setDenied(true));
+    return backend.staff.overview().then((d) => { setData(d); setDenied(null); }, (e: unknown) => setDenied(e instanceof Error ? e.message : String(e)));
   }, [backend]);
   useEffect(() => {
     backend.workshop.creatorStatus().then((s) => setLevel(s.level), () => {});
@@ -362,7 +363,16 @@ export function Staff() {
     return s.verdict === "clean" ? undefined : "The scan found something. Reject it, or report it as malware.";
   };
 
-  if (denied) return <div className="page"><h1>Review</h1><Empty title="Staff only">This account cannot review applications or versions.</Empty></div>;
+  if (denied !== null) {
+    const notStaff = /requires staff level|forbidden/i.test(denied);
+    return (
+      <div className="page"><h1>Review</h1>
+        {notStaff
+          ? <Empty title="Staff only">This account cannot review applications or versions.</Empty>
+          : <Empty title="Review could not load">{denied} <button type="button" className="btn btn-s" onClick={() => void load()}>Try again</button></Empty>}
+      </div>
+    );
+  }
   if (!data) return <div className="page"><h1>Review</h1><p className="muted" role="status">Loading</p></div>;
 
   const apps = decides ? [...data.applications].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
