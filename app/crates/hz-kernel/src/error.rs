@@ -47,10 +47,31 @@ impl fmt::Display for AppError {
 
 impl std::error::Error for AppError {}
 
+/// A file-system error in English. `io::Error`'s own text comes from the operating system in the person's language (on a Polish
+/// Windows: "Proces nie może uzyskać dostępu do pliku..."), but the app is English only.
+pub fn io_message(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::*;
+    // Windows: 32 and 33 are a sharing or lock violation, 5 is access denied, 112 and 39 are a full disk
+    let what = match (e.raw_os_error(), e.kind()) {
+        (Some(32 | 33), _) => "another program is using it (close it, or a window open in that folder, and try again)",
+        (Some(5), _) | (_, PermissionDenied) => "access was denied",
+        (Some(112 | 39), _) | (_, StorageFull) => "the disk is full",
+        (_, NotFound) => "it was not found",
+        (_, AlreadyExists) => "it already exists",
+        (_, TimedOut) => "it timed out",
+        (_, InvalidInput | InvalidData) => "the data was not valid",
+        _ => "an operating system error",
+    };
+    match e.raw_os_error() {
+        Some(n) => format!("{what} (error {n})"),
+        None => what.to_owned(),
+    }
+}
+
 impl From<std::io::Error> for AppError {
     fn from(e: std::io::Error) -> Self {
         let code = if e.kind() == std::io::ErrorKind::NotFound { ErrorCode::NotFound } else { ErrorCode::Io };
-        Self::new(code, e.to_string())
+        Self::new(code, io_message(&e))
     }
 }
 
@@ -64,6 +85,14 @@ mod tests {
         let json = serde_json::to_string(&e).unwrap();
         assert!(json.contains("\"unsafe\""));
         assert_eq!(e.context["path"], "../x");
+    }
+
+    #[test]
+    fn file_system_errors_are_english_whatever_the_system_language() {
+        let busy = std::io::Error::from_raw_os_error(32);
+        assert_eq!(io_message(&busy), "another program is using it (close it, or a window open in that folder, and try again) (error 32)");
+        assert_eq!(io_message(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)), "access was denied");
+        assert!(AppError::from(busy).message.starts_with("another program is using it"));
     }
 
     #[test]
