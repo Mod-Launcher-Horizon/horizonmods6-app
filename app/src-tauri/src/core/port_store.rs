@@ -224,7 +224,7 @@ impl Backend {
         self.launcher_set(&p.exe, &p.args, p.standalone)
     }
 
-    fn require_game_stopped_for(&self, what: &str) -> Res<()> {
+    pub(super) fn require_game_stopped_for(&self, what: &str) -> Res<()> {
         if self.is_game_running() { Err(invalid(format!("Close the game before {what}."))) } else { Ok(()) }
     }
 
