@@ -103,6 +103,9 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
         Some("storage_off") => return invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost."),
         Some("repo_unreachable") => return invalid(msg),
+        // No signed index yet (the index repository is not set up): the launcher works as before without one. The
+        // index is fetched at every start, so treating this as offline put the whole app in offline mode.
+        Some("index_off") => return invalid(msg),
         // A forge whose sign-in the server has not set up yet: also a plain no, not a server that is down.
         Some(code @ ("github_off" | "gitlab_off" | "codeberg_off")) => {
             let forge = match code {
@@ -134,6 +137,15 @@ mod tests {
         assert_eq!(error_code("nope"), None);
         assert_eq!(error_code(r#"{"error":{"code":"storage_off","message":"x"}}"#).as_deref(), Some("storage_off"));
         assert_eq!(error_code(r#"{"error":{"code":"gitlab_off","message":"x"}}"#).as_deref(), Some("gitlab_off"));
+    }
+
+    #[test]
+    fn no_signed_index_yet_is_a_plain_no_not_being_offline() {
+        let s = |n: u16| reqwest::StatusCode::from_u16(n).unwrap();
+        let answered = server_error(s(503), r#"{"error":{"code":"index_off","message":"no signed index is published yet"}}"#);
+        assert!(!crate::error::is_offline(&answered));
+        assert_eq!(crate::error::user_message(&answered), "No signed index is published yet.");
+        assert!(crate::error::is_offline(&server_error(s(502), "<html>Bad gateway</html>")));
     }
 
     #[test]
