@@ -1,4 +1,5 @@
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
+import { WhatItDoes } from "../components/WhatItDoes";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
@@ -67,6 +68,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots} />
+          <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
           <Feedback ident={d.ident} />
           <div className="mv-action">
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>

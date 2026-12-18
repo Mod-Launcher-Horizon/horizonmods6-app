@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { WhatItDoes } from "./WhatItDoes";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
@@ -68,6 +69,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       {mod.revoked && <div className="note note-bad" role="alert"><strong>Revoked by HorizonMods moderators</strong> ({mod.revoked}). It stays switched off. Remove it, or install another version.</div>}
       {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Code changed on this PC</strong> A DLL or program of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
       {mod.review === "unreviewed" && mod.nativeCode && <div className="note note-warn" role="note"><strong>Unreviewed code</strong> This copy holds a DLL or program that moderators did not review. Only switch it on if you trust where it came from.</div>}
+      <WhatItDoes licence={mod.licence} permissions={mod.permissions} features={mod.features} />
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
         <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>

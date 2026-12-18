@@ -1,6 +1,6 @@
 //! Workshop (creators): local project list merged with the server's view, pack building and publishing.
 use super::api::ApiRequest;
-use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
+use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
@@ -77,7 +77,17 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     let (status, forced_note) = status_of(v.get("status")?.as_str()?);
                     let note = forced_note.map(str::to_owned).or_else(|| v.get("statusMessage").and_then(Value::as_str).map(str::to_owned));
                     let at = v.get("createdAt").or_else(|| v.get("publishedAt")).and_then(Value::as_str).unwrap_or_default().to_owned();
-                    Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at, size: v.get("size").and_then(Value::as_u64).unwrap_or(0), downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0) })
+                    Some(WorkshopVersion {
+                        rev: v.get("rev")?.as_str()?.to_owned(),
+                        channel: v.get("channel")?.as_str()?.to_owned(),
+                        status,
+                        note,
+                        at,
+                        size: v.get("size").and_then(Value::as_u64).unwrap_or(0),
+                        downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+                        checks: v.get("checks").and_then(Value::as_str).filter(|c| ["queued", "running", "passed", "failed", "error"].contains(c)).unwrap_or("none").to_owned(),
+                        revoked: v.get("revoked").and_then(Value::as_bool).unwrap_or(false),
+                    })
                 })
                 .collect();
             Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
@@ -116,20 +126,53 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
     Ok(())
 }
 
-/// The GitHub or Radicle repository a git remote address points to: (kind, name).
+/// The forges besides Radicle whose repositories can be proven and published from: (kind, host).
+const FORGES: [(&str, &str); 3] = [("github", "github.com"), ("gitlab", "gitlab.com"), ("codeberg", "codeberg.org")];
+
+/// The repository path in a forge address: https, `git@host:`, `ssh://git@host/` or a bare `host/...`, with or without `.git`.
+/// GitHub and Codeberg take `owner/repo`; GitLab also takes nested groups (`group/sub/project`). Every part is checked, so nothing
+/// can be read as a git option, and GitLab's own pages (`/-/tree/...`) are refused.
+fn forge_path(raw: &str) -> Option<(&'static str, String)> {
+    let u = raw.trim().trim_end_matches('/');
+    let (kind, rest) = FORGES.iter().find_map(|&(kind, host)| {
+        [format!("https://{host}/"), format!("git@{host}:"), format!("ssh://git@{host}/"), format!("{host}/")]
+            .iter()
+            .find_map(|pre| u.strip_prefix(pre.as_str()))
+            .map(|rest| (kind, rest))
+    })?;
+    let path = rest.strip_suffix(".git").unwrap_or(rest);
+    forge_path_ok(kind, path).then(|| (kind, path.to_owned()))
+}
+
+fn forge_path_ok(kind: &str, path: &str) -> bool {
+    let name_ok = |p: &str, max: usize| (1..=max).contains(&p.len()) && !p.starts_with(['-', '.']) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    let parts: Vec<&str> = path.split('/').collect();
+    match kind {
+        // GitHub owners have no "_" or "." and at most 39 characters.
+        "github" => matches!(parts[..], [owner, repo] if name_ok(owner, 39) && !owner.contains(['_', '.']) && name_ok(repo, 100)),
+        "codeberg" => matches!(parts[..], [owner, repo] if name_ok(owner, 40) && name_ok(repo, 100)),
+        // A project in up to 20 levels of groups.
+        "gitlab" => (2..=21).contains(&parts.len()) && parts.iter().all(|p| name_ok(p, 255)),
+        _ => false,
+    }
+}
+
+/// The repository a git remote address points to, on a forge or on Radicle: (kind, name). The name is what the server
+/// stores for a proven repository: `owner/repo`, a GitLab project path, or the `rad:` id.
 pub(super) fn remote_ref(url: &str) -> Option<(&'static str, String)> {
     let u = url.trim();
     if let Some(r) = u.strip_prefix("rad://").or_else(|| u.strip_prefix("rad:")) {
         let rid = format!("rad:{}", r.split('/').next()?);
         return parse_repo(&rid).ok().map(|_| ("radicle", rid));
     }
-    let p = u.strip_prefix("https://github.com/").or_else(|| u.strip_prefix("git@github.com:")).or_else(|| u.strip_prefix("ssh://git@github.com/"))?;
-    let p = p.trim_end_matches('/');
-    let p = p.strip_suffix(".git").unwrap_or(p);
-    parse_repo(p).ok().map(|_| ("github", p.to_owned()))
+    // Only full addresses: a remote is never written as a bare owner/repo.
+    if !u.contains("://") && !u.starts_with("git@") {
+        return None;
+    }
+    forge_path(u)
 }
 
-/// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub or Radicle remote makes the folder part of that repository.
+/// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub, GitLab, Codeberg or Radicle remote makes the folder part of that repository.
 fn detect_repo(folder: &Path) -> Option<(RepoRef, std::path::PathBuf)> {
     let root = folder.ancestors().take(16).find(|d| d.join(".git").is_dir())?;
     let config = std::fs::read_to_string(root.join(".git").join("config")).ok()?;
@@ -168,7 +211,8 @@ fn is_image_name(rel: &str) -> bool {
     (l.ends_with(".png") || l.ends_with(".jpg") || l.ends_with(".jpeg")) && !rel.split('/').any(|p| p.starts_with('.'))
 }
 
-/// Accepts `https://github.com/owner/repo(.git)`, `owner/repo` or a Radicle id (`rad:z...` / `rad://z...`).
+/// Accepts a GitHub, GitLab or Codeberg address (`https://github.com/owner/repo(.git)`, `gitlab.com/group/project`,
+/// `codeberg.org/owner/repo`, ...), a bare `owner/repo` (GitHub) or a Radicle id (`rad:z...` / `rad://z...`).
 /// Returns the git remote and a folder name; both are built from checked parts, so nothing can be read as a git option.
 pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
     let s = raw.trim().trim_end_matches('/');
@@ -180,14 +224,18 @@ pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
         }
         return Ok((format!("rad://{rid}"), format!("rad-{}", &rid[1..9])));
     }
-    let path = s.strip_prefix("https://github.com/").or_else(|| s.strip_prefix("github.com/")).unwrap_or(s);
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let name_ok = |p: &str, max: usize| (1..=max).contains(&p.len()) && !p.starts_with(['-', '.']) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-    match path.split_once('/') {
-        Some((owner, repo)) if name_ok(owner, 39) && !owner.contains(['_', '.']) && name_ok(repo, 100) => {
-            Ok((format!("https://github.com/{owner}/{repo}.git"), repo.to_lowercase()))
+    let found = forge_path(s).or_else(|| {
+        // A bare owner/repo means GitHub, as before.
+        let bare = s.strip_suffix(".git").unwrap_or(s);
+        (!s.contains(':') && forge_path_ok("github", bare)).then(|| ("github", bare.to_owned()))
+    });
+    match found {
+        Some((kind, path)) => {
+            let host = FORGES.iter().find(|(k, _)| *k == kind).map(|(_, h)| *h).unwrap_or("github.com");
+            let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
+            Ok((format!("https://{host}/{path}.git"), name))
         }
-        _ => Err(invalid("Use a GitHub address like github.com/you/your-mod, owner/repo, or a Radicle id (rad:z...).")),
+        None => Err(invalid("Use a repository address like github.com/you/your-mod, gitlab.com/you/your-mod or codeberg.org/you/your-mod, owner/repo for GitHub, or a Radicle id (rad:z...).")),
     }
 }
 
@@ -206,6 +254,23 @@ fn clear_readonly(dir: &Path) {
     }
 }
 
+/// A version number goes into a URL path, so only the characters a version can have pass (1.2.0, 1.0.0-beta.1, 2.0.0+build).
+pub(super) fn check_rev(rev: &str) -> Res<()> {
+    if rev.is_empty() || rev.len() > 64 || !rev.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)) || rev.starts_with('.') {
+        return Err(invalid("That version number is not valid."));
+    }
+    Ok(())
+}
+
+/// The reason for withdrawing or pulling a version: players and the team read it, so a few words are needed.
+pub(super) fn withdraw_reason(reason: &str) -> Res<&str> {
+    let r = reason.trim();
+    if r.chars().count() < 3 || r.chars().count() > 500 {
+        return Err(invalid("Say in a few words why (3 to 500 characters)."));
+    }
+    Ok(r)
+}
+
 /// Git marks its object files read-only, which makes a plain delete fail on Windows.
 fn remove_tree(dir: &Path) -> Res<()> {
     if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
@@ -220,6 +285,30 @@ fn tree_size(dir: &Path) -> u64 {
 }
 
 /// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
+/// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
+fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    let Ok(out) = cmd.output() else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            let (sha, at, subject) = (parts.next()?, parts.next()?, parts.next().unwrap_or(""));
+            is_commit_sha(sha).then(|| PushedCommit { sha: sha.to_owned(), at: at.to_owned(), subject: subject.trim().chars().take(120).collect() })
+        })
+        .collect()
+}
+
+fn is_commit_sha(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn recent_commits(folder: &Path) -> Vec<String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%s"]).stdin(Stdio::null()).stderr(Stdio::null());
@@ -387,7 +476,7 @@ impl Backend {
         Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
     }
 
-    /// Imports a creator's repository (GitHub or Radicle) and scans it like a chosen folder. The repository itself is never
+    /// Imports a creator's repository (GitHub, GitLab, Codeberg or Radicle) and scans it like a chosen folder. The repository itself is never
     /// uploaded or made public: only the pack the creator builds and publishes leaves the computer.
     pub fn workshop_import_repo(&self, url: &str) -> Res<FolderScan> {
         let (remote, name) = parse_repo(url)?;
@@ -439,6 +528,16 @@ impl Backend {
             return Ok(());
         }
         self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
+    }
+
+    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
+    /// The reason is shown to players and kept in the team's log.
+    pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        let body = json!({ "action": "yank", "reason": withdraw_reason(reason)? });
+        self.gateway(ApiRequest::json("PATCH", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}"))?;
         Ok(())
     }
 
@@ -520,6 +619,11 @@ impl Backend {
         Ok(recent_commits(&existing_dir(raw)?))
     }
 
+    /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.
+    pub fn workshop_pushed_commits(&self, raw: &str) -> Res<Vec<PushedCommit>> {
+        Ok(pushed_commits(&existing_dir(raw)?))
+    }
+
     /// One image of the chosen folder for the screenshot picker: PNG or JPEG by its first bytes, up to 2 MiB, inside the folder.
     pub fn workshop_image(&self, raw: &str, rel: &str) -> Res<Value> {
         let folder = existing_dir(raw)?;
@@ -593,6 +697,12 @@ impl Backend {
         let mut body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
         if let Some(repo) = req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             body["repo"] = json!(repo);
+        }
+        if let Some(commit) = req.commit.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            if !is_commit_sha(commit) {
+                return Err(invalid("Pick a commit from the list (a full commit id)."));
+            }
+            body["commit"] = json!(commit);
         }
         // the first version creates the project on the server, so what was chosen about it so far goes with it
         let first = self.unsent(&project.ident);
@@ -682,6 +792,44 @@ mod tests {
         assert_eq!(parse_repo(rid).unwrap().0, "rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5");
         for bad in ["", "ann", "--upload-pack=x/y", "ann/--evil", "-ann/x", "ann/x/tree/main", "https://evil.com/ann/x", "file:///c/x", "ann/..", "ann/x y", "rad:abc", "rad:z0OIl0OIl0OIl0OIl0OIl0OIl", "a_b/x"] {
             assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn gitlab_and_codeberg_addresses_are_parsed_strictly() {
+        assert_eq!(parse_repo("https://gitlab.com/lights/sub/Glow.git").unwrap(), ("https://gitlab.com/lights/sub/Glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("gitlab.com/ann/tide").unwrap().0, "https://gitlab.com/ann/tide.git");
+        assert_eq!(parse_repo("https://codeberg.org/cora/glow/").unwrap(), ("https://codeberg.org/cora/glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("codeberg.org/cora_b/glow").unwrap().0, "https://codeberg.org/cora_b/glow.git", "Codeberg owners may have _");
+        for bad in [
+            "https://gitlab.com/ann/x/-/tree/main", // a GitLab page, not a project
+            "https://gitlab.com/ann",
+            "https://gitlab.com/ann/../x",
+            "https://gitlab.com/ann/--evil",
+            "https://codeberg.org/cora/glow/src/branch/main",
+            "https://codeberg.org/cora",
+            "https://gitlab.example.com/ann/x", // self-managed instances are not supported yet
+        ] {
+            assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn remotes_on_every_forge_are_recognised() {
+        let cases = [
+            ("https://github.com/ann/tide.git", Some(("github", "ann/tide"))),
+            ("git@github.com:ann/tide.git", Some(("github", "ann/tide"))),
+            ("https://gitlab.com/lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("git@gitlab.com:lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("ssh://git@gitlab.com/lights/glow.git", Some(("gitlab", "lights/glow"))),
+            ("https://codeberg.org/cora/glow", Some(("codeberg", "cora/glow"))),
+            ("git@codeberg.org:cora/glow.git", Some(("codeberg", "cora/glow"))),
+            ("https://gitlab.com/lights/glow/-/tree/main", None),
+            ("https://bitbucket.org/ann/tide.git", None),
+            ("ann/tide", None), // a remote is always a full address
+        ];
+        for (url, want) in cases {
+            assert_eq!(remote_ref(url).as_ref().map(|(k, n)| (*k, n.as_str())), want, "{url}");
         }
     }
 

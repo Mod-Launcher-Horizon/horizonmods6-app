@@ -61,6 +61,12 @@ export type LibraryMod = {
   nativeCode?: boolean;
   /** A launch was refused because this reviewed release's code changed on disk; `library.repair` downloads it again. */
   codeChanged?: boolean;
+  /** SPDX licence of the installed release. */
+  licence?: string;
+  /** What the code may do (pack.json schema 2): hook, memory.read, memory.write, frame, menu. */
+  permissions?: string[];
+  /** What the mod does that players should know (schema 2): menu, spawns, playerState, economy, network. */
+  features?: string[];
 };
 /** The signed index of reviewed releases. "expired": new installs and updates are paused until it is refreshed. */
 export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };
@@ -116,7 +122,14 @@ export type Settings = {
   onboarded: boolean;
 };
 export type StaffApplication = { id: string; handle: string; about: string; link: string; verifiedKind: string; verifiedRef: string; verifiedAs: string; createdAt: string };
-export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean; source?: string; repo?: string; commitSha?: string; path?: string };
+export type StaffVersion = { id: string; ident: string; rev: string; channel: string; size: number; sha256: string; createdAt: string; creator: string; approved: number; trusted: boolean; adult: boolean; source?: string; repo?: string; commitSha?: string; path?: string; checks?: ReleaseChecks; checkRun?: string | null };
+/** The automatic release checks (GitHub Actions). "none": not checked (checks are off, or the version predates them). */
+export type ReleaseChecks = "none" | "queued" | "running" | "passed" | "failed" | "error";
+export type RevocationReason = "malware" | "stolen" | "licence" | "broken" | "withdrawn" | "other";
+export type StaffRevocation = {
+  id: string; kind: "version" | "mod"; label: string; reason: RevocationReason; detail: string; ref: string; status: "requested" | "approved" | "rejected";
+  emergency: boolean; needsConfirmation: boolean; at: string; decidedAt: string | null; requestedBy: string; decidedBy: string | null; confirmedBy: string | null;
+};
 export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[] };
 /** Screenshots a creator submitted, waiting for a reviewer. They are read from the creator's repository at one commit. */
 export type StaffGallery = { ident: string; creator: string; source: string; repo: string; commit: string; createdAt: string; images: { id: string; path: string; size: number }[] };
@@ -124,9 +137,17 @@ export type VersionFiles = { ident: string; rev: string; size: number; sha256: s
 export type TeamMember = { handle: string; role: "user" | "creator" | "staff"; level: StaffLevel; suspended: string | null; suspendedReason: string };
 export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
 export type TeamRole = "creator" | "modder" | "admin" | "none";
-export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null };
-export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
-export type OwnershipProof = { kind: "github" | "radicle"; ref: string; as: string };
+/** `status`/`assignee`: "triaged" once a moderator took it; older servers send neither. */
+export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null; status?: "open" | "triaged"; assignee?: string | null };
+/** Something every moderator must see at once, until one of them takes it. */
+export type StaffAlert = { id: string; kind: "malware_report" | "emergency_revocation"; target: string; detail: string; ref: string; at: string };
+export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[]; revocations?: StaffRevocation[]; alerts?: StaffAlert[] };
+/** What the reviewer's malware scan of their copy of a version found. Publishing needs one that is clean. */
+export type ReviewScan = { tool: "defender" | "virustotal"; verdict: "clean" | "detected"; detail: string };
+/** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
+export type Forge = "github" | "gitlab" | "codeberg";
+export type RepoKind = Forge | "radicle";
+export type OwnershipProof = { kind: RepoKind; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; /** Every repository the account proved it owns. */ repos: OwnershipProof[]; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
 /** adult: 18 or older by the month the account gave. birthSet: it has been given. */
@@ -174,15 +195,21 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
-export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number };
+export type WorkshopVersion = {
+  rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
+  /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
+  /** Disabled on every machine by an approved revocation. */ revoked?: boolean;
+};
+/** A pushed commit of the creator's local repository, to publish a pack from. */
+export type PushedCommit = { sha: string; subject: string; at: string };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
-export type RepoRef = { kind: "github" | "radicle"; name: string; prefix: string };
+export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
 export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
 /** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number; repoPath: string | null };
-export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string };
+export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string; /** The full commit sha to publish from; absent = the latest commit. */ commit?: string };
 
 // ---- events ----
 export type Events = {
@@ -321,6 +348,8 @@ export interface Backend {
     markAdult(ident: string): Promise<void>;
     /** Takes one of your mods off the site. The team can bring it back; copies people already installed keep working. */
     deleteProject(ident: string): Promise<void>;
+    /** Withdraws one of your versions (published or in review): it stops downloading at once, and players see the reason. */
+    withdrawVersion(ident: string, rev: string, reason: string): Promise<void>;
     /** Hides your mod from the site, search and downloads, or shows it again. Copies people installed are not affected. */
     setHidden(ident: string, hidden: boolean): Promise<void>;
     /** The screenshots of one of your mods as the server has them. */
@@ -333,15 +362,17 @@ export interface Backend {
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
     /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
     recentCommits(folder: string): Promise<string[]>;
+    /** Pushed commits of the folder's repository, newest first. */
+    pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
-    /** Clones a GitHub or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
+    /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */
     creatorStatus(): Promise<CreatorStatus>;
     applyCreator(about: string, link: string): Promise<CreatorStatus>;
-    /** Opens GitHub's sign-in in the browser to prove you administer the linked repository; re-read the status afterwards. */
-    verifyGithub(link?: string): Promise<CreatorStatus>;
+    /** Opens the forge's sign-in in the browser to prove you may publish from the linked repository; re-read the status afterwards. */
+    verifyForge(forge: Forge, link?: string): Promise<CreatorStatus>;
     /** Signs a server challenge with the Radicle key on this computer. The passphrase is only needed for encrypted keys and is never stored. */
     verifyRadicle(rid: string, passphrase: string): Promise<CreatorStatus>;
     /** Takes a repository off the verified list. Versions already published from it keep pointing at it. */
@@ -351,7 +382,7 @@ export interface Backend {
     publish(req: PublishRequest): Promise<WorkshopProject>;
     /** What the server offers: uploading a pack needs its storage; reading one from your repository does not. */
     capabilities(): Promise<{ packUpload: boolean; repoPacks: boolean }>;
-    /** Publishes a pack you committed to your verified GitHub repository. `packPath` is its path inside the repository. */
+    /** Publishes a pack you committed to one of your verified repositories. `packPath` is its path inside the repository. */
     publishFromRepo(req: PublishRequest): Promise<WorkshopProject>;
   };
   /** Listed only: HorizonMods never downloads or starts a port. */
@@ -434,7 +465,23 @@ export interface Backend {
     markAdult(ident: string, adult: boolean, reason: string): Promise<void>;
     fixBirth(handle: string, year: number, month: number, reason: string): Promise<void>;
     log(actor: string, action: string, before: string): Promise<LogEntry[]>;
-    decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string): Promise<StaffOverview>;
+    decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string, scan?: ReviewScan): Promise<StaffOverview>;
+    /** Takes an open report, or hands back one you took. */
+    assignReport(id: string, take: boolean): Promise<StaffOverview>;
+    /** Admin: pulls a published version of anyone's mod. */
+    yankVersion(ident: string, rev: string, reason: string): Promise<void>;
+    /** Brings back a mod its creator deleted. */
+    restoreMod(ident: string, reason: string): Promise<void>;
+    /** Runs a version's automatic release checks again. */
+    recheck(id: string): Promise<StaffOverview>;
+    /** Sends a version in review back to its creator with what to change. */
+    requestChanges(id: string, message: string): Promise<StaffOverview>;
+    /** Takes a staff alert: it leaves every moderator's list. */
+    alertSeen(id: string): Promise<StaffOverview>;
+    /** Approve or reject a revocation request, or confirm an emergency revocation. */
+    decideRevocation(id: string, action: "approve" | "reject" | "confirm", message: string): Promise<StaffOverview>;
+    /** Asks to revoke a version (`rev`) or a whole mod; `emergency` (admins, malware with evidence in `detail`) takes effect at once. */
+    revoke(r: { ident: string; rev?: string; reason: RevocationReason; detail: string; emergency: boolean }): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

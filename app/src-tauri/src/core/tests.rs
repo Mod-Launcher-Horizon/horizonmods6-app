@@ -24,7 +24,7 @@ impl Notifier for Rec {
 struct FakeApi {
     routes: Mutex<Vec<(String, Result<String, AppError>)>>,
     seen: Mutex<Vec<String>>,
-    /// What was sent in request bodies, as text.
+    /// The body of every request that had one, as text, in order.
     bodies: Mutex<Vec<String>>,
 }
 
@@ -37,8 +37,8 @@ impl FakeApi {
 impl Api for FakeApi {
     fn call(&self, req: ApiRequest) -> Result<String, AppError> {
         lock(&self.seen).push(format!("{} {}", req.method, req.url));
-        if let Some((_, b)) = &req.body {
-            lock(&self.bodies).push(String::from_utf8_lossy(b).into_owned());
+        if let Some((_, body)) = &req.body {
+            lock(&self.bodies).push(String::from_utf8_lossy(body).into_owned());
         }
         lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
     }
@@ -939,7 +939,7 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
 
-    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None };
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None, commit: None };
     let err = e.b.workshop_publish(&req).unwrap_err();
     assert!(err.message.contains("Sign in"), "{err}");
     assert!(e.b.workshop_create_project("Proj", "ann/proj", false).is_err());
@@ -1107,7 +1107,7 @@ fn signed_in_creator_publishes_and_sees_review_status() {
     let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
     let listing = json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": [{"rev": "1.0.0", "channel": "release", "status": "in_review", "createdAt": "2026-12-01T00:00:00Z"}]}]});
     e.api.on("creator/projects", Ok(listing.to_string()));
-    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into(), repo: None };
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into(), repo: None, commit: None };
     let p = e.b.workshop_publish(&req).unwrap();
     assert_eq!(p.versions[0].status, WorkshopStatus::InReview);
     assert!(lock(&e.api.seen).iter().any(|s| s.contains("channel=beta&changelog=first+%26+best")));
@@ -1194,7 +1194,7 @@ fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it
     let again = e.b.workshop_build_pack(f, &manifest, &[]).unwrap();
     assert_eq!(built.sha256, again.sha256, "a pack saved earlier does not change the next one");
     assert!(super::workshop::remote_ref("rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5/z6MkAbc").is_some_and(|(k, n)| k == "radicle" && n == "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5"));
-    assert!(super::workshop::remote_ref("https://gitlab.com/a/b.git").is_none());
+    assert!(super::workshop::remote_ref("https://bitbucket.org/a/b.git").is_none());
 }
 
 #[test]
@@ -1213,6 +1213,151 @@ fn recent_commit_subjects_help_with_the_changelog() {
     }
     assert_eq!(e.b.workshop_recent_commits(repo.to_str().unwrap()).unwrap(), ["Second thing", "First thing"]);
     assert!(e.b.workshop_recent_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn only_pushed_commits_are_offered_to_publish_from() {
+    let e = Env::new();
+    let remote = e.scratch.path().join("remote.git");
+    let repo = e.scratch.path().join("pushed-repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |dir: &std::path::Path, args: &[&str]| std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(e.scratch.path(), &["init", "-q", "--bare", remote.to_str().unwrap()]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    git(&repo, &["init", "-q", "-b", "main"]).unwrap();
+    std::fs::write(repo.join("f.txt"), "one").unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "-q", "-m", "Pack 1.0.0"]).unwrap();
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+    git(&repo, &["push", "-q", "-u", "origin", "main"]).unwrap();
+    std::fs::write(repo.join("f.txt"), "two").unwrap();
+    git(&repo, &["commit", "-q", "-am", "Not pushed yet"]).unwrap();
+    let commits = e.b.workshop_pushed_commits(repo.to_str().unwrap()).unwrap();
+    assert_eq!(commits.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["Pack 1.0.0"]);
+    assert_eq!(commits[0].sha.len(), 40);
+    assert!(e.b.workshop_pushed_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn reports_close_with_a_note_and_versions_can_go_back_to_the_creator() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    let posted = |path: &str| lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with(path));
+    assert!(e.b.staff_decide("report", "rep1", true, "", None).is_err(), "handled needs a note");
+    e.b.staff_decide("report", "rep1", true, "pulled the version", None).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"action": "actioned", "note": "pulled the version"}));
+    assert!(e.b.staff_request_changes("v1", "no").is_err());
+    let overview = e.b.staff_request_changes("v1", "List the textures you reused").unwrap();
+    assert!(posted("staff/versions/v1/changes"));
+    assert_eq!(overview["alerts"], json!([]));
+    e.b.staff_alert_seen("al1").unwrap();
+    assert!(posted("staff/alerts/al1/seen"));
+}
+
+#[test]
+fn publishing_a_version_sends_the_reviewers_scan_and_needs_one() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    let err = e.b.staff_decide("version", "v1", true, "", None).unwrap_err();
+    assert!(err.message.contains("Scan your copy"), "{err}");
+    assert!(!lock(&e.api.seen).iter().any(|s| s.contains("staff/versions/v1/approve")), "nothing is sent without a scan");
+    let scan = json!({"tool": "defender", "verdict": "clean", "detail": "no threats"});
+    e.b.staff_decide("version", "v1", true, "", Some(&scan)).unwrap();
+    let sent: Value = serde_json::from_str(lock(&e.api.bodies).last().unwrap()).unwrap();
+    assert_eq!(sent["scan"], scan);
+    // Rejecting needs no scan.
+    e.b.staff_decide("version", "v1", false, "crashes on load", None).unwrap();
+}
+
+#[test]
+fn withdrawing_pulling_and_restoring_send_checked_names_and_a_reason() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/", Ok("{}".to_owned()));
+    e.api.on("staff/mods/", Ok("{}".to_owned()));
+    e.b.workshop_withdraw_version("ann/tide", "1.2.0-beta.1", "  crashes on load ").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PATCH ") && s.ends_with("creator/projects/tide/versions/1.2.0-beta.1")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"action": "yank", "reason": "crashes on load"}));
+    assert!(e.b.workshop_withdraw_version("bob/tide", "1.0.0", "crashes on load").is_err(), "only your own mods");
+    assert!(e.b.workshop_withdraw_version("ann/tide", "../1", "crashes on load").is_err(), "the version is checked");
+    assert!(e.b.workshop_withdraw_version("ann/tide", "1.0.0", "x").is_err(), "a reason is needed");
+
+    e.b.staff_yank_version("bob/tide", "1.0.0", "contains a stealer").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("staff/mods/bob/tide/versions/1.0.0/yank")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"message": "contains a stealer"}));
+    assert!(e.b.staff_yank_version("Bob/../x", "1.0.0", "contains a stealer").is_err());
+    e.b.staff_restore_mod("bob/tide", "deleted by mistake").unwrap();
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"ident": "bob/tide", "reason": "deleted by mistake"}));
+}
+
+#[test]
+fn revocations_and_rechecks_send_what_the_server_expects() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "admin"}).to_string()));
+    let last = || serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap();
+    let posted = |path: &str| lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with(path));
+
+    let overview = e.b.staff_revoke("bob/tide", Some("1.0.0"), "stolen", " textures from elsewhere ", false).unwrap();
+    assert!(posted("staff/revocations"));
+    assert_eq!(last(), json!({"kind": "version", "ident": "bob/tide", "rev": "1.0.0", "reason": "stolen", "detail": "textures from elsewhere"}));
+    assert!(overview.get("revocations").is_some(), "the overview carries the revocation queue");
+
+    e.b.staff_revoke("bob/tide", None, "malware", "VirusTotal 14/70, keylogger", true).unwrap();
+    assert!(posted("staff/revocations/emergency"));
+    assert_eq!(last(), json!({"kind": "mod", "ident": "bob/tide", "rev": null, "reason": "malware", "evidence": "VirusTotal 14/70, keylogger"}));
+    assert!(e.b.staff_revoke("bob/tide", None, "broken", "it crashes all the time", true).is_err(), "emergency is malware only");
+    assert!(e.b.staff_revoke("bob/tide", None, "malware", "short", true).is_err(), "emergency needs evidence");
+    assert!(e.b.staff_revoke("bob/tide", None, "because", "x", false).is_err(), "reasons are a fixed list");
+
+    e.b.staff_revocation_decide("rv1", "approve", "").unwrap();
+    assert!(posted("staff/revocations/rv1/approve"));
+    assert!(e.b.staff_revocation_decide("rv1", "reject", "no").is_err(), "rejecting needs a reason");
+    assert!(e.b.staff_revocation_decide("rv1", "delete", "x").is_err());
+    e.b.staff_recheck("ver1").unwrap();
+    assert!(posted("staff/versions/ver1/checks"));
+}
+
+#[test]
+fn an_older_gateway_without_revocations_still_shows_the_queue() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": [{"id": "v1"}]}).to_string()));
+    e.api.on("staff/revocations", Err(offline("no such route"))); // the last matching route wins
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    let o = e.b.staff_overview().unwrap();
+    assert_eq!(o["revocations"], json!([]));
+    assert_eq!(o["versions"], json!([{"id": "v1"}]));
+}
+
+#[test]
+fn taking_a_report_asks_the_server_and_rereads_the_queue() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    e.b.staff_assign_report("rep1", true).unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("staff/reports/rep1/assign")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"take": true}));
+    assert!(e.b.staff_assign_report("../x", true).is_err(), "ids are checked");
 }
 
 #[test]
@@ -1296,7 +1441,7 @@ fn a_project_never_sent_to_review_stays_on_this_computer_until_its_first_version
 
     // the first version creates it there, with what was chosen so far
     e.api.on("creator/projects/tide/versions/from-repo", Ok(json!({"rev": "1.0.0"}).to_string()));
-    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None };
+    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None, commit: None };
     e.b.workshop_publish_repo(&req).unwrap();
     let sent = lock(&e.api.bodies).iter().find(|b| b.contains("packs/tide-1.0.0.hzpack")).cloned().unwrap_or_default();
     assert!(sent.contains("\"nsfw\":true") && sent.contains("Long text."), "{sent}");
@@ -1972,4 +2117,22 @@ fn a_release_approved_after_the_last_refresh_installs_without_waiting_for_the_ho
     e.b.catalog_install("ann/new", Some("1.0.0")).unwrap();
     wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
     assert_eq!(e.b.index_status().seq, Some(2));
+}
+
+#[test]
+fn the_garage_shows_what_a_schema_2_pack_says_it_does() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/menu", "1.0.0")
+        .file("f.bin", b"x")
+        .place("f.bin", Some("game:/horizon/a.cfg"))
+        .field("schema", json!(2))
+        .field("licence", json!("CC-BY-4.0"))
+        .field("features", json!({"spawns": true, "network": false}));
+    e.b.library_install_from_file(e.pack(p, "menu.hzpack").to_str().unwrap()).unwrap();
+    e.mod_on("bob/old", "1.0.0", "b.cfg");
+    let lib = e.b.library_list().unwrap();
+    let m = lib.iter().find(|m| m.ident == "ann/menu").unwrap();
+    assert_eq!((m.licence.as_str(), m.features.clone(), m.permissions.clone()), ("CC-BY-4.0", vec!["spawns".to_owned()], vec![]));
+    let old = lib.iter().find(|m| m.ident == "bob/old").unwrap();
+    assert_eq!((old.licence.as_str(), old.features.len()), ("MIT", 0), "schema 1: only the licence");
 }

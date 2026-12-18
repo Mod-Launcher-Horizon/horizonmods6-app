@@ -115,6 +115,12 @@ pub struct LibraryMod {
     pub native_code: bool,
     /// A launch was refused because this reviewed release's code changed on disk: Repair downloads it again.
     pub code_changed: bool,
+    /// SPDX licence of the installed release.
+    pub licence: String,
+    /// What the code may do (schema 2): hook, memory.read, memory.write, frame, menu.
+    pub permissions: Vec<String>,
+    /// What the mod does that players should know (schema 2), by name: menu, spawns, playerState, economy, network.
+    pub features: Vec<String>,
 }
 
 /// The signed index of reviewed releases, as the app sees it.
@@ -362,6 +368,18 @@ pub struct WorkshopVersion {
     pub at: String,
     pub size: u64,
     pub downloads: u64,
+    /// The automatic release checks: none, queued, running, passed, failed or error.
+    pub checks: String,
+    /// Disabled on every machine by an approved revocation.
+    pub revoked: bool,
+}
+
+/// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PushedCommit {
+    pub sha: String,
+    pub subject: String,
+    pub at: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -384,7 +402,7 @@ pub struct FolderScan {
     pub draft: Value,
     /// PNG and JPEG files in the folder (paths relative to it), for the screenshot picker.
     pub images: Vec<ImageFile>,
-    /// The GitHub or Radicle repository the folder belongs to, when it could be told.
+    /// The GitHub, GitLab, Codeberg or Radicle repository the folder belongs to, when it could be told.
     pub repo: Option<RepoRef>,
 }
 
@@ -394,7 +412,7 @@ pub struct ImageFile {
     pub size: u64,
 }
 
-/// `kind` is "github" or "radicle"; `name` is owner/repo or the rad: id; `prefix` is where the chosen folder sits inside the repository ("" for its root, else "dir/sub/").
+/// `kind` is "github", "gitlab", "codeberg" or "radicle"; `name` is owner/repo, a GitLab project path (group/sub/project) or the rad: id; `prefix` is where the chosen folder sits inside the repository ("" for its root, else "dir/sub/").
 #[derive(Debug, Clone, Serialize)]
 pub struct RepoRef {
     pub kind: String,
@@ -423,4 +441,7 @@ pub struct PublishRequest {
     /// Which of the creator's verified repositories the pack is in; only needed when there are several.
     #[serde(default)]
     pub repo: Option<String>,
+    /// The full commit sha to publish from; absent = the repository's latest commit.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
