@@ -119,6 +119,20 @@ pub(crate) fn strip_links(root: &Path) {
 }
 
 impl Backend {
+    /// A port's program was moved: the launcher and the installed entry now point at the new place.
+    pub(super) fn port_exe_moved(&self, from: &str, to: &str) -> Res<()> {
+        let mut list = self.port_list();
+        for p in list.iter_mut().filter(|p| p.exe == from) {
+            p.exe = to.to_owned();
+        }
+        self.set_kv_json(KEY, &list)?;
+        let l = self.launcher_get();
+        if l.exe == from {
+            self.launcher_set(to, &l.args, l.standalone)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn port_list(&self) -> Vec<InstalledPort> {
         self.kv_json(KEY).unwrap_or_default()
     }

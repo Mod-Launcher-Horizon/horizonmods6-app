@@ -500,7 +500,7 @@ fn beside(exe: &std::path::Path, game_dir: &std::path::Path) -> Option<PathBuf> 
 impl Backend {
     /// Puts a port that runs from the game's folder next to the game's exe and returns where it is now. `move_it` moves the person's own
     /// file there (it never replaces a file that is already in the game folder); otherwise a copy is made, replacing an older copy.
-    fn place_beside_game(&self, exe: &std::path::Path, move_it: bool) -> Res<PathBuf> {
+    pub(super) fn place_beside_game(&self, exe: &std::path::Path, move_it: bool) -> Res<PathBuf> {
         let game_exe = self.active_install()?.raw.exe;
         let game_dir = game_exe.parent().ok_or_else(|| invalid("The game's folder is not known. Choose the game first."))?;
         let Some(target) = beside(exe, game_dir) else { return Ok(exe.to_path_buf()) };

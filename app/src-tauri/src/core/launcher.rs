@@ -84,6 +84,16 @@ impl Backend {
         if !exe.is_file() {
             return Err(invalid(format!("The launcher {} was not found. Choose it again in Settings, or remove it.", l.exe)));
         }
+        // a Darner registered before it was moved (or chosen by hand) is put next to the game's exe now, and remembered there
+        let exe = if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("darner.exe")) {
+            let moved = self.place_beside_game(&exe, true)?;
+            if moved != exe {
+                self.port_exe_moved(&l.exe, &moved.display().to_string())?;
+            }
+            moved
+        } else {
+            exe
+        };
         Ok(Some((exe, split_args(&l.args), l.standalone)))
     }
 }
