@@ -102,14 +102,15 @@ mod tests {
     fn signs_with_a_key_file_and_asks_for_a_passphrase_only_when_needed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("radicle");
-        let key = PrivateKey::random(&mut ssh_key::rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+        let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+        let key = PrivateKey::random(&mut rng, ssh_key::Algorithm::Ed25519).unwrap();
         std::fs::write(&path, key.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
         let (did, pem) = sign_challenge(&path, "", "challenge-1").unwrap();
         assert!(did.starts_with("did:key:z6Mk") && pem.starts_with("-----BEGIN SSH SIGNATURE-----"));
         let sig = ssh_key::SshSig::from_pem(&pem).unwrap();
         key.public_key().verify(NAMESPACE, b"challenge-1", &sig).unwrap();
 
-        let locked = key.encrypt(&mut ssh_key::rand_core::OsRng, "pw").unwrap();
+        let locked = key.encrypt(&mut rng, "pw").unwrap();
         std::fs::write(&path, locked.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
         assert!(sign_challenge(&path, "", "c").unwrap_err().to_string().contains("passphrase"));
         assert!(sign_challenge(&path, "nope", "c").is_err());
