@@ -1677,6 +1677,28 @@ fn revoked_releases_are_switched_off_and_stay_off() {
 }
 
 #[test]
+fn a_revocation_switches_the_mod_off_in_every_loadout_not_only_the_active_one() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let first = e.b.loadouts_list().unwrap().into_iter().find(|l| l.active).unwrap();
+    let second = e.b.loadouts_duplicate(&first.id).unwrap();
+    assert_eq!(second.enabled_count, 1);
+
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(e.b.loadouts_list().unwrap().iter().all(|l| l.enabled_count == 0), "off in the inactive loadout too");
+    e.b.loadouts_activate(&second.id).unwrap();
+    assert!(!e.b.library_list().unwrap()[0].enabled);
+    let notes = e.b.vault().notices(true).unwrap();
+    assert_eq!(notes.iter().filter(|n| n.kind == "revoked").count(), 1, "one notice, the mod named once: {notes:?}");
+}
+
+#[test]
 fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_flagged() {
     let e = Env::new();
     let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));

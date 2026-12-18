@@ -216,22 +216,40 @@ impl Backend {
         m.releases.iter().find(|r| r.rev == rev).and_then(|r| r.revoked.as_ref()).map(|r| r.reason.clone())
     }
 
-    /// Switches off, in the active loadout, every mod whose installed release was revoked. Returns their idents.
+    /// Switches off every mod whose installed release was revoked, in every loadout of every game: not only the active
+    /// one, since at start the index is read before the game folder is found, and another loadout may hold the mod.
+    /// Returns each mod switched off, once.
     pub(crate) fn apply_revocations(&self) -> Res<Vec<String>> {
         if self.index_cached().is_none() {
             return Ok(Vec::new());
         }
-        self.edit_entries(|entries, installed| {
-            let mut off = Vec::new();
+        let installed = self.installed_revs()?;
+        let loadouts: Vec<i64> = {
+            let v = self.vault();
+            let mut ids = Vec::new();
+            for g in v.games()? {
+                ids.extend(v.loadouts(g.id)?.into_iter().map(|l| l.id));
+            }
+            ids
+        };
+        let mut off = std::collections::BTreeSet::new();
+        for id in loadouts {
+            let mut entries = self.vault().entries(id)?;
+            let mut changed = false;
             for e in entries.iter_mut().filter(|e| e.enabled) {
                 let Some(rev) = installed.get(&e.ident).and_then(|r| Self::effective_rev(e, r)) else { continue };
                 if self.revocation_reason(&e.ident, &rev).is_some() {
                     e.enabled = false;
-                    off.push(e.ident.clone());
+                    changed = true;
+                    off.insert(e.ident.clone());
                 }
             }
-            Ok(off)
-        })
+            if changed {
+                self.vault().set_entries(id, &entries)?;
+                self.touch_loadout(id)?;
+            }
+        }
+        Ok(off.into_iter().collect())
     }
 
     /// "reviewed", "unreviewed" or "unknown" (index not in use) for an installed release.
