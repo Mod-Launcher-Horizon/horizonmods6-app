@@ -201,8 +201,12 @@ impl Backend {
 
     /// The server no longer accepts this session: forget it and tell the UI.
     pub(crate) fn expire_session(&self) {
+        let was_in = self.token().is_some();
         for k in ["account.token", "account.handle", "account.verified"] {
             let _ = self.set_kv(k, "");
+        }
+        if was_in {
+            self.notice("account", "You've been logged out");
         }
         self.emit("account", &Account::Guest);
     }

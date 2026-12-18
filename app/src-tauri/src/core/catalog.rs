@@ -17,10 +17,10 @@ const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
 const MAX_PACK_BYTES: u64 = 4 << 30;
 
 /// Plain http is only accepted for a gateway on this machine, so tokens and downloads never travel in the clear.
-/// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, or the account moved to
-/// Maximum and needs a new sign-in with a passkey.
+/// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
+/// Maximum and needs a new sign-in with a passkey, or the account is gone (the database was cleared).
 fn session_gone(msg: &str) -> bool {
-    ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey"].iter().any(|m| msg.contains(m))
+    ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey", "unknown user"].iter().any(|m| msg.contains(m))
 }
 
 fn validate_gateway(raw: &str) -> Res<Url> {

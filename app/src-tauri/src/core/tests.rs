@@ -2188,3 +2188,18 @@ fn a_followed_port_with_releases_is_compared_by_release_tag_and_older_follows_by
     e.b.set_kv("ports.followed", &json!([{"name": "Rel", "url": url, "seen": "bbb222"}]).to_string()).unwrap();
     assert!(e.b.ports_check().is_empty());
 }
+
+#[test]
+fn an_account_the_server_no_longer_knows_is_logged_out_with_one_notice() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me", Err(crate::error::invalid("unknown user Sign in and try again.")));
+    assert!(e.b.account_age().is_err());
+    assert!(e.b.token().is_none(), "the saved session is dropped");
+    let count = |e: &Env| e.b.notices_unread().unwrap().iter().filter(|n| n.body == "You've been logged out").count();
+    assert_eq!(count(&e), 1);
+    let _ = e.b.account_age();
+    assert_eq!(count(&e), 1, "a guest is not told again");
+}
