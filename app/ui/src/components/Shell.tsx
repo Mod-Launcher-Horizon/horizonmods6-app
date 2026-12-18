@@ -169,7 +169,9 @@ export function Shell() {
       backend.system.notices()
         .then((list) => {
           for (const n of list) toast(n.kind === "revoked" ? "error" : "info", n.body, true);
-          return list.length ? backend.system.noticesRead(list.map((n) => n.id)) : undefined;
+          if (list.length === 0) return undefined;
+          void refresh(); // a notice often means mods changed in the background (switched off)
+          return backend.system.noticesRead(list.map((n) => n.id));
         })
         .catch(() => undefined)
         .finally(() => { noticesBusy.current = false; });
@@ -178,7 +180,7 @@ export function Shell() {
     const id = window.setInterval(show, 30_000);
     window.addEventListener("focus", show);
     return () => { window.clearInterval(id); window.removeEventListener("focus", show); };
-  }, [backend, toast, phase]);
+  }, [backend, toast, refresh, phase]);
   const [q, setQ] = useState("");
   const live = transfers.filter((t) => t.state !== "done" && t.state !== "cancelled" && t.state !== "failed");
   const total = live.reduce((a, t) => a + t.bytesTotal, 0);
