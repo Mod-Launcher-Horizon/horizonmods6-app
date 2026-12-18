@@ -125,7 +125,8 @@ pub(crate) fn host_os() -> &'static str {
 }
 
 /// A short sentence when this computer is not what the pack was made for; None when it fits or we cannot tell.
-pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str) -> Option<String> {
+/// `port` is the short name of the game port in use (None when none is set or it is not a listed one: no guess, like an unknown card).
+pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str, port: Option<&str>) -> Option<String> {
     let mut notes = Vec::new();
     let label = |g: &str| if g == "nvidia" { "NVIDIA" } else { "AMD" };
     if !req.gpu.is_empty() && (gpu.nvidia || gpu.amd) {
@@ -137,6 +138,10 @@ pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str) -> Option<String> {
     }
     if !req.os.is_empty() && !req.os.iter().any(|o| o == os) {
         notes.push(format!("made for {}, this PC runs {os}", req.os.join(" or ")));
+    }
+    if let Some(p) = port.filter(|p| !req.ports.is_empty() && !req.ports.iter().any(|r| r == p)) {
+        let name = |s: &str| s.chars().next().map(|c| c.to_uppercase().chain(s.chars().skip(1)).collect::<String>()).unwrap_or_default();
+        notes.push(format!("made for {}, your game port is {}", req.ports.iter().map(|r| name(r)).collect::<Vec<_>>().join(" or "), name(p)));
     }
     (!notes.is_empty()).then(|| notes.join("; "))
 }
@@ -294,14 +299,24 @@ mod tests {
     #[test]
     fn a_pack_made_for_another_card_or_system_gets_a_note_and_a_fitting_one_does_not() {
         let amd = vendors(&["AMD Radeon RX 9060 XT".to_owned()]);
-        let nv = Requires { gpu: vec!["nvidia".into()], os: vec![] };
-        assert_eq!(host_note(&nv, &amd, "windows").unwrap(), "made for NVIDIA graphics cards, this PC has AMD");
-        let both = Requires { gpu: vec!["nvidia".into(), "amd".into()], os: vec!["windows".into()] };
-        assert!(host_note(&both, &amd, "windows").is_none());
-        assert_eq!(host_note(&both, &amd, "linux").unwrap(), "made for windows, this PC runs linux");
+        let nv = Requires { gpu: vec!["nvidia".into()], os: vec![], ports: vec![] };
+        assert_eq!(host_note(&nv, &amd, "windows", None).unwrap(), "made for NVIDIA graphics cards, this PC has AMD");
+        let both = Requires { gpu: vec!["nvidia".into(), "amd".into()], os: vec!["windows".into()], ports: vec![] };
+        assert!(host_note(&both, &amd, "windows", None).is_none());
+        assert_eq!(host_note(&both, &amd, "linux", None).unwrap(), "made for windows, this PC runs linux");
         // unknown card: no guess
-        assert!(host_note(&nv, &vendors(&[]), "windows").is_none());
-        assert!(host_note(&Requires::default(), &amd, "linux").is_none());
+        assert!(host_note(&nv, &vendors(&[]), "windows", None).is_none());
+        assert!(host_note(&Requires::default(), &amd, "linux", None).is_none());
+    }
+
+    #[test]
+    fn a_pack_made_for_other_ports_warns_only_when_the_port_in_use_is_known_and_not_listed() {
+        let req = Requires { ports: vec!["kelvaroq".into(), "darner".into()], ..Requires::default() };
+        let amd = vendors(&[]);
+        assert_eq!(host_note(&req, &amd, "windows", Some("vodka")).unwrap(), "made for Kelvaroq or Darner, your game port is Vodka");
+        assert!(host_note(&req, &amd, "windows", Some("darner")).is_none());
+        assert!(host_note(&req, &amd, "windows", None).is_none()); // no port in use or an unlisted launcher: no guess
+        assert!(host_note(&Requires::default(), &amd, "windows", Some("vodka")).is_none()); // empty list means any
     }
 
     #[test]

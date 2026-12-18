@@ -245,6 +245,15 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const v = useMemo(() => validateManifest(text), [text]);
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
   const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
+  /** The game ports the creator can say the mod works with: the ones HorizonMods lists, plus any the manifest already names. */
+  const [portNames, setPortNames] = useState<{ id: string; label: string }[]>([]);
+  useEffect(() => { void backend.ports.list().then((p) => setPortNames(p.items.map((i) => ({ id: i.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: i.name }))), () => undefined); }, [backend]);
+  const chosenPorts = (v.json?.requires as { ports?: string[] } | undefined)?.ports ?? [];
+  const setPorts = (ports: string[]) => {
+    const { ports: _old, ...rest } = (v.json?.requires as Record<string, unknown> | undefined) ?? {};
+    const next = ports.length ? { ...rest, ports } : rest;
+    setJson("requires", Object.keys(next).length ? next : undefined);
+  };
   /** The description has to name an author, so a new author name goes into an untouched "By ..." opening, or into an empty description. */
   const setAuthor = (who: string) => {
     const blurb = String(v.json?.blurb ?? "");
@@ -323,7 +332,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   };
   /** The first problem the validator found for a field (its own path or anything below it). */
   const err = (p: string) => v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
-  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics"];
+  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics", "requires.ports"];
   const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
   const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number, locked = false) => {
     const e = err(k), val = String(v.json?.[k] ?? "");
@@ -427,6 +436,15 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                   onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "gta6" }), builds: b })} />
                 <ListField label="Topics" hint="Optional tags for search, like lighting, weather. Lowercase, up to 12." error={err("topics")} value={topics} placeholder="lighting, weather" norm={(x) => x.toLowerCase().replace(/\s+/g, "-")}
                   onChange={(t) => setJson("topics", t)} />
+                <fieldset className="ws-fld" disabled={!v.json}>
+                  <legend>Works with these game ports</legend>
+                  <div className="sec-row">
+                    {[...portNames, ...chosenPorts.filter((c) => !portNames.some((p) => p.id === c)).map((c) => ({ id: c, label: c }))].map((n) => (
+                      <label key={n.id} className="field inline"><input type="checkbox" checked={chosenPorts.includes(n.id)} onChange={(e) => setPorts(e.target.checked ? [...chosenPorts, n.id] : chosenPorts.filter((x) => x !== n.id))} /> {n.label}</label>
+                    ))}
+                  </div>
+                  <span className={err("requires.ports") ? "ws-hint ws-err" : "ws-hint"}>{err("requires.ports") ?? "Tick the ports you tested it on. Leave all unticked if it works with every port. A player on another port gets a warning, not a block."}</span>
+                </fieldset>
               </div>
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
               <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>

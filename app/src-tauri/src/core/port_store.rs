@@ -208,6 +208,11 @@ impl Backend {
         Ok(())
     }
 
+    /// The short name (lower case) of the game port in use, when the launcher is one of the installed ports.
+    pub(crate) fn active_port(&self) -> Option<String> {
+        self.ports_installed().into_iter().find(|p| p.active).map(|p| slug(&p.name))
+    }
+
     pub fn ports_installed(&self) -> Vec<InstalledView> {
         let now = self.launcher_get();
         self.port_list()

@@ -519,6 +519,18 @@ describe("Workshop details step", () => {
     expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
   });
 
+  it("lets the creator tick the game ports the mod works with, and writes them into the manifest", async () => {
+    const { user } = await toDetails();
+    await user.click(await screen.findByRole("checkbox", { name: "larp" }));
+    await user.click(screen.getByRole("checkbox", { name: "Port A" }));
+    await user.click(screen.getByRole("checkbox", { name: "Port A" }));
+    expect(screen.getByRole("checkbox", { name: "larp" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Port A" })).not.toBeChecked();
+    expect((screen.getAllByRole("textbox").find((t) => (t as HTMLTextAreaElement).value.includes('"requires"')) as HTMLTextAreaElement).value).toContain('"ports": [\n      "larp"\n    ]');
+    await user.click(screen.getByRole("checkbox", { name: "larp" }));
+    expect(screen.getAllByRole("textbox").some((t) => (t as HTMLTextAreaElement).value.includes('"requires"'))).toBe(false); // nothing ticked: no requires at all
+  });
+
   it("copies a link that opens the published mod in HorizonMods", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
