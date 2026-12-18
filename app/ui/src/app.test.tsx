@@ -200,7 +200,7 @@ describe("Reviewed releases", () => {
     const backend = new MockBackend({ simulate: false });
     const list = await backend.library.list();
     const [first, second] = [list[0]!, list[1]!];
-    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, revoked: "malware", review: "reviewed" as const } : i === 1 ? { ...m, review: "unreviewed" as const, nativeCode: true } : m)));
+    vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, revoked: "malware", review: "reviewed" as const } : i === 1 ? { ...m, review: "unknown" as const, nativeCode: true } : m)));
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
     await user.click((await screen.findAllByText(first.title))[0]!);

@@ -2150,3 +2150,41 @@ fn the_garage_shows_what_a_schema_2_pack_says_it_does() {
     let old = lib.iter().find(|m| m.ident == "bob/old").unwrap();
     assert_eq!((old.licence.as_str(), old.features.len()), ("MIT", 0), "schema 1: only the licence");
 }
+
+#[test]
+fn a_sign_in_the_app_has_not_seen_raises_a_notice_once() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let sessions = |ids: &[&str]| json!({"level": "standard", "passkeys": [], "sessions": ids.iter().map(|i| json!({"id": i, "label": format!("device {i}"), "current": *i == "a"})).collect::<Vec<_>>()}).to_string();
+    let count = |e: &Env| e.b.notices_unread().unwrap().iter().filter(|n| n.kind == "security").count();
+    e.api.on("me/security", Ok(sessions(&["a", "b"])));
+    e.b.account_security().unwrap();
+    assert_eq!(count(&e), 0, "the first look only records what exists");
+    e.api.on("me/security", Ok(sessions(&["a", "b", "c"])));
+    e.b.account_security().unwrap();
+    e.b.account_security().unwrap();
+    assert_eq!(count(&e), 1, "a new one is announced once");
+}
+
+#[test]
+fn a_followed_port_with_releases_is_compared_by_release_tag_and_older_follows_by_commit() {
+    let e = Env::new();
+    let url = "https://github.com/ann/rel";
+    e.b.set_kv("ports.installed", &json!([{"id": "ann-rel", "name": "Rel", "url": url, "exe": "x.exe", "args": "", "standalone": true, "folder": "", "home": "", "ownFolder": true}]).to_string()).unwrap();
+    e.api.on("api.github.com/repos/ann/rel/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.api.on("api.github.com/repos/ann/rel/releases/latest", Ok(r#"{"tag_name":"v1"}"#.into()));
+    e.b.ports_follow("Rel", url).unwrap();
+    assert_eq!(e.b.ports_followed()[0].seen, "tag:v1");
+    // new commits without a new release are not an update
+    e.api.on("api.github.com/repos/ann/rel/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    assert!(e.b.ports_check().is_empty());
+    e.api.on("api.github.com/repos/ann/rel/releases/latest", Ok(r#"{"tag_name":"v2"}"#.into()));
+    assert_eq!(e.b.ports_check().len(), 1);
+    e.b.ports_mark_updated(url).unwrap();
+    assert!(e.b.ports_check().is_empty());
+    // an older follow holds a commit and keeps being compared by commit, so switching causes no false notice
+    e.b.set_kv("ports.followed", &json!([{"name": "Rel", "url": url, "seen": "bbb222"}]).to_string()).unwrap();
+    assert!(e.b.ports_check().is_empty());
+}

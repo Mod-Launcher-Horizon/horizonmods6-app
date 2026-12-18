@@ -142,8 +142,8 @@ pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str) -> Option<String> {
 
 const FOLLOW_KEY: &str = "ports.followed";
 
-/// A port the person downloaded and wants to hear about. `seen` is the newest commit of its repository when they followed it
-/// or last said they had updated.
+/// A port the person downloaded and wants to hear about. `seen` is what its repository showed when they followed it or last said they
+/// had updated: `tag:<name>` of the latest release when it has one, otherwise the newest commit (also what older follows hold).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Followed {
     pub name: String,
@@ -177,7 +177,29 @@ pub(crate) fn newest_commit_url(repo: &str) -> Option<String> {
     }
 }
 
+/// The address of the latest release, on the hosts that have one. A repository without releases answers 404.
+pub(crate) fn latest_release_url(repo: &str) -> Option<String> {
+    let commits = newest_commit_url(repo)?;
+    let base = commits.split("/commits").next()?;
+    Some(format!("{base}/releases/latest"))
+}
+
 impl Backend {
+    /// The latest release tag, when the repository publishes releases. Any failure means "no tag": the caller falls back to commits.
+    fn latest_release_tag(&self, repo: &str) -> Option<String> {
+        let body = self.deps.api.call(ApiRequest::get(latest_release_url(repo)?)).ok()?;
+        let v: Value = serde_json::from_str(&body).ok()?;
+        v["tag_name"].as_str().filter(|t| !t.is_empty() && t.len() <= 100).map(|t| format!("tag:{t}"))
+    }
+
+    /// What to remember about a repository now: the release tag if it has releases, else the newest commit.
+    fn newest_marker(&self, repo: &str) -> Res<String> {
+        match self.latest_release_tag(repo) {
+            Some(tag) => Ok(tag),
+            None => self.newest_commit(repo),
+        }
+    }
+
     fn newest_commit(&self, repo: &str) -> Res<String> {
         let api = newest_commit_url(repo).ok_or_else(|| invalid("HorizonMods cannot check this host for updates. Open the repository yourself now and then."))?;
         let body = self.deps.api.call(ApiRequest::get(api))?;
@@ -191,7 +213,7 @@ impl Backend {
 
     /// Remembers the repository's newest commit as what the person has now.
     pub fn ports_follow(&self, name: &str, url: &str) -> Res<Vec<Followed>> {
-        let seen = self.newest_commit(url)?;
+        let seen = self.newest_marker(url)?;
         let mut all = self.ports_followed();
         all.retain(|f| f.url != url);
         all.push(Followed { name: name.chars().take(60).collect(), url: url.to_owned(), seen });
@@ -208,7 +230,7 @@ impl Backend {
 
     /// The person says they have updated: the newest commit becomes what they have.
     pub fn ports_mark_updated(&self, url: &str) -> Res<Vec<Followed>> {
-        let seen = self.newest_commit(url)?;
+        let seen = self.newest_marker(url)?;
         let mut all = self.ports_followed();
         for f in all.iter_mut().filter(|f| f.url == url) {
             f.seen.clone_from(&seen);
@@ -227,9 +249,18 @@ impl Backend {
         }
         self.ports_followed()
             .into_iter()
-            .filter(|f| self.newest_commit(&f.url).is_ok_and(|now| now != f.seen))
+            .filter(|f| self.has_newer(f))
             .map(|f| PortUpdate { installable: super::port_install::installable(&f.url), name: f.name, url: f.url })
             .collect()
+    }
+
+    /// A follow that holds a release tag is compared with the latest tag (a repository that stopped publishing releases is left alone);
+    /// one that holds a commit, as older follows do, is still compared by commit until the person marks it updated.
+    fn has_newer(&self, f: &Followed) -> bool {
+        if f.seen.starts_with("tag:") {
+            return self.latest_release_tag(&f.url).is_some_and(|now| now != f.seen);
+        }
+        self.newest_commit(&f.url).is_ok_and(|now| now != f.seen)
     }
 
     pub fn ports_list(&self) -> Res<Ports> {
@@ -250,6 +281,13 @@ mod tests {
         assert!(curated("macos").is_empty());
         assert_eq!(curated("linux").iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["PengVIn"]);
         assert!(curated("linux")[0].installable);
+    }
+
+    #[test]
+    fn the_release_address_follows_the_host() {
+        assert_eq!(latest_release_url("https://github.com/a/b").unwrap(), "https://api.github.com/repos/a/b/releases/latest");
+        assert_eq!(latest_release_url("https://codeberg.org/a/b").unwrap(), "https://codeberg.org/api/v1/repos/a/b/releases/latest");
+        assert!(latest_release_url("https://evil.example/a/b").is_none());
     }
 
     #[test]

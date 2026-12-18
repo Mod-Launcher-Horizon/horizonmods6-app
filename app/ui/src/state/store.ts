@@ -81,6 +81,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
           backend.settings.get(), backend.account.get(), backend.transfers.list(), backend.apply.launchState(), backend.workshop.projects(), backend.system.isOnline(),
         ]);
         set({ settings, account, transfers, launch, projects, online });
+        // Looking at the sign-ins is what raises the "new sign-in" notice; failing to reach the server is not worth a message.
+        if (account.kind === "member") void backend.account.security().catch(() => undefined);
         await reload();
         set({ ready: true });
       },
