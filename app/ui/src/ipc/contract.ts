@@ -173,8 +173,8 @@ export type SaveCopy = { id: string; at: number; label: string; bytes: number; f
 export type Saves = { dir: string; keep: number; bytes: number | null; snapshots: SaveCopy[] };
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
-/** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, Vodka, Darner). `nvidia`/`amd` say which cards it supports. */
-export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean };
+/** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, Darner, PengVIn). `nvidia`/`amd` say which cards it supports. */
+export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean; supported: boolean };
 export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload" };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
@@ -191,7 +191,7 @@ export type PortInstalled = { folder: string; tag: string; launcher: Launcher; n
 /** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. */
 export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean };
 export type PortUpdate = { name: string; url: string; installable: boolean };
-export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[] };
+export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[]; supportedNames: string[] };
 
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 

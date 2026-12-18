@@ -442,11 +442,12 @@ export class MockBackend implements Backend {
     list: async () => ({
       gpu: { nvidia: false, amd: true, names: ["AMD Radeon RX 9060 XT"] },
       items: [
-        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true, local: false },
-        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false, local: false },
-        { name: "larp", authors: "cnf", url: "https://fluxer.com/channels/1/2", nvidia: true, amd: true, notes: "", installable: false, local: true },
-        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true, local: false },
+        { name: "Port A", authors: "someone", url: "https://github.com/someone/port-a", nvidia: true, amd: true, notes: "", installable: true, local: false, supported: true },
+        { name: "Port B", authors: "other", url: "https://github.com/other/port-b", nvidia: true, amd: false, notes: "green cards only", installable: false, local: false, supported: false },
+        { name: "larp", authors: "cnf", url: "https://fluxer.com/channels/1/2", nvidia: true, amd: true, notes: "", installable: false, local: true, supported: true },
+        { name: "Port C", authors: "third", url: "https://codeberg.org/third/port-c", nvidia: false, amd: true, notes: "", installable: true, local: false, supported: false },
       ],
+      supportedNames: ["Port A", "larp"],
     }),
   };
 

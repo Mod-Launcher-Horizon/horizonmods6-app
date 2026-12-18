@@ -21,6 +21,8 @@ pub struct Port {
     pub installable: bool,
     /// A package people hand around as a folder (no release to download): the person points HorizonMods at their copy.
     pub local: bool,
+    /// Backed by HorizonMods: chosen by us, and the only ports a mod can be made for. Every other port is the player's own choice.
+    pub supported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -36,12 +38,14 @@ pub struct Gpu {
 pub struct Ports {
     pub gpu: Gpu,
     pub items: Vec<Port>,
+    /// Names of the supported ports on every system, for the Workshop (a creator on Windows can make a mod for the Linux port).
+    pub supported_names: Vec<String>,
 }
 
 /// The ports HorizonMods offers: a short list chosen by hand, not a feed. Windows only; other systems get none.
 pub(crate) fn curated(os: &str) -> Vec<Port> {
     if os == "linux" {
-        return vec![Port { name: "PengVIn".into(), authors: "PengVIn team".into(), url: "https://radicle.network/nodes/iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b".into(), nvidia: false, amd: true, notes: "Linux only, AMD RDNA 2, 3 or 4. Early alpha. Built from source: needs Radicle (rad auth and rad node start), git, Rustup, a C compiler and glslang.".into(), installable: true, local: false }];
+        return vec![Port { name: "PengVIn".into(), authors: "PengVIn team".into(), url: "https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b".into(), nvidia: false, amd: true, notes: "Linux only, AMD RDNA 2, 3 or 4. Early alpha. Built from source: needs Radicle (rad auth and rad node start), git, Rustup, a C compiler and glslang.".into(), installable: true, local: false, supported: true }];
     }
     if os != "windows" {
         return Vec::new();
@@ -55,10 +59,10 @@ pub(crate) fn curated(os: &str) -> Vec<Port> {
         notes: notes.into(),
         installable: super::port_install::installable(url),
         local,
+        supported: true,
     };
     vec![
         port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, false, "Runs the Xbox Series files of the game. Needs an NVIDIA card. Get the package from the Fluxer channel, unpack it, then choose its folder here.", true),
-        port("Vodka", "skuza", "https://github.com/skuza-oss/vodka", true, false, "Fast Xbox Series compatibility layer and launcher for Windows. NVIDIA cards only. GPL-3.0.", false),
         port("Darner", "TrustNo1", "https://git.gtahub.st/TrustNo1/Darner", true, true, "Runs the Xbox Series files of the game natively on Windows, from your own copy of the game. Works on NVIDIA and AMD. A single darner.exe; the optional DLSS file (NVIDIA cards only) is a separate download, see its release notes.", false),
     ]
 }
@@ -125,6 +129,11 @@ pub(crate) fn host_os() -> &'static str {
 
 /// A short sentence when this computer is not what the pack was made for; None when it fits or we cannot tell.
 /// `port` is the short name of the game port in use (None when none is set or it is not a listed one: no guess, like an unknown card).
+/// The short lower-case name a pack uses for a port: `PengVIn` is `pengvin`.
+fn slug(name: &str) -> String {
+    name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+}
+
 pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str, port: Option<&str>) -> Option<String> {
     let mut notes = Vec::new();
     let label = |g: &str| if g == "nvidia" { "NVIDIA" } else { "AMD" };
@@ -139,7 +148,9 @@ pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str, port: Option<&str>)
         notes.push(format!("made for {}, this PC runs {os}", req.os.join(" or ")));
     }
     if let Some(p) = port.filter(|p| !req.ports.is_empty() && !req.ports.iter().any(|r| r == p)) {
-        let name = |s: &str| s.chars().next().map(|c| c.to_uppercase().chain(s.chars().skip(1)).collect::<String>()).unwrap_or_default();
+        // the port's own spelling when it is one of ours (pengvin -> PengVIn), else just a capital
+        let known: Vec<String> = ["windows", "linux"].iter().flat_map(|os| curated(os)).map(|p| p.name).collect();
+        let name = |s: &str| known.iter().find(|k| slug(k) == s).cloned().unwrap_or_else(|| s.chars().next().map(|c| c.to_uppercase().chain(s.chars().skip(1)).collect::<String>()).unwrap_or_default());
         notes.push(format!("made for {}, your game port is {}", req.ports.iter().map(|r| name(r)).collect::<Vec<_>>().join(" or "), name(p)));
     }
     (!notes.is_empty()).then(|| notes.join("; "))
@@ -269,7 +280,8 @@ impl Backend {
     }
 
     pub fn ports_list(&self) -> Res<Ports> {
-        Ok(Ports { gpu: host_gpu().clone(), items: curated(host_os()) })
+        let supported_names = ["windows", "linux"].iter().flat_map(|os| curated(os)).filter(|p| p.supported).map(|p| p.name).collect();
+        Ok(Ports { gpu: host_gpu().clone(), items: curated(host_os()), supported_names })
     }
 }
 
@@ -280,9 +292,9 @@ mod tests {
     #[test]
     fn only_the_chosen_ports_are_offered_on_windows_and_the_two_with_releases_can_be_installed() {
         let list = curated("windows");
-        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Vodka", "Darner"]);
-        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true, true]);
-        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Darner"]);
+        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false]);
         assert!(curated("macos").is_empty());
         assert_eq!(curated("linux").iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["PengVIn"]);
         assert!(curated("linux")[0].installable);
@@ -310,9 +322,9 @@ mod tests {
 
     #[test]
     fn a_pack_made_for_other_ports_warns_only_when_the_port_in_use_is_known_and_not_listed() {
-        let req = Requires { ports: vec!["vodka".into(), "darner".into()], ..Requires::default() };
+        let req = Requires { ports: vec!["pengvin".into(), "darner".into()], ..Requires::default() };
         let amd = vendors(&[]);
-        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for Vodka or Darner, your game port is Larp");
+        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for PengVIn or Darner, your game port is larp");
         assert!(host_note(&req, &amd, "windows", Some("darner")).is_none());
         assert!(host_note(&req, &amd, "windows", None).is_none()); // no port in use or an unlisted launcher: no guess
         assert!(host_note(&Requires::default(), &amd, "windows", Some("vodka")).is_none()); // empty list means any

@@ -117,7 +117,7 @@ function PortsSection({ found, useMine, installed, ports, all, onAll, open, foll
           {shown.map((p) => (
             <li key={p.url}>
               <div className="row-between">
-                <span><strong>{p.name}</strong> <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
+                <span><strong>{p.name}</strong> {p.supported && <span className="pill">Supported</span>} <span className="muted small">by {p.authors} · {[p.nvidia && "NVIDIA", p.amd && "AMD"].filter(Boolean).join(" + ") || "no card listed"}</span></span>
                 <span className="fb-actions">
                   {p.local && <><button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use the .zip of ${p.name}`} onClick={() => useCopy(p, "zip")}>Choose .zip</button><button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Use the folder of ${p.name}`} onClick={() => useCopy(p, "folder")}>Choose folder</button></>}
                   {installed.includes(p.name) && <span className="muted small">Installed</span>}
