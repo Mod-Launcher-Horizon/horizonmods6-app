@@ -58,7 +58,6 @@ pub(crate) fn curated(os: &str) -> Vec<Port> {
     };
     vec![
         port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, false, "Runs the Xbox Series files of the game. Needs an NVIDIA card. Get the package from the Fluxer channel, unpack it, then choose its folder here.", true),
-        port("Kelvaroq", "fablinoo", "https://github.com/fablinoo/kelvaroq", true, true, "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0.", false),
         port("Vodka", "skuza", "https://github.com/skuza-oss/vodka", true, false, "Fast Xbox Series compatibility layer and launcher for Windows. NVIDIA cards only. GPL-3.0.", false),
         port("Darner", "TrustNo1", "https://git.gtahub.st/TrustNo1/Darner", true, true, "Runs the Xbox Series files of the game natively on Windows, from your own copy of the game. Works on NVIDIA and AMD. A single darner.exe; the optional DLSS file (NVIDIA cards only) is a separate download, see its release notes.", false),
     ]
@@ -281,9 +280,9 @@ mod tests {
     #[test]
     fn only_the_chosen_ports_are_offered_on_windows_and_the_two_with_releases_can_be_installed() {
         let list = curated("windows");
-        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Kelvaroq", "Vodka", "Darner"]);
-        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true, true, true]);
-        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false, false, false]);
+        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Vodka", "Darner"]);
+        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true, true]);
+        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false, false]);
         assert!(curated("macos").is_empty());
         assert_eq!(curated("linux").iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["PengVIn"]);
         assert!(curated("linux")[0].installable);
@@ -311,9 +310,9 @@ mod tests {
 
     #[test]
     fn a_pack_made_for_other_ports_warns_only_when_the_port_in_use_is_known_and_not_listed() {
-        let req = Requires { ports: vec!["kelvaroq".into(), "darner".into()], ..Requires::default() };
+        let req = Requires { ports: vec!["vodka".into(), "darner".into()], ..Requires::default() };
         let amd = vendors(&[]);
-        assert_eq!(host_note(&req, &amd, "windows", Some("vodka")).unwrap(), "made for Kelvaroq or Darner, your game port is Vodka");
+        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for Vodka or Darner, your game port is Larp");
         assert!(host_note(&req, &amd, "windows", Some("darner")).is_none());
         assert!(host_note(&req, &amd, "windows", None).is_none()); // no port in use or an unlisted launcher: no guess
         assert!(host_note(&Requires::default(), &amd, "windows", Some("vodka")).is_none()); // empty list means any
