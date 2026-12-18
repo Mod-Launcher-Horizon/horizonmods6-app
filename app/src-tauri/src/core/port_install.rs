@@ -431,7 +431,7 @@ pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBu
     let want = format!("{}.exe", repo.to_lowercase());
     // Installers put a program in one of a few fixed places (Kelvaroq: AppData/Local/Programs/Kelvaroq). Look there first, so a
     // big Downloads or Documents folder cannot use up the search budget before it gets there.
-    let spots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(|v| std::env::var_os(v)).map(PathBuf::from).flat_map(|b| [b.join("Programs"), b]).collect();
+    let spots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(std::env::var_os).map(PathBuf::from).flat_map(|b| [b.join("Programs"), b]).collect();
     if let Some(found) = in_install_spots(&want, &spots) {
         return Some(found);
     }
@@ -476,10 +476,8 @@ fn in_install_spots(want: &str, spots: &[PathBuf]) -> Option<PathBuf> {
     let stem = want.trim_end_matches(".exe");
     for spot in spots {
         for e in std::fs::read_dir(spot).into_iter().flatten().flatten() {
-            if e.path().is_dir() && e.file_name().to_string_lossy().to_lowercase().contains(stem) {
-                if let Some(p) = has(&e.path()) {
-                    return Some(p);
-                }
+            if let Some(p) = Some(e.path()).filter(|d| d.is_dir() && e.file_name().to_string_lossy().to_lowercase().contains(stem)).and_then(|d| has(&d)) {
+                return Some(p);
             }
         }
     }
