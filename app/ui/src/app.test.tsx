@@ -281,6 +281,16 @@ describe("Home", () => {
     expect(screen.queryByRole("region", { name: "Port needed" })).toBeNull();
   });
 
+  it("shows no install notice next to a port that was found", async () => {
+    const backend = new MockBackend();
+    const status = await backend.game.status();
+    vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
+    backend.foundCopies[(await backend.ports.list()).items.find((p) => p.installable)!.url] = "D:\\\\Kelvaroq\\\\Kelvaroq.exe";
+    render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("region", { name: "Port found" });
+    expect(screen.queryByRole("button", { name: "Install a game port" })).toBeNull();
+  });
+
   it("does not show the port notice while something that starts the game is switched on", async () => {
     const backend = new MockBackend();
     const status = await backend.game.status();

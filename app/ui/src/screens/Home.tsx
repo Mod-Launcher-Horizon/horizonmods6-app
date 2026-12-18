@@ -40,7 +40,7 @@ function FollowedReleases() {
 const OFFER_KEY = "hz.portOfferDismissed";
 
 /** A game port the person already installed themselves, found on this PC: offered once at start, so they do not have to look in Settings. */
-function FoundPort({ onUsed }: { onUsed(): void }) {
+function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [found, setFound] = useState<{ name: string; url: string; path: string } | null>(null);
@@ -55,6 +55,7 @@ function FoundPort({ onUsed }: { onUsed(): void }) {
     })().catch(() => undefined);
     return () => { live = false; };
   }, [backend]);
+  useEffect(() => onShown(found !== null), [found, onShown]);
   if (!found) return null;
   const later = () => { localStorage.setItem(OFFER_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(OFFER_KEY) ?? "[]"), found.url])); setFound(null); };
   return (
@@ -113,6 +114,7 @@ export function Home() {
   }, [backend, install?.id]);
   // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
   const [launcherSet, setLauncherSet] = useState(true);
+  const [portOffered, setPortOffered] = useState(false); // a port found on the PC is on offer, so "install a port" would only confuse
   useEffect(() => { backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined); }, [backend, install?.id]);
   const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
@@ -126,8 +128,8 @@ export function Home() {
     <div className="home">
       <div className="home-main">
         <FollowedReleases />
-        {needsPort && <FoundPort onUsed={() => setLauncherSet(true)} />}
-        {needsPort && (
+        {needsPort && <FoundPort onUsed={() => setLauncherSet(true)} onShown={setPortOffered} />}
+        {needsPort && !portOffered && (
           <section className="notice" aria-label="Port needed">
             <strong>This is the Xbox Series build of the game.</strong>
             <p className="muted small">Windows cannot start it by itself. Install a game port that matches your graphics card, or set your own launcher in Settings.</p>
