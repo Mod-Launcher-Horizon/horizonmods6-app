@@ -29,10 +29,9 @@ pub struct KeylessPolicy {
 
 /// The `Mod-Launcher-Horizon` organisation (`gh api orgs/Mod-Launcher-Horizon --jq .id`).
 pub const ORG_ID: &str = "365477539";
-/// The index repository's numeric id. ADMIN: fill in once `horizonmods6-index` exists
-/// (`gh api repos/Mod-Launcher-Horizon/horizonmods6-index --jq .id`). Until then the owner id, the exact repository,
-/// workflow and branch in the identity are pinned.
-pub const INDEX_REPO_ID: Option<&str> = None;
+/// The index repository's numeric id (`gh api repos/Mod-Launcher-Horizon/horizonmods6-index --jq .id`), so a repository
+/// deleted and created again under the same name can never sign.
+pub const INDEX_REPO_ID: Option<&str> = Some("1501879070");
 
 impl KeylessPolicy {
     /// The production signer: `sign-index.yml` on `main` of the public index repository, on a GitHub-hosted runner,
@@ -188,6 +187,7 @@ mod tests {
         let p = KeylessPolicy::production();
         assert!(p.identity.ends_with("/horizonmods6-index/.github/workflows/sign-index.yml@refs/heads/main"));
         assert_eq!((p.issuer.as_str(), p.owner_id.as_str(), p.git_ref.as_str()), (GITHUB_ISSUER, ORG_ID, "refs/heads/main"));
+        assert_eq!(p.repo_id.as_deref(), Some("1501879070"), "the repository id is pinned");
         KeylessVerifier::embedded().unwrap();
     }
 }
