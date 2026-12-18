@@ -217,8 +217,14 @@ impl Backend {
         Ok(all)
     }
 
-    /// Followed ports whose repository has a newer commit. A host that cannot be reached is skipped, not reported.
+    /// Followed ports whose repository has a newer commit. A host that cannot be reached is skipped, not reported. A port that can
+    /// be installed here but is not installed (it was taken off, or only tried once) is not reported: it is forgotten instead.
     pub fn ports_check(&self) -> Vec<PortUpdate> {
+        let have: Vec<String> = self.port_list().into_iter().map(|p| p.url).collect();
+        let gone: Vec<String> = self.ports_followed().into_iter().filter(|f| super::port_install::installable(&f.url) && !have.contains(&f.url)).map(|f| f.url).collect();
+        for url in &gone {
+            let _ = self.ports_unfollow(url);
+        }
         self.ports_followed()
             .into_iter()
             .filter(|f| self.newest_commit(&f.url).is_ok_and(|now| now != f.seen))

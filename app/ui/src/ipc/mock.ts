@@ -88,8 +88,16 @@ export class MockBackend implements Backend {
   };
   private cfg: Settings;
   private acct: Account = { kind: "guest" };
+  foundCopies: Record<string, string> = {};
   private born: AgeStatus = { adult: false, birthSet: false };
-  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, versions: [
+  /** Security of the mock account; tests switch it to "maximum" to see the confirm flow. */
+  secLevel: "standard" | "maximum" = "standard";
+  private confirmed = false;
+  private sessions = [
+    { id: "s1", label: "HorizonMods (Tauri)", createdAt: "2026-12-15T09:00:00Z", lastSeen: "2026-12-17T20:00:00Z", current: true },
+    { id: "s2", label: "Mozilla/5.0 Chrome/131", createdAt: "2026-12-10T18:00:00Z", lastSeen: "2026-12-16T12:00:00Z", current: false },
+  ];
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0 },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
@@ -416,6 +424,14 @@ export class MockBackend implements Backend {
       this.installedPorts = [...this.installedPorts.filter((p) => p.id !== name), { id: name, name, exe: this.launcherSet.exe, sharesSaves: false, cacheBytes: null, keepsFiles: false }];
       return { folder, tag: "v1", launcher: { ...this.launcherSet }, note: "" };
     },
+    /** Tests set this to pretend a copy of the port exists on the PC. */
+    detect: async (url) => (this.foundCopies[url] ?? null),
+    useExisting: async (name, url, path) => {
+      const id = name.toLowerCase();
+      this.installedPorts = [...this.installedPorts.filter((p) => p.id !== id), { id, name, exe: path, sharesSaves: false, cacheBytes: null, keepsFiles: true, folder: "", active: true } as (typeof this.installedPorts)[number]];
+      this.launcherSet = { exe: path, args: "", standalone: true };
+      return { folder: path, tag: "local", launcher: { ...this.launcherSet }, note: "" };
+    },
     useFolder: async (name, path) => {
       if (!/larp/i.test(path)) throw new Error("This is not the larp folder: it has no bin\\larp.exe and bin\\launch.ps1.");
       this.installedPorts = [...this.installedPorts.filter((p) => p.id !== "larp"), { id: "larp", name, exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", sharesSaves: true, cacheBytes: 0, keepsFiles: true }];
@@ -485,7 +501,22 @@ export class MockBackend implements Backend {
     removeImage: async (kind) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "auto", avatar: null } : { ...this.mine, bannerMode: "theme", banner: null }; return { ...this.mine }; },
     setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner ?? this.mine.bannerMode, theme: t }; return { ...this.mine }; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
-    signOutEverywhere: async () => { this.acct = { kind: "guest" }; return this.acct; },
+    signOutEverywhere: async () => {
+      if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
+      this.acct = { kind: "guest" };
+      return this.acct;
+    },
+    security: async () => ({
+      level: this.secLevel, downgradeAt: null, recoveryCodesLeft: this.secLevel === "maximum" ? 10 : 0, confirmedUntil: this.confirmed ? new Date(Date.now() + 300_000).toISOString() : null,
+      passkeys: this.secLevel === "maximum" ? [{ id: "k1", name: "Laptop", synced: false, createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null }, { id: "k2", name: "Phone", synced: true, createdAt: "2026-12-02T10:00:00Z", lastUsedAt: "2026-12-10T10:00:00Z" }] : [],
+      sessions: this.sessions.map((s) => ({ ...s })),
+    }),
+    endSession: async (id) => {
+      if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
+      this.sessions = this.sessions.filter((s) => s.id !== id || s.current);
+    },
+    // in the mock the person "confirms in the browser" as soon as the code is handed out
+    confirmCode: async () => { this.confirmed = true; return "mock-confirm-code"; },
     age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),
     setBirth: async (year, month) => {
       if (this.born.birthSet) throw new Error("Your date of birth is already set; ask an admin to change it.");
@@ -499,7 +530,7 @@ export class MockBackend implements Backend {
   readonly workshop: Backend["workshop"] = {
     projects: () => tick(structuredClone(this.projects)),
     createProject: async (title, ident, adult = false) => {
-      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult };
+      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult, hidden: false };
       this.projects.push(p);
       return structuredClone(p);
     },
@@ -509,6 +540,7 @@ export class MockBackend implements Backend {
       this.waitingGalleries = [...this.waitingGalleries.filter((g) => g.ident !== ident), { ident, creator: ident.split("/")[0]!, source: "github", repo: ident, commit: "c".repeat(40), createdAt: "2026-12-13T16:00:00Z", images: paths.map((path, n) => ({ id: "i" + n, path, size: 500_000 })) }];
     },
     deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
+    setHidden: async (ident, hidden) => { this.projects = this.projects.map((x) => (x.ident === ident ? { ...x, hidden } : x)); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],

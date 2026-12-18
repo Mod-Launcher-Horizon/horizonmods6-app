@@ -24,6 +24,8 @@ impl Notifier for Rec {
 struct FakeApi {
     routes: Mutex<Vec<(String, Result<String, AppError>)>>,
     seen: Mutex<Vec<String>>,
+    /// What was sent in request bodies, as text.
+    bodies: Mutex<Vec<String>>,
 }
 
 impl FakeApi {
@@ -35,6 +37,9 @@ impl FakeApi {
 impl Api for FakeApi {
     fn call(&self, req: ApiRequest) -> Result<String, AppError> {
         lock(&self.seen).push(format!("{} {}", req.method, req.url));
+        if let Some((_, b)) = &req.body {
+            lock(&self.bodies).push(String::from_utf8_lossy(b).into_owned());
+        }
         lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
     }
 }
@@ -378,6 +383,7 @@ fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loade
 fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_marked_updated() {
     let e = Env::new();
     let url = "https://github.com/ann/port";
+    e.b.set_kv("ports.installed", &json!([{"id": "ann-port", "name": "Ann Port", "url": url, "exe": "x.exe", "args": "", "standalone": true, "folder": "", "home": "", "ownFolder": true}]).to_string()).unwrap();
     assert!(e.b.ports_follow("Ann Port", "https://evil.example/ann/port").is_err());
     e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
     e.b.ports_follow("Ann Port", url).unwrap();
@@ -1032,7 +1038,7 @@ fn a_project_id_is_listed_once_even_when_it_was_created_again_or_saved_twice() {
     }
     e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/test"}).to_string()));
     e.b.workshop_create_project("test", "ann/test", false).unwrap();
-    e.b.workshop_create_project("test", "ann/test", false).unwrap(); // the same id again, after the first one was deleted on the server
+    assert!(e.b.workshop_create_project("test", "ann/test", false).is_err(), "the same id twice is refused");
     // what an older version may already have written
     e.b.set_kv("workshop.projects", &json!([{"ident": "ann/test", "title": "test", "folder": null}, {"ident": "ann/test", "title": "test", "folder": null}]).to_string()).unwrap();
     e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/test", "title": "test", "versions": []}]}).to_string()));
@@ -1076,10 +1082,13 @@ fn a_project_the_server_no_longer_has_is_not_listed_but_offline_keeps_it() {
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
         e.b.set_kv(k, v).unwrap();
     }
-    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/gone"}).to_string()));
-    e.b.workshop_create_project("Gone", "ann/gone", false).unwrap();
+    // "ann/gone" was on the server once (an entry from before projects stayed local until sent); "ann/new" never was
+    e.b.set_kv("workshop.projects", &json!([{"ident": "ann/gone", "title": "Gone", "folder": null}]).to_string()).unwrap();
+    e.b.workshop_create_project("New", "ann/new", false).unwrap();
     e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/kept", "title": "Kept", "versions": []}]}).to_string()));
-    assert_eq!(e.b.workshop_projects().unwrap().iter().map(|p| p.ident.as_str()).collect::<Vec<_>>(), ["ann/kept"], "deleted on the server: not shown");
+    let shown: Vec<String> = e.b.workshop_projects().unwrap().iter().map(|p| p.ident.clone()).collect();
+    assert!(shown.contains(&"ann/kept".to_owned()) && shown.contains(&"ann/new".to_owned()), "kept: on the server, and new: only here");
+    assert!(!shown.contains(&"ann/gone".to_owned()), "deleted on the server: not shown");
     e.api.on("creator/projects", Err(crate::error::invalid("offline")));
     assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/gone"), "no answer from the server: keep what is known");
 }
@@ -1123,6 +1132,22 @@ fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() 
     assert!(e.b.account_set_birth(1990, 13).is_err());
     assert!(lock(&e.api.seen).iter().any(|s| s.contains("me/birth")));
     assert!(e.b.workshop_mark_adult("bob/proj").is_err(), "only your own mods");
+}
+
+#[test]
+fn hiding_and_showing_a_mod_ask_the_server_and_only_work_on_your_own() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide/hide", Ok(json!({"ident": "ann/tide", "hidden": true}).to_string()));
+    e.api.on("creator/projects/tide/unhide", Ok(json!({"ident": "ann/tide", "hidden": false}).to_string()));
+    e.b.workshop_set_hidden("ann/tide", true).unwrap();
+    e.b.workshop_set_hidden("ann/tide", false).unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.contains("POST") && s.ends_with("creator/projects/tide/hide")));
+    assert!(seen.iter().any(|s| s.contains("POST") && s.ends_with("creator/projects/tide/unhide")));
+    assert!(e.b.workshop_set_hidden("bob/tide", true).is_err(), "only your own mods");
 }
 
 #[test]
@@ -1210,6 +1235,120 @@ fn a_session_the_server_no_longer_accepts_signs_the_account_out() {
     assert!(e.b.workshop_creator_status().is_err());
     assert!(matches!(e.b.account_get(), super::dto::Account::Guest));
     assert!(!e.events("account").is_empty());
+}
+
+#[test]
+fn a_port_that_is_not_installed_is_forgotten_instead_of_reported() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.b.ports_follow("Ann Port", url).unwrap();
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    assert!(e.b.ports_check().is_empty(), "nothing is installed, so there is nothing to update");
+    assert!(e.b.ports_followed().is_empty());
+}
+
+#[test]
+fn a_copy_the_person_installed_themselves_is_used_in_place_and_left_alone() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    let dir = e.root.join("mine");
+    std::fs::create_dir_all(dir.join("shaders")).unwrap();
+    std::fs::write(dir.join("Port.exe"), b"x").unwrap();
+    std::fs::write(dir.join("shaders/cache.bin"), b"keep").unwrap();
+    assert!(e.b.ports_use_existing("Ann Port", url, "relative/dir").is_err());
+    assert!(e.b.ports_use_existing("Ann Port", "https://evil.example/a/b", &dir.display().to_string()).is_err());
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    let done = e.b.ports_use_existing("Ann Port", url, &dir.display().to_string()).unwrap();
+    assert!(done.launcher.exe.ends_with("Port.exe"));
+    let listed = e.b.ports_installed();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].keeps_files, "it stays where the person keeps it");
+    assert_eq!(e.b.ports_followed().len(), 1);
+    // taking it off forgets it and deletes nothing
+    e.b.ports_uninstall(&listed[0].id, true).unwrap();
+    assert!(dir.join("shaders/cache.bin").is_file() && dir.join("Port.exe").is_file());
+    assert!(e.b.ports_followed().is_empty(), "no longer followed once taken off");
+}
+
+#[test]
+fn a_pack_over_100_mib_is_refused_when_it_is_built_and_says_how_big_it_is() {
+    assert!(super::workshop::check_pack_size(100 * 1024 * 1024).is_ok());
+    let e = super::workshop::check_pack_size(100 * 1024 * 1024 + 1).unwrap_err();
+    assert!(crate::error::user_message(&e).contains("101 MiB"));
+}
+
+#[test]
+fn a_project_never_sent_to_review_stays_on_this_computer_until_its_first_version_goes() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Err(crate::error::offline("down"))); // the list is not asked, so what is known here decides
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+    e.b.workshop_mark_adult("ann/tide").unwrap();
+    e.b.workshop_set_description("ann/tide", "  Long text.  ").unwrap();
+    assert!(e.b.workshop_set_hidden("ann/tide", true).is_err(), "nothing on the site to hide");
+    assert!(e.b.workshop_set_gallery("ann/tide", &["a.png".to_owned()], None).is_err(), "screenshots wait for the first version");
+    assert_eq!(e.b.workshop_gallery("ann/tide").unwrap()["items"], json!([]));
+    assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/tide" && p.adult));
+    assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("POST ") && !s.starts_with("PATCH ") && !s.starts_with("DELETE ")), "nothing was sent to the server: {:?}", lock(&e.api.seen));
+
+    // the first version creates it there, with what was chosen so far
+    e.api.on("creator/projects/tide/versions/from-repo", Ok(json!({"rev": "1.0.0"}).to_string()));
+    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None };
+    e.b.workshop_publish_repo(&req).unwrap();
+    let sent = lock(&e.api.bodies).iter().find(|b| b.contains("packs/tide-1.0.0.hzpack")).cloned().unwrap_or_default();
+    assert!(sent.contains("\"nsfw\":true") && sent.contains("Long text."), "{sent}");
+    // from now on the server owns it: hiding goes there
+    e.api.on("creator/projects/tide/hide", Ok(json!({}).to_string()));
+    e.b.workshop_set_hidden("ann/tide", true).unwrap();
+}
+
+#[test]
+fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(e.b.workshop_projects().unwrap().is_empty());
+    assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("DELETE ")));
+}
+
+#[test]
+fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
+    for msg in ["this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {
+        let e = Env::new();
+        for (k, v) in [("account.token", "old"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+            e.b.set_kv(k, v).unwrap();
+        }
+        e.api.on("me/security", Err(crate::error::invalid(msg)));
+        assert!(e.b.account_security().is_err());
+        assert!(matches!(e.b.account_get(), super::dto::Account::Guest), "{msg}");
+    }
+}
+
+#[test]
+fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/security", Ok(json!({"level": "maximum", "passkeys": [], "sessions": []}).to_string()));
+    assert_eq!(e.b.account_security().unwrap()["level"], "maximum");
+    e.api.on("me/sessions/abc-123", Ok(String::new()));
+    e.b.account_end_session("abc-123").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("DELETE") && s.ends_with("me/sessions/abc-123")));
+    for bad in ["", "../x", "a/b", "a b", &"x".repeat(65)] {
+        assert!(e.b.account_end_session(bad).is_err(), "{bad:?}");
+    }
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time"}).to_string()));
+    assert_eq!(e.b.account_confirm_code().unwrap(), "one-time");
+    e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
+    assert!(e.b.account_confirm_code().is_err());
 }
 
 #[test]
