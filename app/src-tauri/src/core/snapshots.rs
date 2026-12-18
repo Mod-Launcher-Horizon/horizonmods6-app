@@ -45,7 +45,7 @@ struct Scan {
 }
 
 fn io(what: &str, e: std::io::Error) -> AppError {
-    AppError::new(hz_kernel::ErrorCode::Io, format!("{what}: {e}"))
+    AppError::new(hz_kernel::ErrorCode::Io, format!("{what}: {}", hz_kernel::io_message(&e)))
 }
 
 /// Walks `root` without following links. Errors out on a folder that is too big to be a save folder.

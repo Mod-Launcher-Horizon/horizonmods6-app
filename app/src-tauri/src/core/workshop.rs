@@ -277,7 +277,19 @@ fn remove_tree(dir: &Path) -> Res<()> {
         return Ok(());
     }
     clear_readonly(dir);
-    std::fs::remove_dir_all(dir).map_err(|e| invalid(format!("Could not clear the old import folder: {e}")))
+    // an antivirus scan or an indexer often holds a fresh clone for a moment: wait and try again before giving up
+    let mut last = None;
+    for _ in 0..6 {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33 | 5)) => {
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            Err(e) => return Err(invalid(format!("Could not clear the old import folder: {}.", hz_kernel::io_message(&e)))),
+        }
+    }
+    Err(invalid(format!("Could not clear the old import folder: {}.", last.map(|e| hz_kernel::io_message(&e)).unwrap_or_default())))
 }
 
 fn tree_size(dir: &Path) -> u64 {
