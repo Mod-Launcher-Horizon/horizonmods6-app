@@ -426,6 +426,21 @@ describe("Workshop", () => {
   });
 });
 
+describe("Workshop freshness", () => {
+  it("shows the server's current state each time the Workshop is opened, not only after a restart", async () => {
+    const { backend, user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect((await screen.findAllByText("Low Tide Traffic")).length).toBeGreaterThan(0);
+    // A reviewer decides while the app is open: the server now says "changes requested".
+    const now = await backend.workshop.projects();
+    const changed = now.map((p) => ({ ...p, versions: p.versions.map((v, i) => (i === 0 ? { ...v, status: "changes_requested" as const, note: "List the textures you reused" } : v)) }));
+    vi.spyOn(backend.workshop, "projects").mockResolvedValue(changed);
+    await user.click(screen.getByRole("link", { name: "Garage" }));
+    await user.click(await screen.findByRole("link", { name: "Workshop" }));
+    expect(await screen.findByText("List the textures you reused")).toBeInTheDocument();
+  });
+});
+
 describe("Workshop publish from a repository", () => {
   it("publishes from a chosen pushed commit and shows the automatic checks while it waits", async () => {
     const { backend, user } = setup("/workshop");
