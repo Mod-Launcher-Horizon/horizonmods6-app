@@ -821,3 +821,18 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .what-it-does h3 { margin: 0 0 4px; font: 600 12.5px var(--hz-font-body); color: var(--hz-text); }
 .what-it-does ul { margin: 0 0 4px; padding-left: 18px; }
 .what-it-does p { margin: 0; }
+
+/* Security tab of the profile */
+.sec { display: grid; gap: 14px; max-width: 760px; }
+.sec h2 { margin: 2px 0 6px; font-size: 1.5rem; }
+.sec h3 { margin: 10px 0 0; font-size: 1rem; }
+.sec-level { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 18px 20px; background: var(--hz-panel); border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); }
+.sec-level p { margin: 0 0 6px; max-width: 52ch; }
+.sec-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sec-sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sec-sessions li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; background: var(--hz-panel); border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); }
+.sec-sessions p { margin: 2px 0 0; }
+.sec-sessions .pill { margin-left: 8px; }
+.sec-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 14px 0; padding: 14px 18px; background: var(--hz-panel-2); border: 1px solid var(--hz-accent); border-radius: var(--hz-radius-m); }
+.sec-confirm p { margin: 2px 0 0; }
+.sec-confirm-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
