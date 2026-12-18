@@ -118,6 +118,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
 | staff | `hz_staff_overview` | none (open creator applications and versions in review; the server requires the staff role) |
 | staff | `hz_staff_version_files` | `{ id }` (manifest and file list of a version in review) |
+| staff | `hz_staff_assign_report` | `{ id, take }` (take an open report so others see who handles it, or hand back one you took) |
 | staff | `hz_staff_team` | none (accounts with a special role; admin or owner) |
 | staff | `hz_staff_set_role` | `{ handle, role: "creator"\|"modder"\|"admin"\|"none", reason }` (removal needs a reason) |
 | staff | `hz_staff_suspend` | `{ handle, reason, lift }` |

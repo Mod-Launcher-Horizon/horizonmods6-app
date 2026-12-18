@@ -114,7 +114,8 @@ export type VersionFiles = { ident: string; rev: string; size: number; sha256: s
 export type TeamMember = { handle: string; role: "user" | "creator" | "staff"; level: StaffLevel; suspended: string | null; suspendedReason: string };
 export type LogEntry = { id: string; at: string; actor: string; level: string; action: string; target: string; reason: string };
 export type TeamRole = "creator" | "modder" | "admin" | "none";
-export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null };
+/** `status`/`assignee`: "triaged" once a moderator took it; older servers send neither. */
+export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null; status?: "open" | "triaged"; assignee?: string | null };
 export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[] };
 /** What the reviewer's malware scan of their copy of a version found. Publishing needs one that is clean. */
 export type ReviewScan = { tool: "defender" | "virustotal"; verdict: "clean" | "detected"; detail: string };
@@ -427,6 +428,8 @@ export interface Backend {
     fixBirth(handle: string, year: number, month: number, reason: string): Promise<void>;
     log(actor: string, action: string, before: string): Promise<LogEntry[]>;
     decide(kind: "application" | "version" | "report", id: string, approve: boolean, message: string, scan?: ReviewScan): Promise<StaffOverview>;
+    /** Takes an open report, or hands back one you took. */
+    assignReport(id: string, take: boolean): Promise<StaffOverview>;
   };
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe;
 }

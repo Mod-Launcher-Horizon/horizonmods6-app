@@ -171,6 +171,7 @@ export const tauriBackend: Backend = {
     fixBirth: (handle, year, month, reason) => call("hz_staff_fix_birth", { handle, year, month, reason }),
     log: (actor, action, before) => call("hz_staff_log", { actor, action, before }),
     decide: (kind, id, approve, message, scan) => call("hz_staff_decide", { kind, id, approve, message, scan }),
+    assignReport: (id, take) => call("hz_staff_assign_report", { id, take }),
   },
   on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Unsubscribe {
     const pending = listen<Events[E]>(`hz://${event}`, (e) => handler(e.payload));

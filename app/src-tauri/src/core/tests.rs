@@ -1227,6 +1227,20 @@ fn publishing_a_version_sends_the_reviewers_scan_and_needs_one() {
 }
 
 #[test]
+fn taking_a_report_asks_the_server_and_rereads_the_queue() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("staff/", Ok(json!({"items": []}).to_string()));
+    e.api.on("creator/request", Ok(json!({"level": "modder"}).to_string()));
+    e.b.staff_assign_report("rep1", true).unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("staff/reports/rep1/assign")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"take": true}));
+    assert!(e.b.staff_assign_report("../x", true).is_err(), "ids are checked");
+}
+
+#[test]
 fn review_lists_are_handed_to_the_ui_as_plain_lists() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

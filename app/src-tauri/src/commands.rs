@@ -164,6 +164,7 @@ commands! {
     hz_staff_download_version(id: String) -> ReviewCopy = |b| b.staff_download_version(&id);
     hz_staff_reveal_copy(path: String) -> () = |b| b.staff_reveal_copy(&path);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
+    hz_staff_assign_report(id: String, take: bool) -> Value = |b| b.staff_assign_report(&id, take);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();
     hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);
     hz_staff_gallery_decide(ident: String, action: String, message: String) -> () = |b| b.staff_gallery_decide(&ident, &action, &message);

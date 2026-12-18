@@ -194,6 +194,8 @@ export function Staff() {
     else delete next[id];
     return next;
   }), []);
+  const me = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  const assign = (id: string, take: boolean) => void act(() => backend.staff.assignReport(id, take), take ? "Taken" : "Handed back").then((d) => d && setData(d));
   const decide = (kind: Kind, id: string, approve: boolean, message: string, scan?: ReviewScan) =>
     void act(() => backend.staff.decide(kind, id, approve, message, scan), approve ? "Done" : "Rejected").then((d) => d && setData(d));
   const scanBlock = (id: string) => {
@@ -206,7 +208,8 @@ export function Staff() {
   if (!data) return <div className="page"><h1>Review</h1><p className="muted" role="status">Loading</p></div>;
 
   const apps = decides ? [...data.applications].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
-  const reports = [...data.reports].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Malware first, then the oldest: the most urgent and the longest-waiting on top.
+  const reports = [...data.reports].sort((a, b) => Number(b.reason === "malware") - Number(a.reason === "malware") || a.createdAt.localeCompare(b.createdAt));
   const versions = [...data.versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const total = apps.length + reports.length + versions.length + galleries.length;
   const oldest = [...apps, ...reports, ...versions, ...galleries].map((i) => i.createdAt).sort()[0];
@@ -257,7 +260,13 @@ export function Staff() {
           {reports.length === 0 && <Empty title="No open reports">Reports about mods, comments and accounts show up here.</Empty>}
           {reports.map((r) => (
             <Item key={r.id} icon="flag" at={r.createdAt} title={<>{r.reason}: <span className="mono">{r.target}</span></>}
-              meta={<span className="muted small">{r.kind} reported by {r.reporter ?? "a deleted account"}</span>}
+              meta={<>
+                <span className="muted small">{r.kind} reported by {r.reporter ?? "a deleted account"}</span>
+                {r.reason === "malware" && <> · <span className="status status-bad">Urgent</span></>}
+                {r.assignee && <> · <span className="status status-warn">{r.assignee === me ? "You have this one" : `Taken by ${r.assignee}`}</span></>}
+                {r.status !== undefined && !r.assignee && <> · <button type="button" className="btn btn-s btn-ghost" onClick={() => assign(r.id, true)}>Take it</button></>}
+                {r.assignee && r.assignee === me && <> · <button type="button" className="btn btn-s btn-ghost" onClick={() => assign(r.id, false)}>Hand back</button></>}
+              </>}
               decision={<Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />}>
               {r.detail && <p className="qi-about">{r.detail}</p>}
               {r.kind === "comment" && decides && (
