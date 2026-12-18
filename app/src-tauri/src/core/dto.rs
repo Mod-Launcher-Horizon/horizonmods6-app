@@ -364,6 +364,8 @@ pub struct WorkshopProject {
     pub versions: Vec<WorkshopVersion>,
     /// Marked 18+ on the server.
     pub adult: bool,
+    /// Hidden from the site by its creator; installed copies are not affected.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

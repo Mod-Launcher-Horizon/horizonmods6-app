@@ -130,6 +130,33 @@ impl Backend {
         self.account_sign_out()
     }
 
+    /// Security of the account as the server has it: level, passkeys, recovery codes left and where it is signed in. Passkeys themselves
+    /// can only be managed on the website (a passkey belongs to the site's address).
+    pub fn account_security(&self) -> Res<serde_json::Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me/security")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Ends one of this account's sign-ins (not this one: that is "Sign out").
+    pub fn account_end_session(&self, id: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(invalid("That sign-in does not exist."));
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("me/sessions/{id}"))?;
+        Ok(())
+    }
+
+    /// A code that lets the website confirm this app's sign-in with a passkey (for risky actions on a Maximum account). The caller opens
+    /// the website's confirm page with it; it works once and for five minutes.
+    pub fn account_confirm_code(&self) -> Res<String> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/stepup/begin")?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        v["code"].as_str().filter(|c| !c.is_empty() && c.len() < 2048).map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))
+    }
+
     pub fn account_sign_out(&self) -> Res<Account> {
         for k in ["account.token", "account.handle", "account.verified"] {
             self.set_kv(k, "")?;

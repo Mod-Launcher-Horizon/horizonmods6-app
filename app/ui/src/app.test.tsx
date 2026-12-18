@@ -118,6 +118,42 @@ describe("Profile", () => {
   });
 });
 
+describe("Security in the profile", () => {
+  async function openSecurity(level: "standard" | "maximum") {
+    const { user, backend } = setup("/");
+    backend.secLevel = level;
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: /^Security/ }));
+    return { user, backend };
+  }
+
+  it("shows the level, what the website holds, and ends another sign-in but not this computer's", async () => {
+    const { user } = await openSecurity("standard");
+    expect(await screen.findByRole("heading", { name: /Standard/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set up Maximum on the website" })).toBeInTheDocument();
+    expect(screen.getByText("This computer")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "End" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "End" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "End" })).toBeNull());
+  });
+
+  it("on Maximum, asks for the passkey in the browser before signing out everywhere, then goes through", async () => {
+    const { user, backend } = await openSecurity("maximum");
+    expect(await screen.findByRole("heading", { name: /Maximum/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Summary" })).toHaveTextContent(/2 passkeys: Laptop, Phone/);
+    const open = vi.spyOn(backend.system, "openUrl");
+    await user.click(screen.getAllByRole("button", { name: "Sign out everywhere" })[0]!);
+    const banner = await screen.findByRole("alert");
+    expect(within(banner).getByText("This needs your passkey")).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "I confirmed, continue" })).toBeDisabled();
+    await user.click(within(banner).getByRole("button", { name: "Confirm in the browser" }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/stepup\?code=mock-confirm-code$/)));
+    await user.click(within(banner).getByRole("button", { name: "I confirmed, continue" }));
+    await waitFor(async () => expect((await backend.account.get()).kind).toBe("guest"));
+  });
+});
+
 describe("A link that started the app", () => {
   it("opens the mod it names instead of staying on Home", async () => {
     const backend = new MockBackend({ simulate: false });
@@ -321,8 +357,11 @@ describe("Workshop", () => {
     await user.click(await screen.findByRole("button", { name: "Add recent commits" }));
     expect(((await screen.findByLabelText("Changelog")) as HTMLTextAreaElement).value).toContain("- Smoother tide lines near the pier");
     await user.type(screen.getByLabelText("Changelog"), "\nFirst cut");
-    await user.click(screen.getByRole("button", { name: "Publish version" }));
-    expect((await screen.findAllByText("Uploading")).length).toBeGreaterThan(0); // the badge and its place on the review track
+    expect(screen.queryByRole("button", { name: "Publish version" })).toBeNull(); // uploading a pack from a folder is switched off
+    const path = screen.getByRole("textbox", { name: "Path of the pack in your repository" }) as HTMLInputElement;
+    if (!path.value) await user.type(path, "packs/x-0.2.0.hzpack");
+    await user.click(screen.getByRole("button", { name: "Publish from repository" }));
+    expect((await screen.findAllByText("In review")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
   });
 });
@@ -446,6 +485,20 @@ describe("Workshop details step", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await user.click(within(await screen.findByRole("dialog", { name: /^Delete / })).getByRole("button", { name: "Delete mod" }));
     await waitFor(async () => expect(await backend.workshop.projects()).toHaveLength(0));
+  });
+
+  it("lets a creator hide their mod and show it again, without deleting anything", async () => {
+    const { user, backend } = setup("/workshop", { role: "creator" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Hide" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /^Hide / }));
+    expect(dialog.getByText(/already installed keep working/)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Hide mod" }));
+    expect(await screen.findByText("Hidden")).toBeInTheDocument();
+    expect((await backend.workshop.projects())[0]?.hidden).toBe(true);
+    await user.click(await screen.findByRole("button", { name: "Show again" }));
+    await waitFor(async () => expect((await backend.workshop.projects())[0]?.hidden).toBe(false));
+    expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
   });
 
   it("lets staff take the 18+ mark off a project, with a reason, and nobody else", async () => {
