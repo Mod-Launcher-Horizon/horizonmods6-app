@@ -58,7 +58,7 @@ function RevocationItem({ r, me, onData }: { r: StaffRevocation; me: string; onD
           ? <button type="button" className="btn btn-primary btn-s" onClick={() => run("confirm", "", "Confirmed")}>Confirm</button>
           : <Decision approveLabel="Revoke" rejectLabel="Keep it…" sendLabel="Reject revocation" placeholder="Why it stays; kept in the log" onApprove={() => run("approve", "", "Revoked")} onReject={(why) => run("reject", why, "Rejected")} />}>
       {r.detail && <p className="qi-about">{r.detail}</p>}
-      <p className="muted small">{r.needsConfirmation ? "Already disabled on every machine. Check the evidence and confirm it for the record." : r.kind === "version" ? "The version is already withdrawn. Revoking disables it on every machine that installed it." : "Revoking disables every version of this mod on every machine."}</p>
+      <p className="muted small">{r.needsConfirmation ? "Already disabled on every machine. Check the evidence and confirm it for the record." : r.kind === "version" ? (r.reason === "withdrawn" ? "Its creator already withdrew it. Revoking also disables it on every machine that installed it." : "Still downloadable while this waits. Revoking withdraws it and disables it on every machine that installed it.") : "Revoking disables every version of this mod on every machine."}</p>
     </Item>
   );
 }
@@ -247,7 +247,7 @@ function ModTools({ canPull, ident, onIdent, onData }: { canPull: boolean; ident
 
       <div className="qi-tool" role="group" aria-labelledby="tool-revoke">
         <h3 id="tool-revoke">Revoke</h3>
-        <p className="muted small">Disables a version (or the whole mod) on every machine that installed it. Another moderator approves it; a version is withdrawn from downloads while it waits. Leave the version empty to revoke the whole mod.</p>
+        <p className="muted small">Disables a version (or the whole mod) on every machine that installed it. Nothing changes until another moderator approves it: the version stays downloadable while it waits. Leave the version empty to revoke the whole mod.</p>
         <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); revoke(); }}>
           <input className="input mono" aria-label="Version to revoke" placeholder="1.2.0 (empty: whole mod)" value={revokeRev} onChange={(e) => setRevokeRev(e.target.value)} />
           <select className="input" aria-label="Revocation reason" value={urgent ? "malware" : reason} disabled={urgent} onChange={(e) => setReason(e.target.value as RevocationReason)}>
