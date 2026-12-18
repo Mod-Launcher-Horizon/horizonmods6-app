@@ -429,6 +429,12 @@ fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
 /// folders down from the places people keep programs. The app's own ports folder is skipped.
 pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBuf> {
     let want = format!("{}.exe", repo.to_lowercase());
+    // Installers put a program in one of a few fixed places (Kelvaroq: AppData/Local/Programs/Kelvaroq). Look there first, so a
+    // big Downloads or Documents folder cannot use up the search budget before it gets there.
+    let spots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(|v| std::env::var_os(v)).map(PathBuf::from).flat_map(|b| [b.join("Programs"), b]).collect();
+    if let Some(found) = in_install_spots(&want, &spots) {
+        return Some(found);
+    }
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from) {
         roots.extend(["Desktop", "Downloads", "Documents", "Games", "AppData/Local/Programs"].map(|d| home.join(d)));
@@ -436,8 +442,8 @@ pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBu
     }
     #[cfg(windows)]
     roots.extend(('C'..='H').map(|d| PathBuf::from(format!("{d}:\\"))).filter(|p| p.is_dir()));
-    let mut seen = 0usize;
     for root in roots {
+        let mut seen = 0usize; // each place gets its own budget
         let mut level = vec![root];
         for depth in 0..4 {
             let mut next = Vec::new();
@@ -459,6 +465,22 @@ pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBu
                 }
             }
             level = next;
+        }
+    }
+    None
+}
+
+/// The program `want` (lower case) in a folder directly inside one of `spots`, or in the spot itself. Names are compared without case.
+fn in_install_spots(want: &str, spots: &[PathBuf]) -> Option<PathBuf> {
+    let has = |dir: &std::path::Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == want));
+    let stem = want.trim_end_matches(".exe");
+    for spot in spots {
+        for e in std::fs::read_dir(spot).into_iter().flatten().flatten() {
+            if e.path().is_dir() && e.file_name().to_string_lossy().to_lowercase().contains(stem) {
+                if let Some(p) = has(&e.path()) {
+                    return Some(p);
+                }
+            }
         }
     }
     None
@@ -542,6 +564,18 @@ mod tests {
     }
     fn gpu(amd: bool, nvidia: bool) -> Gpu {
         Gpu { amd, nvidia, names: vec![] }
+    }
+
+    #[test]
+    fn an_installed_program_is_found_in_its_install_folder_whatever_the_case() {
+        let dir = std::env::temp_dir().join(format!("hz-spot-{}", std::process::id()));
+        let app = dir.join("Programs").join("Kelvaroq");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("Kelvaroq.exe"), b"x").unwrap();
+        std::fs::write(app.join("kelvaroq-cli.exe"), b"x").unwrap();
+        assert_eq!(in_install_spots("kelvaroq.exe", &[dir.join("Programs")]), Some(app.join("Kelvaroq.exe")));
+        assert_eq!(in_install_spots("larp.exe", &[dir.join("Programs")]), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
