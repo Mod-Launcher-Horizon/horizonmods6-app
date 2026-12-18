@@ -143,8 +143,7 @@ export function Home() {
           </table>
           {mods.length === 0 && (
             <div className="empty-list">
-              <p className="muted">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>, or add a few placeholder mods to see how this looks.</p>
-              <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.demoSeed(), "Placeholder mods added").then(refresh)}>Add placeholder mods</button>
+              <p className="muted">Your Garage is empty. Find something in <Link to="/discover">Discover</Link>.</p>
             </div>
           )}
         </section>
