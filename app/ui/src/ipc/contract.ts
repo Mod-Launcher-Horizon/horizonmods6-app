@@ -173,7 +173,7 @@ export type SaveCopy = { id: string; at: number; label: string; bytes: number; f
 export type Saves = { dir: string; keep: number; bytes: number | null; snapshots: SaveCopy[] };
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
-/** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, Kelvaroq, Vodka). `nvidia`/`amd` say which cards it supports. */
+/** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, Kelvaroq, Vodka, Darner). `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean };
 export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload" };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
