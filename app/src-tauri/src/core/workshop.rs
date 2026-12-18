@@ -1,6 +1,6 @@
 //! Workshop (creators): local project list merged with the server's view, pack building and publishing.
 use super::api::ApiRequest;
-use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
+use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
@@ -77,7 +77,17 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     let (status, forced_note) = status_of(v.get("status")?.as_str()?);
                     let note = forced_note.map(str::to_owned).or_else(|| v.get("statusMessage").and_then(Value::as_str).map(str::to_owned));
                     let at = v.get("createdAt").or_else(|| v.get("publishedAt")).and_then(Value::as_str).unwrap_or_default().to_owned();
-                    Some(WorkshopVersion { rev: v.get("rev")?.as_str()?.to_owned(), channel: v.get("channel")?.as_str()?.to_owned(), status, note, at, size: v.get("size").and_then(Value::as_u64).unwrap_or(0), downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0) })
+                    Some(WorkshopVersion {
+                        rev: v.get("rev")?.as_str()?.to_owned(),
+                        channel: v.get("channel")?.as_str()?.to_owned(),
+                        status,
+                        note,
+                        at,
+                        size: v.get("size").and_then(Value::as_u64).unwrap_or(0),
+                        downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+                        checks: v.get("checks").and_then(Value::as_str).filter(|c| ["queued", "running", "passed", "failed", "error"].contains(c)).unwrap_or("none").to_owned(),
+                        revoked: v.get("revoked").and_then(Value::as_bool).unwrap_or(false),
+                    })
                 })
                 .collect();
             Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
@@ -275,6 +285,30 @@ fn tree_size(dir: &Path) -> u64 {
 }
 
 /// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
+/// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
+fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    let Ok(out) = cmd.output() else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            let (sha, at, subject) = (parts.next()?, parts.next()?, parts.next().unwrap_or(""));
+            is_commit_sha(sha).then(|| PushedCommit { sha: sha.to_owned(), at: at.to_owned(), subject: subject.trim().chars().take(120).collect() })
+        })
+        .collect()
+}
+
+fn is_commit_sha(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn recent_commits(folder: &Path) -> Vec<String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%s"]).stdin(Stdio::null()).stderr(Stdio::null());
@@ -585,6 +619,11 @@ impl Backend {
         Ok(recent_commits(&existing_dir(raw)?))
     }
 
+    /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.
+    pub fn workshop_pushed_commits(&self, raw: &str) -> Res<Vec<PushedCommit>> {
+        Ok(pushed_commits(&existing_dir(raw)?))
+    }
+
     /// One image of the chosen folder for the screenshot picker: PNG or JPEG by its first bytes, up to 2 MiB, inside the folder.
     pub fn workshop_image(&self, raw: &str, rel: &str) -> Res<Value> {
         let folder = existing_dir(raw)?;
@@ -658,6 +697,12 @@ impl Backend {
         let mut body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
         if let Some(repo) = req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
             body["repo"] = json!(repo);
+        }
+        if let Some(commit) = req.commit.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            if !is_commit_sha(commit) {
+                return Err(invalid("Pick a commit from the list (a full commit id)."));
+            }
+            body["commit"] = json!(commit);
         }
         // the first version creates the project on the server, so what was chosen about it so far goes with it
         let first = self.unsent(&project.ident);

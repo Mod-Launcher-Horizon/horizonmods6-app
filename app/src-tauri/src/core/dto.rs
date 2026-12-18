@@ -341,6 +341,18 @@ pub struct WorkshopVersion {
     pub at: String,
     pub size: u64,
     pub downloads: u64,
+    /// The automatic release checks: none, queued, running, passed, failed or error.
+    pub checks: String,
+    /// Disabled on every machine by an approved revocation.
+    pub revoked: bool,
+}
+
+/// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PushedCommit {
+    pub sha: String,
+    pub subject: String,
+    pub at: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -402,4 +414,7 @@ pub struct PublishRequest {
     /// Which of the creator's verified repositories the pack is in; only needed when there are several.
     #[serde(default)]
     pub repo: Option<String>,
+    /// The full commit sha to publish from; absent = the repository's latest commit.
+    #[serde(default)]
+    pub commit: Option<String>,
 }

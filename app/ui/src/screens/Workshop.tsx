@@ -6,7 +6,7 @@ import { AdultMark } from "./Staff";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
-import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, ReleaseChannel, RepoKind, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -29,6 +29,13 @@ const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.g
 const count = (n: number) => new Intl.NumberFormat().format(n);
 
 /** Where a version is on its way to Discover. Only shown while it is still moving. */
+/** The automatic release checks, as the creator sees them while a version waits for review. */
+const CHECKS_TEXT: Record<ReleaseChecks, string> = {
+  none: "", queued: "Automatic checks: waiting to start", running: "Automatic checks: running", passed: "Automatic checks passed, waiting for a reviewer",
+  failed: "Automatic checks failed: a reviewer will tell you what to fix", error: "Automatic checks crashed: a reviewer will run them again",
+};
+const CHECKS_TONE: Record<ReleaseChecks, string> = { none: "off", queued: "off", running: "off", passed: "ok", failed: "bad", error: "warn" };
+
 function Track({ status }: { status: WorkshopStatus }) {
   const at = STAGES.indexOf(status);
   return (
@@ -222,6 +229,14 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const [importing, setImporting] = useState(false);
   const [caps, setCaps] = useState({ packUpload: true, repoPacks: true });
   const [repoPath, setRepoPath] = useState("");
+  // The commit to publish from: "" is the repository's latest commit; the list is what this folder's repository has pushed.
+  const [commits, setCommits] = useState<PushedCommit[]>([]);
+  const [commit, setCommit] = useState("");
+  useEffect(() => {
+    setCommit("");
+    if (!folder || !built) { setCommits([]); return; }
+    backend.workshop.pushedCommits(folder).then(setCommits, () => setCommits([]));
+  }, [backend, folder, built]);
   const [onServer, setOnServer] = useState<GalleryState | null>(null);
   const [restored, setRestored] = useState<string | null>(null); // the scanned draft, kept while unsaved edits of this folder are shown
   useEffect(() => { backend.workshop.capabilities().then(setCaps, () => undefined); }, [backend]);
@@ -474,8 +489,17 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
                     <button type="button" className="btn btn-primary" disabled={!changelog.trim() || !repoPath.trim()}
-                      onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from }), "Sent for review")}>Publish from repository</button>
+                      onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(commit ? { commit } : {}) }), "Sent for review")}>Publish from repository</button>
                   </div>
+                  {commits.length > 0 && (
+                    <label className="field">Commit to publish from
+                      <select className="input" value={commit} onChange={(e) => setCommit(e.target.value)}>
+                        <option value="">The latest commit</option>
+                        {commits.map((c) => <option key={c.sha} value={c.sha}>{c.subject || "(no message)"} · {c.sha.slice(0, 8)}</option>)}
+                      </select>
+                      <span className="ws-hint">Only pushed commits are listed. Reviewers and players get the pack exactly as it is in that commit.</span>
+                    </label>
+                  )}
                 </div>
               )}
             </div>
@@ -734,7 +758,8 @@ export function Workshop() {
                 ) : (
                   <ul className="ws-timeline">{project.versions.map((v) => (
                     <li key={v.rev}>
-                      <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span></div>
+                      <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
+                      {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
                       {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
                       <p className="small muted">{STATUS_HINT[v.status]}</p>

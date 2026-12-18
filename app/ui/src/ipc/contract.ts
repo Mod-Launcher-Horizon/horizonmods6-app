@@ -123,7 +123,9 @@ export type LogEntry = { id: string; at: string; actor: string; level: string; a
 export type TeamRole = "creator" | "modder" | "admin" | "none";
 /** `status`/`assignee`: "triaged" once a moderator took it; older servers send neither. */
 export type StaffReport = { id: string; kind: string; target: string; reason: string; detail: string; createdAt: string; reporter: string | null; status?: "open" | "triaged"; assignee?: string | null };
-export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[]; revocations?: StaffRevocation[] };
+/** Something every moderator must see at once, until one of them takes it. */
+export type StaffAlert = { id: string; kind: "malware_report" | "emergency_revocation"; target: string; detail: string; ref: string; at: string };
+export type StaffOverview = { applications: StaffApplication[]; versions: StaffVersion[]; reports: StaffReport[]; revocations?: StaffRevocation[]; alerts?: StaffAlert[] };
 /** What the reviewer's malware scan of their copy of a version found. Publishing needs one that is clean. */
 export type ReviewScan = { tool: "defender" | "virustotal"; verdict: "clean" | "detected"; detail: string };
 /** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
@@ -177,7 +179,13 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
-export type WorkshopVersion = { rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number };
+export type WorkshopVersion = {
+  rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
+  /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
+  /** Disabled on every machine by an approved revocation. */ revoked?: boolean;
+};
+/** A pushed commit of the creator's local repository, to publish a pack from. */
+export type PushedCommit = { sha: string; subject: string; at: string };
 export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
@@ -185,7 +193,7 @@ export type ImageFile = { path: string; size: number };
 export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
 /** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number; repoPath: string | null };
-export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string };
+export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string; /** The full commit sha to publish from; absent = the latest commit. */ commit?: string };
 
 // ---- events ----
 export type Events = {
@@ -335,6 +343,8 @@ export interface Backend {
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
     /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
     recentCommits(folder: string): Promise<string[]>;
+    /** Pushed commits of the folder's repository, newest first. */
+    pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
@@ -445,6 +455,10 @@ export interface Backend {
     restoreMod(ident: string, reason: string): Promise<void>;
     /** Runs a version's automatic release checks again. */
     recheck(id: string): Promise<StaffOverview>;
+    /** Sends a version in review back to its creator with what to change. */
+    requestChanges(id: string, message: string): Promise<StaffOverview>;
+    /** Takes a staff alert: it leaves every moderator's list. */
+    alertSeen(id: string): Promise<StaffOverview>;
     /** Approve or reject a revocation request, or confirm an emergency revocation. */
     decideRevocation(id: string, action: "approve" | "reject" | "confirm", message: string): Promise<StaffOverview>;
     /** Asks to revoke a version (`rev`) or a whole mod; `emergency` (admins, malware with evidence in `detail`) takes effect at once. */

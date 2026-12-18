@@ -98,7 +98,7 @@ export class MockBackend implements Backend {
     { id: "s2", label: "Mozilla/5.0 Chrome/131", createdAt: "2026-12-10T18:00:00Z", lastSeen: "2026-12-16T12:00:00Z", current: false },
   ];
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
-    { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0 },
+    { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0, checks: "running" },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
   private policies = new Map<string, UpdatePolicy>();
@@ -549,6 +549,10 @@ export class MockBackend implements Backend {
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
     recentCommits: async () => ["Smoother tide lines near the pier", "Fix flicker on the coast road", "Add night variant"],
+    pushedCommits: async () => [
+      { sha: "4f1e".repeat(10), subject: "Pack 1.5.0", at: "2026-12-16T18:00:00+01:00" },
+      { sha: "9a0c".repeat(10), subject: "Fix flicker on the coast road", at: "2026-12-15T12:00:00+01:00" },
+    ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
     setDescription: async (ident, text) => { this.descriptions.set(ident, text); },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
@@ -589,7 +593,8 @@ export class MockBackend implements Backend {
       if (!p) throw new Error("No such project");
       const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1] ?? "1.0.0";
       if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
-      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY, size: 1_200_000, downloads: 0 });
+      if (req.commit !== undefined && !/^[0-9a-f]{40}$/.test(req.commit)) throw new Error("Pick a commit from the list (a full commit id).");
+      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY, size: 1_200_000, downloads: 0, checks: "queued" });
       this.emit("workshop", structuredClone(this.projects));
       return structuredClone(p);
     },
@@ -668,6 +673,15 @@ export class MockBackend implements Backend {
     restoreMod: async (_ident, reason) => {
       if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
     },
+    requestChanges: async (id, message) => {
+      if (message.trim().length < 3) throw new Error("Say what the creator should change (3 to 1000 characters).");
+      this.review.versions = this.review.versions.filter((v) => v.id !== id);
+      return structuredClone(this.review);
+    },
+    alertSeen: async (id) => {
+      this.review.alerts = (this.review.alerts ?? []).filter((a) => a.id !== id);
+      return structuredClone(this.review);
+    },
     recheck: async (id) => {
       this.review.versions = this.review.versions.map((v) => (v.id === id ? { ...v, checks: "queued" } : v));
       return structuredClone(this.review);
@@ -698,7 +712,8 @@ export class MockBackend implements Backend {
       this.review.reports = this.review.reports.map((r) => (r.id === id ? { ...r, status: take ? "triaged" : "open", assignee: take ? me : null } : r));
       return structuredClone(this.review);
     },
-    decide: async (kind, id, approve, _message, scan) => {
+    decide: async (kind, id, approve, message, scan) => {
+      if (kind === "report" && message.trim().length < 3) throw new Error(approve ? "Say what was done about the report." : "Say why the report is fine.");
       // Like the server: a version is published only with the reviewer's clean scan.
       if (kind === "version" && approve && scan?.verdict !== "clean") throw new Error(scan ? "The scan found something, so this version cannot be published." : "Scan your copy of the pack first (Windows Defender or VirusTotal).");
       if (kind === "application") this.review.applications = this.review.applications.filter((a) => a.id !== id);

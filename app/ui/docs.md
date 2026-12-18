@@ -110,6 +110,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_image` | `{ folder, rel }` |
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
+| workshop | `hz_workshop_pushed_commits` | `{ folder }` → `{ sha, subject, at }[]` (commits on the folder's upstream branch, newest first: what a pack can be published from) |
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
 | workshop | `hz_workshop_import_repo` | `{ url }` (GitHub, GitLab, Codeberg or Radicle; cloned with the creator's own git sign-in) |
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
@@ -123,6 +124,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_yank_version` | `{ ident, rev, reason }` (admin: pulls a published version of anyone's mod; the creator sees the reason) |
 | staff | `hz_staff_restore_mod` | `{ ident, reason }` (brings back a mod its creator deleted; logged with the reason) |
 | staff | `hz_staff_recheck` | `{ id }` → `StaffOverview` (runs a version's automatic release checks again) |
+| staff | `hz_staff_request_changes` | `{ id, message }` → `StaffOverview` (sends a version in review back to its creator with what to change) |
+| staff | `hz_staff_alert_seen` | `{ id }` → `StaffOverview` (takes a staff alert, so it leaves every moderator's list) |
 | staff | `hz_staff_revocation_decide` | `{ id, action: "approve" \| "reject" \| "confirm", message }` → `StaffOverview` (reject needs a message; confirm is for emergency revocations) |
 | staff | `hz_staff_revoke` | `{ ident, rev?, reason, detail, emergency }` → `StaffOverview` (asks to revoke a version, or a whole mod without `rev`; `emergency`: admins, malware with evidence, at once) |
 | staff | `hz_staff_team` | none (accounts with a special role; admin or owner) |
