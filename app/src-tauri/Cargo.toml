@@ -20,6 +20,7 @@ tauri-plugin-updater = "2"
 hz-kernel.workspace = true
 hz-pack.workspace = true
 hz-atlas.workspace = true
+hz-index = { workspace = true, features = ["tuf"] }
 hz-locate.workspace = true
 hz-vault.workspace = true
 hz-wire.workspace = true

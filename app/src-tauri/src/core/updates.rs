@@ -25,7 +25,19 @@ impl Backend {
         Some((rev.to_owned(), hz_atlas::compare_builds(build, &targets) == Compat::Compatible))
     }
 
+    /// Newest reviewed release in the signed index that is newer than `have`, and whether it supports `build`.
+    fn newer_in_index(index: &hz_index::Index, ident: &str, have: &Version, build: Option<&str>) -> Option<(String, bool)> {
+        let r = index.latest(ident, "release")?;
+        if Version::parse(&r.rev).ok()? <= *have {
+            return None;
+        }
+        Some((r.rev.clone(), hz_atlas::compare_builds(build, &r.builds) == Compat::Compatible))
+    }
+
     pub fn updates_check(&self) -> Res<UpdateReport> {
+        self.index_refresh_unless_fresh(); // someone asked: offer what was approved minutes ago
+        // With the signed index in use, updates are only reviewed releases; an expired index offers none.
+        let index = self.index_for_install();
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let newest: std::collections::BTreeMap<String, Version> = {
             let mut m = std::collections::BTreeMap::new();
@@ -40,9 +52,22 @@ impl Backend {
         let mut mods = Vec::new();
         let mut reached = newest.is_empty();
         for (ident, have) in &newest {
-            let Ok(detail) = self.gateway_get_json(&format!("mods/{ident}")) else { continue };
-            reached = true;
-            if let Some((to, compatible)) = Self::newer_version(&detail, have, build.as_deref()) {
+            let found = match &index {
+                Ok(Some(index)) => {
+                    reached = true;
+                    Self::newer_in_index(index, ident, have, build.as_deref())
+                }
+                Err(_) => {
+                    reached = true;
+                    None
+                }
+                Ok(None) => {
+                    let Ok(detail) = self.gateway_get_json(&format!("mods/{ident}")) else { continue };
+                    reached = true;
+                    Self::newer_version(&detail, have, build.as_deref())
+                }
+            };
+            if let Some((to, compatible)) = found {
                 mods.push(ModUpdate { ident: ident.clone(), from: have.to_string(), to, policy: self.policy_for(ident), compatible });
             }
         }
@@ -57,8 +82,11 @@ impl Backend {
         require_ident(ident)?;
         let have = self.vault().installed()?.into_iter().filter(|i| i.ident == ident).filter_map(|i| Version::parse(&i.rev).ok()).max().ok_or_else(|| invalid("That mod is not installed."))?;
         let build = self.active_install().ok().and_then(|i| i.dto.build);
-        let detail = self.gateway_get_json(&format!("mods/{ident}"))?;
-        match Self::newer_version(&detail, &have, build.as_deref()) {
+        let found = match self.index_for_install()? {
+            Some(index) => Self::newer_in_index(&index, ident, &have, build.as_deref()),
+            None => Self::newer_version(&self.gateway_get_json(&format!("mods/{ident}"))?, &have, build.as_deref()),
+        };
+        match found {
             Some((to, true)) => self.catalog_install(ident, Some(&to)),
             Some((_, false)) => Err(invalid("The newest version does not support your game build yet, so it was not installed.")),
             None => Err(invalid("This mod is already up to date.")),

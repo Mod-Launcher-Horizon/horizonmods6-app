@@ -1,0 +1,143 @@
+//! Disk cache of the last verified index, with the highest `seq` seen (anti-rollback). Re-verified on every load.
+use crate::model::Index;
+use crate::time::parse_utc;
+use crate::verify::IndexVerifier;
+use hz_kernel::{AppError, Clock, ErrorCode};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+
+/// Older than this since the last successful refresh: shown, nothing is blocked.
+pub const STALE_AFTER_SECS: i64 = 24 * 60 * 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexState {
+    Fresh,
+    /// Not refreshed for a day: informational only.
+    Stale,
+    /// Past its expiresAt: installed mods keep working, but new installs and updates are blocked until a newer index
+    /// arrives (a frozen, outdated index must not be able to hide revocations or offer old releases forever).
+    Expired,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    fetched_at: i64,
+    last_seq: u64,
+    raw: String,
+}
+
+#[derive(Debug)]
+pub struct CachedIndex {
+    pub index: Index,
+    pub state: IndexState,
+    pub fetched_at: i64,
+}
+
+fn read_record(path: &Path) -> Result<Option<Record>, AppError> {
+    match fs::read_to_string(path) {
+        Ok(t) => serde_json::from_str(&t).map(Some).map_err(|e| AppError::new(ErrorCode::Invalid, e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn state(index: &Index, fetched_at: i64, now: i64) -> IndexState {
+    // verify() already checked that expiresAt parses.
+    if parse_utc(&index.expires_at).is_none_or(|exp| now >= exp) {
+        IndexState::Expired
+    } else if now - fetched_at > STALE_AFTER_SECS {
+        IndexState::Stale
+    } else {
+        IndexState::Fresh
+    }
+}
+
+/// Verifies `raw` and writes it, unless it would roll back: a lower `seq` than any seen before, or the same `seq` with
+/// different content, is refused and the cache keeps what it had.
+pub fn store(path: &Path, raw: &str, verifier: &IndexVerifier, clock: &dyn Clock) -> Result<Index, AppError> {
+    let index = verifier.verify(raw)?;
+    // A cache file that is unreadable or no longer verifies only loses its index, not its seq floor.
+    let prev = read_record(path).ok().flatten();
+    if let Some(prev) = &prev {
+        if index.seq < prev.last_seq {
+            return Err(AppError::new(ErrorCode::Signature, "this mod index is older than one already seen").with("seq", index.seq).with("seen", prev.last_seq));
+        }
+        if index.seq == prev.last_seq && verifier.verify(&prev.raw).is_ok_and(|p| p != index) {
+            return Err(AppError::new(ErrorCode::Signature, "two different mod indexes with the same seq").with("seq", index.seq));
+        }
+    }
+    let last_seq = prev.map_or(index.seq, |p| p.last_seq.max(index.seq));
+    let json = serde_json::to_string(&Record { fetched_at: clock.now_unix(), last_seq, raw: raw.to_owned() }).map_err(|e| AppError::new(ErrorCode::Internal, e.to_string()))?;
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, json)?;
+    fs::rename(&tmp, path)?;
+    Ok(index)
+}
+
+/// The cached index, verified again (the file on disk is not trusted), with its state at the current time.
+pub fn load(path: &Path, verifier: &IndexVerifier, clock: &dyn Clock) -> Result<Option<CachedIndex>, AppError> {
+    let Some(rec) = read_record(path)? else { return Ok(None) };
+    let index = verifier.verify(&rec.raw)?;
+    let state = state(&index, rec.fetched_at, clock.now_unix());
+    Ok(Some(CachedIndex { index, state, fetched_at: rec.fetched_at }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::parse_utc;
+    use crate::verify::tests::{index_json, sign, verifier};
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    struct Fake(AtomicI64);
+    impl Clock for Fake {
+        fn now_unix(&self) -> i64 {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    #[test]
+    fn states_over_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let issued = parse_utc("2026-12-17T10:00:00Z").unwrap();
+        let clock = Fake(AtomicI64::new(issued));
+        assert!(load(&path, &verifier(), &clock).unwrap().is_none());
+        store(&path, &sign(&index_json(5), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().state, IndexState::Fresh);
+        clock.0.store(issued + STALE_AFTER_SECS + 1, Ordering::SeqCst);
+        assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().state, IndexState::Stale);
+        clock.0.store(parse_utc("2026-12-31T10:00:00Z").unwrap(), Ordering::SeqCst);
+        assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().state, IndexState::Expired);
+    }
+
+    #[test]
+    fn refuses_rollback_and_seq_reuse() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let clock = Fake(AtomicI64::new(parse_utc("2026-12-18T00:00:00Z").unwrap()));
+        store(&path, &sign(&index_json(7), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        store(&path, &sign(&index_json(7), [1; 32], "k1"), &verifier(), &clock).unwrap(); // the same index again is fine
+        assert_eq!(store(&path, &sign(&index_json(6), [1; 32], "k1"), &verifier(), &clock).unwrap_err().code, ErrorCode::Signature);
+        let mut other = index_json(7);
+        other["mods"] = serde_json::json!([]);
+        assert_eq!(store(&path, &sign(&other, [1; 32], "k1"), &verifier(), &clock).unwrap_err().code, ErrorCode::Signature);
+        assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().index.mods.len(), 2);
+        store(&path, &sign(&index_json(8), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().index.seq, 8);
+    }
+
+    #[test]
+    fn refuses_unverified_and_detects_tampering_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let clock = Fake(AtomicI64::new(0));
+        assert!(store(&path, &sign(&index_json(1), [9; 32], "k1"), &verifier(), &clock).is_err());
+        assert!(!path.exists());
+        store(&path, &sign(&index_json(1), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        let text = fs::read_to_string(&path).unwrap().replace("stolen work", "fine");
+        fs::write(&path, text).unwrap();
+        assert_eq!(load(&path, &verifier(), &clock).unwrap_err().code, ErrorCode::Signature);
+    }
+}

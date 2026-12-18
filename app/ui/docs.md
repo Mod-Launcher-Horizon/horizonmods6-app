@@ -86,6 +86,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_cancel` | `{ id }` |
 | updates | `hz_updates_check` | |
 | updates | `hz_updates_apply_mod` | `{ ident }` |
+| updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
+| updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
 | updates | `hz_updates_apply_app` | |
 | updates | `hz_updates_set_policy` | `{ ident, policy }` |
 | settings | `hz_settings_get` | |
@@ -103,21 +105,31 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
 | workshop | `hz_workshop_delete_project` | `{ ident }` (deletes your mod: the team can restore it for 30 days, then it is erased) |
+| workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_image` | `{ folder, rel }` |
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
+| workshop | `hz_workshop_pushed_commits` | `{ folder }` → `{ sha, subject, at }[]` (commits on the folder's upstream branch, newest first: what a pack can be published from) |
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
-| workshop | `hz_workshop_import_repo` | `{ url }` (GitHub or Radicle; cloned with the creator's own git sign-in) |
+| workshop | `hz_workshop_import_repo` | `{ url }` (GitHub, GitLab, Codeberg or Radicle; cloned with the creator's own git sign-in) |
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
 | workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
-| workshop | `hz_workshop_verify_github` | `{ link }` (optional; opens GitHub sign-in to prove you administer the repository. Only an approved creator can choose the repository, otherwise it is the application link) |
+| workshop | `hz_workshop_verify_forge` | `{ forge: "github"\|"gitlab"\|"codeberg", link }` (link optional; opens that forge's sign-in to prove you may publish from the repository: admin on GitHub and Codeberg, Maintainer or Owner on GitLab. Only an approved creator can choose the repository, otherwise it is the application link) |
 | system | `hz_system_open_url` | `{ url }` (https or localhost only) |
 | system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
 | staff | `hz_staff_overview` | none (open creator applications and versions in review; the server requires the staff role) |
 | staff | `hz_staff_version_files` | `{ id }` (manifest and file list of a version in review) |
+| staff | `hz_staff_assign_report` | `{ id, take }` (take an open report so others see who handles it, or hand back one you took) |
+| staff | `hz_staff_yank_version` | `{ ident, rev, reason }` (admin: pulls a published version of anyone's mod; the creator sees the reason) |
+| staff | `hz_staff_restore_mod` | `{ ident, reason }` (brings back a mod its creator deleted; logged with the reason) |
+| staff | `hz_staff_recheck` | `{ id }` → `StaffOverview` (runs a version's automatic release checks again) |
+| staff | `hz_staff_request_changes` | `{ id, message }` → `StaffOverview` (sends a version in review back to its creator with what to change) |
+| staff | `hz_staff_alert_seen` | `{ id }` → `StaffOverview` (takes a staff alert, so it leaves every moderator's list) |
+| staff | `hz_staff_revocation_decide` | `{ id, action: "approve" \| "reject" \| "confirm", message }` → `StaffOverview` (reject needs a message; confirm is for emergency revocations) |
+| staff | `hz_staff_revoke` | `{ ident, rev?, reason, detail, emergency }` → `StaffOverview` (asks to revoke a version, or a whole mod without `rev`; `emergency`: admins, malware with evidence, at once) |
 | staff | `hz_staff_team` | none (accounts with a special role; admin or owner) |
 | staff | `hz_staff_set_role` | `{ handle, role: "creator"\|"modder"\|"admin"\|"none", reason }` (removal needs a reason) |
 | staff | `hz_staff_suspend` | `{ handle, reason, lift }` |
@@ -127,7 +139,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | staff | `hz_staff_mark_adult` | `{ ident, adult, reason }` |
 | staff | `hz_staff_fix_birth` | `{ handle, year, month, reason }` |
 | staff | `hz_staff_log` | `{ actor, action, before }` (audit log, admin or owner; empty strings mean no filter) |
-| staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message }` (a report is handled or dismissed; a dismissal needs the note) |
+| staff | `hz_staff_decide` | `{ kind: "application"\|"version"\|"report", id, approve, message, scan }` (a report is handled or dismissed; a dismissal needs the note. Publishing a version needs `scan: { tool: "defender"\|"virustotal", verdict: "clean"\|"detected", detail }`, the reviewer's scan of their copy) |
 | workshop | `hz_workshop_remove_repo` | `{ repo }` (takes one repository off the verified list; published versions keep pointing at it) |
 | workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
 | workshop | `hz_workshop_build_pack` | `{ folder, manifest, exclude }` (shell re-validates with its own checker; exclude: optional files and folders of the folder that stay out of the pack) |

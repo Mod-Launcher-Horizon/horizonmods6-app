@@ -4,8 +4,8 @@ import { autoSort, computeClashes } from "../lib/sequence";
 import type {
   Note, MyLook,
   StaffGallery, ModComment,
-  Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
-  PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
+  Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, OwnershipProof, Events, StaffLevel, LogEntry, StaffOverview, TeamMember, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
+  IndexStatus, PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
 
 const SHA = "a".repeat(64);
@@ -98,13 +98,13 @@ export class MockBackend implements Backend {
     { id: "s2", label: "Mozilla/5.0 Chrome/131", createdAt: "2026-12-10T18:00:00Z", lastSeen: "2026-12-16T12:00:00Z", current: false },
   ];
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
-    { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0 },
+    { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0, checks: "running" },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
   private policies = new Map<string, UpdatePolicy>();
 
   private creator: CreatorStatus = { role: "creator", level: "", repos: [], request: null };
-  private addRepo(p: { kind: "github" | "radicle"; ref: string; as: string }) {
+  private addRepo(p: OwnershipProof) {
     this.creator.repos = [...this.creator.repos.filter((r) => r.ref.toLowerCase() !== p.ref.toLowerCase()), p];
     if (this.creator.request) this.creator.request.verified = p;
   }
@@ -354,7 +354,11 @@ export class MockBackend implements Backend {
     this.emit("transfers", this.tr.map((x) => ({ ...x })));
   }
 
+  /** Tests set this to see the expired-index banner. */
+  indexState: IndexStatus["state"] = "fresh";
   readonly updates: Backend["updates"] = {
+    indexStatus: async () => ({ enabled: true, state: this.indexState, seq: 12, fetchedAt: DAY }),
+    refreshIndex: async () => ({ enabled: true, state: this.indexState, seq: 12, fetchedAt: DAY }),
     check: async (): Promise<UpdateReport> => ({
       checkedAt: DAY,
       mods: [
@@ -536,6 +540,10 @@ export class MockBackend implements Backend {
       this.waitingGalleries = [...this.waitingGalleries.filter((g) => g.ident !== ident), { ident, creator: ident.split("/")[0]!, source: "github", repo: ident, commit: "c".repeat(40), createdAt: "2026-12-13T16:00:00Z", images: paths.map((path, n) => ({ id: "i" + n, path, size: 500_000 })) }];
     },
     deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
+    withdrawVersion: async (ident, rev, reason) => {
+      if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
+      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, status: "rejected" as const, note: "Withdrawn by you." } : v)) }));
+    },
     setHidden: async (ident, hidden) => { this.projects = this.projects.map((x) => (x.ident === ident ? { ...x, hidden } : x)); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
     scanFolder: async (folder): Promise<FolderScan> => ({
@@ -545,6 +553,10 @@ export class MockBackend implements Backend {
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "gta6", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
     recentCommits: async () => ["Smoother tide lines near the pier", "Fix flicker on the coast road", "Add night variant"],
+    pushedCommits: async () => [
+      { sha: "4f1e".repeat(10), subject: "Pack 1.5.0", at: "2026-12-16T18:00:00+01:00" },
+      { sha: "9a0c".repeat(10), subject: "Fix flicker on the coast road", at: "2026-12-15T12:00:00+01:00" },
+    ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
     setDescription: async (ident, text) => { this.descriptions.set(ident, text); },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
@@ -554,10 +566,14 @@ export class MockBackend implements Backend {
       this.creator.request = { status: "pending", message: "", link, verified: null };
       return structuredClone(this.creator);
     },
-    verifyGithub: async (link) => {
-      const m = /github\.com\/([^/\s]+\/[^/\s]+)/i.exec(link ?? this.creator.request?.link ?? "");
-      if (!this.creator.request && m) this.creator.request = { status: "approved", message: "", link: `https://github.com/${m[1]}`, verified: null };
-      if (m && this.creator.request) this.addRepo({ kind: "github", ref: m[1]!.replace(/\.git$/, ""), as: "marlow" });
+    verifyForge: async (forge, link) => {
+      const host = { github: "github.com", gitlab: "gitlab.com", codeberg: "codeberg.org" }[forge];
+      const raw = (link ?? this.creator.request?.link ?? "").trim().replace(/\/+$/, "").replace(/\.git$/, "");
+      const at = raw.toLowerCase().indexOf(`${host}/`);
+      const ref = at >= 0 ? raw.slice(at + host.length + 1) : "";
+      if (!ref.includes("/")) return structuredClone(this.creator);
+      if (!this.creator.request) this.creator.request = { status: "approved", message: "", link: `https://${host}/${ref}`, verified: null };
+      this.addRepo({ kind: forge, ref, as: "marlow" });
       return structuredClone(this.creator);
     },
     verifyRadicle: async (rid) => {
@@ -565,7 +581,9 @@ export class MockBackend implements Backend {
       return structuredClone(this.creator);
     },
     removeRepo: async (repo) => {
-      this.creator.repos = this.creator.repos.filter((r) => r.ref.toLowerCase() !== repo.toLowerCase());
+      // GitLab and Codeberg repositories are named with their forge ("gitlab:group/project"), like the server does.
+      const named = (r: OwnershipProof) => (r.kind === "gitlab" || r.kind === "codeberg" ? `${r.kind}:${r.ref}` : r.ref);
+      this.creator.repos = this.creator.repos.filter((r) => named(r).toLowerCase() !== repo.toLowerCase());
       return structuredClone(this.creator);
     },
     buildPack: async (folder, manifest): Promise<BuiltPack> => {
@@ -579,7 +597,8 @@ export class MockBackend implements Backend {
       if (!p) throw new Error("No such project");
       const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1] ?? "1.0.0";
       if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
-      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY, size: 1_200_000, downloads: 0 });
+      if (req.commit !== undefined && !/^[0-9a-f]{40}$/.test(req.commit)) throw new Error("Pick a commit from the list (a full commit id).");
+      p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY, size: 1_200_000, downloads: 0, checks: "queued" });
       this.emit("workshop", structuredClone(this.projects));
       return structuredClone(p);
     },
@@ -608,8 +627,8 @@ export class MockBackend implements Backend {
 
   private review: StaffOverview = {
     applications: [{ id: "app-1", handle: "newcomer", about: "I make lighting and weather mods for the Gulf Coast.", link: "https://github.com/newcomer/lights", verifiedKind: "github", verifiedRef: "newcomer/lights", verifiedAs: "newcomer", createdAt: "2026-12-13T10:00:00Z" }],
-    reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor" }],
-    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", approved: 2, trusted: false, adult: false }],
+    reports: [{ id: "rep-1", kind: "mod", target: "marlow/tide-lines", reason: "copyright", detail: "The textures look taken from another game.", createdAt: "2026-12-13T09:00:00Z", reporter: "visitor", status: "open", assignee: null }],
+    versions: [{ id: "ver-1", ident: "marlow/tide-lines", rev: "0.2.0", channel: "release", size: 5_300_000, sha256: "ab12".repeat(16), createdAt: "2026-12-13T11:00:00Z", creator: "marlow", checks: "passed", checkRun: "https://github.com/Mod-Launcher-Horizon/horizonmods6-index/actions/runs/1", approved: 2, trusted: false, adult: false }],
   };
 
   private logEntries: LogEntry[] = [
@@ -652,7 +671,55 @@ export class MockBackend implements Backend {
       else if (role !== "none") this.members.push({ handle, role: "staff", level: role, ...base });
       return structuredClone(this.members);
     },
-    decide: async (kind, id) => {
+    yankVersion: async (_ident, _rev, reason) => {
+      if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
+    },
+    restoreMod: async (_ident, reason) => {
+      if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
+    },
+    requestChanges: async (id, message) => {
+      if (message.trim().length < 3) throw new Error("Say what the creator should change (3 to 1000 characters).");
+      this.review.versions = this.review.versions.filter((v) => v.id !== id);
+      return structuredClone(this.review);
+    },
+    alertSeen: async (id) => {
+      this.review.alerts = (this.review.alerts ?? []).filter((a) => a.id !== id);
+      return structuredClone(this.review);
+    },
+    recheck: async (id) => {
+      this.review.versions = this.review.versions.map((v) => (v.id === id ? { ...v, checks: "queued" } : v));
+      return structuredClone(this.review);
+    },
+    decideRevocation: async (id, action, message) => {
+      if (action === "reject" && message.trim().length < 3) throw new Error("Say why the revocation is rejected.");
+      const me = this.acct.kind === "member" ? this.acct.handle : "";
+      this.review.revocations = (this.review.revocations ?? []).flatMap((r) => {
+        if (r.id !== id) return [r];
+        if (action === "confirm") return [];
+        if (r.requestedBy === me) throw new Error("Another moderator has to decide on a revocation you asked for.");
+        return [];
+      });
+      return structuredClone(this.review);
+    },
+    revoke: async (r) => {
+      if (r.emergency && (r.reason !== "malware" || r.detail.trim().length < 10)) throw new Error("Emergency revocation is for confirmed malware, with the evidence described.");
+      const me = this.acct.kind === "member" ? this.acct.handle : "";
+      const label = r.rev ? `${r.ident}@${r.rev}` : r.ident;
+      (this.review.revocations ??= []).push({
+        id: `rv-${(this.review.revocations?.length ?? 0) + 1}`, kind: r.rev ? "version" : "mod", label, reason: r.reason, detail: r.detail, ref: "", status: r.emergency ? "approved" : "requested",
+        emergency: r.emergency, needsConfirmation: r.emergency, at: "2026-12-17T10:00:00Z", decidedAt: null, requestedBy: me, decidedBy: r.emergency ? me : null, confirmedBy: null,
+      });
+      return structuredClone(this.review);
+    },
+    assignReport: async (id, take) => {
+      const me = this.acct.kind === "member" ? this.acct.handle : "";
+      this.review.reports = this.review.reports.map((r) => (r.id === id ? { ...r, status: take ? "triaged" : "open", assignee: take ? me : null } : r));
+      return structuredClone(this.review);
+    },
+    decide: async (kind, id, approve, message, scan) => {
+      if (kind === "report" && message.trim().length < 3) throw new Error(approve ? "Say what was done about the report." : "Say why the report is fine.");
+      // Like the server: a version is published only with the reviewer's clean scan.
+      if (kind === "version" && approve && scan?.verdict !== "clean") throw new Error(scan ? "The scan found something, so this version cannot be published." : "Scan your copy of the pack first (Windows Defender or VirusTotal).");
       if (kind === "application") this.review.applications = this.review.applications.filter((a) => a.id !== id);
       else if (kind === "report") this.review.reports = this.review.reports.filter((r) => r.id !== id);
       else this.review.versions = this.review.versions.filter((v) => v.id !== id);

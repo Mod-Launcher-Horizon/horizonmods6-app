@@ -10,6 +10,7 @@ pub mod deeplink;
 pub mod demo;
 pub mod dto;
 pub mod game;
+pub mod index;
 pub mod launcher;
 pub mod library;
 pub mod loadouts;
@@ -111,6 +112,8 @@ pub struct Deps {
     pub probe: Arc<dyn Probe + Send + Sync>,
     pub spawner: Arc<dyn Spawner>,
     pub verifier: Verifier,
+    /// Keys of the signed mod index; empty in release builds until the production key exists (the index is then off).
+    pub index_verifier: hz_index::IndexVerifier,
 }
 
 impl Deps {
@@ -124,6 +127,7 @@ impl Deps {
             probe: Arc::new(SystemProbe),
             spawner: Arc::new(StdSpawner),
             verifier: Verifier::embedded()?,
+            index_verifier: hz_index::IndexVerifier::embedded()?,
         })
     }
 }
@@ -248,6 +252,8 @@ impl Backend {
         std::thread::spawn(move || {
             if let Some(b) = weak.upgrade() {
                 let _ = b.refresh_atlas();
+                let _ = b.trust_refresh(); // before anything is verified against it
+                let _ = b.index_refresh();
                 let _ = b.rescan();
             }
             loop {
@@ -264,6 +270,7 @@ impl Backend {
         }
         self.poll_workshop();
         self.count_playtime();
+        self.index_refresh_if_due();
     }
 }
 

@@ -1,0 +1,50 @@
+# Licence and source checks for the Rust side of the launcher (decision: the launcher stays MIT, so copyleft licences such
+# as GPL, LGPL and AGPL must not enter its build). Run: cargo deny check licenses sources
+# A licence missing from `allow` fails the check until someone confirms it is compatible with MIT and adds it here.
+
+[graph]
+all-features = false
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "0BSD",
+  "Zlib",
+  "BSL-1.0",
+  "CC0-1.0",
+  "Unicode-3.0",
+  "CDLA-Permissive-2.0",
+]
+# The workspace's own crates are MIT (workspace.package) and are not published.
+private = { ignore = true }
+
+# MPL-2.0 is file-level copyleft: using these crates unmodified in an MIT program is fine, and their source is public on
+# crates.io. They come in through Tauri (cssparser, selectors and dtoa-short for HTML handling; option-ext through dirs).
+# Allowed for these crates only, so a new MPL dependency is still looked at first.
+[[licenses.exceptions]]
+crate = "cssparser"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "cssparser-macros"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "dtoa-short"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "selectors"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

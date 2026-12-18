@@ -22,6 +22,8 @@ export type AppState = {
   launch: LaunchState;
   projects: WorkshopProject[];
   toasts: Toast[];
+  /** An action the server refused until the passkey is checked on the website; retry runs it again. */
+  passkeyAsk: { retry(): Promise<unknown> } | null;
   selected: string | null;
   paletteOpen: boolean;
   setPalette(open: boolean): void;
@@ -55,7 +57,9 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (okText) get().toast("ok", okText);
         return r;
       } catch (e) {
-        get().toast("error", e instanceof Error ? e.message : String(e));
+        const text = e instanceof Error ? e.message : String(e);
+        if (/confirm with your passkey/i.test(text)) set({ passkeyAsk: { retry: () => act(fn, okText) } });
+        else get().toast("error", text);
         return undefined;
       }
     };
@@ -65,7 +69,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       toast: (kind, text) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text }] })),

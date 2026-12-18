@@ -3,31 +3,120 @@ import { Carousel } from "../components/Gallery";
 import { Icon, type IconName } from "../components/icons";
 import { Empty, Segmented } from "../components/ui";
 import { forgetShots } from "../lib/shots";
-import type { StaffGallery, StaffLevel, StaffOverview, VersionFiles } from "../ipc/contract";
+import type { ReleaseChecks, ReviewScan, RevocationReason, StaffAlert, StaffGallery, StaffLevel, StaffOverview, StaffRevocation, StaffVersion, VersionFiles } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { ago, isLate } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 
-type Kind = "application" | "version" | "report";
-type Filter = "all" | Kind | "gallery";
+/** Where a version's pack was read from, when it lives in the creator's repository. */
+const SOURCE_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg", radicle: "Radicle" };
 
-function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", onApprove, onReject }: { approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; onApprove(): void; onReject(reason: string): void }) {
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
-  if (!rejecting) {
+type Kind = "application" | "version" | "report";
+type Filter = "all" | Kind | "gallery" | "revocation";
+
+const CHECKS_LABEL: Record<ReleaseChecks, { text: string; tone: "ok" | "warn" | "bad" }> = {
+  none: { text: "Not checked automatically", tone: "warn" },
+  queued: { text: "Automatic checks queued", tone: "warn" },
+  running: { text: "Automatic checks running", tone: "warn" },
+  passed: { text: "Automatic checks passed", tone: "ok" },
+  failed: { text: "Automatic checks failed", tone: "bad" },
+  error: { text: "Automatic checks crashed", tone: "bad" },
+};
+
+/** Why a version cannot be published yet because of its automatic checks, if so. "none": the server decides (checks may be off). */
+function checksBlock(v: StaffVersion): string | undefined {
+  switch (v.checks) {
+    case "queued":
+    case "running": return "The automatic checks have not finished yet.";
+    case "failed": return "The automatic checks failed: open the run, then reject it or re-run them.";
+    case "error": return "The automatic checks crashed: re-run them.";
+    default: return undefined;
+  }
+}
+
+const REASONS: { id: RevocationReason; label: string }[] = [
+  { id: "malware", label: "Malware" }, { id: "stolen", label: "Stolen work" }, { id: "licence", label: "Licence problem" },
+  { id: "broken", label: "Broken" }, { id: "withdrawn", label: "Withdrawn by its creator" }, { id: "other", label: "Other" },
+];
+
+/** A revocation waiting for a second moderator: approve or reject a request, or confirm an emergency revocation. */
+function RevocationItem({ r, me, onData }: { r: StaffRevocation; me: string; onData(d: StaffOverview): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const run = (action: "approve" | "reject" | "confirm", message: string, done: string) => void act(() => backend.staff.decideRevocation(r.id, action, message), done).then((d) => d && onData(d));
+  const mine = r.requestedBy === me || (r.needsConfirmation && r.decidedBy === me);
+  const reason = REASONS.find((x) => x.id === r.reason)?.label ?? r.reason;
+  return (
+    <Item icon="shield" at={r.at} title={<>{r.needsConfirmation ? "Emergency revocation" : "Revoke"} <span className="mono">{r.label}</span>{r.kind === "mod" && <span className="pill">whole mod</span>}</>}
+      meta={<>
+        <span className="muted small">{reason} · asked by {r.requestedBy}{r.decidedBy && r.needsConfirmation ? `, revoked by ${r.decidedBy}` : ""}</span>
+        {r.reason === "malware" && <> · <span className="status status-bad">Urgent</span></>}
+      </>}
+      decision={mine
+        ? <span className="muted small">{r.needsConfirmation ? "Another moderator confirms it." : "Another moderator decides on it."}</span>
+        : r.needsConfirmation
+          ? <button type="button" className="btn btn-primary btn-s" onClick={() => run("confirm", "", "Confirmed")}>Confirm</button>
+          : <Decision approveLabel="Revoke" rejectLabel="Keep it…" sendLabel="Reject revocation" placeholder="Why it stays; kept in the log" onApprove={() => run("approve", "", "Revoked")} onReject={(why) => run("reject", why, "Rejected")} />}>
+      {r.detail && <p className="qi-about">{r.detail}</p>}
+      <p className="muted small">{r.needsConfirmation ? "Already disabled on every machine. Check the evidence and confirm it for the record." : r.kind === "version" ? (r.reason === "withdrawn" ? "Its creator already withdrew it. Revoking also disables it on every machine that installed it." : "Still downloadable while this waits. Revoking withdraws it and disables it on every machine that installed it.") : "Revoking disables every version of this mod on every machine."}</p>
+    </Item>
+  );
+}
+
+/** `blocked`: why approving is not possible yet (the button is disabled and the reason shown next to it). */
+/**
+ * `approveNote`: approving also needs a note (closing a report: what was done). `onChanges`: a third way, sending the
+ * version back to its creator with what to change.
+ */
+function Decision({ approveLabel, rejectLabel = "Reject…", sendLabel = "Send rejection", placeholder = "Reason the author will see", blocked, approveNote, onApprove, onReject, onChanges }: {
+  approveLabel: string; rejectLabel?: string; sendLabel?: string; placeholder?: string; blocked?: string;
+  approveNote?: { label: string; placeholder: string };
+  onApprove(note: string): void; onReject(reason: string): void; onChanges?(message: string): void;
+}) {
+  const [mode, setMode] = useState<null | "reject" | "approve" | "changes">(null);
+  const [text, setText] = useState("");
+  const open = (m: "reject" | "approve" | "changes") => { setMode(m); setText(""); };
+  if (!mode) {
     return (
       <div className="qi-actions">
-        <button type="button" className="btn btn-primary btn-s" onClick={onApprove}>{approveLabel}</button>
-        <button type="button" className="btn btn-s" onClick={() => setRejecting(true)}>{rejectLabel}</button>
+        <button type="button" className="btn btn-primary btn-s" disabled={!!blocked} onClick={() => (approveNote ? open("approve") : onApprove(""))}>{approveNote ? `${approveLabel}…` : approveLabel}</button>
+        {blocked && <span className="muted small">{blocked}</span>}
+        {onChanges && <button type="button" className="btn btn-s" onClick={() => open("changes")}>Ask for changes…</button>}
+        <button type="button" className="btn btn-s" onClick={() => open("reject")}>{rejectLabel}</button>
       </div>
     );
   }
+  const form = {
+    reject: { label: "Reason", hint: placeholder, send: sendLabel, go: onReject },
+    approve: { label: "Note", hint: approveNote?.placeholder ?? "", send: approveNote?.label ?? approveLabel, go: onApprove },
+    changes: { label: "What to change", hint: "What the creator should fix before the next version", send: "Send to the creator", go: (m: string) => onChanges?.(m) },
+  }[mode];
   return (
-    <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); onReject(reason.trim()); }}>
-      <input className="input grow" aria-label="Reason" placeholder={placeholder} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} />
-      <button type="submit" className="btn btn-s" disabled={reason.trim().length < 3}>{sendLabel}</button>
-      <button type="button" className="btn btn-ghost btn-s" onClick={() => setRejecting(false)}>Cancel</button>
+    <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); form.go(text.trim()); }}>
+      <input className="input grow" aria-label={form.label} placeholder={form.hint} value={text} autoFocus onChange={(e) => setText(e.target.value)} />
+      <button type="submit" className="btn btn-s" disabled={text.trim().length < 3}>{form.send}</button>
+      <button type="button" className="btn btn-ghost btn-s" onClick={() => setMode(null)}>Cancel</button>
     </form>
+  );
+}
+
+const ALERT_TEXT: Record<StaffAlert["kind"], string> = { malware_report: "Malware report", emergency_revocation: "Emergency revocation to confirm" };
+
+/** What every moderator must see at once, on top of the queue until one of them takes it. */
+function Alerts({ alerts, onData }: { alerts: StaffAlert[]; onData(d: StaffOverview): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  if (alerts.length === 0) return null;
+  return (
+    <section aria-label="Alerts" className="qi-alerts">
+      {alerts.map((a) => (
+        <div key={a.id} className="qi-alert" role="alert">
+          <Icon name="shield" size={16} />
+          <span><strong>{ALERT_TEXT[a.kind]}</strong>: <span className="mono">{a.target}</span>{a.detail && <> · {a.detail}</>} <span className="muted small">{ago(a.at)}</span></span>
+          <button type="button" className="btn btn-s" onClick={() => void act(() => backend.staff.alertSeen(a.id), "Taken").then((d) => d && onData(d))}>I&apos;m on it</button>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -87,16 +176,21 @@ export function AdultMark({ ident, adult, onDone }: { ident: string; adult: bool
   );
 }
 
-/** What is inside a version: manifest facts and every file, with the code the game loads first. */
-function Inspect({ id }: { id: string }) {
+/**
+ * What is inside a version: manifest facts and every file, with the code the game loads first.
+ * `onScan` receives the reviewer's scan of their copy (Windows Defender here, or what they saw on VirusTotal); publishing needs a clean one.
+ */
+function Inspect({ id, onScan }: { id: string; onScan(scan: ReviewScan | null): void }) {
   const backend = useBackend();
   const [data, setData] = useState<VersionFiles | null>(null);
   const [open, setOpen] = useState(false);
   const act = useApp((s) => s.act);
   const [copy, setCopy] = useState<{ path: string; sha256: string; size: number } | null>(null);
   const [scan, setScan] = useState<{ clean: boolean; detail: string } | "running" | null>(null);
+  const [vt, setVt] = useState(false);
   const take = async () => {
     setScan(null);
+    onScan(null);
     const c = await act(() => backend.staff.downloadVersion(id));
     if (c) setCopy(c);
   };
@@ -105,6 +199,7 @@ function Inspect({ id }: { id: string }) {
     setScan("running");
     const r = await act(() => backend.system.defenderScan(copy.path));
     setScan(r ?? null);
+    if (r) onScan({ tool: "defender", verdict: r.clean ? "clean" : "detected", detail: r.detail.slice(0, 300) });
   };
   const toggle = () => {
     setOpen(!open);
@@ -136,8 +231,15 @@ function Inspect({ id }: { id: string }) {
               <button type="button" className="btn btn-s" onClick={() => void take()}>{copy ? "Download again" : "Download ZIP to check"}</button>
               {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.staff.revealCopy(copy.path)}>Show in folder</button>}
               {copy && <button type="button" className="btn btn-s btn-ghost" disabled={scan === "running"} onClick={() => void runScan()}>Scan with Windows Defender</button>}
-              {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl(`https://www.virustotal.com/gui/file/${copy.sha256}`)}>Look up on VirusTotal</button>}
+              {copy && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setVt(true); void backend.system.openUrl(`https://www.virustotal.com/gui/file/${copy.sha256}`); }}>Look up on VirusTotal</button>}
             </div>
+            {copy && vt && (
+              <div className="toolbar" aria-label="VirusTotal result">
+                <span className="small">What did VirusTotal show?</span>
+                <button type="button" className="btn btn-s btn-ghost" onClick={() => onScan({ tool: "virustotal", verdict: "clean", detail: `no detections for ${copy.sha256.slice(0, 12)}` })}>No detections</button>
+                <button type="button" className="btn btn-s btn-ghost" onClick={() => onScan({ tool: "virustotal", verdict: "detected", detail: `detections for ${copy.sha256.slice(0, 12)}` })}>Detections found</button>
+              </div>
+            )}
             {copy && <p className="status-ok small">Saved and checked: {formatBytes(copy.size)}, the same size and SHA-256 the server holds. <span className="mono">{copy.path}</span></p>}
             {scan === "running" && <p className="muted small" role="status">Scanning…</p>}
             {scan && scan !== "running" && <p role={scan.clean ? "status" : "alert"} className={scan.clean ? "status-ok small" : "status-bad small"}>{scan.detail}</p>}
@@ -145,6 +247,78 @@ function Inspect({ id }: { id: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
+
+/**
+ * Acting on a mod outside the queue, each action in its own box under one mod field: revoking a version or the whole
+ * mod, pulling a published version (admins, for malware or stolen work found after publishing), and bringing back a
+ * mod its creator deleted. All are logged with the reason.
+ */
+function ModTools({ canPull, ident, onIdent, onData }: { canPull: boolean; ident: string; onIdent(i: string): void; onData(d: StaffOverview): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [rev, setRev] = useState("");
+  const [revokeRev, setRevokeRev] = useState("");
+  const [reason, setReason] = useState<RevocationReason>("broken");
+  const [detail, setDetail] = useState("");
+  const [emergency, setEmergency] = useState(false);
+  const urgent = canPull && emergency; // admins only, malware only
+  const revokeOk = IDENT.test(ident.trim()) && (urgent ? detail.trim().length >= 10 : detail.trim().length >= 3);
+  const revoke = () => void act(
+    () => backend.staff.revoke({ ident: ident.trim(), rev: revokeRev.trim() || undefined, reason: urgent ? "malware" : reason, detail: detail.trim(), emergency: urgent }),
+    urgent ? "Revoked at once" : "Revocation requested",
+  ).then((d) => { if (d) { onData(d); setRevokeRev(""); setDetail(""); setEmergency(false); } });
+  const [why, setWhy] = useState("");
+  const [restoreWhy, setRestoreWhy] = useState("");
+  const okIdent = IDENT.test(ident.trim());
+  return (
+    <section aria-label="Mod tools" className="qi-tools">
+      <h2 className="qi-group">Act on a mod</h2>
+      <label className="field">Mod (owner/name)<input className="input mono" value={ident} placeholder="tidewater/gulf-coast-dusk" onChange={(e) => onIdent(e.target.value)} /></label>
+      <p className="muted small">The three actions below are separate. Each one applies to this mod and is logged with its reason.</p>
+
+      <div className="qi-tool" role="group" aria-labelledby="tool-revoke">
+        <h3 id="tool-revoke">Revoke</h3>
+        <p className="muted small">Disables a version (or the whole mod) on every machine that installed it. Nothing changes until another moderator approves it: the version stays downloadable while it waits. Leave the version empty to revoke the whole mod.</p>
+        <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); revoke(); }}>
+          <input className="input mono" aria-label="Version to revoke" placeholder="1.2.0 (empty: whole mod)" value={revokeRev} onChange={(e) => setRevokeRev(e.target.value)} />
+          <select className="input" aria-label="Revocation reason" value={urgent ? "malware" : reason} disabled={urgent} onChange={(e) => setReason(e.target.value as RevocationReason)}>
+            {REASONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+          <input className="input grow" aria-label="Revocation details" placeholder={urgent ? "Evidence: scan results, what it does" : "What is wrong, kept in the log"} value={detail} onChange={(e) => setDetail(e.target.value)} />
+          <button type="submit" className="btn btn-s btn-danger" disabled={!revokeOk}>{urgent ? "Revoke now" : "Ask to revoke"}</button>
+        </form>
+        {canPull && (
+          <label className="check small">
+            <input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} /> Emergency: confirmed malware. Revoke at once, without waiting for a second moderator (they confirm it afterwards).
+          </label>
+        )}
+      </div>
+
+      {canPull && (
+        <div className="qi-tool" role="group" aria-labelledby="tool-pull">
+          <h3 id="tool-pull">Pull a version</h3>
+          <p className="muted small">Stops downloads of one version at once and resets the creator&apos;s trusted status. Copies already installed keep working: revoke the version to disable them.</p>
+          <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.yankVersion(ident.trim(), rev.trim(), why.trim()).then(() => true), `${ident.trim()} ${rev.trim()} pulled`).then((ok) => { if (ok) { setRev(""); setWhy(""); } }); }}>
+            <input className="input mono" aria-label="Version to pull" placeholder="1.2.0" value={rev} onChange={(e) => setRev(e.target.value)} />
+            <input className="input grow" aria-label="Why pull it" placeholder="Reason the creator sees, kept in the log" value={why} onChange={(e) => setWhy(e.target.value)} />
+            <button type="submit" className="btn btn-s btn-danger" disabled={!okIdent || !rev.trim() || why.trim().length < 3}>Pull version</button>
+          </form>
+        </div>
+      )}
+
+      <div className="qi-tool" role="group" aria-labelledby="tool-restore">
+        <h3 id="tool-restore">Bring back a deleted mod</h3>
+        <p className="muted small">Undoes a creator&apos;s delete: the mod and its published versions come back.</p>
+        <form className="qi-actions" onSubmit={(e) => { e.preventDefault(); void act(() => backend.staff.restoreMod(ident.trim(), restoreWhy.trim()).then(() => true), `${ident.trim()} restored`).then((ok) => { if (ok) setRestoreWhy(""); }); }}>
+          <input className="input grow" aria-label="Why restore it" placeholder="Why bring it back? Kept in the log" value={restoreWhy} onChange={(e) => setRestoreWhy(e.target.value)} />
+          <button type="submit" className="btn btn-s" disabled={!okIdent || restoreWhy.trim().length < 3}>Restore mod</button>
+        </form>
+      </div>
+    </section>
   );
 }
 
@@ -168,24 +342,45 @@ export function Staff() {
     return () => window.removeEventListener("focus", load);
   }, [backend, load]);
   const decides = level === "admin" || level === "owner"; // modders review versions only
-  const decide = (kind: Kind, id: string, approve: boolean, message: string) =>
-    void act(() => backend.staff.decide(kind, id, approve, message), approve ? "Done" : "Rejected").then((d) => d && setData(d));
+  // The reviewer's scan of each version's copy, kept until the version is decided; publishing sends it along.
+  const [scans, setScans] = useState<Record<string, ReviewScan>>({});
+  const noteScan = useCallback((id: string, scan: ReviewScan | null) => setScans((all) => {
+    const next = { ...all };
+    if (scan) next[id] = scan;
+    else delete next[id];
+    return next;
+  }), []);
+  const me = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  const [toolIdent, setToolIdent] = useState("");
+  const assign = (id: string, take: boolean) => void act(() => backend.staff.assignReport(id, take), take ? "Taken" : "Handed back").then((d) => d && setData(d));
+  const recheck = (id: string) => void act(() => backend.staff.recheck(id), "Checks started").then((d) => d && setData(d));
+  const decide = (kind: Kind, id: string, approve: boolean, message: string, scan?: ReviewScan) =>
+    void act(() => backend.staff.decide(kind, id, approve, message, scan), approve ? "Done" : "Rejected").then((d) => d && setData(d));
+  const scanBlock = (id: string) => {
+    const s = scans[id];
+    if (!s) return "Scan a copy first: Inspect files, then Windows Defender or VirusTotal.";
+    return s.verdict === "clean" ? undefined : "The scan found something. Reject it, or report it as malware.";
+  };
 
   if (denied) return <div className="page"><h1>Review</h1><Empty title="Staff only">This account cannot review applications or versions.</Empty></div>;
   if (!data) return <div className="page"><h1>Review</h1><p className="muted" role="status">Loading</p></div>;
 
   const apps = decides ? [...data.applications].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
-  const reports = [...data.reports].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Malware first, then the oldest: the most urgent and the longest-waiting on top.
+  const reports = [...data.reports].sort((a, b) => Number(b.reason === "malware") - Number(a.reason === "malware") || a.createdAt.localeCompare(b.createdAt));
   const versions = [...data.versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const total = apps.length + reports.length + versions.length + galleries.length;
-  const oldest = [...apps, ...reports, ...versions, ...galleries].map((i) => i.createdAt).sort()[0];
-  const show = (k: Kind | "gallery") => filter === "all" || filter === k;
+  // Emergency revocations waiting for confirmation and malware first (the server sorts them so).
+  const revocations = data.revocations ?? [];
+  const total = apps.length + reports.length + versions.length + galleries.length + revocations.length;
+  const oldest = [...apps, ...reports, ...versions, ...galleries, ...revocations.map((r) => ({ createdAt: r.at }))].map((i) => i.createdAt).sort()[0];
+  const show = (k: Kind | "gallery" | "revocation") => filter === "all" || filter === k;
   const options: { id: Filter; label: string }[] = [
     { id: "all", label: `All ${total}` },
     ...(decides ? [{ id: "application" as const, label: `Applications ${apps.length}` }] : []),
     { id: "report", label: `Reports ${reports.length}` },
     { id: "version", label: `Versions ${versions.length}` },
     { id: "gallery", label: `Screenshots ${galleries.length}` },
+    ...(revocations.length ? [{ id: "revocation" as const, label: `Revocations ${revocations.length}` }] : []),
   ];
 
   return (
@@ -200,6 +395,8 @@ export function Staff() {
           <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => void load()}><Icon name="refresh" /></button>
         </div>
       </header>
+
+      <Alerts alerts={data.alerts ?? []} onData={setData} />
 
       {total === 0 && <div className="all-clear"><Icon name="inbox" size={28} /><strong>All clear</strong><p>New applications, reports and versions show up here, oldest first.</p></div>}
 
@@ -226,14 +423,28 @@ export function Staff() {
           {reports.length === 0 && <Empty title="No open reports">Reports about mods, comments and accounts show up here.</Empty>}
           {reports.map((r) => (
             <Item key={r.id} icon="flag" at={r.createdAt} title={<>{r.reason}: <span className="mono">{r.target}</span></>}
-              meta={<span className="muted small">{r.kind} reported by {r.reporter ?? "a deleted account"}</span>}
-              decision={<Decision approveLabel="Mark handled" rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={() => decide("report", r.id, true, "")} onReject={(why) => decide("report", r.id, false, why)} />}>
+              meta={<>
+                <span className="muted small">{r.kind} reported by {r.reporter ?? "a deleted account"}</span>
+                {r.reason === "malware" && <> · <span className="status status-bad">Urgent</span></>}
+                {r.assignee && <> · <span className="status status-warn">{r.assignee === me ? "You have this one" : `Taken by ${r.assignee}`}</span></>}
+                {r.status !== undefined && !r.assignee && <> · <button type="button" className="btn btn-s btn-ghost" onClick={() => assign(r.id, true)}>Take it</button></>}
+                {r.assignee && r.assignee === me && <> · <button type="button" className="btn btn-s btn-ghost" onClick={() => assign(r.id, false)}>Hand back</button></>}
+              </>}
+              decision={<Decision approveLabel="Mark handled" approveNote={{ label: "Mark handled", placeholder: "What was done? Kept in the log" }} rejectLabel="Dismiss…" sendLabel="Dismiss report" placeholder="Why is this fine? Kept in the log" onApprove={(note) => decide("report", r.id, true, note)} onReject={(why) => decide("report", r.id, false, why)} />}>
               {r.detail && <p className="qi-about">{r.detail}</p>}
+              {r.kind === "mod" && <button type="button" className="btn btn-s btn-ghost" onClick={() => setToolIdent(r.target)}>Pull or restore this mod…</button>}
               {r.kind === "comment" && decides && (
-                <button type="button" className="btn btn-s" onClick={() => void act(async () => { await backend.catalog.deleteComment(r.target); return backend.staff.decide("report", r.id, true, ""); }, "Comment deleted").then((d) => d && setData(d))}>Delete comment</button>
+                <button type="button" className="btn btn-s" onClick={() => void act(async () => { await backend.catalog.deleteComment(r.target); return backend.staff.decide("report", r.id, true, "Comment deleted"); }, "Comment deleted").then((d) => d && setData(d))}>Delete comment</button>
               )}
             </Item>
           ))}
+        </section>
+      )}
+
+      {show("revocation") && revocations.length > 0 && (
+        <section aria-label="Revocations">
+          <h2 className="qi-group">Revocations ({revocations.length})</h2>
+          {revocations.map((r) => <RevocationItem key={r.id} r={r} me={me} onData={setData} />)}
         </section>
       )}
 
@@ -251,15 +462,25 @@ export function Staff() {
           {versions.map((v) => (
             <Item key={v.id} icon="package" at={v.createdAt} title={<><span className="mono">{v.ident}</span> <span className="pill">{v.rev}</span> <span className="pill">{v.channel}</span>{v.adult && <span className="pill adult-pill">18+</span>}</>}
               meta={<>By <strong>{v.creator}</strong> · {v.trusted ? <span className="status status-ok">Trusted creator ({v.approved} approved)</span> : <span className="status status-warn">New creator: read the whole pack ({v.approved} of 5 approved)</span>} · <span className="muted">{formatBytes(v.size)}</span></>}
-              decision={<Decision approveLabel="Publish" onApprove={() => decide("version", v.id, true, "")} onReject={(r) => decide("version", v.id, false, r)} />}>
+              decision={<Decision approveLabel="Publish" blocked={checksBlock(v) ?? scanBlock(v.id)} onApprove={() => decide("version", v.id, true, "", scans[v.id])} onReject={(r) => decide("version", v.id, false, r)}
+                onChanges={(m) => void act(() => backend.staff.requestChanges(v.id, m), "Sent back to the creator").then((d) => d && setData(d))} />}>
+              {v.checks && (
+                <p className="small">
+                  <span className={`status status-${CHECKS_LABEL[v.checks].tone}`}>{CHECKS_LABEL[v.checks].text}</span>
+                  {v.checkRun && <> <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(v.checkRun!))}>Open the run <Icon name="arrow-up-right" size={14} /></button></>}
+                  {(v.checks === "failed" || v.checks === "error") && v.source && v.source in SOURCE_LABEL && <> <button type="button" className="btn btn-s" onClick={() => recheck(v.id)}>Re-run checks</button></>}
+                </p>
+              )}
               <p className="small muted mono qi-hash">sha256 {v.sha256}</p>
-              {(v.source === "github" || v.source === "radicle") && <p className="small muted">Pack read from {v.source === "github" ? "GitHub" : "Radicle"} <span className="mono">{v.repo}</span> at <span className="mono">{(v.commitSha ?? "").slice(0, 8)}</span>, file <span className="mono">{v.path}</span></p>}
-              <Inspect id={v.id} />
+              {v.source && v.source in SOURCE_LABEL && <p className="small muted">Pack read from {SOURCE_LABEL[v.source]} <span className="mono">{v.repo}</span> at <span className="mono">{(v.commitSha ?? "").slice(0, 8)}</span>, file <span className="mono">{v.path}</span></p>}
+              <Inspect id={v.id} onScan={(scan) => noteScan(v.id, scan)} />
               <AdultMark ident={v.ident} adult={v.adult} onDone={() => void load()} />
             </Item>
           ))}
         </section>
       )}
+
+      {filter === "all" && <ModTools canPull={decides} ident={toolIdent} onIdent={setToolIdent} onData={setData} />}
     </div>
   );
 }

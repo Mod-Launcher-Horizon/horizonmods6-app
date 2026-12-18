@@ -98,6 +98,8 @@ commands! {
     hz_transfers_cancel(id: String) -> () = |b| b.transfer_cancel(&id);
 
     hz_updates_apply_mod(ident: String) -> Transfer = |b| b.updates_apply_mod(&ident);
+    hz_index_status() -> crate::core::dto::IndexStatus = |b| Ok(b.index_status());
+    hz_index_refresh() -> crate::core::dto::IndexStatus = |b| b.index_refresh();
     hz_updates_set_policy(ident: String, policy: UpdatePolicy) -> () = |b| b.updates_set_policy(&ident, policy);
 
     hz_settings_get() -> Settings = |b| Ok(b.settings_get());
@@ -117,17 +119,19 @@ commands! {
     hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
+    hz_workshop_withdraw_version(ident: String, rev: String, reason: String) -> () = |b| b.workshop_withdraw_version(&ident, &rev, &reason);
     hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
+    hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
     hz_workshop_creator_status() -> Value = |b| b.workshop_creator_status();
     hz_workshop_creator_apply(about: String, link: String) -> Value = |b| b.workshop_creator_apply(&about, &link);
-    hz_workshop_verify_github(link: Option<String>) -> Value = |b| b.workshop_verify_github(link.as_deref());
+    hz_workshop_verify_forge(forge: String, link: Option<String>) -> Value = |b| b.workshop_verify_forge(&forge, link.as_deref());
     hz_workshop_verify_radicle(rid: String, passphrase: String) -> Value = |b| b.workshop_verify_radicle(&rid, &passphrase);
     hz_workshop_remove_repo(repo: String) -> Value = |b| b.workshop_remove_repo(&repo);
     hz_workshop_build_pack(folder: String, manifest: Value, exclude: Option<Vec<String>>) -> BuiltPack = |b| b.workshop_build_pack(&folder, &manifest, &exclude.unwrap_or_default());
@@ -164,6 +168,14 @@ commands! {
     hz_staff_download_version(id: String) -> ReviewCopy = |b| b.staff_download_version(&id);
     hz_staff_reveal_copy(path: String) -> () = |b| b.staff_reveal_copy(&path);
     hz_staff_version_files(id: String) -> Value = |b| b.staff_version_files(&id);
+    hz_staff_assign_report(id: String, take: bool) -> Value = |b| b.staff_assign_report(&id, take);
+    hz_staff_yank_version(ident: String, rev: String, reason: String) -> () = |b| b.staff_yank_version(&ident, &rev, &reason);
+    hz_staff_restore_mod(ident: String, reason: String) -> () = |b| b.staff_restore_mod(&ident, &reason);
+    hz_staff_recheck(id: String) -> Value = |b| b.staff_recheck(&id);
+    hz_staff_request_changes(id: String, message: String) -> Value = |b| b.staff_request_changes(&id, &message);
+    hz_staff_alert_seen(id: String) -> Value = |b| b.staff_alert_seen(&id);
+    hz_staff_revocation_decide(id: String, action: String, message: String) -> Value = |b| b.staff_revocation_decide(&id, &action, &message);
+    hz_staff_revoke(ident: String, rev: Option<String>, reason: String, detail: String, emergency: bool) -> Value = |b| b.staff_revoke(&ident, rev.as_deref(), &reason, &detail, emergency);
     hz_staff_galleries() -> Value = |b| b.staff_galleries();
     hz_staff_gallery_image(id: String) -> String = |b| b.staff_gallery_image(&id);
     hz_staff_gallery_decide(ident: String, action: String, message: String) -> () = |b| b.staff_gallery_decide(&ident, &action, &message);
@@ -174,7 +186,7 @@ commands! {
     hz_staff_suspend(handle: String, reason: String, lift: bool) -> () = |b| b.staff_suspend(&handle, &reason, lift);
     hz_staff_log(actor: String, action: String, before: String) -> Value = |b| b.staff_log(&actor, &action, &before);
     hz_staff_overview() -> Value = |b| b.staff_overview();
-    hz_staff_decide(kind: String, id: String, approve: bool, message: String) -> Value = |b| b.staff_decide(&kind, &id, approve, &message);
+    hz_staff_decide(kind: String, id: String, approve: bool, message: String, scan: Option<Value>) -> Value = |b| b.staff_decide(&kind, &id, approve, &message, scan.as_ref());
 }
 
 fn extension_ok(e: &str) -> bool {
