@@ -24,14 +24,25 @@ export function GamePorts() {
   const [busy, setBusy] = useState<string | null>(null);
   const [installing, setInstalling] = useState<{ name: string; what: "download" | "unpack" | "build" } | null>(null);
   const [installedNames, setInstalledNames] = useState<string[]>([]);
+  /** Copies of installable ports the person already has on the PC, found without starting anything. */
+  const [found, setFound] = useState<Record<string, string>>({});
   const bump = () => setVersion((v) => v + 1);
   useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
   useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
+  useEffect(() => {
+    for (const p of ports?.items ?? []) {
+      if (p.installable && !installedNames.includes(p.name)) backend.ports.detect(p.url).then((path) => path && setFound((f) => ({ ...f, [p.url]: path })), () => undefined);
+    }
+  }, [backend, ports, installedNames]);
+  const useMine = (p: Port, path: string | null) => void act(async () => {
+    const chosen = path ?? await backend.system.pickFolder();
+    return chosen ? await backend.ports.useExisting(p.name, p.url, chosen) : null;
+  }, `${p.name} is set as your launcher, from where it is`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); });
 
   return (
     <div className="stack">
       <InstalledPorts version={version} onList={(l) => setInstalledNames(l.map((p) => p.name))} />
-      {ports && <PortsSection installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); if (!path) return null; setInstalling({ name: p.name, what: "unpack" }); try { return await backend.ports.useFolder(p.name, path); } finally { setInstalling(null); } }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); if (!path) return null; setInstalling({ name: p.name, what: "unpack" }); try { return await backend.ports.useFolder(p.name, path); } finally { setInstalling(null); } }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
           const { port: p, plan } = asking;
@@ -84,7 +95,7 @@ export function GamePortsModal({ onClose }: { onClose(): void }) {
 
 
 /** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
-function PortsSection({ installed, ports, all, onAll, open, followed, toggle, install, useCopy, busy }: { installed: string[]; useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null }) {
+function PortsSection({ found, useMine, installed, ports, all, onAll, open, followed, toggle, install, useCopy, busy }: { found: Record<string, string>; useMine(p: Port, path: string | null): void; installed: string[]; useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null }) {
   const { gpu } = ports;
   const canFollow = (url: string) => /^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url);
   const known = gpu.nvidia || gpu.amd;
@@ -111,10 +122,17 @@ function PortsSection({ installed, ports, all, onAll, open, followed, toggle, in
                   {p.local && <><button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use the .zip of ${p.name}`} onClick={() => useCopy(p, "zip")}>Choose .zip</button><button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Use the folder of ${p.name}`} onClick={() => useCopy(p, "folder")}>Choose folder</button></>}
                   {installed.includes(p.name) && <span className="muted small">Installed</span>}
                   {p.installable && <button type="button" className={`btn btn-s ${installed.includes(p.name) ? "" : "btn-primary"}`} disabled={busy !== null} aria-label={`Install ${p.name}`} onClick={() => install(p)}>{busy === p.url ? "Installing" : installed.includes(p.name) ? "Reinstall" : "Install"}</button>}
+                  {p.installable && !installed.includes(p.name) && !found[p.url] && <button type="button" className="btn btn-s" disabled={busy !== null} aria-label={`Choose the folder of my copy of ${p.name}`} onClick={() => useMine(p, null)}>I already have it</button>}
                   {canFollow(p.url) && <button type="button" className="btn btn-s btn-ghost" aria-pressed={followed.includes(p.url)} aria-label={`${followed.includes(p.url) ? "Stop following" : "Follow updates of"} ${p.name}`} onClick={() => toggle(p, !followed.includes(p.url))}>{followed.includes(p.url) ? "Following" : "Follow updates"}</button>}
                   <button type="button" className="btn btn-s" aria-label={`Open the repository of ${p.name}`} onClick={() => open(p.url)}>{canFollow(p.url) ? "Open repository" : "Open page"}</button>
                 </span>
               </div>
+              {found[p.url] && !installed.includes(p.name) && (
+                <p className="small" style={{ margin: "6px 0 0" }}>
+                  Found your own copy: <code>{found[p.url]}</code>. Use it where it is, so its settings, shaders and saves stay, instead of installing a second one.{" "}
+                  <button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use my copy of ${p.name}`} onClick={() => useMine(p, found[p.url]!)}>Use it</button>
+                </p>
+              )}
               {p.notes && <p className="muted small" style={{ margin: "4px 0 0" }}>{p.notes}</p>}
             </li>
           ))}

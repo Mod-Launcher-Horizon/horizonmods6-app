@@ -4,6 +4,7 @@ import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
 import { ProfileMods, compact } from "../components/ModView";
 import { EditableImage } from "../components/ImageEdit";
+import { ConfirmBanner, SecurityPanel } from "../components/SecurityPanel";
 import { useApp, useBackend } from "../state/store";
 
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
@@ -18,7 +19,7 @@ export function SignInPanel({ reason }: { reason?: string }) {
   return (
     <div className="signin">
       {account.kind === "member" ? (
-        <Profile handle={account.handle} onSignOut={() => void act(() => backend.account.signOut(), "Signed out").then(refresh)} onSignOutEverywhere={() => void act(() => backend.account.signOutEverywhere(), "Signed out everywhere").then(refresh)} />
+        <Profile handle={account.handle} onSignOut={() => void act(() => backend.account.signOut(), "Signed out").then(refresh)} onSignOutEverywhere={() => void refresh()} />
       ) : (
         <div className="signin-card">
           <Cover ident="horizonmods/workshop" size="panel" />
@@ -40,10 +41,11 @@ export function SignInPanel({ reason }: { reason?: string }) {
   );
 }
 
-type Tab = "mods" | "about" | "following";
+type Tab = "mods" | "about" | "following" | "security";
+const NEEDS_PASSKEY = /confirm with your passkey/i;
 const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
-const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"]] as const;
+const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"], ["security", "Security"]] as const;
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
@@ -57,6 +59,22 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const [bio, setBio] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [look, setLook] = useState<MyLook | null>(null);
+  const toast = useApp((s) => s.toast);
+  /** An action that may need the passkey: when the server says so, the confirm banner offers to check it in the browser and try again. */
+  const [pending, setPending] = useState<{ fn: () => Promise<unknown>; done: string } | null>(null);
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    try {
+      await fn();
+      setPending(null);
+      toast("ok", done);
+      return true;
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      if (NEEDS_PASSKEY.test(m)) setPending({ fn, done });
+      else toast("error", m);
+      return false;
+    }
+  };
   const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -89,7 +107,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         <div className="profile-actions">
           <button type="button" className="btn" onClick={() => open(`/creators/${handle}`)}>View public page</button>
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
-          <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={onSignOutEverywhere}>Sign out everywhere</button>
+          <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={() => { setTab("security"); void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere"); }}>Sign out everywhere</button>
         </div>
       </div>
       {draft === null ? (
@@ -110,6 +128,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> installs</li></>}
         {me && <li>Joined {joinedOn(me.joined)}</li>}
       </ul>
+      {pending && <ConfirmBanner onOpen={() => void backend.account.confirmCode().then((code) => backend.system.openUrl(`${SITE}/stepup?code=${encodeURIComponent(code)}`)).catch((e: unknown) => toast("error", e instanceof Error ? e.message : String(e)))} onRetry={() => void run(pending.fn, pending.done)} onCancel={() => setPending(null)} />}
       <div className="profile-tabs" role="tablist" aria-label="Profile sections" onKeyDown={(e: KeyboardEvent) => {
         const to = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!to) return;
@@ -132,6 +151,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         ) : (
           <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
         ))}
+        {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")} />}
         {tab === "about" && (
           <dl className="profile-about">
             <dt>Role</dt><dd>{LABEL[role]}</dd>
