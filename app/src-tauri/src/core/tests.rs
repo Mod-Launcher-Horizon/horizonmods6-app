@@ -118,19 +118,26 @@ struct Env {
     http: Arc<FakeHttp>,
     procs: Arc<Procs>,
     spawner: Arc<FakeSpawner>,
+    clock: Arc<FakeClock>,
     b: Arc<Backend>,
 }
 
 fn open(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>) -> Arc<Backend> {
+    open_with_clock(root, scratch, rec, api, http, procs, spawner, Arc::new(FakeClock::new(1_800_000_000)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_with_clock(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>, clock: Arc<FakeClock>) -> Arc<Backend> {
     let deps = Deps {
         notifier: rec.clone(),
         api: api.clone(),
         http: http.clone(),
-        clock: Arc::new(FakeClock::new(1_800_000_000)),
+        clock,
         procs: procs.clone(),
         probe: Arc::new(DiskProbe(scratch.join("pd"))),
         spawner: spawner.clone(),
         verifier: Verifier::embedded().unwrap(),
+        index_verifier: hz_index::IndexVerifier::new(&[("test-index", ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).verifying_key().to_bytes())]).unwrap(),
     };
     let b = Backend::open(root, deps).unwrap();
     // the fakes answer on the local development address, not the production default
@@ -151,9 +158,10 @@ impl Env {
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
         let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default() });
-        let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+        let clock = Arc::new(FakeClock::new(1_800_000_000));
+        let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
         b.rescan().unwrap();
-        Self { root, game, scratch, rec, api, http, procs, spawner, b }
+        Self { root, game, scratch, rec, api, http, procs, spawner, clock, b }
     }
 
     fn pack(&self, p: PackFolder, file: &str) -> PathBuf {
@@ -631,7 +639,7 @@ fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     wait_idle(&e.b);
     assert_ne!(e.snapshot(), stock);
 
-    let Env { root, game, scratch, rec, api, http, procs, spawner, b } = e;
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b, .. } = e;
     wait_until("background threads", || Arc::strong_count(&b) == 1);
     drop(b);
     std::fs::write(root.join("vault.db"), b"this is not a database").unwrap();
@@ -1510,7 +1518,7 @@ fn startup_recovery_leaves_a_complete_apply_alone() {
     e.mod_on("ann/one", "1.0.0", "a.cfg");
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
-    let Env { root, game, scratch, rec, api, http, procs, spawner, b } = e;
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b, .. } = e;
     wait_until("background threads", || Arc::strong_count(&b) == 1);
     drop(b);
     let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
@@ -1852,6 +1860,263 @@ fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
     assert_eq!(lock(&e.spawner.started).len(), 1, "the game started anyway");
     assert!(e.b.saves_get().unwrap().snapshots.is_empty());
     assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
+}
+
+// ---- the signed mod index ----
+
+/// Seed of the index key this test build trusts (see `open`); public, tests only.
+const TEST_INDEX_SEED: [u8; 32] = [0x17; 32];
+
+/// Every file of a pack with its sha256 and size, sorted by path, as the index lists them.
+fn index_files(e: &Env, pack: &std::path::Path) -> Value {
+    let dir = e.scratch.path().join(format!("hash-{}", pack.file_name().unwrap().to_string_lossy()));
+    let staged = hz_apply::stage(pack, &dir, None).unwrap();
+    let mut out = Vec::new();
+    fn walk(root: &std::path::Path, d: &std::path::Path, out: &mut Vec<Value>) {
+        for f in std::fs::read_dir(d).unwrap().flatten() {
+            let p = f.path();
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else {
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                out.push(json!({"path": rel, "sha256": hz_pack::hash::sha256_file(&p).unwrap(), "size": std::fs::metadata(&p).unwrap().len()}));
+            }
+        }
+    }
+    walk(&staged.dir, &staged.dir, &mut out);
+    out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    Value::Array(out)
+}
+
+fn release(e: &Env, rev: &str, pack: &std::path::Path) -> Value {
+    let bytes = std::fs::read(pack).unwrap();
+    json!({"rev": rev, "channel": "release", "builds": [], "archive": {"sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "at": "x"}, "files": index_files(e, pack)})
+}
+
+/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15.
+fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": "2027-01-01T00:00:00Z", "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
+    let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
+    let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
+    e.api.on("/v1/index", Ok(raw.to_string()));
+}
+
+const LIVE: &str = "2027-01-29T00:00:00Z";
+
+#[test]
+fn without_an_index_everything_works_as_before() {
+    let e = Env::new();
+    assert_eq!(e.b.index_status().state, "missing");
+    assert!(e.b.index_refresh().is_err(), "no index served: the error is reported, nothing is blocked");
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert_eq!(e.b.library_list().unwrap()[0].review, "unknown");
+}
+
+#[test]
+fn installs_take_only_the_reviewed_file_and_check_every_file_after_staging() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    let other = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"2").place("f", Some("game:/horizon/f")), "other.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    assert_eq!(e.b.index_refresh().unwrap().state, "fresh");
+
+    // The server offering a different file than the reviewed one: nothing is downloaded.
+    ticket_for(&e, "ann/one", "1.0.0", &other);
+    let err = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Unsafe, "{err}");
+    assert!(e.b.catalog_install("ann/one", Some("2.0.0")).unwrap_err().message.contains("not in the list of reviewed releases"));
+
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", None).unwrap(); // the newest reviewed release
+    wait_until("the transfer", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.library_list().unwrap()[0].review, "reviewed");
+}
+
+#[test]
+fn revoked_releases_are_switched_off_and_stay_off() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].review, "reviewed", "a file from elsewhere that is exactly the reviewed release");
+
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let m = &e.b.library_list().unwrap()[0];
+    assert_eq!((m.enabled, m.revoked.as_deref()), (false, Some("malware")));
+    assert!(e.b.library_set_enabled("ann/one", true).unwrap_err().message.contains("revoked"));
+    assert!(e.b.library_install_from_file(pack.to_str().unwrap()).unwrap_err().message.contains("revoked"));
+
+    // An older index cannot bring it back.
+    serve_index(&e, 1, json!([]), LIVE);
+    assert!(e.b.index_refresh().is_err());
+    assert!(e.b.library_list().unwrap()[0].revoked.is_some());
+}
+
+#[test]
+fn a_revocation_switches_the_mod_off_in_every_loadout_not_only_the_active_one() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let first = e.b.loadouts_list().unwrap().into_iter().find(|l| l.active).unwrap();
+    let second = e.b.loadouts_duplicate(&first.id).unwrap();
+    assert_eq!(second.enabled_count, 1);
+
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(e.b.loadouts_list().unwrap().iter().all(|l| l.enabled_count == 0), "off in the inactive loadout too");
+    e.b.loadouts_activate(&second.id).unwrap();
+    assert!(!e.b.library_list().unwrap()[0].enabled);
+    let notes = e.b.vault().notices(true).unwrap();
+    assert_eq!(notes.iter().filter(|n| n.kind == "revoked").count(), 1, "one notice, the mod named once: {notes:?}");
+}
+
+#[test]
+fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_flagged() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "ann_plug-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    let q = PackFolder::new("bob/code", "1.0.0").file("x.asi", b"MZ").place("x.asi", Some("game:/horizon/x.asi"));
+    e.b.library_install_from_file(e.pack(q, "bob_code-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/code", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    let warnings = e.b.unreviewed_code_warnings(&mods);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("bob/code contains a DLL"), "only the unreviewed mod with code: {warnings:?}");
+    let lib = e.b.library_list().unwrap();
+    assert!(lib.iter().any(|m| m.ident == "bob/code" && m.native_code && m.review == "unreviewed"));
+
+    std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("changed since it was installed"), "{err}");
+}
+
+#[test]
+fn an_expired_index_pauses_installs_and_updates_but_not_launches() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), "2027-01-10T00:00:00Z");
+    e.b.index_refresh().unwrap();
+    assert_eq!(e.b.index_status().state, "expired");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("paused"));
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+#[test]
+fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    let mut rel = release(&e, "1.0.0", &pack);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    // Moderators revoke it in an emergency; the signed index has it a few minutes later.
+    rel["revoked"] = json!({"at": "2027-01-15T08:05:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+
+    // Under a minute since the last fetch: the launch uses the cached index (no request per click).
+    e.b.index_refresh_before_launch();
+    assert!(e.b.library_list().unwrap().iter().any(|m| m.ident == "ann/one" && m.enabled));
+
+    // A few minutes later, long before the hourly refresh: the launch fetches it and runs without the revoked mod.
+    e.clock.advance(5 * 60);
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let lib = e.b.library_list().unwrap();
+    let revoked = lib.iter().find(|m| m.ident == "ann/one").unwrap();
+    assert_eq!((revoked.enabled, revoked.revoked.as_deref()), (false, Some("malware")));
+    assert!(lib.iter().any(|m| m.ident == "bob/other" && m.enabled), "the rest still launches");
+    assert!(!e.game.join("horizon/a.cfg").exists(), "the revoked mod's file is not deployed");
+    assert!(e.game.join("horizon/b.cfg").exists());
+}
+
+/// The index, the Atlas and the app updater each have their own key: a leak of one never lets anyone sign for another.
+/// This fails if a production index key is ever pasted in as a copy of the updater's or the Atlas's.
+#[test]
+fn the_index_never_reuses_the_updater_or_atlas_key() {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let conf: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    let text = String::from_utf8(b64.decode(conf["plugins"]["updater"]["pubkey"].as_str().unwrap()).unwrap()).unwrap();
+    // minisign public key: "Ed", an 8-byte key id, then the 32-byte ed25519 key.
+    let raw = b64.decode(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!((raw.len(), &raw[..2]), (42, &b"Ed"[..]));
+    let updater: [u8; 32] = raw[10..].try_into().unwrap();
+    for (id, key) in hz_index::keys::EMBEDDED {
+        assert_ne!(*key, updater, "index key {id} is the app updater's key");
+        assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| a != key), "index key {id} is also an Atlas key");
+    }
+    assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| *a != updater), "an Atlas key is the app updater's key");
+}
+
+#[test]
+fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "plug-dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/plug", "1.0.0", &pack);
+    e.b.catalog_install("ann/plug", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    assert!(e.b.library_repair("ann/plug").unwrap_err().message.contains("look fine"));
+
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll");
+    std::fs::write(&dll, b"MZ swapped").unwrap();
+    assert!(!e.b.library_list().unwrap()[0].code_changed, "nothing is offered before a launch notices it");
+    assert!(e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap_err().message.contains("Press Repair"));
+    assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage now offers Repair");
+    e.b.library_repair("ann/plug").unwrap();
+    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    assert_eq!(std::fs::read(&dll).unwrap(), b"MZ reviewed");
+    assert!(!e.b.library_list().unwrap()[0].code_changed, "a fresh reviewed copy clears it");
+    e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+#[test]
+fn a_release_approved_after_the_last_refresh_installs_without_waiting_for_the_hourly_one() {
+    let e = Env::new();
+    let old = e.pack(PackFolder::new("ann/old", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "old.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/old", "releases": [release(&e, "1.0.0", &old)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    // Approved and signed a few minutes later.
+    let new = e.pack(PackFolder::new("ann/new", "1.0.0").file("g", b"2").place("g", Some("game:/horizon/g")), "new.hzpack");
+    serve_index(&e, 2, json!([{"ident": "ann/old", "releases": [release(&e, "1.0.0", &old)]}, {"ident": "ann/new", "releases": [release(&e, "1.0.0", &new)]}]), LIVE);
+    ticket_for(&e, "ann/new", "1.0.0", &new);
+
+    // Under a minute since the last fetch: no new request, the release is not known yet.
+    assert!(e.b.catalog_install("ann/new", Some("1.0.0")).unwrap_err().message.contains("not in the list of reviewed releases yet"));
+    // Minutes later, long before the hourly refresh: Get fetches the list once and installs.
+    e.clock.advance(5 * 60);
+    e.b.catalog_install("ann/new", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.index_status().seq, Some(2));
 }
 
 #[test]

@@ -71,6 +71,8 @@ export const tauriBackend: Backend = {
     cancel: (id) => call("hz_transfers_cancel", { id }),
   },
   updates: {
+    indexStatus: () => call("hz_index_status"),
+    refreshIndex: () => call("hz_index_refresh"),
     check: () => call("hz_updates_check"),
     applyMod: (ident) => call("hz_updates_apply_mod", { ident }),
     applyApp: () => call("hz_updates_apply_app"),

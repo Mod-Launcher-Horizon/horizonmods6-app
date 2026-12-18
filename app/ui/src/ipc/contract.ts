@@ -53,6 +53,14 @@ export type LibraryMod = {
   startsGame: boolean;
   /** The kept files are gone or unreadable; `library.repair` downloads them again. */
   damaged: boolean;
+  /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one; "unknown": the index is not in use. */
+  review?: "reviewed" | "unreviewed" | "unknown";
+  /** Why moderators revoked this release. A revoked mod stays switched off. */
+  revoked?: string | null;
+  /** The pack holds a DLL, ASI plugin or program. */
+  nativeCode?: boolean;
+  /** A launch was refused because this reviewed release's code changed on disk; `library.repair` downloads it again. */
+  codeChanged?: boolean;
   /** SPDX licence of the installed release. */
   licence?: string;
   /** What the code may do (pack.json schema 2): hook, memory.read, memory.write, frame, menu. */
@@ -60,6 +68,8 @@ export type LibraryMod = {
   /** What the mod does that players should know (schema 2): menu, spawns, playerState, economy, network. */
   features?: string[];
 };
+/** The signed index of reviewed releases. "expired": new installs and updates are paused until it is refreshed. */
+export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };
 
 // ---- loadouts / sequence ----
 export type Loadout = { id: string; name: string; active: boolean; enabledCount: number; updatedAt: string };
@@ -292,6 +302,9 @@ export interface Backend {
     cancel(id: string): Promise<void>;
   };
   updates: {
+    /** The signed index of reviewed releases, and fetching it again. */
+    indexStatus(): Promise<IndexStatus>;
+    refreshIndex(): Promise<IndexStatus>;
     check(): Promise<UpdateReport>;
     applyMod(ident: string): Promise<Transfer>;
     applyApp(): Promise<void>;

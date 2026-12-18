@@ -25,7 +25,16 @@ produce the same signature for the same payload; regenerate it with `HZ_WRITE_GO
 - `check_files(root, files)`: after extraction, every file must be listed with the same size and sha256, and every listed
   file must be present.
 
-## Not wired yet
-The app does not fetch or use the index until the gateway serves `/v1/index` and a production key exists. Then:
-installs and updates take `rev`, `size` and `sha256` from the index, check `files` after staging, refresh on start and
-every 6 hours, disable revoked releases, and match sideloaded files by archive hash.
+## In the app (`app/src-tauri/src/core/index.rs`)
+- Fetched at start, every hour, and before every modded launch unless the cached copy is under a minute old
+  (`index_refresh_before_launch`), cached in `index.json` in the app data folder. An emergency revocation therefore
+  reaches a player's next launch, not their next hourly refresh; a failed fetch never blocks the launch.
+- In use once a verified copy is cached; before that (no keys in this build, or never fetched) everything works as before.
+- Installs: the release must be in the index (not revoked, not withdrawn); the download ticket must name the reviewed
+  archive (sha256 and size), and after staging every file must match (`check_files`). The newest install is the index's.
+- Updates come from the index only.
+- Revoked releases that are installed are switched off and cannot be switched on again; a revoked file is not installed.
+- A file installed from disk counts as reviewed when its archive hash is the reviewed one.
+- Before a launch, the DLLs, ASI plugins and programs of reviewed releases are hashed again; the launch preview warns about
+  switched-on mods with native code that is not a reviewed release.
+- An expired index pauses installs and updates (a banner says so), never launches.

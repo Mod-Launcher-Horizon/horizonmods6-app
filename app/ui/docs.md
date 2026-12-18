@@ -86,6 +86,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_cancel` | `{ id }` |
 | updates | `hz_updates_check` | |
 | updates | `hz_updates_apply_mod` | `{ ident }` |
+| updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
+| updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
 | updates | `hz_updates_apply_app` | |
 | updates | `hz_updates_set_policy` | `{ ident, policy }` |
 | settings | `hz_settings_get` | |
