@@ -112,8 +112,36 @@ impl Parser {
     }
 }
 
-/// Parses and checks an expression, or says why it is not a valid SPDX expression.
+static BY_LOWER: LazyLock<BTreeMap<String, &'static str>> =
+    LazyLock::new(|| DATA.licenses.keys().filter(|id| !DATA.deprecated.contains(*id)).map(|id| (id.to_ascii_lowercase(), id.as_str())).collect());
+
+/// The one licence id a person most likely meant when they wrote a name instead ("MIT License" → MIT, "mit" → MIT,
+/// "Apache 2.0" → Apache-2.0, "CC BY 4.0" → CC-BY-4.0), or None. Same rules as the TypeScript twin's `suggestSpdx`.
+pub fn suggest(raw: &str) -> Option<&'static str> {
+    let text = raw.trim();
+    let base = text.split_whitespace().filter(|w| !matches!(w.to_ascii_lowercase().as_str(), "the" | "license" | "licence")).collect::<Vec<_>>().join(" ");
+    for c in [text, base.as_str()] {
+        if c.is_empty() {
+            continue;
+        }
+        for v in [c.to_owned(), c.replace(' ', "-")] {
+            if let Some(id) = BY_LOWER.get(&v.to_ascii_lowercase()).filter(|id| **id != text) {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+/// Parses and checks an expression, or says why it is not a valid SPDX expression (with a guess, if there is one).
 pub fn parse(raw: &str) -> Result<SpdxExpr, String> {
+    parse_exact(raw).map_err(|e| match suggest(raw) {
+        Some(id) => format!("{e}; did you mean {id}?"),
+        None => e,
+    })
+}
+
+fn parse_exact(raw: &str) -> Result<SpdxExpr, String> {
     let t = tokens(raw.trim())?;
     if t.is_empty() {
         return Err("empty licence".into());
@@ -164,6 +192,17 @@ mod tests {
             let err = parse(e).expect_err(e);
             assert!(err.contains(why), "{e}: {err}");
         }
+    }
+
+    #[test]
+    fn suggests_the_id_for_a_name() {
+        for (e, id) in [("MIT License", "MIT"), ("mit", "MIT"), ("Apache 2.0", "Apache-2.0"), ("Apache License 2.0", "Apache-2.0"), ("CC BY 4.0", "CC-BY-4.0"), ("the MIT licence", "MIT")] {
+            assert_eq!(suggest(e), Some(id), "{e}");
+            assert!(parse(e).expect_err(e).ends_with(&format!("did you mean {id}?")), "{e}");
+        }
+        assert_eq!(suggest("MIT"), None);
+        assert_eq!(suggest("my own terms"), None);
+        assert_eq!(suggest("GPL-3.0"), None, "deprecated: the error already names the -only and -or-later forms");
     }
 
     #[test]
