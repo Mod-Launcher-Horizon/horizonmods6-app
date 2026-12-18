@@ -1,0 +1,41 @@
+name: Release build
+# Builds the Windows installer from this public repository and keeps it as an artifact. It publishes nothing
+# and never sees the updater key: the updater signature is added later, on the maintainer's computer.
+# This is the build SignPath signs once the project is accepted.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the shared submodule
+        run: git submodule update --init --recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install
+      - name: Build the installer (no updater signature)
+        working-directory: app/src-tauri
+        shell: bash
+        run: pnpm exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Wrap it in the setup window
+        shell: bash
+        run: |
+          INSTALLER=$(ls "$PWD"/target/release/bundle/nsis/*_x64-setup.exe)
+          HZ_PAYLOAD_PATH="$INSTALLER" cargo build -p hz-setup --release
+          mkdir out
+          cp "$INSTALLER" out/
+          cp target/release/hz-setup.exe out/HorizonMods-Setup.exe
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horizonmods-windows
+          path: out/*
+          if-no-files-found: error
