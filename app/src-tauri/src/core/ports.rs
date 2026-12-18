@@ -60,7 +60,7 @@ pub(crate) fn curated(os: &str) -> Vec<Port> {
         port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, false, "Runs the Xbox Series files of the game. Needs an NVIDIA card. Get the package from the Fluxer channel, unpack it, then choose its folder here.", true),
         port("Kelvaroq", "fablinoo", "https://github.com/fablinoo/kelvaroq", true, true, "Runs Xbox Series games on Windows with Direct3D 12. Needs a recent card (RTX 20, RX 6000, Arc or newer). GPL-3.0.", false),
         port("Vodka", "skuza", "https://github.com/skuza-oss/vodka", true, false, "Fast Xbox Series compatibility layer and launcher for Windows. NVIDIA cards only. GPL-3.0.", false),
-        port("Darner", "TrustNo1", "https://git.gtahub.st/TrustNo1/Darner", true, true, "Runs the Xbox Series files of the game natively on Windows, from your own copy of the game. A single darner.exe; the DLSS file is a separate download (see its release notes).", false),
+        port("Darner", "TrustNo1", "https://git.gtahub.st/TrustNo1/Darner", true, true, "Runs the Xbox Series files of the game natively on Windows, from your own copy of the game. Works on NVIDIA and AMD. A single darner.exe; the optional DLSS file (NVIDIA cards only) is a separate download, see its release notes.", false),
     ]
 }
 
