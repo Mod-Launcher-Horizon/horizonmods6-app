@@ -621,6 +621,10 @@ describe("Staff mod tools", () => {
     await user.click(await screen.findByRole("button", { name: "Pull or restore this mod…" }));
     const tools = screen.getByRole("region", { name: "Mod tools" });
     expect(within(tools).getByLabelText("Mod (owner/name)")).toHaveValue("marlow/tide-lines");
+    // Each action sits in its own box, so restoring is not mistaken for part of pulling or revoking.
+    expect(within(within(tools).getByRole("group", { name: "Revoke" })).getByRole("button", { name: "Ask to revoke" })).toBeInTheDocument();
+    expect(within(within(tools).getByRole("group", { name: "Pull a version" })).getByRole("button", { name: "Pull version" })).toBeInTheDocument();
+    expect(within(within(tools).getByRole("group", { name: "Bring back a deleted mod" })).getByRole("button", { name: "Restore mod" })).toBeInTheDocument();
     await user.type(within(tools).getByLabelText("Version to pull"), "0.1.0");
     expect(within(tools).getByRole("button", { name: "Pull version" })).toBeDisabled();
     await user.type(within(tools).getByLabelText("Why pull it"), "Contains a stealer");
