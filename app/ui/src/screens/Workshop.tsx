@@ -247,7 +247,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
   /** The game ports the creator can say the mod works with: the ones HorizonMods lists, plus any the manifest already names. */
   const [portNames, setPortNames] = useState<{ id: string; label: string }[]>([]);
-  useEffect(() => { void backend.ports.list().then((p) => setPortNames(p.items.map((i) => ({ id: i.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: i.name }))), () => undefined); }, [backend]);
+  useEffect(() => { void backend.ports.list().then((p) => setPortNames(p.supportedNames.map((n) => ({ id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: n }))), () => undefined); }, [backend]);
   const chosenPorts = (v.json?.requires as { ports?: string[] } | undefined)?.ports ?? [];
   const setPorts = (ports: string[]) => {
     const { ports: _old, ...rest } = (v.json?.requires as Record<string, unknown> | undefined) ?? {};
