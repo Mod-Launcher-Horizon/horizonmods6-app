@@ -12,11 +12,29 @@ use std::path::PathBuf;
 const MAX_COPY: u64 = 1_000_000_000;
 
 /// Ids are UUIDs and go into a URL path, so nothing else may pass.
+/// An id the server gave us, used as one segment of a request path. UUIDs in production; seeded data also uses ids like
+/// `v-neon-pavement-2.1.0`. Dots are fine, but never a `..` or a leading dot, which could step out of the path.
 fn check_id(id: &str) -> Res<()> {
-    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+    let chars_ok = id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    if id.is_empty() || id.len() > 64 || !chars_ok || id.starts_with('.') || id.contains("..") {
         return Err(invalid("That item id is not valid."));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::check_id;
+
+    #[test]
+    fn server_ids_pass_and_path_tricks_do_not() {
+        for ok in ["747034e7-f8ca-4fb3-9337-ed6bf5c7aa01", "v-neon-pavement-2.1.0", "rep_12"] {
+            assert!(check_id(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "..", "../x", ".hidden", "a..b", "a/b", "a b", "a%2e", &"x".repeat(65)] {
+            assert!(check_id(bad).is_err(), "{bad}");
+        }
+    }
 }
 
 impl Backend {
