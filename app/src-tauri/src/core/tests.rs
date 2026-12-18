@@ -24,6 +24,8 @@ impl Notifier for Rec {
 struct FakeApi {
     routes: Mutex<Vec<(String, Result<String, AppError>)>>,
     seen: Mutex<Vec<String>>,
+    /// What was sent in request bodies, as text.
+    bodies: Mutex<Vec<String>>,
 }
 
 impl FakeApi {
@@ -35,6 +37,9 @@ impl FakeApi {
 impl Api for FakeApi {
     fn call(&self, req: ApiRequest) -> Result<String, AppError> {
         lock(&self.seen).push(format!("{} {}", req.method, req.url));
+        if let Some((_, b)) = &req.body {
+            lock(&self.bodies).push(String::from_utf8_lossy(b).into_owned());
+        }
         lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
     }
 }
@@ -1025,7 +1030,7 @@ fn a_project_id_is_listed_once_even_when_it_was_created_again_or_saved_twice() {
     }
     e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/test"}).to_string()));
     e.b.workshop_create_project("test", "ann/test", false).unwrap();
-    e.b.workshop_create_project("test", "ann/test", false).unwrap(); // the same id again, after the first one was deleted on the server
+    assert!(e.b.workshop_create_project("test", "ann/test", false).is_err(), "the same id twice is refused");
     // what an older version may already have written
     e.b.set_kv("workshop.projects", &json!([{"ident": "ann/test", "title": "test", "folder": null}, {"ident": "ann/test", "title": "test", "folder": null}]).to_string()).unwrap();
     e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/test", "title": "test", "versions": []}]}).to_string()));
@@ -1069,10 +1074,13 @@ fn a_project_the_server_no_longer_has_is_not_listed_but_offline_keeps_it() {
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
         e.b.set_kv(k, v).unwrap();
     }
-    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/gone"}).to_string()));
-    e.b.workshop_create_project("Gone", "ann/gone", false).unwrap();
+    // "ann/gone" was on the server once (an entry from before projects stayed local until sent); "ann/new" never was
+    e.b.set_kv("workshop.projects", &json!([{"ident": "ann/gone", "title": "Gone", "folder": null}]).to_string()).unwrap();
+    e.b.workshop_create_project("New", "ann/new", false).unwrap();
     e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/kept", "title": "Kept", "versions": []}]}).to_string()));
-    assert_eq!(e.b.workshop_projects().unwrap().iter().map(|p| p.ident.as_str()).collect::<Vec<_>>(), ["ann/kept"], "deleted on the server: not shown");
+    let shown: Vec<String> = e.b.workshop_projects().unwrap().iter().map(|p| p.ident.clone()).collect();
+    assert!(shown.contains(&"ann/kept".to_owned()) && shown.contains(&"ann/new".to_owned()), "kept: on the server, and new: only here");
+    assert!(!shown.contains(&"ann/gone".to_owned()), "deleted on the server: not shown");
     e.api.on("creator/projects", Err(crate::error::invalid("offline")));
     assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/gone"), "no answer from the server: keep what is known");
 }
@@ -1260,6 +1268,46 @@ fn a_pack_over_100_mib_is_refused_when_it_is_built_and_says_how_big_it_is() {
     assert!(super::workshop::check_pack_size(100 * 1024 * 1024).is_ok());
     let e = super::workshop::check_pack_size(100 * 1024 * 1024 + 1).unwrap_err();
     assert!(crate::error::user_message(&e).contains("101 MiB"));
+}
+
+#[test]
+fn a_project_never_sent_to_review_stays_on_this_computer_until_its_first_version_goes() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Err(crate::error::offline("down"))); // the list is not asked, so what is known here decides
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+    e.b.workshop_mark_adult("ann/tide").unwrap();
+    e.b.workshop_set_description("ann/tide", "  Long text.  ").unwrap();
+    assert!(e.b.workshop_set_hidden("ann/tide", true).is_err(), "nothing on the site to hide");
+    assert!(e.b.workshop_set_gallery("ann/tide", &["a.png".to_owned()], None).is_err(), "screenshots wait for the first version");
+    assert_eq!(e.b.workshop_gallery("ann/tide").unwrap()["items"], json!([]));
+    assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/tide" && p.adult));
+    assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("POST ") && !s.starts_with("PATCH ") && !s.starts_with("DELETE ")), "nothing was sent to the server: {:?}", lock(&e.api.seen));
+
+    // the first version creates it there, with what was chosen so far
+    e.api.on("creator/projects/tide/versions/from-repo", Ok(json!({"rev": "1.0.0"}).to_string()));
+    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None };
+    e.b.workshop_publish_repo(&req).unwrap();
+    let sent = lock(&e.api.bodies).iter().find(|b| b.contains("packs/tide-1.0.0.hzpack")).cloned().unwrap_or_default();
+    assert!(sent.contains("\"nsfw\":true") && sent.contains("Long text."), "{sent}");
+    // from now on the server owns it: hiding goes there
+    e.api.on("creator/projects/tide/hide", Ok(json!({}).to_string()));
+    e.b.workshop_set_hidden("ann/tide", true).unwrap();
+}
+
+#[test]
+fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(e.b.workshop_projects().unwrap().is_empty());
+    assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("DELETE ")));
 }
 
 #[test]
