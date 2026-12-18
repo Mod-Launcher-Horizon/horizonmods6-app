@@ -119,7 +119,7 @@ pub(crate) fn strip_links(root: &Path) {
 }
 
 impl Backend {
-    fn port_list(&self) -> Vec<InstalledPort> {
+    pub(crate) fn port_list(&self) -> Vec<InstalledPort> {
         self.kv_json(KEY).unwrap_or_default()
     }
 
@@ -263,6 +263,10 @@ impl Backend {
         }
         list.retain(|x| x.id != p.id);
         self.set_kv_json(KEY, &list)?;
+        // a port that is gone is not followed any more: its repository's news is not about anything on this PC
+        if !p.url.is_empty() {
+            let _ = self.ports_unfollow(&p.url);
+        }
         Ok(self.ports_installed())
     }
 }

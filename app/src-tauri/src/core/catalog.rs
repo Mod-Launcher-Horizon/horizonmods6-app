@@ -17,6 +17,12 @@ const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
 const MAX_PACK_BYTES: u64 = 4 << 30;
 
 /// Plain http is only accepted for a gateway on this machine, so tokens and downloads never travel in the clear.
+/// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, or the account moved to
+/// Maximum and needs a new sign-in with a passkey.
+fn session_gone(msg: &str) -> bool {
+    ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey"].iter().any(|m| msg.contains(m))
+}
+
 fn validate_gateway(raw: &str) -> Res<Url> {
     let url = Url::parse(raw).map_err(|_| invalid("The server address in settings is not a valid URL."))?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -120,7 +126,7 @@ impl Backend {
             Ok(_) => self.set_online(true),
             Err(e) if is_offline(e) => self.set_online(false),
             // The server only keeps a session for a while. When it says so, the account is signed out here too, so the app asks to sign in again instead of failing every call.
-            Err(e) if had_token && crate::error::user_message(e).contains("invalid or expired token") => self.expire_session(),
+            Err(e) if had_token && session_gone(&crate::error::user_message(e)) => self.expire_session(),
             Err(_) => {}
         }
         result
@@ -130,7 +136,7 @@ impl Backend {
     pub(crate) fn gateway_get_text(&self, path: &str) -> Res<String> {
         let Some(token) = self.token() else { return self.gateway(ApiRequest::get(String::new()), path) };
         match self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), path) {
-            Err(e) if crate::error::user_message(&e).contains("invalid or expired token") => self.gateway(ApiRequest::get(String::new()), path),
+            Err(e) if session_gone(&crate::error::user_message(&e)) => self.gateway(ApiRequest::get(String::new()), path),
             other => other,
         }
     }
