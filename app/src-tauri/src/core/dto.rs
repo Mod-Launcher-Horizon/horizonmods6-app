@@ -1,0 +1,449 @@
+//! Wire types for the UI. Field names and shapes mirror `app/ui/src/ipc/contract.ts` (camelCase).
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameInstall {
+    pub id: String,
+    pub store: String,
+    pub path: String,
+    pub build: Option<String>,
+    /// The game icon (PNG data URL) read from its executable.
+    pub icon: Option<String>,
+    /// The Xbox Series build, which needs a port or launcher to start on a PC.
+    pub console_build: bool,
+}
+
+/// A message the launcher left for the person: a mod switched off, an interrupted launch rolled back, saves not copied.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalNotice {
+    pub id: i64,
+    /// recovery, loader, ports, saves, deeplink, revoked
+    pub kind: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum AtlasState {
+    Verified,
+    Cached,
+    Stale,
+    UnknownBuild,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameStatus {
+    pub installs: Vec<GameInstall>,
+    pub active_id: Option<String>,
+    pub atlas: AtlasState,
+    pub atlas_issued_at: Option<String>,
+    pub running: bool,
+    pub drift: bool,
+    pub hooks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Compat {
+    Compatible,
+    NeedsUpdate,
+    Incompatible,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tunable {
+    pub key: String,
+    pub label: String,
+    pub kind: &'static str,
+    pub value: Value,
+}
+
+/// What Windows Defender said about one file.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    pub clean: bool,
+    pub detail: String,
+}
+
+/// The SHA-256 of a file the person picked, to compare with the one its author published.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHash {
+    pub sha256: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryMod {
+    pub ident: String,
+    pub title: String,
+    pub owner: String,
+    pub topic: String,
+    pub class: String,
+    pub rev: String,
+    pub other_revs: Vec<String>,
+    pub pinned_rev: Option<String>,
+    pub enabled: bool,
+    pub compat: Compat,
+    pub scan: &'static str,
+    pub verified_creator: bool,
+    pub blurb: String,
+    pub needs: Vec<String>,
+    pub clashes: Vec<String>,
+    pub files: Vec<String>,
+    pub load_after: Vec<String>,
+    pub tunables: Vec<Tunable>,
+    /// Set when this computer's graphics card or system is not what the pack was made for.
+    pub host_note: Option<String>,
+    /// A mod loader: the pack says how to start the game.
+    pub starts_game: bool,
+    /// The files kept for this mod are gone or unreadable: Repair downloads them again.
+    pub damaged: bool,
+    /// "reviewed": exactly a release moderators approved (in the signed index); "unreviewed": not one (a file from
+    /// elsewhere, or changed); "unknown": the index is not in use yet.
+    pub review: &'static str,
+    /// Why moderators revoked this release; a revoked mod stays switched off.
+    pub revoked: Option<String>,
+    /// The pack holds native code (a DLL, ASI plugin or program).
+    pub native_code: bool,
+    /// A launch was refused because this reviewed release's code changed on disk: Repair downloads it again.
+    pub code_changed: bool,
+    /// SPDX licence of the installed release.
+    pub licence: String,
+    /// What the code may do (schema 2): hook, memory.read, memory.write, frame, menu.
+    pub permissions: Vec<String>,
+    /// What the mod does that players should know (schema 2), by name: menu, spawns, playerState, economy, network.
+    pub features: Vec<String>,
+}
+
+/// The signed index of reviewed releases, as the app sees it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStatus {
+    /// This build has index keys. When false nothing below applies.
+    pub enabled: bool,
+    /// "off", "missing" (never fetched), "fresh", "stale" (not refreshed for a day) or "expired" (installs and updates paused).
+    pub state: &'static str,
+    pub seq: Option<u64>,
+    pub fetched_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Loadout {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub enabled_count: usize,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Clash {
+    pub kind: &'static str,
+    pub idents: Vec<String>,
+    pub files: Vec<String>,
+    pub winner: Option<String>,
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SequenceState {
+    pub order: Vec<String>,
+    pub locked: Vec<String>,
+    pub clashes: Vec<Clash>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchMode {
+    Modded,
+    Stock,
+    Safe,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Overwrite {
+    pub path: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyPreview {
+    pub mode: LaunchMode,
+    pub files_to_write: usize,
+    pub files_to_restore: usize,
+    pub overwrites: Vec<Overwrite>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LaunchPhase {
+    Idle,
+    Applying,
+    Verifying,
+    Starting,
+    Running,
+    Bisecting,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct LaunchState {
+    pub phase: LaunchPhase,
+    pub mode: Option<LaunchMode>,
+    pub message: String,
+    pub suspect: Option<String>,
+}
+
+impl LaunchState {
+    pub fn idle(message: impl Into<String>) -> Self {
+        Self { phase: LaunchPhase::Idle, mode: None, message: message.into(), suspect: None }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TransferState {
+    Queued,
+    Active,
+    Paused,
+    Verifying,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transfer {
+    pub id: String,
+    pub ident: String,
+    pub rev: String,
+    pub state: TransferState,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub bytes_per_sec: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdatePolicy {
+    Auto,
+    #[default]
+    Notify,
+    Never,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModUpdate {
+    pub ident: String,
+    pub from: String,
+    pub to: String,
+    pub policy: UpdatePolicy,
+    pub compatible: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AppUpdate {
+    pub current: String,
+    pub available: Option<String>,
+    pub forced: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateReport {
+    pub checked_at: String,
+    pub mods: Vec<ModUpdate>,
+    pub app: AppUpdate,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DeployMethod {
+    #[default]
+    Hardlink,
+    Copy,
+    Symlink,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AppChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+/// What is persisted; `dataDir` is derived and never stored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StoredSettings {
+    pub deploy: DeployMethod,
+    pub channel: AppChannel,
+    pub telemetry: bool,
+    pub crash_reports: bool,
+    pub nsfw: bool,
+    pub streamer_mode: bool,
+    pub update_policy: UpdatePolicy,
+    pub onboarded: bool,
+}
+
+impl Default for StoredSettings {
+    fn default() -> Self {
+        Self {
+            deploy: DeployMethod::default(),
+            channel: AppChannel::default(),
+            telemetry: false,
+            crash_reports: true,
+            nsfw: false,
+            streamer_mode: false,
+            update_policy: UpdatePolicy::default(),
+            onboarded: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub data_dir: String,
+    #[serde(flatten)]
+    pub stored: StoredSettings,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+    pub deploy: Option<DeployMethod>,
+    pub channel: Option<AppChannel>,
+    pub telemetry: Option<bool>,
+    pub crash_reports: Option<bool>,
+    pub nsfw: Option<bool>,
+    pub streamer_mode: Option<bool>,
+    pub update_policy: Option<UpdatePolicy>,
+    pub onboarded: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Account {
+    Guest,
+    #[serde(rename_all = "camelCase")]
+    Member { handle: String, offline_until: Option<String> },
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkshopStatus {
+    Uploading,
+    Processing,
+    InReview,
+    Published,
+    ChangesRequested,
+    Rejected,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct WorkshopVersion {
+    pub rev: String,
+    pub channel: String,
+    pub status: WorkshopStatus,
+    pub note: Option<String>,
+    pub at: String,
+    pub size: u64,
+    pub downloads: u64,
+    /// The automatic release checks: none, queued, running, passed, failed or error.
+    pub checks: String,
+    /// Disabled on every machine by an approved revocation.
+    pub revoked: bool,
+}
+
+/// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PushedCommit {
+    pub sha: String,
+    pub subject: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct WorkshopProject {
+    pub id: String,
+    pub ident: String,
+    pub title: String,
+    pub folder: Option<String>,
+    pub versions: Vec<WorkshopVersion>,
+    /// Marked 18+ on the server.
+    pub adult: bool,
+    /// Hidden from the site by its creator; installed copies are not affected.
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderScan {
+    pub folder: String,
+    pub files: Vec<String>,
+    pub draft: Value,
+    /// PNG and JPEG files in the folder (paths relative to it), for the screenshot picker.
+    pub images: Vec<ImageFile>,
+    /// The GitHub, GitLab, Codeberg or Radicle repository the folder belongs to, when it could be told.
+    pub repo: Option<RepoRef>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageFile {
+    pub path: String,
+    pub size: u64,
+}
+
+/// `kind` is "github", "gitlab", "codeberg" or "radicle"; `name` is owner/repo, a GitLab project path (group/sub/project) or the rad: id; `prefix` is where the chosen folder sits inside the repository ("" for its root, else "dir/sub/").
+#[derive(Debug, Clone, Serialize)]
+pub struct RepoRef {
+    pub kind: String,
+    pub name: String,
+    pub prefix: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltPack {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+    pub file_count: usize,
+    /// Where the pack was also saved inside your repository (like packs/x-1.0.0.hzpack), when the folder is a local repository.
+    pub repo_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishRequest {
+    pub project_id: String,
+    pub pack_path: String,
+    pub channel: String,
+    pub changelog: String,
+    /// Which of the creator's verified repositories the pack is in; only needed when there are several.
+    #[serde(default)]
+    pub repo: Option<String>,
+    /// The full commit sha to publish from; absent = the repository's latest commit.
+    #[serde(default)]
+    pub commit: Option<String>,
+}

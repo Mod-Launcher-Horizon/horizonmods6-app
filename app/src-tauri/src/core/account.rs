@@ -1,0 +1,220 @@
+//! The optional account. Guests can do everything except the community and Workshop features.
+use super::api::ApiRequest;
+use super::dto::Account;
+use super::time::iso_utc;
+use super::{Backend, Res};
+use crate::error::invalid;
+use serde::Deserialize;
+use serde_json::json;
+
+/// How long a signed-in session keeps working without reaching the server.
+const OFFLINE_GRACE_SECS: i64 = 14 * 24 * 3600;
+
+#[derive(Deserialize)]
+struct Session {
+    token: String,
+    user: SessionUser,
+}
+
+#[derive(Deserialize)]
+struct SessionUser {
+    handle: String,
+}
+
+impl Backend {
+    pub(crate) fn token(&self) -> Option<String> {
+        self.kv("account.token").filter(|t| !t.is_empty())
+    }
+
+    pub(crate) fn handle(&self) -> Option<String> {
+        self.kv("account.handle").filter(|h| !h.is_empty())
+    }
+
+    pub fn account_get(&self) -> Account {
+        let verified: i64 = self.kv("account.verified").and_then(|s| s.parse().ok()).unwrap_or(0);
+        match (self.token(), self.handle()) {
+            (Some(_), Some(handle)) if self.now() <= verified + OFFLINE_GRACE_SECS => Account::Member { handle, offline_until: Some(iso_utc(verified + OFFLINE_GRACE_SECS)) },
+            _ => Account::Guest,
+        }
+    }
+
+    /// Sign in with Fluxer: opens the browser; the account arrives later through the horizon://auth link (see `account_complete_sign_in`).
+    /// A dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
+    pub fn account_sign_in(self: &std::sync::Arc<Self>) -> Res<Account> {
+        if std::env::var("HORIZON_DEV_HANDLE").is_err() {
+            let mut raw = [0u8; 24];
+            getrandom::fill(&mut raw).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
+            let state = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
+            self.set_kv("auth.state", &format!("{state} {}", self.now()))?;
+            // The browser comes back to a one-shot listener on this machine; custom-protocol links are blocked or flaky in several browsers.
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| invalid("Could not prepare a local sign-in."))?;
+            let port = listener.local_addr().map_err(|_| invalid("Could not prepare a local sign-in."))?.port();
+            let me = std::sync::Arc::clone(self);
+            std::thread::spawn(move || me.await_browser(&listener));
+            let base = self.gateway_base()?;
+            super::browser::open(&format!("{}/auth/fluxer/start?state={state}&port={port}", base.as_str().trim_end_matches('/')))?;
+            return Ok(self.account_get());
+        }
+        let handle = std::env::var("HORIZON_DEV_HANDLE").map_err(|_| invalid("Sign-in is not available yet: no account provider is connected to this build. You can keep using HorizonMods as a guest."))?;
+        let role = std::env::var("HORIZON_DEV_ROLE").unwrap_or_else(|_| "creator".into());
+        let body = json!({ "handle": handle, "role": role });
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &body), "dev/session")?;
+        let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
+        self.set_kv("account.token", &s.token)?;
+        self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv("account.verified", &self.now().to_string())?;
+        Ok(self.account_get())
+    }
+
+    /// Waits (up to 5 minutes) for the browser to hit /auth on the local listener, then finishes the sign-in.
+    fn await_browser(&self, listener: &std::net::TcpListener) {
+        use std::io::{BufRead, BufReader, Write};
+        let _ = listener.set_nonblocking(true);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+        while std::time::Instant::now() < deadline {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            let target = line.split_whitespace().nth(1).unwrap_or("/");
+            let url = url::Url::parse(&format!("http://127.0.0.1{target}")).ok();
+            let pair = |k: &str| url.as_ref().and_then(|u| u.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()));
+            let hit = url.as_ref().is_some_and(|u| u.path() == "/auth");
+            let (code, state) = (pair("code"), pair("state"));
+            let result = match (hit, code, state) {
+                (true, Some(c), Some(s)) => Some(self.account_complete_sign_in(&c, &s)),
+                _ => None,
+            };
+            let (status, title, text) = match &result {
+                Some(Ok(_)) => ("200 OK", "You are signed in", "You can close this tab and go back to HorizonMods.".to_owned()),
+                Some(Err(e)) => ("400 Bad Request", "Sign-in did not finish", format!("{} Go back to HorizonMods and try again.", crate::error::user_message(e))),
+                None => ("404 Not Found", "Nothing here", "This address only completes a HorizonMods sign-in.".to_owned()),
+            };
+            let page = format!("<!doctype html><meta charset=utf-8><title>HorizonMods</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a1c;color:#e8e4ff;font:16px system-ui\"><main style=\"text-align:center;max-width:420px;padding:32px\"><h1>{title}</h1><p style=\"color:#b9b2e0\">{text}</p></main>");
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
+            // a stray or forged request must not end the wait: only a finished sign-in does
+            if matches!(result, Some(Ok(_))) {
+                return;
+            }
+        }
+    }
+
+    /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, under 15 minutes old) is accepted.
+    pub fn account_complete_sign_in(&self, code: &str, state: &str) -> Res<Account> {
+        let pending = self.kv("auth.state").unwrap_or_default();
+        let (want, started) = pending.split_once(' ').unwrap_or(("", "0"));
+        let age = self.now() - started.parse::<i64>().unwrap_or(0);
+        if want.is_empty() || want != state || !(0..=900).contains(&age) {
+            return Err(invalid("This sign-in link is not for this session. Start again from HorizonMods."));
+        }
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "code": code, "state": state })), "auth/exchange")?;
+        let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
+        self.set_kv("account.token", &s.token)?;
+        self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv("account.verified", &self.now().to_string())?;
+        self.set_kv("auth.state", "")?;
+        let account = self.account_get();
+        self.emit("account", &account);
+        Ok(account)
+    }
+
+    /// Ends every session of this account on the server (phones, other PCs, the website), then signs out here. If the server cannot be
+    /// reached nothing changes, so the person knows the other sessions are still open.
+    pub fn account_sign_out_everywhere(&self) -> Res<Account> {
+        let (token, _) = self.require_member()?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/sessions/revoke")?;
+        self.account_sign_out()
+    }
+
+    /// Security of the account as the server has it: level, passkeys, recovery codes left and where it is signed in. Passkeys themselves
+    /// can only be managed on the website (a passkey belongs to the site's address).
+    pub fn account_security(&self) -> Res<serde_json::Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me/security")?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        self.note_new_sign_ins(&v);
+        Ok(v)
+    }
+
+    /// Tells the person when a sign-in appeared that this app has not seen before (not this one). The first look only records what exists.
+    fn note_new_sign_ins(&self, security: &serde_json::Value) {
+        let Some(list) = security["sessions"].as_array() else { return };
+        let ids: Vec<&str> = list.iter().filter_map(|s| s["id"].as_str()).collect();
+        let known = self.kv("security.sessions");
+        if let Some(known) = known {
+            let known: Vec<&str> = known.split(',').collect();
+            for s in list.iter().filter(|s| s["current"] != true && s["id"].as_str().is_some_and(|id| !known.contains(&id))) {
+                let label = s["label"].as_str().unwrap_or("unknown device");
+                self.notice("security", &format!("New sign-in to your account: {label}. If it was not you, end it under Security and sign out everywhere."));
+            }
+        }
+        let _ = self.set_kv("security.sessions", &ids.join(","));
+    }
+
+    /// Ends one of this account's sign-ins (not this one: that is "Sign out").
+    pub fn account_end_session(&self, id: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(invalid("That sign-in does not exist."));
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("me/sessions/{id}"))?;
+        Ok(())
+    }
+
+    /// A code that lets the website confirm this app's sign-in with a passkey (for risky actions on a Maximum account). The caller opens
+    /// the website's confirm page with it; it works once and for five minutes.
+    pub fn account_confirm_code(&self) -> Res<String> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/stepup/begin")?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        v["code"].as_str().filter(|c| !c.is_empty() && c.len() < 2048).map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))
+    }
+
+    pub fn account_sign_out(&self) -> Res<Account> {
+        for k in ["account.token", "account.handle", "account.verified"] {
+            self.set_kv(k, "")?;
+        }
+        Ok(Account::Guest)
+    }
+
+    /// Whether the signed-in account has given a date of birth and is 18 or older, as the server sees it. Guests are not asked.
+    pub fn account_age(&self) -> Res<serde_json::Value> {
+        let Ok((token, _)) = self.require_member() else { return Ok(json!({ "adult": false, "birthSet": true })) };
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me")?;
+        let me: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        Ok(json!({ "adult": me["adult"].as_bool().unwrap_or(false), "birthSet": me["birthSet"].as_bool().unwrap_or(false) }))
+    }
+
+    /// Given once, right after signing in: only the year and month leave this computer's form, the server keeps nothing more.
+    pub fn account_set_birth(&self, year: i32, month: u32) -> Res<serde_json::Value> {
+        let (token, _) = self.require_member()?;
+        if !(1900..=3000).contains(&year) || !(1..=12).contains(&month) {
+            return Err(invalid("Choose the month and the year you were born."));
+        }
+        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "year": year, "month": month })).with_token(Some(token)), "me/birth")?;
+        self.account_age()
+    }
+
+    /// The server no longer accepts this session: forget it and tell the UI.
+    pub(crate) fn expire_session(&self) {
+        let was_in = self.token().is_some();
+        for k in ["account.token", "account.handle", "account.verified"] {
+            let _ = self.set_kv(k, "");
+        }
+        if was_in {
+            self.notice("account", "You've been logged out");
+        }
+        self.emit("account", &Account::Guest);
+    }
+
+    pub(crate) fn require_member(&self) -> Res<(String, String)> {
+        match (self.token(), self.handle(), self.account_get()) {
+            (Some(t), Some(h), Account::Member { .. }) => Ok((t, h)),
+            _ => Err(invalid("Sign in to use the Workshop.")),
+        }
+    }
+}

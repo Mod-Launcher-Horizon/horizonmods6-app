@@ -1,0 +1,67 @@
+//! SQLite persistence: games, installed mods, loadouts, transfers, settings, notices.
+mod migrations;
+mod model;
+mod repo;
+
+pub use model::*;
+
+use rusqlite::Connection;
+use std::path::Path;
+
+#[derive(Debug, thiserror::Error)]
+pub enum VaultError {
+    #[error("database: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("already exists: {0}")]
+    Conflict(String),
+    #[error("invalid: {0}")]
+    Invalid(String),
+    #[error("database schema v{found} is newer than this build (v{supported})")]
+    TooNew { found: u32, supported: u32 },
+}
+
+pub type Result<T> = std::result::Result<T, VaultError>;
+
+pub struct Vault {
+    conn: Connection,
+}
+
+impl Vault {
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::init(Connection::open(path)?)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", true)?;
+        // WAL is a no-op for in-memory databases, which is fine.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        migrations::run(&conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn schema_version(&self) -> Result<u32> {
+        Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+}
+
+impl From<VaultError> for hz_kernel::AppError {
+    fn from(e: VaultError) -> Self {
+        use hz_kernel::ErrorCode as C;
+        let code = match &e {
+            VaultError::NotFound(_) => C::NotFound,
+            VaultError::Conflict(_) | VaultError::Invalid(_) | VaultError::Json(_) => C::Invalid,
+            VaultError::Sqlite(_) => C::Io,
+            VaultError::TooNew { .. } => C::Unsupported,
+        };
+        Self::new(code, e.to_string())
+    }
+}

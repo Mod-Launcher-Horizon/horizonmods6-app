@@ -1,0 +1,157 @@
+# app-ui: screens, state, IPC
+
+## Screens (routes use a hash router)
+| Route | Screen | Notes |
+|---|---|---|
+| `/onboarding` | Onboarding | Shown until `settings.onboarded`. Welcome, game detection, deploy method, hooks (rendered from `game.hooks`, never hardcoded), Launch / Launch stock / Safe / Reset explainer. |
+| `/` | Home | Game card, Launch + mode switch (Modded/Stock/Safe), preview dialog, Reset to stock, Load horizon strip, library table, selected-mod panel. |
+| `/discover` | Discover | Server sections when unfiltered; search (150 ms debounce), topic facets with counts, "Fits my build", "Contains code" (client side: plugin/hook), sort, mod detail drawer. NSFW hidden unless `settings.nsfw`. Offline: alert with retry. |
+| `/garage` | Garage | Search, compat filter, sort, bulk on/off/uninstall, install from `.hzpack` via file picker, panel with version pin and options. |
+| `/sequence` | Sequence | Drag and drop, Up/Down buttons, Alt+Arrow on a focused row, lock, Auto-sort, plain-language clash list with "Let X win". |
+| `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import. |
+| `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
+| `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
+| `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
+| `/settings` | Settings | Deploy method, channel, update policy, telemetry (off by default), crash reports, NSFW opt-in, streamer mode, shortcuts. |
+| `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
+
+Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 1120x720 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
+
+## State
+`src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
+
+## IPC contract
+`src/ipc/contract.ts` defines `Backend`. `MockBackend` (`ipc/mock.ts`) is used when `__TAURI_INTERNALS__` is absent (dev, tests). `ipc/tauri.ts` calls `invoke(<command>, { ...camelCaseArgs })`; Tauri maps keys to snake_case Rust params. Errors are rejected promises with a user-readable message (shown as a toast). Rules the shell must keep: `hz_apply_reset_to_stock` works without sign-in and with a damaged database; `hz_catalog_install` only queues a transfer; `hz_library_set_enabled` rejects while the game runs.
+
+Events are emitted on `hz://<name>` with the payload type from `Events` in the contract: `hz://transfers` (full `Transfer[]`), `hz://game` (`GameStatus`), `hz://launch` (`LaunchState`), `hz://workshop` (`WorkshopProject[]`), `hz://online` (`boolean`).
+
+### Commands
+Arguments in braces; all return the contract type of the matching `Backend` method.
+
+| Area | Command | Args |
+|---|---|---|
+| game | `hz_game_status` | |
+| game | `hz_game_rescan` | |
+| game | `hz_game_select_install` | `{ id }` |
+| game | `hz_game_add_folder` | `{ path }` (the game's folder; the exe is found by its bytes, any file name; an .exe path also works; returns status with the new active install and its icon) |
+| game | `hz_game_hero` | none; the game's banner (data URL) found by PNG header in the active install folder, or null |
+| library | `hz_library_list` | |
+| library | `hz_library_install_from_file` | `{ path }` |
+| library | `hz_library_demo_seed` | none; installs placeholder mods that are missing, returns how many were added |
+| library | `hz_library_uninstall` | `{ ident }` |
+| library | `hz_library_repair` | `{ ident }` |
+| library | `hz_library_set_enabled` | `{ ident, enabled }` |
+| library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) |
+| library | `hz_library_set_tunable` | `{ ident, key, value }` |
+| catalog | `hz_catalog_discover` | |
+| catalog | `hz_catalog_search` | `{ query }` (`SearchQuery`) |
+| catalog | `hz_catalog_detail` | `{ ident }` |
+| catalog | `hz_catalog_gallery` | `{ ident, limit? }` |
+| catalog | `hz_catalog_rating` | `{ ident }` |
+| catalog | `hz_catalog_rate` | `{ ident, stars }` |
+| catalog | `hz_catalog_notes` | none |
+| catalog | `hz_catalog_creator` | `{ handle }` |
+| catalog | `hz_catalog_following` | none |
+| catalog | `hz_catalog_follow` | `{ handle }` |
+| catalog | `hz_catalog_unfollow` | `{ handle }` |
+| account | `hz_account_bio` | `{ bio }` |
+| account | `hz_account_look` | none |
+| account | `hz_account_image` | `{ kind, data }` |
+| account | `hz_account_image_remove` | `{ kind }` |
+| account | `hz_account_set_look` | `{ avatar?, banner?, theme? }` |
+| catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
+| catalog | `hz_catalog_comments` | `{ ident }` |
+| catalog | `hz_catalog_comment_add` | `{ ident, body }` |
+| catalog | `hz_catalog_comment_edit` | `{ id, body }` |
+| catalog | `hz_catalog_comment_delete` | `{ id }` |
+| catalog | `hz_catalog_report` | `{ kind, target, reason, detail }` |
+| catalog | `hz_catalog_install` | `{ ident, rev }` |
+| loadouts | `hz_loadouts_list` | |
+| loadouts | `hz_loadouts_create` | `{ name }` |
+| loadouts | `hz_loadouts_duplicate` | `{ id }` |
+| loadouts | `hz_loadouts_remove` | `{ id }` |
+| loadouts | `hz_loadouts_activate` | `{ id }` |
+| loadouts | `hz_loadouts_export` | `{ id, path }` |
+| loadouts | `hz_loadouts_import` | `{ path }` |
+| sequence | `hz_sequence_get` | |
+| sequence | `hz_sequence_set` | `{ order, locked }` |
+| sequence | `hz_sequence_auto_sort` | |
+| apply | `hz_apply_preview` | `{ mode }` |
+| apply | `hz_apply_launch` | `{ mode }` (`modded`, `stock`, `safe`) |
+| apply | `hz_apply_reset_to_stock` | |
+| apply | `hz_apply_launch_state` | |
+| transfers | `hz_transfers_list` | |
+| transfers | `hz_transfers_pause` | `{ id }` |
+| transfers | `hz_transfers_resume` | `{ id }` |
+| transfers | `hz_transfers_cancel` | `{ id }` |
+| updates | `hz_updates_check` | |
+| updates | `hz_updates_apply_mod` | `{ ident }` |
+| updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
+| updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
+| updates | `hz_updates_apply_app` | |
+| updates | `hz_updates_set_policy` | `{ ident, policy }` |
+| settings | `hz_settings_get` | |
+| settings | `hz_settings_update` | `{ patch }` |
+| account | `hz_account_get` | |
+| account | `hz_account_sign_in` | |
+| account | `hz_account_sign_out` | |
+| account | `hz_account_sign_out_everywhere` | (ends every session of the account on the server, then signs out here) |
+| account | `hz_account_security` | (the account's security level, passkeys, recovery codes left and sign-ins, as the server has them) |
+| account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
+| account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
+| account | `hz_account_age` | |
+| account | `hz_account_set_birth` | `{ year, month }` |
+| workshop | `hz_workshop_projects` | |
+| workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
+| workshop | `hz_workshop_mark_adult` | `{ ident }` |
+| workshop | `hz_workshop_delete_project` | `{ ident }` (deletes your mod: the team can restore it for 30 days, then it is erased) |
+| workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
+| workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
+| workshop | `hz_workshop_gallery` | `{ ident }` |
+| workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
+| workshop | `hz_workshop_scan_folder` | `{ folder }` |
+| workshop | `hz_workshop_image` | `{ folder, rel }` |
+| workshop | `hz_workshop_recent_commits` | `{ folder }` |
+| workshop | `hz_workshop_pushed_commits` | `{ folder }` → `{ sha, subject, at }[]` (commits on the folder's upstream branch, newest first: what a pack can be published from) |
+| workshop | `hz_workshop_set_description` | `{ ident, text }` |
+| workshop | `hz_workshop_import_repo` | `{ url }` (GitHub, GitLab, Codeberg or Radicle; cloned with the creator's own git sign-in) |
+| workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
+| workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
+| workshop | `hz_workshop_verify_forge` | `{ forge: "github"\|"gitlab"\|"codeberg", link }` (link optional; opens that forge's sign-in to prove you may publish from the repository: admin on GitHub and Codeberg, Maintainer or Owner on GitLab. Only an approved creator can choose the repository, otherwise it is the application link) |
+| system | `hz_system_open_url` | `{ url }` (https or localhost only) |
+| system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
+| system | `hz_system_notices` | none (messages the launcher left and the UI has not shown yet, oldest first) |
+| system | `hz_system_notices_read` | `{ ids }` (shown: not returned again) |
+| workshop | `hz_workshop_remove_repo` | `{ repo }` (takes one repository off the verified list; published versions keep pointing at it) |
+| workshop | `hz_workshop_verify_radicle` | `{ rid, passphrase }` (signs a challenge with your Radicle key on this computer; the passphrase is used once and never stored) |
+| workshop | `hz_workshop_build_pack` | `{ folder, manifest, exclude }` (shell re-validates with its own checker; exclude: optional files and folders of the folder that stay out of the pack) |
+| workshop | `hz_workshop_publish` | `{ req }` |
+| workshop | `hz_workshop_publish_repo` | `{ req }` |
+| workshop | `hz_workshop_capabilities` | none |
+| system | `hz_system_pick_folder` | |
+| system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
+| system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
+| system | `hz_system_defender_scan` | `{ path }` (local Windows Defender scan of one file, nothing is uploaded or removed) |
+| ports | `hz_ports_list` | |
+| ports | `hz_ports_installed` | |
+| ports | `hz_ports_activate` | `{ id }` (switch the port in use; saves carry over, needs the game closed) |
+| ports | `hz_ports_uninstall` | `{ id, removeShaders }` (saves always stay; shaders only when asked) |
+| ports | `hz_ports_use_folder` | `{ name, folder }` (a port handed around as a folder, like larp: started in place through its `bin\launch.ps1`) |
+| ports | `hz_ports_followed` | |
+| ports | `hz_ports_follow` | `{ name, url }` |
+| ports | `hz_ports_unfollow` | `{ url }` |
+| ports | `hz_ports_mark_updated` | `{ url }` |
+| ports | `hz_ports_plan` | `{ url }` |
+| ports | `hz_ports_detect` | `{ url }` (looks for a copy of an installable port the person installed themselves; the program's path or nothing) |
+| ports | `hz_ports_use_existing` | `{ name, url, path }` (uses that copy in place: its own settings, shaders and saves are left alone) |
+| ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
+| ports | `hz_ports_check` | |
+| launcher | `hz_launcher_get` | |
+| launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
+| saves | `hz_saves_get` | |
+| saves | `hz_saves_set` | `{ dir, keep }` |
+| saves | `hz_saves_snapshot` | |
+| saves | `hz_saves_restore` | `{ id }` |
+| saves | `hz_saves_delete` | `{ id }` |
+| system | `hz_system_is_online` | |
+| system | `hz_system_loader_wanted` | |

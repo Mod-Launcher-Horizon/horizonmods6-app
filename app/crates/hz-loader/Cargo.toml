@@ -1,0 +1,12 @@
+[package]
+name = "hz-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "xinput1_4.dll proxy that loads the mods in horizon/plugins into the game"
+
+[lib]
+# the file must be called xinput1_4.dll: the game ports (larp and its forks, Darner) load XInput from their own folder first,
+# which is how every other mod loader for them (ViceHook, VISE) gets in
+name = "xinput1_4"
+crate-type = ["cdylib"]

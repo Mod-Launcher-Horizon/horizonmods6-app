@@ -1,0 +1,110 @@
+import { useEffect, useState } from "react";
+import type { ModComment, RatingState, ReportReason } from "../ipc/contract";
+import { ago } from "../lib/time";
+import { useApp, useBackend } from "../state/store";
+import { Modal } from "./ui";
+
+const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or harassment"], ["nsfw", "Adult content"], ["malware", "Malware"], ["copyright", "Copyright"], ["other", "Something else"]];
+const MAX = 2000;
+
+/** Stars and comments of a mod, at the end of its page. Rating needs play time; the server decides. */
+export function Feedback({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const account = useApp((s) => s.account);
+  const me = account.kind === "member" ? account.handle : null;
+  const [rating, setRating] = useState<RatingState | null>(null);
+  const [comments, setComments] = useState<ModComment[] | null>(null);
+  const [text, setText] = useState("");
+  const [reporting, setReporting] = useState<ModComment | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [reason, setReason] = useState<ReportReason>("spam");
+  const [detail, setDetail] = useState("");
+  const load = () => {
+    backend.catalog.rating(ident).then(setRating, () => setRating(null));
+    backend.catalog.comments(ident).then(setComments, () => setComments([]));
+  };
+  useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const left = rating && rating.minutes !== null ? Math.max(0, rating.needed - rating.minutes) : null;
+  const canRate = me !== null && left === 0;
+  const rate = async (stars: number) => {
+    const r = await act(() => backend.catalog.rate(ident, stars), "Thanks for rating");
+    if (r) backend.catalog.rating(ident).then(setRating, () => undefined);
+  };
+  const post = async () => {
+    const c = await act(() => backend.catalog.addComment(ident, text), "Comment posted");
+    if (c) { setComments((l) => [c, ...(l ?? [])]); setText(""); }
+  };
+  const remove = async (id: string) => {
+    if (await act(async () => { await backend.catalog.deleteComment(id); return true; }, "Comment deleted")) setComments((l) => (l ?? []).filter((c) => c.id !== id));
+  };
+  const save = async () => {
+    if (!editing) return;
+    const r = await act(() => backend.catalog.editComment(editing.id, editing.text), "Comment changed");
+    if (r) { setComments((l) => (l ?? []).map((c) => (c.id === r.id ? { ...c, body: r.body, editedAt: r.editedAt } : c))); setEditing(null); }
+  };
+  const report = async () => {
+    if (!reporting) return;
+    if (await act(async () => { await backend.catalog.report("comment", reporting.id, reason, detail); return true; }, "Thanks, a moderator will look at it")) { setReporting(null); setDetail(""); }
+  };
+
+  return (
+    <section className="fb" aria-label="Ratings and comments">
+      <h4>Rating</h4>
+      <div className="fb-rate">
+        <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>
+        <div className="fb-stars" role="radiogroup" aria-label="Your rating">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" role="radio" aria-checked={rating?.mine === n} aria-label={`${n} ${n === 1 ? "star" : "stars"}`} className={(rating?.mine ?? 0) >= n ? "on" : ""} disabled={!canRate} onClick={() => void rate(n)}>{"★"}</button>
+          ))}
+        </div>
+      </div>
+      <p className="muted small">
+        {me === null ? "Sign in to rate and comment."
+          : left === null ? ""
+          : left > 0 ? `Play with this mod for ${left} more ${left === 1 ? "minute" : "minutes"} to rate it. Time counts while the game runs with the mod switched on.`
+          : rating?.mine ? "Click a star to change your rating." : "You have played this mod. Tell others what you think."}
+      </p>
+
+      <h4>Comments{comments ? ` (${comments.length})` : ""}</h4>
+      {me !== null && (
+        <div className="fb-form">
+          <label className="field">Write a comment<textarea className="input" rows={3} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="What worked, what did not. Be kind." /></label>
+          <div className="row-between"><span className="muted small">{text.length}/{MAX}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim()} onClick={() => void post()}>Post</button></div>
+        </div>
+      )}
+      {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">No comments yet.</p> : (
+        <ul className="fb-list">
+          {comments.map((c) => (
+            <li key={c.id}>
+              <div className="row-between"><span><strong>{c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
+                {me !== null && (
+                  <span className="fb-actions">
+                    {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing({ id: c.id, text: c.body })}>Edit</button>}
+                    {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting(c)}>Report</button>}
+                    {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>}
+                  </span>
+                )}
+              </div>
+              {editing?.id === c.id ? (
+                <div className="fb-form">
+                  <label className="field">Edit your comment<textarea className="input" rows={3} maxLength={MAX} value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} /></label>
+                  <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
+                </div>
+              ) : <p className="fb-body">{c.body}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {reporting && (
+        <Modal title="Report this comment" onClose={() => setReporting(null)}>
+          <p className="muted small">{reporting.author}: {reporting.body.slice(0, 160)}</p>
+          <label className="field">Reason<select className="input" value={reason} onChange={(e) => setReason(e.target.value as ReportReason)}>{REASONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="field">Details (optional)<textarea className="input" rows={3} maxLength={1000} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
+          <div className="row-end"><button type="button" className="btn btn-ghost" onClick={() => setReporting(null)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void report()}>Send report</button></div>
+        </Modal>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,2091 @@
+//! Backend behaviour end to end, with every outside seam faked: no window, network or real game.
+use super::api::ApiRequest;
+use super::dto::{AtlasState, LaunchMode, LaunchPhase, TransferState, WorkshopStatus};
+use super::*;
+use crate::error::offline;
+use hz_bench::{FakeClock, PackFolder};
+use hz_locate::{Probe, ProcessList};
+use hz_wire::HttpResponse;
+use serde_json::json;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Cursor;
+use std::path::PathBuf;
+
+#[derive(Default)]
+struct Rec(Mutex<Vec<(String, Value)>>);
+
+impl Notifier for Rec {
+    fn emit(&self, event: &str, payload: Value) {
+        lock(&self.0).push((event.to_owned(), payload));
+    }
+}
+
+#[derive(Default)]
+struct FakeApi {
+    routes: Mutex<Vec<(String, Result<String, AppError>)>>,
+    seen: Mutex<Vec<String>>,
+    /// The body of every request that had one, as text, in order.
+    bodies: Mutex<Vec<String>>,
+}
+
+impl FakeApi {
+    fn on(&self, needle: &str, resp: Result<String, AppError>) {
+        lock(&self.routes).push((needle.to_owned(), resp));
+    }
+}
+
+impl Api for FakeApi {
+    fn call(&self, req: ApiRequest) -> Result<String, AppError> {
+        lock(&self.seen).push(format!("{} {}", req.method, req.url));
+        if let Some((_, body)) = &req.body {
+            lock(&self.bodies).push(String::from_utf8_lossy(body).into_owned());
+        }
+        lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
+    }
+}
+
+#[derive(Default)]
+struct FakeHttp(Mutex<HashMap<String, Vec<u8>>>);
+
+impl HttpClient for FakeHttp {
+    fn get(&self, url: &str, range_from: u64) -> hz_wire::Result<HttpResponse> {
+        let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
+        let from = range_from as usize;
+        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
+    }
+}
+
+#[derive(Default)]
+struct Procs(Mutex<Vec<String>>);
+
+impl ProcessList for Procs {
+    fn running_exes(&self) -> Vec<String> {
+        lock(&self.0).clone()
+    }
+}
+
+/// Reads the real disk but pretends `ProgramData` is a scratch folder holding an Epic manifest.
+struct DiskProbe(PathBuf);
+
+impl Probe for DiskProbe {
+    fn read_text(&self, p: &std::path::Path) -> std::io::Result<String> {
+        std::fs::read_to_string(p)
+    }
+    fn list_dir(&self, p: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
+        std::fs::read_dir(p)?.map(|e| e.map(|e| e.path())).collect()
+    }
+    fn is_file(&self, p: &std::path::Path) -> bool {
+        p.is_file()
+    }
+    fn registry_string(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+    fn env_var(&self, name: &str) -> Option<String> {
+        (name == "ProgramData").then(|| self.0.display().to_string())
+    }
+}
+
+/// The game "crashes" when this file exists in its folder; decided from the launch plan like a real run would be.
+struct FakeSpawner {
+    crash_when_exists: Mutex<Option<String>>,
+    started: Mutex<Vec<PathBuf>>,
+    args: Mutex<Vec<Vec<String>>>,
+}
+
+struct FakeProc(bool);
+
+impl GameProcess for FakeProc {
+    fn wait_success(&mut self) -> bool {
+        self.0
+    }
+}
+
+impl Spawner for FakeSpawner {
+    fn spawn(&self, plan: &hz_locate::LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
+        lock(&self.started).push(plan.exe.clone());
+        lock(&self.args).push(plan.args.clone());
+        let crash = lock(&self.crash_when_exists).as_ref().is_some_and(|f| plan.cwd.join(f).exists());
+        Ok(Box::new(FakeProc(!crash)))
+    }
+}
+
+struct Env {
+    root: PathBuf,
+    game: PathBuf,
+    scratch: tempfile::TempDir,
+    rec: Arc<Rec>,
+    api: Arc<FakeApi>,
+    http: Arc<FakeHttp>,
+    procs: Arc<Procs>,
+    spawner: Arc<FakeSpawner>,
+    clock: Arc<FakeClock>,
+    b: Arc<Backend>,
+}
+
+fn open(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>) -> Arc<Backend> {
+    open_with_clock(root, scratch, rec, api, http, procs, spawner, Arc::new(FakeClock::new(1_800_000_000)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_with_clock(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<Rec>, api: &Arc<FakeApi>, http: &Arc<FakeHttp>, procs: &Arc<Procs>, spawner: &Arc<FakeSpawner>, clock: Arc<FakeClock>) -> Arc<Backend> {
+    let deps = Deps {
+        notifier: rec.clone(),
+        api: api.clone(),
+        http: http.clone(),
+        clock,
+        procs: procs.clone(),
+        probe: Arc::new(DiskProbe(scratch.join("pd"))),
+        spawner: spawner.clone(),
+        verifier: Verifier::embedded().unwrap(),
+        index_verifier: hz_index::IndexVerifier::new(&[("test-index", ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).verifying_key().to_bytes())]).unwrap(),
+    };
+    let b = Backend::open(root, deps).unwrap();
+    // the fakes answer on the local development address, not the production default
+    b.set_kv("gateway.url", "http://localhost:8787/v1").unwrap();
+    b
+}
+
+impl Env {
+    fn new() -> Self {
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, game) = (scratch.path().join("data"), scratch.path().join("game"));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("Game.exe"), b"exe").unwrap();
+        std::fs::write(game.join("original.dat"), b"stock").unwrap();
+        let manifests = scratch.path().join("pd/Epic/EpicGamesLauncher/Data/Manifests");
+        std::fs::create_dir_all(&manifests).unwrap();
+        let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
+        std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
+        let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
+        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default() });
+        let clock = Arc::new(FakeClock::new(1_800_000_000));
+        let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
+        b.rescan().unwrap();
+        Self { root, game, scratch, rec, api, http, procs, spawner, clock, b }
+    }
+
+    fn pack(&self, p: PackFolder, file: &str) -> PathBuf {
+        let out = self.scratch.path().join("packs").join(file);
+        p.build_hzpack(&out);
+        out
+    }
+
+    /// Installs a pack that writes `horizon/<name>` and switches it on.
+    fn mod_on(&self, ident: &str, rev: &str, name: &str) {
+        let p = PackFolder::new(ident, rev).file("f.bin", ident.as_bytes()).place("f.bin", Some(&format!("game:/horizon/{name}")));
+        self.b.library_install_from_file(self.pack(p, &format!("{}-{rev}.hzpack", ident.replace('/', "_"))).to_str().unwrap()).unwrap();
+        self.b.library_set_enabled(ident, true).unwrap();
+    }
+
+    fn snapshot(&self) -> BTreeMap<String, Vec<u8>> {
+        snapshot(&self.game)
+    }
+
+    fn events(&self, name: &str) -> Vec<Value> {
+        lock(&self.rec.0).iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect()
+    }
+}
+
+fn snapshot(game: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            if p.is_dir() {
+                out.insert(format!("{rel}/"), vec![]);
+                walk(root, &p, out);
+            } else {
+                out.insert(rel, std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(game, game, &mut out);
+    out
+}
+
+fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if cond() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn wait_idle(b: &Backend) {
+    wait_until("the game to exit", || !matches!(b.launch_state().phase, LaunchPhase::Running | LaunchPhase::Applying | LaunchPhase::Starting | LaunchPhase::Verifying));
+}
+
+#[test]
+fn finds_the_game_and_reports_status() {
+    let e = Env::new();
+    let s = e.b.game_status();
+    assert_eq!(s.installs.len(), 1);
+    assert_eq!(s.installs[0].store, "epic");
+    assert_eq!(s.active_id.as_deref(), Some(s.installs[0].id.as_str()));
+    assert_eq!(s.atlas, AtlasState::UnknownBuild);
+    assert!(!s.running && !s.drift);
+    assert!(!e.events("game").is_empty(), "rescan tells the UI");
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    assert!(e.b.game_status().running);
+}
+
+#[test]
+fn modded_launch_applies_and_stock_launch_restores_byte_exact() {
+    let e = Env::new();
+    let stock = e.snapshot();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(std::fs::read(e.game.join("horizon/a.cfg")).unwrap(), b"ann/one");
+    assert_eq!(lock(&e.spawner.started).len(), 1);
+    let phases: Vec<String> = e.events("launch").iter().filter_map(|v| v["phase"].as_str().map(str::to_owned)).collect();
+    assert!(phases.iter().any(|p| p == "applying") && phases.iter().any(|p| p == "running"), "{phases:?}");
+
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.snapshot(), stock);
+}
+
+/// Needs Windows Defender running: cargo test -- --ignored
+#[test]
+fn a_files_sha256_is_computed_for_any_file_and_a_folder_is_refused() {
+    let e = Env::new();
+    let f = e.scratch.path().join("download.zip");
+    std::fs::write(&f, b"abc").unwrap();
+    let h = e.b.file_hash(f.to_str().unwrap()).unwrap();
+    assert_eq!((h.sha256.as_str(), h.size), ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 3));
+    assert!(e.b.file_hash(e.scratch.path().to_str().unwrap()).is_err());
+    assert!(e.b.file_hash(e.scratch.path().join("nope").to_str().unwrap()).is_err());
+}
+
+#[test]
+#[cfg(windows)] // the loader is only built for Windows games
+fn a_plugin_launch_carries_the_plugin_loader_and_stock_launch_takes_it_away() {
+    let e = Env::new();
+    let stock = e.snapshot();
+    e.mod_on("ann/cfg-only", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(!e.game.join("xinput1_4.dll").exists(), "no plugin is switched on, so the game is left alone");
+    e.b.library_set_enabled("ann/cfg-only", false).unwrap();
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(e.game.join("xinput1_4.dll").is_file() && e.game.join("horizon/plugins/ann/plug/p.dll").is_file());
+    assert!(std::fs::read_to_string(e.game.join("horizon/plugins.list")).unwrap().ends_with("\nhorizon/plugins/ann/plug/p.dll"));
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.snapshot(), stock);
+    // somebody else's xinput1_4.dll is never overwritten
+    std::fs::write(e.game.join("xinput1_4.dll"), b"theirs").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(std::fs::read(e.game.join("xinput1_4.dll")).unwrap(), b"theirs");
+}
+
+#[test]
+#[cfg(windows)]
+fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_takes_it_away() {
+    let e = Env::new();
+    let bin = e.scratch.path().join("larp").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("larp.exe"), b"x").unwrap();
+    std::fs::write(bin.join("launch.ps1"), b"# go").unwrap();
+    let shell = e.scratch.path().join("powershell.exe");
+    std::fs::write(&shell, b"x").unwrap();
+    e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(bin.join("xinput1_4.dll").is_file(), "the proxy sits beside the port's exe");
+    assert!(!e.game.join("xinput1_4.dll").exists(), "and not in the game folder");
+    let list = std::fs::read_to_string(bin.join("horizon/plugins.list")).unwrap();
+    assert!(list.starts_with(&format!("base={}", e.game.display())) && list.ends_with("\nhorizon/plugins/ann/plug/p.dll"), "{list}");
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert!(!bin.join("xinput1_4.dll").exists() && !bin.join("horizon/plugins.list").exists());
+    // somebody else's xinput1_4.dll (another mod loader) is left alone
+    std::fs::write(bin.join("xinput1_4.dll"), b"theirs").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
+}
+
+#[test]
+fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_blames_it() {
+    let e = Env::new();
+    let loader = PackFolder::new("ann/loader", "1.0.0").file("ld.exe", b"loader").place("ld.exe", Some("game:/horizon/loader/")).loader("ld.exe", &["--quiet"]);
+    e.b.library_install_from_file(e.pack(loader, "ann_loader-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/loader", true).unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let exe = lock(&e.spawner.started).last().cloned().unwrap();
+    assert_eq!(exe, e.game.join("horizon/loader/ld.exe"));
+    let args = lock(&e.spawner.args).last().cloned().unwrap();
+    assert_eq!(args[0], "--quiet");
+    assert!(args.last().unwrap().ends_with(".exe") && args.len() == 2, "{args:?}");
+
+    // Safe launch tests only the other mod; the loader is applied every round
+    e.b.launch(LaunchMode::Safe).unwrap();
+    wait_idle(&e.b);
+    assert!(e.game.join("horizon/loader/ld.exe").exists());
+    assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("horizon/loader/ld.exe"));
+
+    // two loaders: refused with both names
+    let second = PackFolder::new("bob/other-loader", "1.0.0").file("o.exe", b"x").place("o.exe", Some("game:/horizon/o.exe")).loader("o.exe", &[]);
+    e.b.library_install_from_file(e.pack(second, "bob_other-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/other-loader", true).unwrap();
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("only one can start the game"), "{}", crate::error::user_message(&err));
+}
+
+#[test]
+fn a_standalone_launcher_gets_no_game_file_and_an_old_one_inside_an_installed_port_counts_as_standalone() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "--fast", true).unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.args).last().cloned().unwrap(), ["--fast"]);
+
+    // saved by an earlier version (no standalone field), inside a port HorizonMods installed
+    let inside = e.root.join("ports/ann__port/v1");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::write(inside.join("p.exe"), b"x").unwrap();
+    e.b.set_kv_json("launcher", &serde_json::json!({"exe": inside.join("p.exe").display().to_string(), "args": ""})).unwrap();
+    assert!(e.b.launcher_get().standalone);
+    e.b.set_kv_json("launcher", &serde_json::json!({"exe": tool.display().to_string(), "args": ""})).unwrap();
+    assert!(!e.b.launcher_get().standalone, "a launcher the person chose keeps getting the game file");
+}
+
+#[test]
+fn a_chosen_launcher_starts_every_launch_stock_included_and_excludes_a_mod_loader() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("runtime.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    assert!(e.b.launcher_set("relative.exe", "", false).is_err());
+    assert!(e.b.launcher_set(e.scratch.path().join("missing.exe").to_str().unwrap(), "", false).is_err());
+    e.b.launcher_set(tool.to_str().unwrap(), "launch --res \"a b\"", false).unwrap();
+
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), tool);
+    let args = lock(&e.spawner.args).last().cloned().unwrap();
+    assert_eq!(&args[..3], ["launch", "--res", "a b"]);
+    assert!(args.last().unwrap().ends_with(".exe") && args.len() == 4, "{args:?}");
+
+    // a launcher and a mod loader both want to start the game: refused before anything is applied
+    let loader = PackFolder::new("ann/loader", "1.0.0").file("ld.exe", b"l").place("ld.exe", Some("game:/horizon/ld.exe")).loader("ld.exe", &[]);
+    e.b.library_install_from_file(e.pack(loader, "ann_loader-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/loader", true).unwrap();
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("Use one"));
+    assert!(!e.game.join("horizon").exists());
+
+    // removing it goes back to starting the game directly
+    e.b.launcher_set("", "", false).unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).last().cloned().unwrap(), e.game.join("Game.exe"));
+}
+
+#[test]
+fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_marked_updated() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    e.b.set_kv("ports.installed", &json!([{"id": "ann-port", "name": "Ann Port", "url": url, "exe": "x.exe", "args": "", "standalone": true, "folder": "", "home": "", "ownFolder": true}]).to_string()).unwrap();
+    assert!(e.b.ports_follow("Ann Port", "https://evil.example/ann/port").is_err());
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.b.ports_follow("Ann Port", url).unwrap();
+    assert!(e.b.ports_check().is_empty());
+
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    let up = e.b.ports_check();
+    assert_eq!(up, [super::ports::PortUpdate { name: "Ann Port".into(), url: url.into(), installable: true }]);
+    assert_eq!(e.b.ports_check().len(), 1, "asking again does not forget it");
+
+    e.b.ports_mark_updated(url).unwrap();
+    assert!(e.b.ports_check().is_empty());
+
+    // an unreachable host is skipped, not reported
+    e.api.on("api.github.com/repos/ann/port/commits", Err(crate::error::offline("down")));
+    assert!(e.b.ports_check().is_empty());
+    e.b.ports_unfollow(url).unwrap();
+    assert!(e.b.ports_followed().is_empty());
+}
+
+/// A fake GitHub with one release of repository ann/port holding `assets` (name, bytes, digest); returns the repository address.
+fn fake_release(e: &Env, assets: &[(&str, Vec<u8>, Option<String>)]) -> String {
+    let list: Vec<String> = assets
+        .iter()
+        .map(|(n, b, d)| {
+            let digest = d.as_ref().map_or(String::new(), |h| format!(r#","digest":"sha256:{h}""#));
+            format!(r#"{{"name":"{n}","size":{},"browser_download_url":"https://github.com/ann/port/releases/download/v1.2/{n}"{digest}}}"#, b.len())
+        })
+        .collect();
+    e.api.on("api.github.com/repos/ann/port/releases", Ok(format!(r#"[{{"tag_name":"v1.2","draft":false,"assets":[{}]}}]"#, list.join(","))));
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"c0ffee"}]"#.into()));
+    for (n, b, _) in assets {
+        lock(&e.http.0).insert(format!("https://github.com/ann/port/releases/download/v1.2/{n}"), b.clone());
+    }
+    "https://github.com/ann/port".into()
+}
+
+fn sha(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+#[test]
+fn a_port_exe_installs_from_a_checked_release_becomes_a_standalone_launcher_and_is_followed() {
+    let e = Env::new();
+    let exe = b"program".to_vec();
+    let url = fake_release(&e, &[("Port-Launcher.exe", exe.clone(), Some(sha(&exe))), ("Port-Setup.exe", b"installer".to_vec(), None)]);
+    let plan = e.b.ports_plan(&url).unwrap();
+    assert!(plan.verified && plan.tag == "v1.2" && plan.asset == "Port-Launcher.exe");
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert!(std::path::Path::new(&done.launcher.exe).is_file() && done.launcher.exe.ends_with("Port-Launcher.exe"));
+    assert!(done.launcher.standalone);
+    assert_eq!(e.b.launcher_get(), done.launcher);
+    assert_eq!(e.b.ports_followed().len(), 1);
+}
+
+#[test]
+fn a_download_that_does_not_match_its_checksum_is_thrown_away() {
+    let e = Env::new();
+    let url = fake_release(&e, &[("port.exe", b"program".to_vec(), Some("0".repeat(64)))]);
+    let err = e.b.ports_install("Ann Port", &url, true).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("does not match"));
+    assert!(e.b.launcher_get().exe.is_empty());
+    assert!(!e.root.join("ports/ann__port/download.part").exists());
+}
+
+#[test]
+fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
+    let e = Env::new();
+    let url = fake_release(&e, &[("port.exe", b"program".to_vec(), None)]);
+    assert!(!e.b.ports_plan(&url).unwrap().verified);
+    assert!(crate::error::user_message(&e.b.ports_install("Ann Port", &url, false).unwrap_err()).contains("no checksum"));
+    assert!(e.b.launcher_get().exe.is_empty());
+    assert!(e.b.ports_install("Ann Port", &url, true).unwrap().launcher.exe.ends_with("port.exe"));
+}
+
+#[test]
+fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
+    let e = Env::new();
+    let exe = b"program".to_vec();
+    let sums = format!("{}  port.exe\n", sha(&exe)).into_bytes();
+    let url = fake_release(&e, &[("port.exe", exe, None), ("SHA256SUMS.txt", sums, None)]);
+    assert!(e.b.ports_plan(&url).unwrap().verified);
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+}
+
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (n, b) in files {
+        w.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(b).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_portable_zip_is_unpacked_and_its_launcher_becomes_the_launcher() {
+    let e = Env::new();
+    let z = zip_of(&[("Port.exe", b"launcher"), ("Port-cli.exe", b"cli"), ("runtime/a.dll", b"dll"), ("docs/readme.md", b"hi")]);
+    let url = fake_release(&e, &[("Port-0.3-windows-x64.zip", z.clone(), Some(sha(&z))), ("PortSetup.exe", b"installer".to_vec(), None)]);
+    assert_eq!(e.b.ports_plan(&url).unwrap().asset, "Port-0.3-windows-x64.zip");
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert!(done.launcher.exe.ends_with("Port.exe") && std::path::Path::new(&done.launcher.exe).is_file());
+    assert!(std::path::Path::new(&done.folder).join("runtime/a.dll").is_file());
+    assert!(!e.root.join("ports/ann__port/download.part").exists() && !e.root.join("ports/ann__port/unpack.part").exists());
+    // installing again over the same release works and leaves one copy
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn a_larp_zip_or_folder_becomes_the_launcher_through_powershell_and_keeps_its_saves_on_reinstall() {
+    let e = Env::new();
+    let z = zip_of(&[("bin/larp.exe", b"x"), ("bin/launch.ps1", b"# go"), ("options.ini", b"game_dir =\n"), ("README.txt", b"hi")]);
+    let zip_path = e.scratch.path().join("larp.zip");
+    std::fs::write(&zip_path, &z).unwrap();
+    let done = e.b.ports_use_folder("larp", &zip_path.display().to_string()).unwrap();
+    assert!(done.launcher.standalone && done.launcher.exe.to_lowercase().ends_with("powershell.exe") && done.launcher.args.contains("launch.ps1"));
+    assert!(done.note.contains("configure.cmd"));
+    // the person's saves survive a second install of the same package
+    let live = e.root.join("ports/larp/current");
+    std::fs::create_dir_all(live.join("data")).unwrap();
+    std::fs::write(live.join("data/save.bin"), b"mine").unwrap();
+    std::fs::write(live.join("options.ini"), b"game_dir = D:\\Game\n").unwrap();
+    let again = e.b.ports_use_folder("larp", &zip_path.display().to_string()).unwrap();
+    assert_eq!(std::fs::read(live.join("data/save.bin")).unwrap(), b"mine");
+    assert!(again.note.is_empty(), "the folder is already named in options.ini");
+    // an unpacked folder is used where it is; anything else is refused
+    assert!(e.b.ports_use_folder("larp", &live.display().to_string()).is_ok());
+    assert!(e.b.ports_use_folder("larp", &e.scratch.path().display().to_string()).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Env::new();
+    let tools = e.scratch.path().join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let script = |dir: &std::path::Path, name: &str, body: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    for t in ["git", "rustup", "cargo", "cc", "glslangValidator"] {
+        script(&tools, t, "exit 0");
+    }
+    // a fake `rad clone ... <dest>` that leaves the author's installer in <dest>
+    script(&tools, "rad", "for last; do :; done; mkdir -p \"$last\"; printf '%s\\n' 'mkdir -p \"$XDG_DATA_HOME/PengVIn/current\"' 'printf \"#!/bin/sh\\\\n\" > \"$XDG_DATA_HOME/PengVIn/current/pengvin\"' 'chmod +x \"$XDG_DATA_HOME/PengVIn/current/pengvin\"' > \"$last/install.sh\"");
+    let (home, data) = (e.scratch.path().join("home"), e.scratch.path().join("data"));
+    std::fs::create_dir_all(&home).unwrap();
+    // missing tools are named, and nothing is started
+    let err = e.b.pengvin_install_with(&home, &data, &e.scratch.path().join("empty").display().to_string()).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("Radicle"));
+    let done = e.b.pengvin_install_with(&home, &data, &format!("{}:/usr/bin:/bin", tools.display())).unwrap();
+    assert!(done.launcher.exe.ends_with("PengVIn/current/pengvin") && done.launcher.args == "gui" && done.launcher.standalone);
+    assert_eq!(e.b.launcher_get(), done.launcher);
+    // the same address only; anything else is not this port
+    assert!(e.b.ports_plan("https://radicle.network/nodes/x/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b").unwrap().source);
+}
+
+#[test]
+fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_off_only_when_asked() {
+    use super::port_store::InstalledPort;
+    let e = Env::new();
+    let port = |id: &str, home: &std::path::Path, folder: String, own: bool| {
+        std::fs::create_dir_all(home).unwrap();
+        let exe = home.join(format!("{id}.exe"));
+        std::fs::write(&exe, b"x").unwrap();
+        InstalledPort { id: id.into(), name: id.into(), url: String::new(), exe: exe.display().to_string(), args: String::new(), standalone: true, folder, home: home.display().to_string(), own_folder: own }
+    };
+    // the first port is a folder the person owns and already has a save in it
+    let mine = e.scratch.path().join("mine");
+    std::fs::create_dir_all(mine.join("data")).unwrap();
+    std::fs::write(mine.join("data/story.sav"), b"chapter 3").unwrap();
+    e.b.register_port(port("larp", &mine, String::new(), true)).unwrap();
+    assert_eq!(std::fs::read(e.root.join("gamedata/saves/story.sav")).unwrap(), b"chapter 3", "the saves moved to the shared folder");
+    assert_eq!(std::path::PathBuf::from(e.b.saves_get().unwrap().dir), e.root.join("gamedata").join("saves"), "snapshots watch it");
+    // a second port, installed by HorizonMods, with a save of its own that must not be lost
+    let second = e.root.join("ports/vodka/current");
+    std::fs::create_dir_all(second.join("data")).unwrap();
+    std::fs::write(second.join("data/old.sav"), b"other").unwrap();
+    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    assert_eq!(std::fs::read(second.join("data/story.sav")).unwrap(), b"chapter 3", "the story carries over to the other port");
+    assert!(std::fs::read_dir(&second).unwrap().flatten().any(|d| d.file_name().to_string_lossy().starts_with("data.hz-before-")), "what it had is set aside, not deleted");
+    std::fs::write(second.join("data/new.sav"), b"chapter 4").unwrap();
+    assert_eq!(std::fs::read(mine.join("data/new.sav")).unwrap(), b"chapter 4", "progress made in one port shows in the other");
+    // each port's shaders are its own
+    std::fs::write(second.join("cache/shader.bin"), b"compiled").unwrap();
+    assert!(!mine.join("cache").exists());
+    let view = e.b.ports_installed();
+    assert_eq!(view.iter().filter(|p| p.active).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["vodka"]);
+    assert_eq!(view.iter().find(|p| p.id == "vodka").unwrap().cache_bytes, Some(8));
+    // switching
+    e.b.ports_activate("larp").unwrap();
+    assert!(e.b.launcher_get().exe.ends_with("larp.exe"));
+    assert!(e.b.ports_activate("nothing").is_err());
+    // taking a port off keeps the saves and, unless asked, the shaders
+    e.b.ports_uninstall("vodka", false).unwrap();
+    assert!(!second.exists());
+    assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
+    assert_eq!(std::fs::read(e.root.join("ports-data/vodka/cache/shader.bin")).unwrap(), b"compiled");
+    assert_eq!(e.b.ports_installed().len(), 1);
+    // installed again, it finds its shaders and the story at once
+    std::fs::create_dir_all(second.join("data")).unwrap();
+    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    assert_eq!(std::fs::read(second.join("cache/shader.bin")).unwrap(), b"compiled");
+    assert_eq!(std::fs::read(second.join("data/new.sav")).unwrap(), b"chapter 4");
+    e.b.ports_uninstall("vodka", true).unwrap();
+    assert!(!e.root.join("ports-data/vodka").exists());
+    assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
+    // the last one: the person's own folder is kept and gets a real copy of the saves back; then there is no launcher
+    e.b.ports_uninstall("larp", false).unwrap();
+    assert_eq!(std::fs::read(mine.join("data/new.sav")).unwrap(), b"chapter 4");
+    assert!(std::fs::read_link(mine.join("data")).is_err());
+    assert!(e.b.ports_installed().is_empty() && e.b.launcher_get().exe.is_empty());
+}
+
+#[test]
+fn a_zip_with_an_unsafe_name_or_no_clear_program_is_refused_and_leaves_nothing() {
+    let e = Env::new();
+    for files in [vec![("../evil.exe", &b"x"[..]), ("Port.exe", b"p")], vec![("a/one.exe", b"1"), ("b/two.exe", b"2")], vec![("readme.md", b"r")]] {
+        let z = zip_of(&files);
+        let url = fake_release(&e, &[("port.zip", z.clone(), Some(sha(&z)))]);
+        assert!(e.b.ports_install("Ann Port", &url, false).is_err());
+        assert!(e.b.launcher_get().exe.is_empty());
+        assert!(!e.root.join("ports/ann__port/unpack.part").exists() && !e.root.join("evil.exe").exists());
+    }
+}
+
+#[test]
+fn a_port_without_a_ready_to_run_exe_says_so_and_changes_nothing() {
+    let e = Env::new();
+    let url = fake_release(&e, &[("port-1.2.msi", b"z".to_vec(), None), ("Port-Setup.exe", b"i".to_vec(), None)]);
+    assert!(crate::error::user_message(&e.b.ports_plan(&url).unwrap_err()).contains("no ready-to-run .exe"));
+    assert!(e.b.ports_install("Ann Port", &url, true).is_err());
+    assert!(e.b.launcher_get().exe.is_empty());
+}
+
+#[test]
+fn the_console_build_is_recognised_by_its_exe_name() {
+    assert!(Backend::console_build_for_test(std::path::Path::new("C:/g/game_scarlett_master.exe")));
+    assert!(!Backend::console_build_for_test(std::path::Path::new("C:/g/Game.exe")));
+}
+
+#[test]
+fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
+    let e = Env::new();
+    let stock = e.snapshot();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_ne!(e.snapshot(), stock);
+
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    std::fs::write(root.join("vault.db"), b"this is not a database").unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(matches!(b.account_get(), super::dto::Account::Guest));
+    assert!(b.vault().notices(false).unwrap().iter().any(|n| n.kind == "database"), "the user is told the library was reset");
+    b.reset_to_stock().unwrap();
+    assert_eq!(snapshot(&game), stock);
+    assert!(root.read_dir().unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("corrupt")), "the damaged file is kept");
+}
+
+#[test]
+fn nothing_changes_while_the_game_runs() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    assert!(e.b.library_set_enabled("ann/one", false).is_err());
+    assert!(e.b.launch(LaunchMode::Modded).is_err());
+    assert!(e.b.reset_to_stock().is_err());
+    assert!(e.b.library_uninstall("ann/one").is_err());
+    assert_eq!(e.b.launch_state().phase, LaunchPhase::Failed);
+}
+
+#[test]
+fn safe_launch_isolates_the_crashing_mod() {
+    let e = Env::new();
+    for (i, n) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+        e.mod_on(&format!("ann/m{i}"), "1.0.0", &format!("{n}.cfg"));
+    }
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/d.cfg".into());
+    let mut suspect = None;
+    for _ in 0..6 {
+        e.b.launch(LaunchMode::Safe).unwrap();
+        wait_until("the verdict", || e.b.launch_state().phase == LaunchPhase::Bisecting);
+        suspect = e.b.launch_state().suspect;
+        if suspect.is_some() {
+            break;
+        }
+    }
+    assert_eq!(suspect.as_deref(), Some("ann/m3"));
+    assert!(e.b.launch_state().message.contains("ann/m3"));
+}
+
+#[test]
+fn preview_counts_files_conflicts_and_backups() {
+    let e = Env::new();
+    std::fs::create_dir_all(e.game.join("horizon")).unwrap();
+    std::fs::write(e.game.join("horizon/a.cfg"), b"mine").unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "a.cfg");
+    let p = e.b.apply_preview(LaunchMode::Modded).unwrap();
+    assert_eq!(p.files_to_write, 1);
+    assert_eq!(p.overwrites.len(), 1);
+    assert_eq!((p.overwrites[0].from.as_str(), p.overwrites[0].to.as_str()), ("ann/one", "ann/two"));
+    assert!(p.warnings.iter().any(|w| w.contains("backed up")));
+    assert_eq!(e.b.apply_preview(LaunchMode::Stock).unwrap().files_to_write, 0);
+}
+
+#[test]
+fn library_install_rejects_bad_files_and_lists_good_ones() {
+    let e = Env::new();
+    assert!(e.b.library_install_from_file("C:/definitely/missing.hzpack").is_err());
+    let txt = e.scratch.path().join("x.txt");
+    std::fs::write(&txt, b"x").unwrap();
+    assert!(e.b.library_install_from_file(txt.to_str().unwrap()).is_err());
+
+    let slip = e.scratch.path().join("slip.hzpack");
+    PackFolder::new("ann/evil", "1.0.0").build_zip(&slip, &[("../escape.txt", b"x")]);
+    assert!(e.b.library_install_from_file(slip.to_str().unwrap()).is_err());
+    assert!(!e.scratch.path().join("escape.txt").exists());
+    assert!(e.b.library_list().unwrap().is_empty());
+
+    let m = e.b.library_install_from_file(e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "one.hzpack").to_str().unwrap()).unwrap();
+    assert_eq!((m.ident.as_str(), m.enabled, m.files.clone()), ("ann/one", false, vec!["horizon/f".to_owned()]));
+    e.b.library_uninstall("ann/one").unwrap();
+    assert!(e.b.library_list().unwrap().is_empty());
+}
+
+#[test]
+fn pins_options_and_other_revisions() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/one", "2.0.0", "a.cfg");
+    let m = &e.b.library_list().unwrap()[0];
+    assert_eq!((m.rev.as_str(), m.other_revs.clone()), ("2.0.0", vec!["1.0.0".to_owned()]));
+    e.b.library_pin_version("ann/one", Some("1.0.0")).unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].rev, "1.0.0");
+    assert!(e.b.library_pin_version("ann/one", Some("9.9.9")).is_err());
+    e.b.library_pin_version("ann/one", None).unwrap();
+    assert!(e.b.library_set_tunable("ann/one", "nope", json!(1)).is_err());
+}
+
+fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (String, String) {
+    let bytes = std::fs::read(pack).unwrap();
+    let url = format!("http://localhost:8787/v1/depot/t-{rev}");
+    lock(&e.http.0).insert(url.clone(), bytes.clone());
+    let t = json!({"url": url, "sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "expiresAt": "x"});
+    e.api.on(&format!("mods/{ident}/versions/{rev}/download"), Ok(t.to_string()));
+    (url, hz_pack::hash::sha256_hex(&bytes))
+}
+
+#[test]
+fn catalog_install_queues_downloads_verifies_and_never_enables() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    assert_eq!((t.state, t.ident.as_str()), (TransferState::Queued, "ann/one"));
+    wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    let lib = e.b.library_list().unwrap();
+    assert_eq!(lib.len(), 1);
+    assert!(!lib[0].enabled, "installing never switches a mod on");
+    assert!(!e.events("transfers").is_empty());
+    assert!(std::fs::read_dir(&e.b.dirs.downloads).unwrap().next().is_none(), "the pack file is removed after staging");
+}
+
+#[test]
+fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert!(!e.b.library_list().unwrap()[0].damaged);
+    assert!(e.b.library_repair("ann/one").is_err(), "a healthy mod is left alone");
+
+    std::fs::remove_dir_all(e.b.staged_dir("ann/one", "1.0.0")).unwrap();
+    assert!(e.b.library_list().unwrap()[0].damaged);
+    e.b.library_repair("ann/one").unwrap();
+    wait_until("the second transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert!(!e.b.library_list().unwrap()[0].damaged, "the files are back");
+
+    e.mod_on("ann/mine", "1.0.0", "b.cfg");
+    std::fs::remove_dir_all(e.b.staged_dir("ann/mine", "1.0.0")).unwrap();
+    assert!(e.b.library_repair("ann/mine").is_err(), "a mod from a file has no server copy");
+}
+
+#[test]
+fn a_download_that_is_not_what_was_promised_fails() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/other", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "swap.hzpack");
+    let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    assert_eq!(sha.len(), 64);
+    assert!(lock(&e.http.0).contains_key(&url));
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("failure", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Failed));
+    assert!(e.b.library_list().unwrap().is_empty());
+    assert!(e.b.transfers_list()[0].error.as_deref().unwrap_or_default().contains("ann/other"));
+}
+
+#[test]
+fn download_tickets_must_point_at_our_server() {
+    let e = Env::new();
+    let t = json!({"url": "https://evil.example/pack", "sha256": "a".repeat(64), "size": 10, "expiresAt": "x"});
+    e.api.on("mods/ann/one/versions/1.0.0/download", Ok(t.to_string()));
+    assert!(e.b.catalog_install("ann/one", Some("1.0.0")).is_err());
+    assert!(e.b.catalog_install("../../etc", Some("1.0.0")).is_err());
+    assert!(e.b.catalog_install("ann/one", Some("latest")).is_err());
+    assert!(e.b.transfers_list().is_empty());
+}
+
+#[test]
+fn offline_catalog_serves_the_cache_and_says_so() {
+    let e = Env::new();
+    assert!(e.b.catalog_discover().is_err(), "nothing cached yet");
+    assert!(!e.b.is_online());
+    e.api.on("discover", Ok(json!({"sections": []}).to_string()));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": []}));
+    assert!(e.b.is_online());
+    e.api.on("discover", Err(offline("down")));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": []}), "falls back to the last good answer");
+    assert!(e.events("online").iter().any(|v| v == &json!(false)));
+    assert!(e.b.catalog_search(json!({"q": "x"})).is_err(), "search has no cache");
+    assert!(e.b.catalog_search(json!({"class": "evil"})).is_err());
+}
+
+#[test]
+fn atlas_is_verified_cached_and_survives_offline() {
+    use base64::Engine;
+    use ed25519_dalek::{Signer, SigningKey};
+    let e = Env::new();
+    let atlas = json!({"schema":1,"game":"horizon","issuedAt":"2026-12-01T00:00:00Z","builds":[{"id":"b1","exeVersion":"1.0.2.1","hooks":["pulse"]}]});
+    let sig = SigningKey::from_bytes(&[0x44; 32]).sign(hz_atlas::canon::canonical_json(&atlas).as_bytes());
+    let signed = json!({"atlas": atlas, "keyId": hz_atlas::keys::DEV_KEY_ID, "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
+    e.api.on("atlas", Ok(signed.to_string()));
+    e.b.refresh_atlas().unwrap();
+    assert!(e.b.dirs.atlas.exists());
+
+    let mut tampered = signed.clone();
+    tampered["atlas"]["builds"][0]["hooks"] = json!(["evil"]);
+    e.api.on("atlas", Ok(tampered.to_string()));
+    assert!(e.b.refresh_atlas().is_err(), "a bad signature is refused");
+    assert!(std::fs::read_to_string(&e.b.dirs.atlas).unwrap().contains("pulse"), "the good copy stays");
+}
+
+#[test]
+fn loadouts_lifecycle_and_files() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let list = e.b.loadouts_list().unwrap();
+    assert_eq!((list.len(), list[0].active, list[0].enabled_count), (1, true, 1));
+    let night = e.b.loadouts_create("Night").unwrap();
+    assert!(e.b.loadouts_create("Night").is_err(), "names are unique");
+    assert!(e.b.loadouts_create("  ").is_err());
+    let copy = e.b.loadouts_duplicate(&list[0].id).unwrap();
+    assert!(copy.name.ends_with("copy"));
+    assert!(e.b.loadouts_remove(&list[0].id).is_err(), "the active loadout stays");
+
+    let path = e.scratch.path().join("night.hzloadout");
+    e.b.loadouts_export(&copy.id, path.to_str().unwrap()).unwrap();
+    assert!(e.b.loadouts_export(&copy.id, e.scratch.path().join("x.txt").to_str().unwrap()).is_err());
+    let imported = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    assert_eq!(imported.name, format!("{} (2)", copy.name), "a taken name is numbered");
+    assert!(e.b.loadouts_import(e.scratch.path().join("data/vault.db").to_str().unwrap()).is_err());
+
+    e.b.loadouts_activate(&night.id).unwrap();
+    assert!(!e.b.library_list().unwrap()[0].enabled, "the empty loadout has nothing switched on");
+    e.b.loadouts_remove(&list[0].id).unwrap();
+    assert!(e.b.loadouts_remove("nonsense").is_err());
+}
+
+#[test]
+fn sequence_validation_auto_sort_and_clashes() {
+    let e = Env::new();
+    let dep = PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("f", b"app").place("f", Some("game:/horizon/x"));
+    let lib = PackFolder::new("ann/lib", "1.0.0").file("f", b"lib").place("f", Some("game:/horizon/x"));
+    for (p, f) in [(dep, "app.hzpack"), (lib, "lib.hzpack")] {
+        e.b.library_install_from_file(e.pack(p, f).to_str().unwrap()).unwrap();
+    }
+    e.b.library_set_enabled("ann/app", true).unwrap();
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    let s = e.b.sequence_get().unwrap();
+    assert_eq!(s.order, ["ann/app", "ann/lib"]);
+    assert_eq!(s.clashes.len(), 1);
+    assert_eq!((s.clashes[0].kind, s.clashes[0].winner.as_deref()), ("file", Some("ann/app")), "the dependent loads later and wins");
+
+    assert!(e.b.sequence_set(&["ann/app".into()], &[]).is_err(), "must list every mod");
+    assert!(e.b.sequence_set(&["ann/app".into(), "ann/app".into()], &[]).is_err());
+    assert!(e.b.sequence_set(&s.order, &["ghost/x".into()]).is_err());
+    let sorted = e.b.sequence_auto_sort().unwrap();
+    assert_eq!(sorted.order, ["ann/lib", "ann/app"]);
+    let swapped = e.b.sequence_set(&["ann/app".into(), "ann/lib".into()], &["ann/app".into()]).unwrap();
+    assert_eq!(swapped.locked, ["ann/app"]);
+}
+
+#[test]
+fn settings_persist_and_ignore_unknown_fields() {
+    let e = Env::new();
+    assert!(!e.b.settings_get().stored.telemetry && e.b.settings_get().stored.crash_reports);
+    let patch: super::dto::SettingsPatch = serde_json::from_value(json!({"nsfw": true, "onboarded": true, "dataDir": "C:/evil"})).unwrap();
+    let s = e.b.settings_update(patch).unwrap();
+    assert!(s.stored.nsfw && s.stored.onboarded);
+    assert_eq!(s.data_dir, e.root.display().to_string());
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!((v["dataDir"].is_string(), v["streamerMode"].clone(), v["updatePolicy"].clone()), (true, json!(false), json!("notify")));
+}
+
+#[test]
+fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_server_before_a_rating() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    e.b.count_playtime();
+    assert_eq!(e.b.played_minutes("ann/one"), 0, "the game is not running");
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    for _ in 0..30 {
+        e.b.count_playtime();
+    }
+    assert_eq!((e.b.played_minutes("ann/one"), e.b.played_minutes("ann/other")), (15, 0));
+
+    assert!(e.b.catalog_rate("ann/one", 5).is_err(), "rating needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    e.api.on("playtime", Ok("{}".into()));
+    e.api.on("ratings", Ok(json!({ "stars": 5, "average": 5.0, "count": 1 }).to_string()));
+    assert_eq!(e.b.catalog_rate("ann/one", 5).unwrap()["stars"], 5);
+    let seen = lock(&e.api.seen).clone();
+    let put = seen.iter().position(|s| s.starts_with("PUT ") && s.ends_with("/mods/ann/one/playtime")).expect("minutes sent");
+    let post = seen.iter().position(|s| s.starts_with("POST ") && s.ends_with("/mods/ann/one/ratings")).expect("rating sent");
+    assert!(put < post, "{seen:?}");
+}
+
+#[test]
+fn workshop_builds_validated_packs_and_requires_sign_in() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("proj");
+    std::fs::create_dir_all(folder.join("bin")).unwrap();
+    std::fs::write(folder.join("bin/x.dll"), b"dll").unwrap();
+    let scan = e.b.workshop_scan_folder(folder.to_str().unwrap()).unwrap();
+    assert_eq!(scan.files, ["bin/x.dll"]);
+    let mut manifest = PackFolder::new("ann/proj", "0.1.0").file("bin/x.dll", b"").place("bin/x.dll", Some("game:/horizon/x.dll")).manifest();
+    let built = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    let again = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    assert_eq!((built.sha256.clone(), built.file_count), (again.sha256, 2), "builds are reproducible");
+    assert!(built.path.ends_with("proj-0.1.0.hzpack") && PathBuf::from(&built.path).starts_with(&e.b.dirs.builds));
+
+    manifest["ident"] = json!("NOT VALID");
+    assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
+
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: built.path, channel: "release".into(), changelog: String::new(), repo: None, commit: None };
+    let err = e.b.workshop_publish(&req).unwrap_err();
+    assert!(err.message.contains("Sign in"), "{err}");
+    assert!(e.b.workshop_create_project("Proj", "ann/proj", false).is_err());
+    // starting a browser sign-in alone does not sign anyone in
+    assert!(matches!(e.b.account_sign_in().unwrap(), super::dto::Account::Guest));
+    assert_eq!(e.b.workshop_projects().unwrap().len(), 0);
+}
+
+#[test]
+fn importing_a_repository_scans_its_files_without_git_history() {
+    let e = Env::new();
+    let src = e.scratch.path().join("repo");
+    std::fs::create_dir_all(src.join("bin")).unwrap();
+    std::fs::write(src.join("bin/x.dll"), b"dll").unwrap();
+    std::fs::write(src.join("README.md"), b"hi").unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&src).args(args).status().unwrap().success(), "git {args:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]);
+    let url = url::Url::from_file_path(&src).unwrap();
+    let scan = e.b.import_from(url.as_str(), "demo").unwrap();
+    assert_eq!(scan.files, ["README.md", "bin/x.dll"], "no .git files in the pack");
+    assert!(!e.b.dirs.imports.join("demo/.git").exists());
+    // importing again replaces the folder instead of failing on the existing one
+    assert!(e.b.import_from(url.as_str(), "demo").is_ok());
+    // a failed clone leaves nothing behind and explains itself
+    let err = e.b.import_from("file:///no/such/repo", "gone").unwrap_err();
+    assert!(err.message.contains("Could not import"), "{err}");
+    assert!(!e.b.dirs.imports.join("gone").exists());
+}
+
+/// Needs Radicle installed and a repository id in HZ_TEST_RID (see the PR); run with --ignored.
+#[test]
+#[ignore]
+fn importing_from_radicle_works() {
+    let rid = std::env::var("HZ_TEST_RID").expect("set HZ_TEST_RID to a rad:z... repository you have");
+    let e = Env::new();
+    let (remote, name) = super::workshop::parse_repo(&rid).unwrap();
+    let scan = e.b.import_from(&remote, &name).unwrap();
+    assert!(!scan.files.is_empty() && scan.files.iter().all(|f| !f.starts_with(".git")), "{:?}", scan.files);
+}
+
+#[test]
+fn files_the_creator_leaves_out_stay_out_of_the_built_pack() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("mod");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("assets/a.cfg"), "a").unwrap();
+    std::fs::write(folder.join("src/main.rs"), "fn main() {}").unwrap();
+    std::fs::write(folder.join("README.md"), "x").unwrap();
+    let manifest = json!({"ident": "ann/one", "title": "One", "rev": "1.0.0", "blurb": "By Ann. Does a thing.", "credits": [{"who": "Ann", "role": "author"}], "licence": "MIT", "class": "asset", "topics": [],
+        "target": {"game": "horizon", "builds": ["1.0"]}, "place": [{"src": "assets/", "dest": "game:/horizon/one/"}]});
+    let all = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    assert_eq!(all.file_count, 4);
+    let kept = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &["src/".into(), "README.md".into()]).unwrap();
+    assert_eq!(kept.file_count, 2, "pack.json and the one asset");
+    assert!(kept.size < all.size);
+    assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &["assets/".into()]).is_err(), "nothing would be left for the place rule");
+}
+
+#[test]
+#[ignore]
+fn defender_scans_a_harmless_file_and_refuses_a_folder() {
+    let e = Env::new();
+    let f = e.scratch.path().join("note.txt");
+    std::fs::write(&f, "hello").unwrap();
+    assert!(e.b.defender_scan(f.to_str().unwrap()).unwrap().clean);
+    assert!(e.b.defender_scan(e.scratch.path().to_str().unwrap()).is_err());
+}
+
+#[test]
+fn a_project_id_is_listed_once_even_when_it_was_created_again_or_saved_twice() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/test"}).to_string()));
+    e.b.workshop_create_project("test", "ann/test", false).unwrap();
+    assert!(e.b.workshop_create_project("test", "ann/test", false).is_err(), "the same id twice is refused");
+    // what an older version may already have written
+    e.b.set_kv("workshop.projects", &json!([{"ident": "ann/test", "title": "test", "folder": null}, {"ident": "ann/test", "title": "test", "folder": null}]).to_string()).unwrap();
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/test", "title": "test", "versions": []}]}).to_string()));
+    assert_eq!(e.b.workshop_projects().unwrap().iter().filter(|p| p.ident == "ann/test").count(), 1);
+    e.api.on("creator/projects", Err(crate::error::offline("down")));
+    assert_eq!(e.b.workshop_projects().unwrap().iter().filter(|p| p.ident == "ann/test").count(), 1, "also from the local list alone");
+}
+
+#[test]
+fn removing_a_verified_repository_asks_the_server_and_returns_the_new_status() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/repos", Ok(String::new()));
+    e.api.on("creator/request", Ok(json!({ "role": "creator", "repos": [{ "kind": "github", "ref": "ann/weather", "as": "ann" }], "request": null }).to_string()));
+    let status = e.b.workshop_remove_repo(" ann/maps ").unwrap();
+    assert_eq!(status["repos"][0]["ref"], "ann/weather");
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("creator/repos")));
+    assert!(e.b.workshop_remove_repo("  ").is_err(), "nothing to remove");
+}
+
+#[test]
+fn signing_out_everywhere_asks_the_server_first_and_stays_signed_in_when_it_cannot() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/sessions/revoke", Err(crate::error::offline("down")));
+    assert!(e.b.account_sign_out_everywhere().is_err());
+    assert!(e.b.token().is_some(), "the other sessions are still open, so this one is kept");
+    e.api.on("me/sessions/revoke", Ok(String::new()));
+    assert!(matches!(e.b.account_sign_out_everywhere().unwrap(), super::dto::Account::Guest));
+    assert!(e.b.token().is_none());
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("me/sessions/revoke")));
+}
+
+#[test]
+fn a_project_the_server_no_longer_has_is_not_listed_but_offline_keeps_it() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    // "ann/gone" was on the server once (an entry from before projects stayed local until sent); "ann/new" never was
+    e.b.set_kv("workshop.projects", &json!([{"ident": "ann/gone", "title": "Gone", "folder": null}]).to_string()).unwrap();
+    e.b.workshop_create_project("New", "ann/new", false).unwrap();
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/kept", "title": "Kept", "versions": []}]}).to_string()));
+    let shown: Vec<String> = e.b.workshop_projects().unwrap().iter().map(|p| p.ident.clone()).collect();
+    assert!(shown.contains(&"ann/kept".to_owned()) && shown.contains(&"ann/new".to_owned()), "kept: on the server, and new: only here");
+    assert!(!shown.contains(&"ann/gone".to_owned()), "deleted on the server: not shown");
+    e.api.on("creator/projects", Err(crate::error::invalid("offline")));
+    assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/gone"), "no answer from the server: keep what is known");
+}
+
+#[test]
+fn signed_in_creator_publishes_and_sees_review_status() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { .. }));
+    e.api.on("creator/projects", Ok(json!({"id": "1", "ident": "ann/proj"}).to_string()));
+    e.b.workshop_create_project("Proj", "ann/proj", false).unwrap();
+    assert!(e.b.workshop_create_project("Other", "bob/proj", false).is_err(), "ids must start with your handle");
+
+    let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
+    let listing = json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": [{"rev": "1.0.0", "channel": "release", "status": "in_review", "createdAt": "2026-12-01T00:00:00Z"}]}]});
+    e.api.on("creator/projects", Ok(listing.to_string()));
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "beta".into(), changelog: "first & best".into(), repo: None, commit: None };
+    let p = e.b.workshop_publish(&req).unwrap();
+    assert_eq!(p.versions[0].status, WorkshopStatus::InReview);
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("channel=beta&changelog=first+%26+best")));
+    assert!(!e.events("workshop").is_empty());
+
+    let wrong = e.pack(PackFolder::new("ann/else", "1.0.0"), "else.hzpack");
+    assert!(e.b.workshop_publish(&super::dto::PublishRequest { pack_path: wrong.display().to_string(), ..req.clone() }).is_err());
+    assert!(e.b.workshop_publish(&super::dto::PublishRequest { channel: "nightly".into(), ..req }).is_err());
+}
+
+#[test]
+fn age_comes_from_the_server_and_the_birth_month_is_checked_before_it_is_sent() {
+    let e = Env::new();
+    assert_eq!(e.b.account_age().unwrap(), json!({"adult": false, "birthSet": true}), "guests are not asked");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/birth", Ok(json!({"adult": true}).to_string()));
+    e.api.on("me", Ok(json!({"handle": "ann", "adult": true, "birthSet": true, "role": "user"}).to_string()));
+    assert_eq!(e.b.account_set_birth(1990, 5).unwrap(), json!({"adult": true, "birthSet": true}));
+    assert!(e.b.account_set_birth(1800, 5).is_err());
+    assert!(e.b.account_set_birth(1990, 13).is_err());
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("me/birth")));
+    assert!(e.b.workshop_mark_adult("bob/proj").is_err(), "only your own mods");
+}
+
+#[test]
+fn hiding_and_showing_a_mod_ask_the_server_and_only_work_on_your_own() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide/hide", Ok(json!({"ident": "ann/tide", "hidden": true}).to_string()));
+    e.api.on("creator/projects/tide/unhide", Ok(json!({"ident": "ann/tide", "hidden": false}).to_string()));
+    e.b.workshop_set_hidden("ann/tide", true).unwrap();
+    e.b.workshop_set_hidden("ann/tide", false).unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.contains("POST") && s.ends_with("creator/projects/tide/hide")));
+    assert!(seen.iter().any(|s| s.contains("POST") && s.ends_with("creator/projects/tide/unhide")));
+    assert!(e.b.workshop_set_hidden("bob/tide", true).is_err(), "only your own mods");
+}
+
+#[test]
+fn deleting_a_mod_asks_the_server_and_only_works_on_your_own() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide", Ok(json!({"ident": "ann/tide", "deleted": true}).to_string()));
+    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("creator/projects/tide")));
+    assert!(e.b.workshop_delete_project("bob/tide").is_err(), "only your own mods");
+}
+
+#[test]
+fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it() {
+    let e = Env::new();
+    let root = e.scratch.path().join("repo");
+    let folder = root.join("mods/tide");
+    std::fs::create_dir_all(folder.join("bin")).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/config"), "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = https://example.com/x/y.git\n[remote \"origin\"]\n\turl = git@github.com:Ann/Tide-Lines.git\n").unwrap();
+    std::fs::write(folder.join("bin/x.dll"), b"dll").unwrap();
+    let png = [&b"\x89PNG\r\n\x1a\n"[..], &[0u8; 8][..]].concat();
+    std::fs::write(folder.join("shot.png"), &png).unwrap();
+    std::fs::write(folder.join("fake.jpg"), b"not an image").unwrap();
+    std::fs::write(folder.join("old.hzpack"), b"zip").unwrap();
+
+    let scan = e.b.workshop_scan_folder(folder.to_str().unwrap()).unwrap();
+    assert_eq!(scan.files, ["bin/x.dll", "fake.jpg", "shot.png"], "history and earlier packs are not content");
+    let repo = scan.repo.expect("origin is on GitHub");
+    assert_eq!((repo.kind.as_str(), repo.name.as_str(), repo.prefix.as_str()), ("github", "Ann/Tide-Lines", "mods/tide/"));
+    assert_eq!(scan.images.iter().map(|i| i.path.as_str()).collect::<Vec<_>>(), ["fake.jpg", "shot.png"]);
+
+    let f = folder.to_str().unwrap();
+    assert_eq!(e.b.workshop_image(f, "shot.png").unwrap()["mime"], "image/png");
+    assert!(e.b.workshop_image(f, "fake.jpg").is_err(), "the first bytes decide, not the name");
+    assert!(e.b.workshop_image(f, "../x.png").is_err() && e.b.workshop_image(f, "bin/x.dll").is_err());
+
+    let manifest = PackFolder::new("ann/tide", "1.0.0").file("bin/x.dll", b"").place("bin/x.dll", Some("game:/horizon/x.dll")).manifest();
+    let built = e.b.workshop_build_pack(f, &manifest, &[]).unwrap();
+    assert_eq!(built.repo_path.as_deref(), Some("packs/tide-1.0.0.hzpack"));
+    assert!(root.join("packs/tide-1.0.0.hzpack").is_file());
+    let again = e.b.workshop_build_pack(f, &manifest, &[]).unwrap();
+    assert_eq!(built.sha256, again.sha256, "a pack saved earlier does not change the next one");
+    assert!(super::workshop::remote_ref("rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5/z6MkAbc").is_some_and(|(k, n)| k == "radicle" && n == "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5"));
+    assert!(super::workshop::remote_ref("https://bitbucket.org/a/b.git").is_none());
+}
+
+#[test]
+fn recent_commit_subjects_help_with_the_changelog() {
+    let e = Env::new();
+    let repo = e.scratch.path().join("log-repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(&["init", "-q"]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    for subject in ["First thing", "Second thing"] {
+        std::fs::write(repo.join("f.txt"), subject).unwrap();
+        git(&["add", "."]).unwrap();
+        git(&["commit", "-q", "-m", subject]).unwrap();
+    }
+    assert_eq!(e.b.workshop_recent_commits(repo.to_str().unwrap()).unwrap(), ["Second thing", "First thing"]);
+    assert!(e.b.workshop_recent_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn only_pushed_commits_are_offered_to_publish_from() {
+    let e = Env::new();
+    let remote = e.scratch.path().join("remote.git");
+    let repo = e.scratch.path().join("pushed-repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |dir: &std::path::Path, args: &[&str]| std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(e.scratch.path(), &["init", "-q", "--bare", remote.to_str().unwrap()]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    git(&repo, &["init", "-q", "-b", "main"]).unwrap();
+    std::fs::write(repo.join("f.txt"), "one").unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "-q", "-m", "Pack 1.0.0"]).unwrap();
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+    git(&repo, &["push", "-q", "-u", "origin", "main"]).unwrap();
+    std::fs::write(repo.join("f.txt"), "two").unwrap();
+    git(&repo, &["commit", "-q", "-am", "Not pushed yet"]).unwrap();
+    let commits = e.b.workshop_pushed_commits(repo.to_str().unwrap()).unwrap();
+    assert_eq!(commits.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["Pack 1.0.0"]);
+    assert_eq!(commits[0].sha.len(), 40);
+    assert!(e.b.workshop_pushed_commits(e.scratch.path().to_str().unwrap()).unwrap().is_empty(), "not a repository: nothing, no error");
+}
+
+#[test]
+fn withdrawing_sends_checked_names_and_a_reason() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/", Ok("{}".to_owned()));
+    e.b.workshop_withdraw_version("ann/tide", "1.2.0-beta.1", "  crashes on load ").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PATCH ") && s.ends_with("creator/projects/tide/versions/1.2.0-beta.1")));
+    assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap(), json!({"action": "yank", "reason": "crashes on load"}));
+    assert!(e.b.workshop_withdraw_version("bob/tide", "1.0.0", "crashes on load").is_err(), "only your own mods");
+    assert!(e.b.workshop_withdraw_version("ann/tide", "../1", "crashes on load").is_err(), "the version is checked");
+    assert!(e.b.workshop_withdraw_version("ann/tide", "1.0.0", "x").is_err(), "a reason is needed");
+
+}
+
+#[test]
+fn a_session_the_server_no_longer_accepts_signs_the_account_out() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "old"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/request", Err(crate::error::invalid("invalid or expired token Sign in and try again.")));
+    assert!(e.b.workshop_creator_status().is_err());
+    assert!(matches!(e.b.account_get(), super::dto::Account::Guest));
+    assert!(!e.events("account").is_empty());
+}
+
+#[test]
+fn a_port_that_is_not_installed_is_forgotten_instead_of_reported() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.b.ports_follow("Ann Port", url).unwrap();
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    assert!(e.b.ports_check().is_empty(), "nothing is installed, so there is nothing to update");
+    assert!(e.b.ports_followed().is_empty());
+}
+
+#[test]
+fn a_copy_the_person_installed_themselves_is_used_in_place_and_left_alone() {
+    let e = Env::new();
+    let url = "https://github.com/ann/port";
+    let dir = e.root.join("mine");
+    std::fs::create_dir_all(dir.join("shaders")).unwrap();
+    std::fs::write(dir.join("Port.exe"), b"x").unwrap();
+    std::fs::write(dir.join("shaders/cache.bin"), b"keep").unwrap();
+    assert!(e.b.ports_use_existing("Ann Port", url, "relative/dir").is_err());
+    assert!(e.b.ports_use_existing("Ann Port", "https://evil.example/a/b", &dir.display().to_string()).is_err());
+    e.api.on("api.github.com/repos/ann/port/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    let done = e.b.ports_use_existing("Ann Port", url, &dir.display().to_string()).unwrap();
+    assert!(done.launcher.exe.ends_with("Port.exe"));
+    let listed = e.b.ports_installed();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].keeps_files, "it stays where the person keeps it");
+    assert_eq!(e.b.ports_followed().len(), 1);
+    // taking it off forgets it and deletes nothing
+    e.b.ports_uninstall(&listed[0].id, true).unwrap();
+    assert!(dir.join("shaders/cache.bin").is_file() && dir.join("Port.exe").is_file());
+    assert!(e.b.ports_followed().is_empty(), "no longer followed once taken off");
+}
+
+#[test]
+fn a_pack_over_100_mib_is_refused_when_it_is_built_and_says_how_big_it_is() {
+    assert!(super::workshop::check_pack_size(100 * 1024 * 1024).is_ok());
+    let e = super::workshop::check_pack_size(100 * 1024 * 1024 + 1).unwrap_err();
+    assert!(crate::error::user_message(&e).contains("101 MiB"));
+}
+
+#[test]
+fn a_project_never_sent_to_review_stays_on_this_computer_until_its_first_version_goes() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Err(crate::error::offline("down"))); // the list is not asked, so what is known here decides
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+    e.b.workshop_mark_adult("ann/tide").unwrap();
+    e.b.workshop_set_description("ann/tide", "  Long text.  ").unwrap();
+    assert!(e.b.workshop_set_hidden("ann/tide", true).is_err(), "nothing on the site to hide");
+    assert!(e.b.workshop_set_gallery("ann/tide", &["a.png".to_owned()], None).is_err(), "screenshots wait for the first version");
+    assert_eq!(e.b.workshop_gallery("ann/tide").unwrap()["items"], json!([]));
+    assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/tide" && p.adult));
+    assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("POST ") && !s.starts_with("PATCH ") && !s.starts_with("DELETE ")), "nothing was sent to the server: {:?}", lock(&e.api.seen));
+
+    // the first version creates it there, with what was chosen so far
+    e.api.on("creator/projects/tide/versions/from-repo", Ok(json!({"rev": "1.0.0"}).to_string()));
+    let req = super::dto::PublishRequest { project_id: "ann/tide".into(), pack_path: "packs/tide-1.0.0.hzpack".into(), channel: "release".into(), changelog: "first".into(), repo: None, commit: None };
+    e.b.workshop_publish_repo(&req).unwrap();
+    let sent = lock(&e.api.bodies).iter().find(|b| b.contains("packs/tide-1.0.0.hzpack")).cloned().unwrap_or_default();
+    assert!(sent.contains("\"nsfw\":true") && sent.contains("Long text."), "{sent}");
+    // from now on the server owns it: hiding goes there
+    e.api.on("creator/projects/tide/hide", Ok(json!({}).to_string()));
+    e.b.workshop_set_hidden("ann/tide", true).unwrap();
+}
+
+#[test]
+fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(e.b.workshop_projects().unwrap().is_empty());
+    assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("DELETE ")));
+}
+
+#[test]
+fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
+    for msg in ["this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {
+        let e = Env::new();
+        for (k, v) in [("account.token", "old"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+            e.b.set_kv(k, v).unwrap();
+        }
+        e.api.on("me/security", Err(crate::error::invalid(msg)));
+        assert!(e.b.account_security().is_err());
+        assert!(matches!(e.b.account_get(), super::dto::Account::Guest), "{msg}");
+    }
+}
+
+#[test]
+fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/security", Ok(json!({"level": "maximum", "passkeys": [], "sessions": []}).to_string()));
+    assert_eq!(e.b.account_security().unwrap()["level"], "maximum");
+    e.api.on("me/sessions/abc-123", Ok(String::new()));
+    e.b.account_end_session("abc-123").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.contains("DELETE") && s.ends_with("me/sessions/abc-123")));
+    for bad in ["", "../x", "a/b", "a b", &"x".repeat(65)] {
+        assert!(e.b.account_end_session(bad).is_err(), "{bad:?}");
+    }
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time"}).to_string()));
+    assert_eq!(e.b.account_confirm_code().unwrap(), "one-time");
+    e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
+    assert!(e.b.account_confirm_code().is_err());
+}
+
+#[test]
+fn updates_only_offer_compatible_newer_versions() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("install", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    let detail = json!({"versions": [{"rev": "2.0.0", "status": "published", "builds": ["9.9"]}]});
+    e.api.on("mods/ann/one", Ok(detail.to_string()));
+    let r = e.b.updates_check().unwrap();
+    assert_eq!((r.mods.len(), r.mods[0].to.as_str(), r.mods[0].compatible), (1, "2.0.0", false));
+    assert!(e.b.updates_apply_mod("ann/one").is_err(), "never to an incompatible build");
+    e.b.updates_set_policy("ann/one", super::dto::UpdatePolicy::Auto).unwrap();
+    assert_eq!(e.b.updates_check().unwrap().mods[0].policy, super::dto::UpdatePolicy::Auto);
+}
+
+#[test]
+fn startup_recovery_leaves_a_complete_apply_alone() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let Env { root, game, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(game.join("horizon/a.cfg").exists());
+    assert!(b.vault().notices(false).unwrap().iter().all(|n| n.kind != "recovery"));
+}
+
+// Windows only: it needs a real exe with an icon, and icons are read on Windows only.
+#[cfg(windows)]
+#[test]
+fn picking_a_game_folder_adds_it_with_its_icon() {
+    let e = Env::new();
+    let empty = e.scratch.path().join("nothing");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(e.b.add_game_folder(empty.to_str().unwrap()).is_err(), "a folder without the game exe is refused");
+
+    let mine = e.scratch.path().join("mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    // A real executable so the icon can be read; any Windows exe with an icon will do.
+    std::fs::copy(r"C:\Windows\System32\notepad.exe", mine.join("Game.exe")).unwrap();
+    let s = e.b.add_game_folder(mine.to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(active.store, "manual");
+    assert!(active.icon.as_deref().is_some_and(|i| i.starts_with("data:image/png;base64,")), "icon is shown right away");
+
+    let again = e.b.rescan().unwrap();
+    assert!(again.installs.iter().any(|i| i.store == "manual"), "the choice survives a rescan");
+}
+
+#[test]
+fn picking_the_game_exe_itself_works_like_its_folder() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("byfile");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Game.exe"), b"exe").unwrap();
+    let s = e.b.add_game_folder(dir.join("Game.exe").to_str().unwrap()).unwrap();
+    assert!(s.installs.iter().any(|i| i.store == "manual" && std::path::Path::new(&i.path) == dir));
+}
+
+#[test]
+fn the_game_exe_can_have_any_name() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("odd");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Game-Shipping.exe"), b"exe").unwrap();
+    std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+    assert!(e.b.add_game_folder(dir.join("notes.txt").to_str().unwrap()).is_err(), "only an .exe file is accepted");
+    let s = e.b.add_game_folder(dir.join("Game-Shipping.exe").to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(std::path::Path::new(&active.path), dir);
+    assert!(e.b.rescan().unwrap().installs.iter().any(|i| i.store == "manual"), "kept after rescan despite the non-default name");
+}
+
+#[test]
+fn picking_the_game_folder_finds_the_exe_and_banner_by_content() {
+    use std::io::Write;
+    let e = Env::new();
+    let dir = e.scratch.path().join("gra");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A renamed exe: right size and header, name unknown to us; its bytes carry the publisher marker.
+    let mut f = std::fs::File::create(dir.join("whatever_the_player_called_it.exe")).unwrap();
+    f.write_all(b"MZ").unwrap();
+    f.set_len(51 << 20).unwrap();
+    use std::io::{Seek, SeekFrom};
+    f.seek(SeekFrom::Start((51 << 20) - 64)).unwrap();
+    f.write_all(&[0x52, 0x6f, 0x63, 0x6b, 0x73, 0x74, 0x61, 0x72]).unwrap();
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend(1920u32.to_be_bytes());
+    png.extend(1080u32.to_be_bytes());
+    std::fs::write(dir.join("renamed_splash.png"), &png).unwrap();
+    let s = e.b.add_game_folder(dir.to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(std::path::Path::new(&active.path), dir);
+    assert!(e.b.game_hero().unwrap().starts_with("data:image/png;base64,"));
+    std::fs::rename(dir.join("whatever_the_player_called_it.exe"), dir.join("renamed_again.exe")).unwrap();
+    assert!(e.b.rescan().unwrap().installs.iter().any(|i| i.store == "manual"), "a rename after picking is recovered by bytes");
+    let empty = e.scratch.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(e.b.add_game_folder(empty.to_str().unwrap()).is_err());
+}
+
+#[test]
+fn demo_mods_are_added_once() {
+    let e = Env::new();
+    assert_eq!(e.b.demo_seed().unwrap(), 8);
+    assert_eq!(e.b.library_list().unwrap().len(), 8);
+    assert_eq!(e.b.demo_seed().unwrap(), 0, "running it again adds nothing");
+}
+
+#[test]
+fn browser_sign_in_only_accepts_the_link_this_installation_started() {
+    let e = Env::new();
+    assert!(e.b.account_complete_sign_in("code", "whatever").is_err(), "nothing was started");
+    e.b.account_sign_in().unwrap();
+    let state = e.b.kv("auth.state").unwrap().split(' ').next().unwrap().to_owned();
+    assert!(state.len() >= 16);
+    assert!(e.b.account_complete_sign_in("code", "someone-elses-state").is_err());
+    e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
+    let account = e.b.account_complete_sign_in("code", &state).unwrap();
+    assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
+    assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
+}
+
+#[test]
+fn a_mod_that_another_switched_on_mod_needs_cannot_be_switched_off_or_removed() {
+    let e = Env::new();
+    let lib = PackFolder::new("ann/lib", "1.0.0").file("l.txt", b"l").place("l.txt", Some("game:/horizon/l.txt"));
+    let app = PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("a.txt", b"a").place("a.txt", Some("game:/horizon/a.txt"));
+    e.b.library_install_from_file(e.pack(lib, "ann_lib-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_install_from_file(e.pack(app, "ann_app-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    e.b.library_set_enabled("ann/app", true).unwrap();
+
+    let off = crate::error::user_message(&e.b.library_set_enabled("ann/lib", false).unwrap_err());
+    assert!(off.contains("ann/app needs ann/lib") && off.contains("Switch it off first"), "{off}");
+    assert!(crate::error::user_message(&e.b.library_uninstall("ann/lib").unwrap_err()).contains("ann/app needs ann/lib"));
+
+    // once the one that needs it is off, both can go
+    e.b.library_set_enabled("ann/app", false).unwrap();
+    e.b.library_set_enabled("ann/lib", false).unwrap();
+    e.b.library_uninstall("ann/lib").unwrap();
+}
+
+#[test]
+fn a_launcher_that_exits_while_the_game_goes_on_does_not_end_the_launch() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"tool").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    e.b.library_install_from_file(e.pack(PackFolder::new("ann/mod-a", "1.0.0").file("a.txt", b"a").place("a.txt", Some("game:/horizon/a.txt")), "ann_mod-a-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/mod-a", true).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    // the launcher process is already gone; the game it started shows up
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert!(matches!(e.b.launch_state().phase, LaunchPhase::Running), "still running while the game is");
+    *lock(&e.procs.0) = Vec::new();
+    wait_idle(&e.b);
+}
+
+#[test]
+fn a_launcher_that_never_shows_a_game_ends_the_launch_after_the_wait() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("port-launcher.exe");
+    std::fs::write(&tool, b"tool").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+}
+
+#[test]
+fn own_images_are_checked_before_they_are_sent_and_need_a_sign_in() {
+    let e = Env::new();
+    assert!(e.b.account_image("avatar", "AAAA").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.account_image("cover", "AAAA").is_err());
+    assert!(e.b.account_image("avatar", "***").is_err(), "not base64");
+    assert!(e.b.account_image("avatar", "").is_err(), "empty");
+    let big = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, vec![1u8; 150_001]);
+    assert!(e.b.account_image("avatar", &big).is_err(), "over the avatar cap");
+    e.api.on("me/image/avatar", Ok(json!({ "avatar": "x", "banner": null, "theme": "", "avatarMode": "upload", "bannerMode": "theme" }).to_string()));
+    assert_eq!(e.b.account_image("avatar", "AAAA").unwrap()["avatarMode"], "upload");
+    e.b.account_image_remove("avatar").unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.starts_with("PUT ") && s.ends_with("/me/image/avatar")));
+    assert!(seen.iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/me/image/avatar")));
+}
+
+#[test]
+fn the_profile_look_is_validated_and_sent_without_the_unset_parts() {
+    let e = Env::new();
+    assert!(e.b.account_look().is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.account_set_look(Some("sideways"), None, None).is_err());
+    assert!(e.b.account_set_look(None, None, Some("t13")).is_err());
+    assert!(e.b.account_set_look(None, None, Some("t0")).is_err());
+    e.api.on("me/look", Ok(json!({ "avatar": null, "banner": null, "theme": "t5", "avatarMode": "auto", "bannerMode": "theme" }).to_string()));
+    assert_eq!(e.b.account_set_look(None, None, Some("t5")).unwrap()["theme"], "t5");
+    assert_eq!(e.b.account_look().unwrap()["avatarMode"], "auto");
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PUT ") && s.ends_with("/me/look")));
+}
+
+#[test]
+fn the_profile_line_is_trimmed_capped_and_needs_a_sign_in() {
+    let e = Env::new();
+    assert!(e.b.account_bio("hi").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.account_bio(&"x".repeat(161)).is_err());
+    e.api.on("me/bio", Ok("{\"bio\":\"hi\"}".into()));
+    assert_eq!(e.b.account_bio("  hi  ").unwrap(), "hi");
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PUT ") && s.ends_with("/me/bio")));
+}
+
+#[test]
+fn following_needs_a_sign_in_and_a_clean_handle() {
+    let e = Env::new();
+    assert!(e.b.catalog_follow("sable").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.catalog_follow("a b").is_err());
+    e.api.on("creators/sable/follow", Ok("{\"ok\":true}".into()));
+    e.b.catalog_follow("sable").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("/creators/sable/follow")));
+}
+
+#[test]
+fn unfollowing_needs_a_sign_in_and_a_clean_handle() {
+    let e = Env::new();
+    assert!(e.b.catalog_unfollow("sable").is_err(), "needs a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    assert!(e.b.catalog_unfollow("../x").is_err());
+    e.api.on("creators/sable/follow", Ok("{\"ok\":true}".into()));
+    e.b.catalog_unfollow("sable").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/creators/sable/follow")));
+}
+
+#[test]
+fn notifications_need_a_sign_in_and_are_read_through_the_gateway() {
+    let e = Env::new();
+    assert!(e.b.catalog_notes().is_err(), "alerts need a sign-in");
+    e.b.set_kv("account.token", "tok").unwrap();
+    e.api.on("me/notifications/read", Ok("{\"ok\":true}".into()));
+    e.api.on("me/notifications", Ok(json!({ "items": [{ "id": "a1", "kind": "new", "ident": "ann/one", "rev": "1.0.0", "title": "One", "creator": "ann", "createdAt": "x", "read": false }], "unread": 1 }).to_string()));
+    assert_eq!(e.b.catalog_notes().unwrap()["unread"], 1);
+    e.b.catalog_notes_read(&["a1".to_owned()]).unwrap();
+    e.b.catalog_notes_read(&[]).unwrap();
+    assert!(e.b.catalog_notes_read(&[String::new()]).is_err(), "a malformed id is refused before it leaves");
+    let seen = lock(&e.api.seen).clone();
+    assert_eq!(seen.iter().filter(|s| s.starts_with("POST ") && s.ends_with("/me/notifications/read")).count(), 2);
+}
+
+fn saves_folder(e: &Env) -> PathBuf {
+    let dir = e.scratch.path().join("the-saves");
+    std::fs::create_dir_all(dir.join("slot1")).unwrap();
+    std::fs::write(dir.join("slot1/save.dat"), b"first").unwrap();
+    std::fs::write(dir.join("profile.cfg"), b"p1").unwrap();
+    dir
+}
+
+#[test]
+fn a_launch_with_mods_copies_the_saves_first_once_per_change_and_a_stock_launch_does_not() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty() && e.b.saves_get().unwrap().dir.is_empty(), "off until a folder is chosen");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty(), "no folder chosen, no copy");
+
+    let saves = e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    assert_eq!(saves.bytes, Some(7));
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let list = e.b.saves_get().unwrap().snapshots;
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].files, list[0].bytes), (2, 7));
+    assert_eq!(std::fs::read(e.root.join("snapshots").join(&list[0].id).join("data/slot1/save.dat")).unwrap(), b"first");
+
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 1, "nothing was saved since, so no second copy");
+    std::fs::write(dir.join("slot1/save.dat"), b"second, longer").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2);
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2, "a stock launch changes no mods, so it takes no copy");
+}
+
+#[test]
+fn putting_a_copy_back_restores_it_exactly_keeps_the_current_saves_as_a_copy_and_needs_the_game_closed() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    let first = e.b.snapshot_now().unwrap().snapshots[0].id.clone();
+    std::fs::write(dir.join("slot1/save.dat"), b"broken by a mod").unwrap();
+    std::fs::write(dir.join("new.dat"), b"added later").unwrap();
+
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    assert!(e.b.snapshot_restore(&first).is_err(), "not while the game runs");
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"broken by a mod");
+    *lock(&e.procs.0) = vec![];
+
+    let after = e.b.snapshot_restore(&first).unwrap();
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"first");
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p1");
+    assert!(!dir.join("new.dat").exists(), "a file added after the copy is gone, as it was then");
+    assert_eq!(after.snapshots.len(), 2, "the broken state was copied before it was replaced");
+    let safety = after.snapshots.iter().find(|s| s.label.starts_with("Before putting")).unwrap();
+    assert_eq!(std::fs::read(e.root.join("snapshots").join(&safety.id).join("data/slot1/save.dat")).unwrap(), b"broken by a mod");
+    let leftovers: Vec<_> = std::fs::read_dir(e.scratch.path()).unwrap().flatten().filter(|d| d.file_name().to_string_lossy().contains(".hz-")).collect();
+    assert!(leftovers.is_empty(), "no staging or old folder is left behind");
+}
+
+#[test]
+fn the_save_folder_and_copy_names_are_checked_and_old_copies_are_pruned_but_never_the_one_being_restored() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let ok = dir.to_str().unwrap();
+    assert!(e.b.saves_set("relative/path", 5).is_err());
+    assert!(e.b.saves_set(e.scratch.path().join("missing").to_str().unwrap(), 5).is_err());
+    assert!(e.b.saves_set(dir.join("profile.cfg").to_str().unwrap(), 5).is_err(), "a file is not a folder");
+    assert!(e.b.saves_set(e.root.to_str().unwrap(), 5).is_err(), "HorizonMods' own folder");
+    assert!(e.b.saves_set(e.root.join("snapshots").to_str().unwrap(), 5).is_err() || !e.root.join("snapshots").exists());
+    assert!(e.b.saves_set(ok, 0).is_err() && e.b.saves_set(ok, 21).is_err());
+    e.b.saves_set(ok, 2).unwrap();
+
+    for bad in ["", "../x", "1-2-3", "abc-1", "1", "1-", "-1", "1700000000-1/../..", "1700000000-1\\x"] {
+        assert!(e.b.snapshot_restore(bad).is_err() && e.b.snapshot_delete(bad).is_err(), "{bad:?}");
+    }
+    assert!(e.b.snapshot_restore("1700000000-1").is_err(), "valid shape, but no such copy");
+
+    let ids: Vec<String> = (0..4).map(|i| {
+        std::fs::write(dir.join("profile.cfg"), format!("v{i}")).unwrap();
+        e.b.snapshot_now().unwrap().snapshots[0].id.clone()
+    }).collect();
+    let kept: Vec<String> = e.b.saves_get().unwrap().snapshots.into_iter().map(|s| s.id).collect();
+    assert_eq!(kept, [ids[3].clone(), ids[2].clone()], "only the newest two stay, newest first");
+
+    e.b.snapshot_restore(&ids[2]).unwrap();
+    let after = e.b.saves_get().unwrap().snapshots;
+    assert!(after.iter().any(|s| s.id == ids[2]), "the copy that was put back is not pruned by the safety copy");
+    assert_eq!(after.len(), 3, "the safety copy, the newest, and the spared one: the next copy prunes back to two");
+    e.b.snapshot_delete(&after[0].id).unwrap();
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2);
+    assert_eq!(e.b.saves_set("", 5).unwrap().dir, "", "empty turns it off, copies stay");
+    assert_eq!(e.b.saves_get().unwrap().snapshots.len(), 2);
+}
+
+#[test]
+fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).len(), 1, "the game started anyway");
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty());
+    assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
+}
+
+#[test]
+fn notices_are_returned_once_oldest_first() {
+    let e = Env::new();
+    let before = e.b.notices_unread().unwrap().len();
+    e.b.notice("saves", "first");
+    e.b.notice("revoked", "second");
+    let list = e.b.notices_unread().unwrap();
+    let bodies: Vec<&str> = list.iter().skip(before).map(|n| n.body.as_str()).collect();
+    assert_eq!(bodies, ["first", "second"]);
+    assert_eq!(list.last().unwrap().kind, "revoked");
+    e.b.notices_read(&list.iter().map(|n| n.id).collect::<Vec<_>>()).unwrap();
+    assert!(e.b.notices_unread().unwrap().is_empty());
+}
+
+// ---- the signed mod index ----
+
+/// Seed of the index key this test build trusts (see `open`); public, tests only.
+const TEST_INDEX_SEED: [u8; 32] = [0x17; 32];
+
+/// Every file of a pack with its sha256 and size, sorted by path, as the index lists them.
+fn index_files(e: &Env, pack: &std::path::Path) -> Value {
+    let dir = e.scratch.path().join(format!("hash-{}", pack.file_name().unwrap().to_string_lossy()));
+    let staged = hz_apply::stage(pack, &dir, None).unwrap();
+    let mut out = Vec::new();
+    fn walk(root: &std::path::Path, d: &std::path::Path, out: &mut Vec<Value>) {
+        for f in std::fs::read_dir(d).unwrap().flatten() {
+            let p = f.path();
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else {
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                out.push(json!({"path": rel, "sha256": hz_pack::hash::sha256_file(&p).unwrap(), "size": std::fs::metadata(&p).unwrap().len()}));
+            }
+        }
+    }
+    walk(&staged.dir, &staged.dir, &mut out);
+    out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    Value::Array(out)
+}
+
+fn release(e: &Env, rev: &str, pack: &std::path::Path) -> Value {
+    let bytes = std::fs::read(pack).unwrap();
+    json!({"rev": rev, "channel": "release", "builds": [], "archive": {"sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "at": "x"}, "files": index_files(e, pack)})
+}
+
+/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15.
+fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": "2027-01-01T00:00:00Z", "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
+    let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
+    let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
+    e.api.on("/v1/index", Ok(raw.to_string()));
+}
+
+const LIVE: &str = "2027-01-29T00:00:00Z";
+
+#[test]
+fn without_an_index_everything_works_as_before() {
+    let e = Env::new();
+    assert_eq!(e.b.index_status().state, "missing");
+    assert!(e.b.index_refresh().is_err(), "no index served: the error is reported, nothing is blocked");
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert_eq!(e.b.library_list().unwrap()[0].review, "unknown");
+}
+
+#[test]
+fn installs_take_only_the_reviewed_file_and_check_every_file_after_staging() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    let other = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"2").place("f", Some("game:/horizon/f")), "other.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    assert_eq!(e.b.index_refresh().unwrap().state, "fresh");
+
+    // The server offering a different file than the reviewed one: nothing is downloaded.
+    ticket_for(&e, "ann/one", "1.0.0", &other);
+    let err = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Unsafe, "{err}");
+    assert!(e.b.catalog_install("ann/one", Some("2.0.0")).unwrap_err().message.contains("not in the list of reviewed releases"));
+
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    e.b.catalog_install("ann/one", None).unwrap(); // the newest reviewed release
+    wait_until("the transfer", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.library_list().unwrap()[0].review, "reviewed");
+}
+
+#[test]
+fn revoked_releases_are_switched_off_and_stay_off() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].review, "reviewed", "a file from elsewhere that is exactly the reviewed release");
+
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let m = &e.b.library_list().unwrap()[0];
+    assert_eq!((m.enabled, m.revoked.as_deref()), (false, Some("malware")));
+    assert!(e.b.library_set_enabled("ann/one", true).unwrap_err().message.contains("revoked"));
+    assert!(e.b.library_install_from_file(pack.to_str().unwrap()).unwrap_err().message.contains("revoked"));
+
+    // An older index cannot bring it back.
+    serve_index(&e, 1, json!([]), LIVE);
+    assert!(e.b.index_refresh().is_err());
+    assert!(e.b.library_list().unwrap()[0].revoked.is_some());
+}
+
+#[test]
+fn a_revocation_switches_the_mod_off_in_every_loadout_not_only_the_active_one() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let first = e.b.loadouts_list().unwrap().into_iter().find(|l| l.active).unwrap();
+    let second = e.b.loadouts_duplicate(&first.id).unwrap();
+    assert_eq!(second.enabled_count, 1);
+
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(e.b.loadouts_list().unwrap().iter().all(|l| l.enabled_count == 0), "off in the inactive loadout too");
+    e.b.loadouts_activate(&second.id).unwrap();
+    assert!(!e.b.library_list().unwrap()[0].enabled);
+    let notes = e.b.vault().notices(true).unwrap();
+    assert_eq!(notes.iter().filter(|n| n.kind == "revoked").count(), 1, "one notice, the mod named once: {notes:?}");
+}
+
+#[test]
+fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_flagged() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "ann_plug-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    let q = PackFolder::new("bob/code", "1.0.0").file("x.asi", b"MZ").place("x.asi", Some("game:/horizon/x.asi"));
+    e.b.library_install_from_file(e.pack(q, "bob_code-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/code", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    let warnings = e.b.unreviewed_code_warnings(&mods);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("bob/code contains a DLL"), "only the unreviewed mod with code: {warnings:?}");
+    let lib = e.b.library_list().unwrap();
+    assert!(lib.iter().any(|m| m.ident == "bob/code" && m.native_code && m.review == "unreviewed"));
+
+    std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("changed since it was installed"), "{err}");
+}
+
+#[test]
+fn an_expired_index_pauses_installs_and_updates_but_not_launches() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), "2027-01-10T00:00:00Z");
+    e.b.index_refresh().unwrap();
+    assert_eq!(e.b.index_status().state, "expired");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("paused"));
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+#[test]
+fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    let mut rel = release(&e, "1.0.0", &pack);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    // Moderators revoke it in an emergency; the signed index has it a few minutes later.
+    rel["revoked"] = json!({"at": "2027-01-15T08:05:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+
+    // Under a minute since the last fetch: the launch uses the cached index (no request per click).
+    e.b.index_refresh_before_launch();
+    assert!(e.b.library_list().unwrap().iter().any(|m| m.ident == "ann/one" && m.enabled));
+
+    // A few minutes later, long before the hourly refresh: the launch fetches it and runs without the revoked mod.
+    e.clock.advance(5 * 60);
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let lib = e.b.library_list().unwrap();
+    let revoked = lib.iter().find(|m| m.ident == "ann/one").unwrap();
+    assert_eq!((revoked.enabled, revoked.revoked.as_deref()), (false, Some("malware")));
+    assert!(lib.iter().any(|m| m.ident == "bob/other" && m.enabled), "the rest still launches");
+    assert!(!e.game.join("horizon/a.cfg").exists(), "the revoked mod's file is not deployed");
+    assert!(e.game.join("horizon/b.cfg").exists());
+}
+
+/// The index, the Atlas and the app updater each have their own key: a leak of one never lets anyone sign for another.
+/// This fails if a production index key is ever pasted in as a copy of the updater's or the Atlas's.
+#[test]
+fn the_index_never_reuses_the_updater_or_atlas_key() {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let conf: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    let text = String::from_utf8(b64.decode(conf["plugins"]["updater"]["pubkey"].as_str().unwrap()).unwrap()).unwrap();
+    // minisign public key: "Ed", an 8-byte key id, then the 32-byte ed25519 key.
+    let raw = b64.decode(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!((raw.len(), &raw[..2]), (42, &b"Ed"[..]));
+    let updater: [u8; 32] = raw[10..].try_into().unwrap();
+    for (id, key) in hz_index::keys::EMBEDDED {
+        assert_ne!(*key, updater, "index key {id} is the app updater's key");
+        assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| a != key), "index key {id} is also an Atlas key");
+    }
+    assert!(hz_atlas::keys::EMBEDDED.iter().all(|(_, a)| *a != updater), "an Atlas key is the app updater's key");
+}
+
+#[test]
+fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "plug-dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/plug", "1.0.0", &pack);
+    e.b.catalog_install("ann/plug", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    assert!(e.b.library_repair("ann/plug").unwrap_err().message.contains("look fine"));
+
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll");
+    std::fs::write(&dll, b"MZ swapped").unwrap();
+    assert!(!e.b.library_list().unwrap()[0].code_changed, "nothing is offered before a launch notices it");
+    assert!(e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap_err().message.contains("Press Repair"));
+    assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage now offers Repair");
+    e.b.library_repair("ann/plug").unwrap();
+    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    assert_eq!(std::fs::read(&dll).unwrap(), b"MZ reviewed");
+    assert!(!e.b.library_list().unwrap()[0].code_changed, "a fresh reviewed copy clears it");
+    e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+#[test]
+fn a_release_approved_after_the_last_refresh_installs_without_waiting_for_the_hourly_one() {
+    let e = Env::new();
+    let old = e.pack(PackFolder::new("ann/old", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "old.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/old", "releases": [release(&e, "1.0.0", &old)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    // Approved and signed a few minutes later.
+    let new = e.pack(PackFolder::new("ann/new", "1.0.0").file("g", b"2").place("g", Some("game:/horizon/g")), "new.hzpack");
+    serve_index(&e, 2, json!([{"ident": "ann/old", "releases": [release(&e, "1.0.0", &old)]}, {"ident": "ann/new", "releases": [release(&e, "1.0.0", &new)]}]), LIVE);
+    ticket_for(&e, "ann/new", "1.0.0", &new);
+
+    // Under a minute since the last fetch: no new request, the release is not known yet.
+    assert!(e.b.catalog_install("ann/new", Some("1.0.0")).unwrap_err().message.contains("not in the list of reviewed releases yet"));
+    // Minutes later, long before the hourly refresh: Get fetches the list once and installs.
+    e.clock.advance(5 * 60);
+    e.b.catalog_install("ann/new", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.index_status().seq, Some(2));
+}
+
+#[test]
+fn the_garage_shows_what_a_schema_2_pack_says_it_does() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/menu", "1.0.0")
+        .file("f.bin", b"x")
+        .place("f.bin", Some("game:/horizon/a.cfg"))
+        .field("schema", json!(2))
+        .field("licence", json!("CC-BY-4.0"))
+        .field("features", json!({"spawns": true, "network": false}));
+    e.b.library_install_from_file(e.pack(p, "menu.hzpack").to_str().unwrap()).unwrap();
+    e.mod_on("bob/old", "1.0.0", "b.cfg");
+    let lib = e.b.library_list().unwrap();
+    let m = lib.iter().find(|m| m.ident == "ann/menu").unwrap();
+    assert_eq!((m.licence.as_str(), m.features.clone(), m.permissions.clone()), ("CC-BY-4.0", vec!["spawns".to_owned()], vec![]));
+    let old = lib.iter().find(|m| m.ident == "bob/old").unwrap();
+    assert_eq!((old.licence.as_str(), old.features.len()), ("MIT", 0), "schema 1: only the licence");
+}
+
+#[test]
+fn a_sign_in_the_app_has_not_seen_raises_a_notice_once() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let sessions = |ids: &[&str]| json!({"level": "standard", "passkeys": [], "sessions": ids.iter().map(|i| json!({"id": i, "label": format!("device {i}"), "current": *i == "a"})).collect::<Vec<_>>()}).to_string();
+    let count = |e: &Env| e.b.notices_unread().unwrap().iter().filter(|n| n.kind == "security").count();
+    e.api.on("me/security", Ok(sessions(&["a", "b"])));
+    e.b.account_security().unwrap();
+    assert_eq!(count(&e), 0, "the first look only records what exists");
+    e.api.on("me/security", Ok(sessions(&["a", "b", "c"])));
+    e.b.account_security().unwrap();
+    e.b.account_security().unwrap();
+    assert_eq!(count(&e), 1, "a new one is announced once");
+}
+
+#[test]
+fn a_followed_port_with_releases_is_compared_by_release_tag_and_older_follows_by_commit() {
+    let e = Env::new();
+    let url = "https://github.com/ann/rel";
+    e.b.set_kv("ports.installed", &json!([{"id": "ann-rel", "name": "Rel", "url": url, "exe": "x.exe", "args": "", "standalone": true, "folder": "", "home": "", "ownFolder": true}]).to_string()).unwrap();
+    e.api.on("api.github.com/repos/ann/rel/commits", Ok(r#"[{"sha":"aaa111"}]"#.into()));
+    e.api.on("api.github.com/repos/ann/rel/releases/latest", Ok(r#"{"tag_name":"v1"}"#.into()));
+    e.b.ports_follow("Rel", url).unwrap();
+    assert_eq!(e.b.ports_followed()[0].seen, "tag:v1");
+    // new commits without a new release are not an update
+    e.api.on("api.github.com/repos/ann/rel/commits", Ok(r#"[{"sha":"bbb222"}]"#.into()));
+    assert!(e.b.ports_check().is_empty());
+    e.api.on("api.github.com/repos/ann/rel/releases/latest", Ok(r#"{"tag_name":"v2"}"#.into()));
+    assert_eq!(e.b.ports_check().len(), 1);
+    e.b.ports_mark_updated(url).unwrap();
+    assert!(e.b.ports_check().is_empty());
+    // an older follow holds a commit and keeps being compared by commit, so switching causes no false notice
+    e.b.set_kv("ports.followed", &json!([{"name": "Rel", "url": url, "seen": "bbb222"}]).to_string()).unwrap();
+    assert!(e.b.ports_check().is_empty());
+}
+
+#[test]
+fn an_account_the_server_no_longer_knows_is_logged_out_with_one_notice() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me", Err(crate::error::invalid("unknown user Sign in and try again.")));
+    assert!(e.b.account_age().is_err());
+    assert!(e.b.token().is_none(), "the saved session is dropped");
+    let count = |e: &Env| e.b.notices_unread().unwrap().iter().filter(|n| n.body == "You've been logged out").count();
+    assert_eq!(count(&e), 1);
+    let _ = e.b.account_age();
+    assert_eq!(count(&e), 1, "a guest is not told again");
+}

@@ -1,0 +1,10 @@
+[package]
+name = "hz-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A do-nothing test plugin: proves the plugin loader loaded it by writing one line to horizon/logs/probe.txt"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]

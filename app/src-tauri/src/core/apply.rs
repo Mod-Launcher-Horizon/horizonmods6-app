@@ -1,0 +1,322 @@
+//! Preview, Launch (modded / stock / safe), Reset to stock and the launch state machine.
+use super::bisect::{Bisect, Outcome};
+use super::dto::{ApplyPreview, Compat, LaunchMode, LaunchPhase, LaunchState, Overwrite};
+use super::game::Install;
+use super::{Backend, GameProcess, Res, lock};
+use crate::error::{invalid, user_message};
+use hz_apply::{Deployer, Launch, LedgerState, Plan, PlanMod, RealFs, StagedPack};
+use hz_kernel::{AppError, CancelToken, EventSink, Progress};
+use hz_locate::LaunchPlan;
+use std::sync::Arc;
+
+/// The running game process, and for Safe launch (round, mods switched on).
+/// The started process, the Safe round, and whether a launcher or loader started it (it may end while the game goes on).
+type Started = (Box<dyn GameProcess>, Option<(u32, usize)>, bool);
+
+/// How long a launcher that has exited is given to show the game it started, and how often the game is looked for.
+const HANDOFF_WAIT: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(400) } else { std::time::Duration::from_secs(25) };
+const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(10) } else { std::time::Duration::from_secs(2) };
+
+pub struct LaunchCtl {
+    state: LaunchState,
+    bisect: Option<Bisect>,
+}
+
+impl Default for LaunchCtl {
+    fn default() -> Self {
+        Self { state: LaunchState::idle(""), bisect: None }
+    }
+}
+
+impl LaunchCtl {
+    fn busy(&self) -> bool {
+        matches!(self.state.phase, LaunchPhase::Applying | LaunchPhase::Verifying | LaunchPhase::Starting | LaunchPhase::Running)
+    }
+}
+
+/// Shows apply progress in the launch banner.
+struct ApplySink<'a>(&'a Backend, LaunchMode);
+
+impl EventSink for ApplySink<'_> {
+    fn progress(&self, _task: &str, p: Progress) {
+        let message = format!("Applying mods ({}%)", (p.fraction() * 100.0) as u32);
+        self.0.set_launch(LaunchState { phase: LaunchPhase::Applying, mode: Some(self.1), message, suspect: None });
+    }
+
+    fn log(&self, message: &str) {
+        self.0.notice("apply", message);
+    }
+}
+
+impl Backend {
+    pub fn launch_state(&self) -> LaunchState {
+        lock(&self.launch).state.clone()
+    }
+
+    fn set_launch(&self, state: LaunchState) {
+        lock(&self.launch).state = state.clone();
+        self.emit("launch", &state);
+    }
+
+    fn deployer(&self, install: &Install) -> Deployer {
+        Deployer::new(&install.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock))
+    }
+
+    fn ledger_files(&self) -> usize {
+        let d = Deployer::new(&self.dirs.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
+        match d.state() {
+            Ok(LedgerState::Applied { files, .. }) => files,
+            _ => 0,
+        }
+    }
+
+    pub fn apply_preview(&self, mode: LaunchMode) -> Res<ApplyPreview> {
+        let install = self.active_install()?;
+        let mut warnings = Vec::new();
+        if self.is_game_running() {
+            warnings.push("The game is running. Close it before launching.".to_owned());
+        }
+        let status = self.game_status();
+        if status.drift {
+            warnings.push("Game files changed since the last apply. Launching will put things back in order.".to_owned());
+        }
+        let files_to_restore = self.ledger_files();
+        if mode == LaunchMode::Stock {
+            return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
+        }
+        if mode == LaunchMode::Safe {
+            warnings.push("Safe launch starts with about half of your mods and narrows down over several launches.".to_owned());
+        }
+        let plan_mods = self.enabled_plan_mods()?;
+        warnings.extend(self.unreviewed_code_warnings(&plan_mods));
+        let plan = hz_apply::plan(&plan_mods)?;
+        let existing = plan.files.iter().filter(|f| std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
+        if existing > 0 {
+            warnings.push(format!("{existing} original game file(s) will be backed up and put back when you reset or launch stock."));
+        }
+        for m in self.library_list()?.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
+            warnings.push(format!("{} was made for a different game build and may not work.", m.title));
+        }
+        for m in self.library_list()?.iter().filter(|m| m.enabled) {
+            if let Some(note) = &m.host_note {
+                warnings.push(format!("{} is {note}, so it may not work well.", m.title));
+            }
+        }
+        let overwrites = plan
+            .conflicts
+            .iter()
+            .flat_map(|c| c.losers.iter().map(|l| Overwrite { path: c.dest.as_str().to_owned(), from: l.clone(), to: c.winner.clone() }))
+            .collect();
+        Ok(ApplyPreview { mode, files_to_write: plan.files.len(), files_to_restore, overwrites, warnings })
+    }
+
+    /// Emergency reset: uses only the Ledger, so it works without sign-in and with a broken database.
+    pub fn reset_to_stock(&self) -> Res<()> {
+        let restored = hz_apply::reset_to_stock(&self.dirs.state, &self.running_probe(), &RealFs, self.deps.clock.as_ref()).map_err(|e| match e {
+            hz_apply::ApplyError::GameRunning => invalid("Close the game first, then reset to stock."),
+            other => AppError::from(other),
+        })?;
+        self.runner_proxy_remove();
+        lock(&self.launch).bisect = None;
+        self.set_launch(LaunchState::idle(format!("Back to stock ({restored} file(s) restored).")));
+        let status = self.game_status();
+        self.emit("game", &status);
+        Ok(())
+    }
+
+    /// Applies (or reverts) the mods and starts the game. Returns once the game process is running.
+    pub fn launch(self: &Arc<Self>, mode: LaunchMode) -> Res<()> {
+        if lock(&self.launch).busy() {
+            return Err(invalid("A launch is already in progress."));
+        }
+        let result = self.prepare_and_spawn(mode);
+        match result {
+            Ok((proc, round, handoff)) => {
+                let msg = match round {
+                    Some((r, n)) => format!("Safe launch, round {r}: testing {n} mod(s)."),
+                    None => "Game is running.".to_owned(),
+                };
+                self.set_launch(LaunchState { phase: LaunchPhase::Running, mode: Some(mode), message: msg, suspect: None });
+                let me = Arc::clone(self);
+                std::thread::spawn(move || me.watch_game(proc, mode, handoff));
+                Ok(())
+            }
+            Err(e) => {
+                self.set_launch(LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message: user_message(&e), suspect: None });
+                Err(e)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn console_build_for_test(exe: &std::path::Path) -> bool {
+        is_console_build(exe)
+    }
+
+    fn prepare_and_spawn(&self, mode: LaunchMode) -> Res<Started> {
+        let install = self.active_install()?;
+        self.require_game_stopped()?;
+        let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
+        if mode != LaunchMode::Stock {
+            step(LaunchPhase::Applying, "Copying your saves");
+            self.snapshot_before_launch();
+        }
+        step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
+        let custom = self.chosen_launcher()?;
+        let deployer = self.deployer(&install);
+        let mut round = None;
+        let mut loader: Option<(String, Launch)> = None;
+        let mut plugins = false;
+        match mode {
+            LaunchMode::Stock => {
+                deployer.reset_to_stock()?;
+                self.runner_proxy_remove();
+            }
+            LaunchMode::Modded | LaunchMode::Safe => {
+                // Revocations reach this launch, not one six hours later: an emergency revocation must not wait.
+                self.index_refresh_before_launch();
+                let mut mods = self.enabled_plan_mods()?;
+                if mods.is_empty() {
+                    return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
+                }
+                self.verify_before_launch(&mods)?;
+                loader = Self::the_loader(&mods)?;
+                if let (Some(_), Some((id, _))) = (&custom, &loader) {
+                    return Err(invalid(format!("A launcher is set in Settings and the mod loader {id} is switched on. Use one: remove the launcher in Settings or switch the loader off.")));
+                }
+                if mode == LaunchMode::Safe {
+                    // the loader starts the game, so it is never one of the suspects
+                    let loader_id = loader.as_ref().map(|(id, _)| id.as_str());
+                    let suspects: Vec<PlanMod> = mods.iter().filter(|m| Some(m.ident.as_str()) != loader_id).cloned().collect();
+                    if suspects.is_empty() {
+                        return Err(invalid("Safe launch needs at least one mod besides the mod loader."));
+                    }
+                    let (keep, r) = self.next_safe_trial(&suspects)?;
+                    mods.retain(|m| keep.contains(&m.ident) || Some(m.ident.as_str()) == loader_id);
+                    round = Some(r);
+                } else {
+                    lock(&self.launch).bisect = None;
+                }
+                // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
+                if let Some(l) = self.loader_for(&install.raw.root, &mods)? {
+                    mods.push(l);
+                    plugins = true;
+                }
+                let plan = hz_apply::plan(&mods)?;
+                self.apply_plan(&deployer, &plan, mode)?;
+            }
+        }
+        let handoff = custom.is_some() || loader.is_some();
+        let plan = match (&custom, &loader) {
+            (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
+            (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
+            (None, None) if is_console_build(&install.raw.exe) => {
+                return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
+            }
+            (None, None) => LaunchPlan::direct(&install.raw),
+            (None, Some((id, l))) => {
+                let exe = l.exe.join_to(&install.raw.root);
+                if !exe.is_file() {
+                    return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));
+                }
+                LaunchPlan::via_wrapper(&install.raw, exe, l.args.clone())
+            }
+        };
+        // Wine-based ports keep their own xinput1_4.dll unless told to prefer the one beside the game
+        let plan = if plugins {
+            let ours = "xinput1_4=n,b";
+            plan.with_env("WINEDLLOVERRIDES", &std::env::var("WINEDLLOVERRIDES").map_or_else(|_| ours.to_owned(), |old| format!("{old};{ours}")))
+        } else {
+            plan
+        };
+        step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
+        let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {}", hz_kernel::io_message(&e))))?;
+        Ok((proc, round, handoff))
+    }
+
+    fn apply_plan(&self, deployer: &Deployer, plan: &Plan, mode: LaunchMode) -> Res<()> {
+        deployer.apply(plan, &ApplySink(self, mode), &CancelToken::new())?;
+        self.set_launch(LaunchState { phase: LaunchPhase::Verifying, mode: Some(mode), message: "Checking the files".into(), suspect: None });
+        if !deployer.verify(false)?.is_empty() {
+            return Err(invalid("Some files changed while they were being applied. Try again; if it keeps happening, check for another program touching the game folder."));
+        }
+        Ok(())
+    }
+
+    /// Idents to keep for this Safe trial, and (round, count).
+    /// The one switched-on pack that declares how to start the game (a mod loader), if any.
+    fn the_loader(mods: &[PlanMod]) -> Res<Option<(String, Launch)>> {
+        let mut found: Vec<(String, Launch)> = mods
+            .iter()
+            .filter_map(|m| StagedPack::open(&m.staged).ok().and_then(|s| s.manifest.launch.map(|l| (m.ident.clone(), l))))
+            .collect();
+        if found.len() > 1 {
+            let names: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+            return Err(invalid(format!("{} are all mod loaders and only one can start the game. Switch all but one off in the Garage.", names.join(", "))));
+        }
+        Ok(found.pop())
+    }
+
+    fn next_safe_trial(&self, enabled: &[PlanMod]) -> Res<(Vec<String>, (u32, usize))> {
+        let order = hz_apply::plan(enabled)?.order;
+        let mut lc = lock(&self.launch);
+        if !lc.bisect.as_ref().is_some_and(|b| b.is_for(&order)) {
+            lc.bisect = Some(Bisect::new(order));
+        }
+        let b = lc.bisect.as_mut().ok_or_else(|| invalid("Safe launch could not start."))?;
+        let keep = b.start_trial();
+        let n = keep.len();
+        Ok((keep, (b.round(), n)))
+    }
+
+    /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
+    fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
+        let ok = proc.wait_success();
+        if handoff {
+            self.follow_handoff();
+        }
+        let state = if mode == LaunchMode::Safe { self.safe_verdict(!ok) } else { LaunchState::idle("The game was closed.") };
+        self.set_launch(state);
+        let status = self.game_status();
+        self.emit("game", &status);
+    }
+
+    /// A launcher or loader often starts the game and exits at once. The launch is over when the game is, not the launcher:
+    /// wait a while for the game to show up, then for it to end. Without it the app would say "closed" while the game plays
+    /// and count no play time.
+    fn follow_handoff(&self) {
+        let started = std::time::Instant::now();
+        while !self.is_game_running() {
+            if started.elapsed() > HANDOFF_WAIT {
+                return;
+            }
+            std::thread::sleep(HANDOFF_POLL);
+        }
+        while self.is_game_running() {
+            std::thread::sleep(HANDOFF_POLL);
+        }
+    }
+
+    fn safe_verdict(&self, crashed: bool) -> LaunchState {
+        let mut lc = lock(&self.launch);
+        let Some(b) = lc.bisect.as_mut() else { return LaunchState::idle("The game was closed.") };
+        let how = if crashed { "crashed" } else { "ran and closed normally" };
+        let trial = b.trial_len();
+        let outcome = b.report(crashed);
+        let done = !matches!(outcome, Outcome::Narrowed { .. });
+        let (message, suspect) = match outcome {
+            Outcome::Narrowed { suspects } => (format!("The game {how} with {trial} mod(s) in the test group. {suspects} suspect(s) left: launch Safe again to test the next group."), None),
+            Outcome::Found(id) => (format!("Found it: {id} makes the game crash. Turn it off, or check whether an update is available."), Some(id)),
+            Outcome::Inconclusive => ("The game ran fine with every group, so no single mod explains the problem. It may need a specific combination.".to_owned(), None),
+        };
+        if done {
+            lc.bisect = None;
+        }
+        LaunchState { phase: LaunchPhase::Bisecting, mode: Some(LaunchMode::Safe), message, suspect }
+    }
+}
+
+/// The Xbox Series build is named like `game_scarlett_master.exe`; it needs a compatibility port to run on a PC.
+pub(crate) fn is_console_build(exe: &std::path::Path) -> bool {
+    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_lowercase().contains("scarlett"))
+}

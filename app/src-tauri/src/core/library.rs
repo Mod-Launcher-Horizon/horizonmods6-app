@@ -1,0 +1,357 @@
+//! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
+use super::dto::{Compat, FileHash, LibraryMod, Transfer, Tunable};
+use super::{Backend, Res, require_ident, require_rev};
+use crate::error::{invalid, not_found};
+use hz_apply::StagedPack;
+use hz_atlas::Compat as AtlasCompat;
+use hz_pack::PackManifest;
+use hz_pack::manifest::{PackClass, TunableKind};
+use hz_vault::{Entry, InstalledMod, Loadout, Source};
+use semver::Version;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+/// Whether a staged pack holds native code (a DLL, ASI plugin or program).
+fn files_native(dir: &std::path::Path) -> bool {
+    fn walk(dir: &std::path::Path) -> bool {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let p = e.path();
+            if p.is_dir() { walk(&p) } else { super::index::is_native_code(&p.to_string_lossy()) }
+        })
+    }
+    walk(dir)
+}
+
+pub(crate) fn newest_first(revs: &mut [String]) {
+    revs.sort_by_cached_key(|r| std::cmp::Reverse(Version::parse(r).ok()));
+}
+
+fn class_name(c: &PackClass) -> String {
+    serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+fn capitalised(s: &str) -> String {
+    let mut cs = s.chars();
+    cs.next().map_or_else(String::new, |f| f.to_uppercase().chain(cs).collect())
+}
+
+fn compat_dto(c: AtlasCompat) -> Compat {
+    match c {
+        AtlasCompat::Compatible => Compat::Compatible,
+        AtlasCompat::NeedsUpdate => Compat::NeedsUpdate,
+        AtlasCompat::Incompatible => Compat::Incompatible,
+        AtlasCompat::Unknown => Compat::Unknown,
+    }
+}
+
+/// Checks an option change against what the pack declared; returns the value to store.
+fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Value> {
+    let t = m.tunables.iter().find(|t| t.key == key).ok_or_else(|| invalid(format!("This mod has no option called \"{key}\".")))?;
+    let bad = || invalid(format!("That value is not allowed for \"{}\".", t.label));
+    match &t.kind {
+        TunableKind::Toggle { .. } => value.is_boolean().then_some(value).ok_or_else(bad),
+        TunableKind::Number { min, max, .. } => match value.as_f64() {
+            Some(n) if (*min..=*max).contains(&n) => Ok(value),
+            _ => Err(bad()),
+        },
+        TunableKind::Choice { choices, .. } => match value.as_str() {
+            Some(s) if choices.iter().any(|c| c == s) => Ok(value),
+            _ => Err(bad()),
+        },
+    }
+}
+
+impl Backend {
+    pub(crate) fn staged_dir(&self, ident: &str, rev: &str) -> PathBuf {
+        self.dirs.staging.join(format!("{}@{rev}", ident.replace('/', "__")))
+    }
+
+    pub(crate) fn manifest_of(&self, ident: &str, rev: &str) -> Option<PackManifest> {
+        let bytes = std::fs::read(self.staged_dir(ident, rev).join("pack.json")).ok()?;
+        hz_pack::validate(&serde_json::from_slice(&bytes).ok()?).ok()
+    }
+
+    pub(crate) fn register_installed(&self, staged: &StagedPack, source: Source, size: u64) -> Res<()> {
+        let m = &staged.manifest;
+        Ok(self.vault().upsert_installed(&InstalledMod { ident: m.ident.clone(), rev: m.rev.to_string(), source, size, installed_at: self.now() })?)
+    }
+
+    /// Installed revisions per mod, newest first.
+    pub(crate) fn installed_revs(&self) -> Res<BTreeMap<String, Vec<String>>> {
+        let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for m in self.vault().installed()? {
+            by.entry(m.ident).or_default().push(m.rev);
+        }
+        by.values_mut().for_each(|v| newest_first(v));
+        Ok(by)
+    }
+
+    /// The pinned revision if it is still installed, else the newest one.
+    pub(crate) fn effective_rev(entry: &Entry, revs: &[String]) -> Option<String> {
+        entry.pinned_rev.iter().find(|p| revs.contains(p)).or(revs.first()).cloned()
+    }
+
+    /// The active loadout's entries, brought in line with what is installed (new mods appended
+    /// switched off, uninstalled ones dropped) and saved when that changed anything.
+    pub(crate) fn active_entries(&self) -> Res<(Loadout, Vec<Entry>)> {
+        let lo = self.active_loadout()?;
+        let installed = self.installed_revs()?;
+        let v = self.vault();
+        let stored = v.entries(lo.id)?;
+        let mut entries: Vec<Entry> = stored.iter().filter(|e| installed.contains_key(&e.ident)).cloned().collect();
+        let known: BTreeSet<String> = entries.iter().map(|e| e.ident.clone()).collect();
+        entries.extend(installed.keys().filter(|i| !known.contains(*i)).map(|i| Entry { ident: i.clone(), enabled: false, pinned_rev: None, tunables: json!({}) }));
+        if entries != stored {
+            v.set_entries(lo.id, &entries)?;
+        }
+        Ok((lo, entries))
+    }
+
+    pub(crate) fn edit_entries<R>(&self, f: impl FnOnce(&mut Vec<Entry>, &BTreeMap<String, Vec<String>>) -> Res<R>) -> Res<R> {
+        let (lo, mut entries) = self.active_entries()?;
+        let installed = self.installed_revs()?;
+        let out = f(&mut entries, &installed)?;
+        self.vault().set_entries(lo.id, &entries)?;
+        self.touch_loadout(lo.id)?;
+        Ok(out)
+    }
+
+    pub fn library_list(&self) -> Res<Vec<LibraryMod>> {
+        let (_, entries) = self.active_entries()?;
+        let installed = self.installed_revs()?;
+        let build = self.active_install().ok().and_then(|i| i.dto.build);
+        Ok(entries.iter().filter_map(|e| installed.get(&e.ident).map(|revs| self.mod_dto(e, revs, build.as_deref()))).collect())
+    }
+
+    fn mod_dto(&self, e: &Entry, revs: &[String], build: Option<&str>) -> LibraryMod {
+        let rev = Self::effective_rev(e, revs).unwrap_or_default();
+        let owner = e.ident.split('/').next().unwrap_or_default().to_owned();
+        let other_revs = revs.iter().filter(|r| **r != rev).cloned().collect();
+        let base = LibraryMod {
+            ident: e.ident.clone(),
+            title: e.ident.clone(),
+            owner,
+            topic: String::new(),
+            class: "asset".into(),
+            rev: rev.clone(),
+            other_revs,
+            pinned_rev: e.pinned_rev.clone(),
+            enabled: e.enabled,
+            compat: Compat::Unknown,
+            scan: "clean",
+            verified_creator: false,
+            blurb: String::new(),
+            needs: vec![],
+            clashes: vec![],
+            files: vec![],
+            load_after: vec![],
+            tunables: vec![],
+            host_note: None,
+            starts_game: false,
+            damaged: false,
+            review: self.review_state(&e.ident, &rev),
+            revoked: self.revocation_reason(&e.ident, &rev),
+            native_code: false,
+            code_changed: self.kv(&super::index::code_changed_key(&e.ident, &rev)).as_deref() == Some("1"),
+            licence: String::new(),
+            permissions: vec![],
+            features: vec![],
+        };
+        let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
+        let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
+            .and_then(|s| hz_apply::plan(&[s.to_plan_mod()]))
+            .map(|p| p.files.iter().map(|f| f.dest.as_str().to_owned()).collect())
+            .unwrap_or_default();
+        let tunables = m
+            .tunables
+            .iter()
+            .map(|t| {
+                let (kind, default) = match &t.kind {
+                    TunableKind::Toggle { default } => ("toggle", json!(default)),
+                    TunableKind::Number { default, .. } => ("number", json!(default)),
+                    TunableKind::Choice { default, .. } => ("choice", json!(default)),
+                };
+                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default) }
+            })
+            .collect();
+        let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();
+        LibraryMod {
+            title: m.title,
+            topic: m.topics.first().map(|t| capitalised(t)).unwrap_or_default(),
+            class: class_name(&m.class),
+            compat: compat_dto(hz_atlas::compare_builds(build, &m.target.builds)),
+            blurb: m.blurb,
+            load_after: needs.clone(),
+            needs,
+            clashes: m.clashes,
+            files,
+            tunables,
+            starts_game: m.launch.is_some(),
+            native_code: files_native(&self.staged_dir(&e.ident, &rev)),
+            licence: m.licence.clone(),
+            permissions: m.permissions.clone().unwrap_or_default(),
+            features: m
+                .features
+                .as_ref()
+                .map(|f| {
+                    [("menu", f.menu), ("spawns", f.spawns), ("playerState", f.player_state), ("economy", f.economy), ("network", f.network)]
+                        .into_iter()
+                        .filter(|(_, on)| *on == Some(true))
+                        .map(|(name, _)| name.to_owned())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            host_note: m.requires.as_ref().and_then(|r| {
+                let port = if r.ports.is_empty() { None } else { self.active_port() };
+                super::ports::host_note(r, super::ports::host_gpu(), super::ports::host_os(), port.as_deref())
+            }),
+            ..base
+        }
+    }
+
+    /// Hashes any file (a download, before it is packed or installed). Nothing is opened or run.
+    pub fn file_hash(&self, raw: &str) -> Res<FileHash> {
+        let path = std::path::Path::new(raw.trim()).canonicalize().map_err(|_| not_found(format!("File not found: {raw}")))?;
+        if !path.is_file() {
+            return Err(invalid("Pick a file."));
+        }
+        Ok(FileHash { sha256: hz_pack::hash::sha256_file(&path)?, size: std::fs::metadata(&path)?.len() })
+    }
+
+    pub fn library_install_from_file(&self, raw: &str) -> Res<LibraryMod> {
+        let path = super::paths::existing_file(raw, "hzpack")?;
+        let manifest = super::transfers::read_pack_manifest(&path)?;
+        // A file from elsewhere: if it is exactly a reviewed release it counts as one; a revoked release is refused.
+        let sha = hz_pack::hash::sha256_file(&path)?;
+        if let Some(reason) = self.revocation_reason(&manifest.ident, &manifest.rev) {
+            return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}), so it is not installed.", manifest.ident, manifest.rev)));
+        }
+        let staged = hz_apply::stage(&path, &self.dirs.staging, None)?;
+        self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
+        self.register_installed(&staged, Source::Local, std::fs::metadata(&path)?.len())?;
+        let ident = staged.manifest.ident;
+        self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))
+    }
+
+    /// The switched-on mods that need `ident`: taking it away would make the next launch fail.
+    fn dependents_of(&self, ident: &str) -> Res<Vec<String>> {
+        Ok(self.enabled_plan_mods()?.into_iter().filter(|m| m.ident != ident && m.needs.iter().any(|n| n == ident)).map(|m| m.ident).collect())
+    }
+
+    fn refuse_if_needed(&self, ident: &str, what: &str) -> Res<()> {
+        let who = self.dependents_of(ident).unwrap_or_default();
+        if who.is_empty() {
+            return Ok(());
+        }
+        Err(invalid(format!("{} needs {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "it" } else { "them" })))
+    }
+
+    /// Downloads a mod's files again when the copy HorizonMods keeps is gone or damaged. Only for mods that came from the
+    /// platform: the server hands out the file with its hash, so the new copy is checked like the first one.
+    pub fn library_repair(&self, ident: &str) -> Res<Transfer> {
+        require_ident(ident)?;
+        self.require_game_stopped()?;
+        let (_, entries) = self.active_entries()?;
+        let installed = self.installed_revs()?;
+        let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
+        let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
+        // Missing files, or a reviewed release's code that changed on disk (the launch refuses it): both download again.
+        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_code(ident, &rev).is_none() {
+            return Err(invalid(format!("The files of {ident} look fine.")));
+        }
+        let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);
+        if source != Some(Source::Platform) {
+            return Err(invalid("This mod was installed from a file on this PC, so there is nothing to download again. Uninstall it and install the file again."));
+        }
+        let _ = std::fs::remove_dir_all(self.staged_dir(ident, &rev));
+        self.catalog_install(ident, Some(&rev))
+    }
+
+    pub fn library_uninstall(&self, ident: &str) -> Res<()> {
+        require_ident(ident)?;
+        self.require_game_stopped()?;
+        self.refuse_if_needed(ident, "remove it")?;
+        let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
+        let game_id = self.game_row_id()?;
+        let v = self.vault();
+        for rev in &revs {
+            v.remove_installed(ident, rev)?;
+        }
+        for lo in v.loadouts(game_id)? {
+            let kept: Vec<Entry> = v.entries(lo.id)?.into_iter().filter(|e| e.ident != ident).collect();
+            v.set_entries(lo.id, &kept)?;
+        }
+        drop(v);
+        // Staged copies are only a cache of what the vault knows; a leftover folder is harmless.
+        for rev in &revs {
+            let _ = std::fs::remove_dir_all(self.staged_dir(ident, rev));
+        }
+        Ok(())
+    }
+
+    pub fn library_set_enabled(&self, ident: &str, enabled: bool) -> Res<()> {
+        self.require_game_stopped()?;
+        if enabled
+            && let Some(m) = self.library_list()?.into_iter().find(|m| m.ident == ident)
+            && let Some(reason) = m.revoked
+        {
+            return Err(invalid(format!("{ident} {} was revoked by HorizonMods moderators ({reason}) and stays off. Remove it, or install another version.", m.rev)));
+        }
+        if !enabled {
+            self.refuse_if_needed(ident, "switch it off")?;
+        }
+        self.edit_entries(|entries, _| {
+            let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
+            e.enabled = enabled;
+            Ok(())
+        })
+    }
+
+    pub fn library_pin_version(&self, ident: &str, rev: Option<&str>) -> Res<()> {
+        if let Some(r) = rev {
+            require_rev(r)?;
+        }
+        self.edit_entries(|entries, installed| {
+            let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
+            if let Some(r) = rev
+                && !installed.get(ident).is_some_and(|revs| revs.iter().any(|x| x == r))
+            {
+                return Err(invalid(format!("Version {r} is not installed.")));
+            }
+            e.pinned_rev = rev.map(str::to_owned);
+            Ok(())
+        })
+    }
+
+    pub fn library_set_tunable(&self, ident: &str, key: &str, value: Value) -> Res<()> {
+        self.edit_entries(|entries, installed| {
+            let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
+            let rev = installed.get(ident).and_then(|revs| Self::effective_rev(e, revs)).ok_or_else(|| not_found("That mod is not installed."))?;
+            let manifest = self.manifest_of(ident, &rev).ok_or_else(|| invalid("This mod's files are missing."))?;
+            let value = check_tunable(&manifest, key, value)?;
+            if let Some(o) = e.tunables.as_object_mut() {
+                o.insert(key.to_owned(), value);
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newest_first_orders_semver_not_text() {
+        let mut v = vec!["1.9.0".to_owned(), "1.10.0".to_owned(), "0.1.0".to_owned()];
+        newest_first(&mut v);
+        assert_eq!(v, ["1.10.0", "1.9.0", "0.1.0"]);
+    }
+
+    #[test]
+    fn capitalises() {
+        assert_eq!(capitalised("visual"), "Visual");
+        assert_eq!(capitalised(""), "");
+    }
+}

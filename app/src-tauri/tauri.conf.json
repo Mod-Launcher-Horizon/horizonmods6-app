@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "HorizonMods",
+  "version": "0.1.0",
+  "identifier": "app.horizonmods.launcher",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @horizon/app-ui dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm --filter @horizon/app-ui build",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "HorizonMods",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1120,
+        "minHeight": 720,
+        "decorations": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420; object-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installMode": "currentUser",
+        "displayLanguageSelector": true,
+        "languages": ["English", "Polish"]
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["horizon"] } },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhGN0I0MEU0NDA0REZEODEKUldTQi9VMUE1RUI3ai9sejFhcFpZbDlnZEsyVEhBZUdNU05ENnhIZlpHTTQ0dWh2YXo4L29xbkYK",
+      "endpoints": ["https://horizonmods-downloads.horizon-gateway.workers.dev/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

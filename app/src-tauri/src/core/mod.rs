@@ -1,0 +1,332 @@
+//! All application logic. It knows nothing about Tauri: the shell hands it a `Notifier` and the
+//! system seams in `Deps`, so every command can be exercised in tests without a window.
+pub mod account;
+mod browser;
+pub mod api;
+pub mod apply;
+pub mod bisect;
+pub mod catalog;
+pub mod deeplink;
+pub mod demo;
+pub mod dto;
+pub mod game;
+pub mod index;
+pub mod launcher;
+pub mod library;
+pub mod loadouts;
+pub mod paths;
+pub mod plugin_loader;
+pub mod port_install;
+pub mod port_pengvin;
+pub mod port_store;
+pub mod ports;
+pub mod sequence;
+pub mod settings;
+pub mod snapshots;
+pub mod social;
+pub mod scan;
+pub mod time;
+pub mod transfers;
+pub mod updates;
+pub mod verify;
+pub mod workshop;
+
+use crate::error::invalid;
+use api::{Api, ReqwestApi};
+use hz_apply::Recovery;
+use hz_atlas::Verifier;
+use hz_kernel::{AppError, Clock, ErrorCode, SystemClock};
+use hz_locate::{GameSpec, LaunchPlan, Probe, ProcessList, SystemProbe};
+use hz_vault::{Vault, VaultError};
+use hz_wire::{Config, HttpClient, Queue, ReqwestClient};
+use paths::Dirs;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
+
+pub type Res<T> = Result<T, AppError>;
+
+/// Where UI events go (`hz://<name>`); the shell implements it with Tauri events.
+pub trait Notifier: Send + Sync {
+    fn emit(&self, event: &str, payload: Value);
+}
+
+/// A started game process; `wait_success` blocks until it exits and says whether it ended cleanly.
+pub trait GameProcess: Send {
+    fn wait_success(&mut self) -> bool;
+}
+
+pub trait Spawner: Send + Sync {
+    fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>>;
+}
+
+struct StdSpawner;
+
+struct StdProcess(std::process::Child);
+
+impl GameProcess for StdProcess {
+    fn wait_success(&mut self) -> bool {
+        self.0.wait().is_ok_and(|s| s.success())
+    }
+}
+
+impl Spawner for StdSpawner {
+    fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
+        // The game is a Windows program: Linux cannot run it by itself, so say what to do instead of "Exec format error".
+        if cfg!(not(windows)) && plan.exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+            return Err(std::io::Error::other("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
+        }
+        Ok(Box::new(StdProcess(plan.to_command().spawn()?)))
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn system_processes() -> Arc<dyn ProcessList + Send + Sync> {
+    Arc::new(hz_locate::process::SystemProcesses)
+}
+
+/// Without a process list nothing counts as running (macOS is not supported).
+#[cfg(not(any(windows, target_os = "linux")))]
+fn system_processes() -> Arc<dyn ProcessList + Send + Sync> {
+    struct None_;
+    impl ProcessList for None_ {
+        fn running_exes(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+    Arc::new(None_)
+}
+
+/// Every outside-world seam; `Deps::system` is the production wiring.
+pub struct Deps {
+    pub notifier: Arc<dyn Notifier>,
+    pub api: Arc<dyn Api>,
+    pub http: Arc<dyn HttpClient>,
+    pub clock: Arc<dyn Clock>,
+    pub procs: Arc<dyn ProcessList + Send + Sync>,
+    pub probe: Arc<dyn Probe + Send + Sync>,
+    pub spawner: Arc<dyn Spawner>,
+    pub verifier: Verifier,
+    /// Keys of the signed mod index; empty in release builds until the production key exists (the index is then off).
+    pub index_verifier: hz_index::IndexVerifier,
+}
+
+impl Deps {
+    pub fn system(notifier: Arc<dyn Notifier>) -> Res<Self> {
+        Ok(Self {
+            notifier,
+            api: Arc::new(ReqwestApi::new()?),
+            http: Arc::new(ReqwestClient::new()?),
+            clock: Arc::new(SystemClock),
+            procs: system_processes(),
+            probe: Arc::new(SystemProbe),
+            spawner: Arc::new(StdSpawner),
+            verifier: Verifier::embedded()?,
+            index_verifier: hz_index::IndexVerifier::embedded()?,
+        })
+    }
+}
+
+pub struct Backend {
+    pub(crate) dirs: Dirs,
+    pub(crate) vault: Mutex<Vault>,
+    pub(crate) deps: Deps,
+    pub(crate) spec: GameSpec,
+    pub(crate) game: Mutex<game::GameCache>,
+    pub(crate) launch: Mutex<apply::LaunchCtl>,
+    pub(crate) queue: Queue,
+    pub(crate) book: Mutex<transfers::Book>,
+    pub(crate) online: AtomicBool,
+}
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A poisoned lock means another thread panicked; the state is still usable and the app must keep going.
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Opens the database; a damaged file is moved aside so the app (and Reset to stock) keeps working.
+fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
+    Ok(match Vault::open(path) {
+        Ok(v) => (v, None),
+        Err(e @ VaultError::TooNew { .. }) => (Vault::open_in_memory()?, Some(format!("{e}. Using a temporary library for this session."))),
+        Err(e) => {
+            let aside = path.with_extension(format!("corrupt-{now}.db"));
+            let moved = std::fs::rename(path, &aside).is_ok();
+            for ext in ["db-wal", "db-shm"] {
+                let _ = std::fs::remove_file(path.with_extension(ext));
+            }
+            match (moved, Vault::open(path)) {
+                (true, Ok(v)) => (v, Some(format!("The library database was damaged ({e}); a fresh one was created and the old file kept as {}.", aside.display()))),
+                _ => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Using a temporary library for this session."))),
+            }
+        }
+    })
+}
+
+impl Backend {
+    pub fn open(root: &Path, deps: Deps) -> Res<Arc<Self>> {
+        let dirs = Dirs::create(root)?;
+        let (vault, warning) = open_vault(&dirs.db, deps.clock.now_unix())?;
+        let (tx, rx) = mpsc::channel();
+        let queue = Queue::new(Arc::clone(&deps.http), Config::default(), 3, move |ev| {
+            // The receiver only disappears at shutdown, when nobody needs the event any more.
+            let _ = tx.send(ev);
+        });
+        let spec = vault.setting("game.spec").ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        // tests use a PC build name: the default names the console build, which needs a port to run
+        #[cfg(test)]
+        let spec = GameSpec { exe_name: "Game.exe".into(), ..spec };
+        let me = Arc::new(Self {
+            dirs,
+            vault: Mutex::new(vault),
+            deps,
+            spec,
+            game: Mutex::default(),
+            launch: Mutex::default(),
+            queue,
+            book: Mutex::default(),
+            online: AtomicBool::new(true),
+        });
+        if let Some(w) = warning {
+            me.notice("database", &w);
+        }
+        me.recover_on_start();
+        me.load_transfer_history();
+        spawn_pump(Arc::downgrade(&me), rx);
+        Ok(me)
+    }
+
+    pub(crate) fn vault(&self) -> MutexGuard<'_, Vault> {
+        lock(&self.vault)
+    }
+
+    pub(crate) fn now(&self) -> i64 {
+        self.deps.clock.now_unix()
+    }
+
+    pub(crate) fn emit<T: Serialize>(&self, event: &str, payload: &T) {
+        if let Ok(v) = serde_json::to_value(payload) {
+            self.deps.notifier.emit(event, v);
+        }
+    }
+
+    /// Leaves a message for the person, shown once by the UI; failing to store it must not break the caller.
+    pub(crate) fn notice(&self, kind: &str, body: &str) {
+        let _ = self.vault().add_notice(kind, body, self.now());
+    }
+
+    /// Messages not shown yet, oldest first. The UI shows each once, then marks it read.
+    pub fn notices_unread(&self) -> Res<Vec<dto::LocalNotice>> {
+        let mut list: Vec<dto::LocalNotice> = self.vault().notices(true)?.into_iter()
+            .map(|n| dto::LocalNotice { id: n.id, kind: n.kind, body: n.body, created_at: time::iso_utc(n.created_at) })
+            .collect();
+        list.reverse();
+        Ok(list)
+    }
+
+    pub fn notices_read(&self, ids: &[i64]) -> Res<()> {
+        let vault = self.vault();
+        for id in ids {
+            vault.mark_notice_read(*id)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn kv(&self, key: &str) -> Option<String> {
+        self.vault().setting(key).ok().flatten()
+    }
+
+    pub(crate) fn set_kv(&self, key: &str, value: &str) -> Res<()> {
+        Ok(self.vault().set_setting(key, value)?)
+    }
+
+    pub(crate) fn kv_json<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<T> {
+        self.kv(key).and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    pub(crate) fn set_kv_json<T: Serialize>(&self, key: &str, value: &T) -> Res<()> {
+        let s = serde_json::to_string(value).map_err(|e| AppError::new(ErrorCode::Internal, e.to_string()))?;
+        self.set_kv(key, &s)
+    }
+
+    /// The Ledger is the only thing that can undo a half-finished apply, so this runs before anything else.
+    fn recover_on_start(&self) {
+        // Undo reads the game root from the Ledger itself, so the root given here is never used.
+        let deployer = hz_apply::Deployer::new(&self.dirs.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
+        match deployer.recover() {
+            Ok(Recovery::RolledBack) => self.notice("recovery", "The last launch was interrupted. Your game files were returned to stock."),
+            Ok(Recovery::ResetCompleted) => self.notice("recovery", "An interrupted reset to stock was finished."),
+            Ok(Recovery::Clean | Recovery::StillApplied) => {}
+            Err(e) => self.notice("recovery", &format!("Could not check the last launch: {e}. Use Reset to stock if the game misbehaves.")),
+        }
+    }
+
+    /// Background work that must not block the window: game scan, Atlas refresh, Workshop polling.
+    pub fn start_background(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            if let Some(b) = weak.upgrade() {
+                let _ = b.refresh_atlas();
+                let _ = b.trust_refresh(); // before anything is verified against it
+                let _ = b.index_refresh();
+                let _ = b.rescan();
+            }
+            loop {
+                std::thread::sleep(Duration::from_secs(30));
+                let Some(b) = weak.upgrade() else { return };
+                b.tick();
+            }
+        });
+    }
+
+    fn tick(&self) {
+        if !self.is_online() {
+            let _ = self.refresh_atlas();
+        }
+        self.poll_workshop();
+        self.count_playtime();
+        self.index_refresh_if_due();
+    }
+}
+
+fn spawn_pump(weak: Weak<Backend>, rx: Receiver<hz_wire::Event>) {
+    std::thread::spawn(move || {
+        while let Ok(ev) = rx.recv() {
+            let Some(b) = weak.upgrade() else { return };
+            b.on_wire_event(ev);
+        }
+    });
+}
+
+pub(crate) fn require_ident(ident: &str) -> Res<()> {
+    let part = |p: &str, max: usize| {
+        let mut cs = p.chars();
+        (2..=max).contains(&p.len())
+            && cs.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && cs.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    if ident.split_once('/').is_some_and(|(a, b)| part(a, 39) && part(b, 49)) {
+        Ok(())
+    } else {
+        Err(invalid(format!("\"{ident}\" is not a valid mod id (expected owner/name).")))
+    }
+}
+
+pub(crate) fn require_rev(rev: &str) -> Res<semver::Version> {
+    semver::Version::parse(rev).map_err(|_| invalid(format!("\"{rev}\" is not a valid version.")))
+}
+
+#[cfg(test)]
+mod tests;
+
+/// {mime, data} from the gateway as a data address; only PNG and JPEG are accepted.
+pub(crate) fn data_url(v: &serde_json::Value) -> Res<String> {
+    match (v["mime"].as_str(), v["data"].as_str()) {
+        (Some(m @ ("image/png" | "image/jpeg")), Some(d)) => Ok(format!("data:{m};base64,{d}")),
+        _ => Err(invalid("The server sent something unexpected.")),
+    }
+}

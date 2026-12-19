@@ -1,0 +1,18 @@
+[package]
+name = "hz-pack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hz-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
+sha2.workspace = true
+zip.workspace = true
+regex.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

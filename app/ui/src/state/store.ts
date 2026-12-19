@@ -1,0 +1,149 @@
+import { createContext, useContext } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
+import type { AgeStatus,
+  Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
+} from "../ipc/contract";
+
+/** `sticky`: stays until closed (messages the launcher left while no one was looking). */
+export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean };
+
+export type AppState = {
+  ready: boolean;
+  online: boolean;
+  game: GameStatus | null;
+  mods: LibraryMod[];
+  sequence: SequenceState;
+  loadouts: Loadout[];
+  transfers: Transfer[];
+  settings: Settings | null;
+  account: Account;
+  /** Set once the signed-in account has been asked; null for guests and until known. */
+  age: AgeStatus | null;
+  setAge(age: AgeStatus | null): void;
+  launch: LaunchState;
+  projects: WorkshopProject[];
+  toasts: Toast[];
+  /** An action the server refused until the passkey is checked on the website; retry runs it again. */
+  passkeyAsk: { retry(): Promise<unknown> } | null;
+  selected: string | null;
+  paletteOpen: boolean;
+  setPalette(open: boolean): void;
+  select(ident: string | null): void;
+  toast(kind: Toast["kind"], text: string, sticky?: boolean): void;
+  dismissToast(id: number): void;
+  refresh(): Promise<void>;
+  /** Runs a backend call; failures become a toast instead of an unhandled rejection. */
+  act<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined>;
+  setEnabled(ident: string, on: boolean): Promise<void>;
+  uninstall(ident: string): Promise<void>;
+  pin(ident: string, rev: string | null): Promise<void>;
+  installFromCatalog(ident: string): Promise<void>;
+  setSequence(order: string[], locked: string[]): Promise<void>;
+  autoSort(): Promise<void>;
+  launchGame(mode: LaunchMode): Promise<void>;
+  resetToStock(): Promise<void>;
+  activateLoadout(id: string): Promise<void>;
+  updateSettings(patch: Partial<Settings>): Promise<void>;
+  setUpdatePolicy(ident: string, policy: UpdatePolicy): Promise<void>;
+};
+
+const emptySeq: SequenceState = { order: [], locked: [], clashes: [] };
+let nextToast = 1;
+
+export function createAppStore(backend: Backend): StoreApi<AppState> {
+  const store = createStore<AppState>((set, get) => {
+    const act: AppState["act"] = async (fn, okText) => {
+      try {
+        const r = await fn();
+        if (okText) get().toast("ok", okText);
+        return r;
+      } catch (e) {
+        const text = e instanceof Error ? e.message : String(e);
+        if (/confirm with your passkey/i.test(text)) set({ passkeyAsk: { retry: () => act(fn, okText) } });
+        else get().toast("error", text);
+        return undefined;
+      }
+    };
+    const reload = async () => {
+      const [mods, sequence, loadouts, game] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), backend.game.status()]);
+      set({ mods, sequence, loadouts, game });
+    };
+    return {
+      ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      setPalette: (paletteOpen) => set({ paletteOpen }),
+      select: (selected) => set({ selected }),
+      toast: (kind, text, sticky) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text, sticky }] })),
+      dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+      act,
+      refresh: async () => {
+        const [settings, account, transfers, launch, projects, online] = await Promise.all([
+          backend.settings.get(), backend.account.get(), backend.transfers.list(), backend.apply.launchState(), backend.workshop.projects(), backend.system.isOnline(),
+        ]);
+        set({ settings, account, transfers, launch, projects, online });
+        // Looking at the sign-ins is what raises the "new sign-in" notice; failing to reach the server is not worth a message.
+        if (account.kind === "member") void backend.account.security().catch(() => undefined);
+        await reload();
+        set({ ready: true });
+      },
+      setEnabled: async (ident, on) => { await act(() => backend.library.setEnabled(ident, on)); await reload(); },
+      uninstall: async (ident) => {
+        if (await act(() => backend.library.uninstall(ident).then(() => true), "Uninstalled")) set((s) => ({ selected: s.selected === ident ? null : s.selected }));
+        await reload();
+      },
+      pin: async (ident, rev) => { await act(() => backend.library.pinVersion(ident, rev), rev ? `Pinned to ${rev}` : "Unpinned"); await reload(); },
+      installFromCatalog: async (ident) => { await act(() => backend.catalog.install(ident), "Added to Transfers"); },
+      setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
+      autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },
+      launchGame: async (mode) => { await act(() => backend.apply.launch(mode)); await reload(); },
+      resetToStock: async () => { await act(() => backend.apply.resetToStock(), "Reset to stock. The game files are original again."); await reload(); },
+      activateLoadout: async (id) => { await act(() => backend.loadouts.activate(id), "Loadout switched"); await reload(); },
+      updateSettings: async (patch) => { const settings = await act(() => backend.settings.update(patch)); if (settings) set({ settings }); },
+      setUpdatePolicy: async (ident, policy) => { await act(() => backend.updates.setPolicy(ident, policy)); },
+    };
+  });
+
+  const s = store;
+  backend.on("transfers", (transfers) => {
+    const finished = transfers.some((t) => t.state === "done" && s.getState().transfers.find((o) => o.id === t.id)?.state !== "done");
+    s.setState({ transfers });
+    if (finished) {
+      s.getState().toast("ok", "Download finished");
+      void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }));
+    }
+  });
+  backend.on("game", (game) => s.setState({ game }));
+  backend.on("launch", (launch) => s.setState({ launch }));
+  // A review that finishes while the app is open is worth a word, whatever screen is showing.
+  const DECIDED: Partial<Record<WorkshopStatus, string>> = { published: "is live in Discover", changes_requested: "needs changes", rejected: "was not accepted" };
+  backend.on("workshop", (projects) => {
+    const before = new Map(s.getState().projects.flatMap((p) => p.versions.map((v) => [`${p.ident}@${v.rev}`, v.status] as const)));
+    for (const p of projects) {
+      for (const v of p.versions) {
+        const was = before.get(`${p.ident}@${v.rev}`);
+        const text = DECIDED[v.status];
+        if (was && text && (was === "uploading" || was === "processing" || was === "in_review")) s.getState().toast(v.status === "published" ? "ok" : "error", `${p.title} ${v.rev} ${text}`);
+      }
+    }
+    s.setState({ projects });
+  });
+  backend.on("online", (online) => s.setState({ online }));
+  backend.on("account", (account) => {
+    const was = s.getState().account;
+    s.setState({ account });
+    if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
+    else if (was.kind === "member") s.getState().toast("error", "You've been logged out");
+  });
+  return store;
+}
+
+export const StoreContext = createContext<{ store: StoreApi<AppState>; backend: Backend } | null>(null);
+
+function ctx() {
+  const c = useContext(StoreContext);
+  if (!c) throw new Error("StoreContext missing");
+  return c;
+}
+export const useBackend = () => ctx().backend;
+export function useApp<T>(selector: (s: AppState) => T): T { return useStore(ctx().store, selector); }
+export const useAppStore = () => ctx().store;

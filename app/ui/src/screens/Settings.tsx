@@ -1,0 +1,70 @@
+import { ChooseGameFolder, GameIcon, Segmented, Switch } from "../components/ui";
+import type { AppChannel, DeployMethod, Settings as S, UpdatePolicy } from "../ipc/contract";
+import { useState } from "react";
+import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
+import { useApp } from "../state/store";
+import { TOUR_EVENT } from "../components/Tour";
+import { GamePorts } from "../components/GamePorts";
+import { SavesSetting } from "../components/SavesSetting";
+
+const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
+
+export function Settings() {
+  const settings = useApp((s) => s.settings);
+  const update = useApp((s) => s.updateSettings);
+  const game = useApp((s) => s.game);
+  const age = useApp((s) => s.age);
+  const [theme, setTheme] = useState<Theme>(getTheme);
+  if (!settings) return null;
+  const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
+  );
+  return (
+    <div className="page settings">
+      <h1>Settings</h1>
+      <section className="stack card-section"><h2>Game</h2>
+        <div className="setting stack-s">
+          {game?.installs.map((i) => (
+            <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span><strong>Game</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span></div>
+          ))}
+          {!game?.installs.length && <p className="muted">No game found yet.</p>}
+          <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
+        </div>
+        <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
+        <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
+          <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
+      </section>
+      <section className="stack card-section"><h2>Game ports</h2>
+        <p className="muted small">A port lets the game run on this PC and starts it with your mods in place. Install one or several, and pick the one in use.</p>
+        <GamePorts />
+      </section>
+      <section className="stack card-section"><h2>Saves</h2>
+        <SavesSetting />
+      </section>
+      <section className="stack card-section"><h2>Appearance</h2>
+        <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
+      </section>
+      <section className="stack card-section"><h2>Updates</h2>
+        <div className="setting"><strong>App channel</strong><br /><Segmented<AppChannel> label="App channel" value={settings.channel} onChange={(channel) => void update({ channel })} options={[{ id: "stable", label: "Stable" }, { id: "beta", label: "Beta" }]} /></div>
+        <label className="setting"><strong>Default mod update policy</strong><br />
+          <select value={settings.updatePolicy} onChange={(e) => void update({ updatePolicy: e.target.value as UpdatePolicy })}>
+            <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
+          </select>
+        </label>
+      </section>
+      <section className="stack card-section"><h2>Help</h2>
+        <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
+        <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
+      </section>
+      <section className="stack card-section"><h2>Privacy and content</h2>
+        {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}
+        {flag("crashReports", "Send crash reports", "File paths are scrubbed before sending.")}
+        {flag("nsfw", "Show adult content in Discover", age?.adult ? "Mods marked 18+. Hidden unless you opt in." : "Needs a signed-in account whose date of birth shows you are 18 or older.", !age?.adult)}
+        {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
+      </section>
+      <section className="stack card-section"><h2>Keyboard</h2>
+        <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
+      </section>
+    </div>
+  );
+}

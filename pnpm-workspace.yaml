@@ -1,0 +1,6 @@
+packages:
+  - app/ui
+  - shared/contracts
+  - shared/ui
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,862 @@
+//! Workshop (creators): local project list merged with the server's view, pack building and publishing.
+use super::api::ApiRequest;
+use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
+use super::paths::{existing_dir, existing_file, write_atomic};
+use super::{Backend, Res, require_ident};
+use crate::error::{invalid, not_found};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const MAX_SCAN_FILES: usize = 20_000;
+const MAX_SCAN_DEPTH: usize = 16;
+const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
+
+/// A pack for the platform may weigh 100 MiB at most (the server reads it whole to check it). Said when it is built, not at the end.
+pub(crate) fn check_pack_size(bytes: u64) -> Res<()> {
+    if bytes > MAX_UPLOAD {
+        return Err(invalid(format!("This pack is {} MiB. A mod for the platform may weigh 100 MiB at most: leave out what players do not need, or compress the textures.", bytes.div_ceil(1024 * 1024))));
+    }
+    Ok(())
+}
+const MAX_IMPORT: u64 = 500 * 1024 * 1024;
+const CLONE_TIMEOUT: Duration = Duration::from_secs(180);
+const PROJECTS_KEY: &str = "workshop.projects";
+const REMOTE_CACHE_KEY: &str = "cache.workshop";
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Local {
+    ident: String,
+    title: String,
+    folder: Option<String>,
+    /// The server knows this project, because a version of it was sent to review. Until then it exists only on this computer: the server
+    /// keeps projects that were sent to review, published, or deleted less than 30 days ago. Entries from older versions were all on the server.
+    #[serde(default = "yes")]
+    sent: bool,
+    /// What the creator chose before the first version was sent; it goes along with it.
+    #[serde(default)]
+    adult: bool,
+    #[serde(default)]
+    description: String,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Packs made from a folder and uploaded to the server (not read from a repository) are switched off until the server has storage for them.
+const FOLDER_UPLOAD: bool = false;
+
+fn status_of(s: &str) -> (WorkshopStatus, Option<&'static str>) {
+    match s {
+        "in_review" => (WorkshopStatus::InReview, None),
+        "published" => (WorkshopStatus::Published, None),
+        "changes_requested" => (WorkshopStatus::ChangesRequested, None),
+        "rejected" => (WorkshopStatus::Rejected, None),
+        // The UI has no "yanked" state; it is the closest honest one.
+        "yanked" => (WorkshopStatus::Rejected, Some("Withdrawn by you.")),
+        _ => (WorkshopStatus::Processing, None),
+    }
+}
+
+fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
+    let items = v.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|p| {
+            let ident = p.get("ident")?.as_str()?.to_owned();
+            let versions = p
+                .get("versions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|v| {
+                    let (status, forced_note) = status_of(v.get("status")?.as_str()?);
+                    let note = forced_note.map(str::to_owned).or_else(|| v.get("statusMessage").and_then(Value::as_str).map(str::to_owned));
+                    let at = v.get("createdAt").or_else(|| v.get("publishedAt")).and_then(Value::as_str).unwrap_or_default().to_owned();
+                    Some(WorkshopVersion {
+                        rev: v.get("rev")?.as_str()?.to_owned(),
+                        channel: v.get("channel")?.as_str()?.to_owned(),
+                        status,
+                        note,
+                        at,
+                        size: v.get("size").and_then(Value::as_u64).unwrap_or(0),
+                        downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+                        checks: v.get("checks").and_then(Value::as_str).filter(|c| ["queued", "running", "passed", "failed", "error"].contains(c)).unwrap_or("none").to_owned(),
+                        revoked: v.get("revoked").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                })
+                .collect();
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
+        })
+        .collect()
+}
+
+fn in_flight(projects: &[WorkshopProject]) -> bool {
+    projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
+}
+
+fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()> {
+    if depth > MAX_SCAN_DEPTH {
+        return Err(invalid("The folder is nested too deeply."));
+    }
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        let name = e.file_name().into_string().map_err(|_| invalid("A file name is not valid text."))?;
+        let rel = format!("{prefix}{name}");
+        let ty = e.file_type()?;
+        if (ty.is_dir() && name == ".git") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+            continue; // not part of a pack, see hz_pack::build
+        }
+        if ty.is_symlink() {
+            return Err(invalid(format!("{rel} is a link; packs cannot contain links.")));
+        }
+        if ty.is_dir() {
+            walk(&e.path(), &format!("{rel}/"), depth + 1, out)?;
+        } else {
+            if out.len() >= MAX_SCAN_FILES {
+                return Err(invalid("The folder has too many files for one pack."));
+            }
+            out.push(rel);
+        }
+    }
+    Ok(())
+}
+
+/// The forges besides Radicle whose repositories can be proven and published from: (kind, host).
+const FORGES: [(&str, &str); 3] = [("github", "github.com"), ("gitlab", "gitlab.com"), ("codeberg", "codeberg.org")];
+
+/// The repository path in a forge address: https, `git@host:`, `ssh://git@host/` or a bare `host/...`, with or without `.git`.
+/// GitHub and Codeberg take `owner/repo`; GitLab also takes nested groups (`group/sub/project`). Every part is checked, so nothing
+/// can be read as a git option, and GitLab's own pages (`/-/tree/...`) are refused.
+fn forge_path(raw: &str) -> Option<(&'static str, String)> {
+    let u = raw.trim().trim_end_matches('/');
+    let (kind, rest) = FORGES.iter().find_map(|&(kind, host)| {
+        [format!("https://{host}/"), format!("git@{host}:"), format!("ssh://git@{host}/"), format!("{host}/")]
+            .iter()
+            .find_map(|pre| u.strip_prefix(pre.as_str()))
+            .map(|rest| (kind, rest))
+    })?;
+    let path = rest.strip_suffix(".git").unwrap_or(rest);
+    forge_path_ok(kind, path).then(|| (kind, path.to_owned()))
+}
+
+fn forge_path_ok(kind: &str, path: &str) -> bool {
+    let name_ok = |p: &str, max: usize| (1..=max).contains(&p.len()) && !p.starts_with(['-', '.']) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    let parts: Vec<&str> = path.split('/').collect();
+    match kind {
+        // GitHub owners have no "_" or "." and at most 39 characters.
+        "github" => matches!(parts[..], [owner, repo] if name_ok(owner, 39) && !owner.contains(['_', '.']) && name_ok(repo, 100)),
+        "codeberg" => matches!(parts[..], [owner, repo] if name_ok(owner, 40) && name_ok(repo, 100)),
+        // A project in up to 20 levels of groups.
+        "gitlab" => (2..=21).contains(&parts.len()) && parts.iter().all(|p| name_ok(p, 255)),
+        _ => false,
+    }
+}
+
+/// The repository a git remote address points to, on a forge or on Radicle: (kind, name). The name is what the server
+/// stores for a proven repository: `owner/repo`, a GitLab project path, or the `rad:` id.
+pub(super) fn remote_ref(url: &str) -> Option<(&'static str, String)> {
+    let u = url.trim();
+    if let Some(r) = u.strip_prefix("rad://").or_else(|| u.strip_prefix("rad:")) {
+        let rid = format!("rad:{}", r.split('/').next()?);
+        return parse_repo(&rid).ok().map(|_| ("radicle", rid));
+    }
+    // Only full addresses: a remote is never written as a bare owner/repo.
+    if !u.contains("://") && !u.starts_with("git@") {
+        return None;
+    }
+    forge_path(u)
+}
+
+/// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub, GitLab, Codeberg or Radicle remote makes the folder part of that repository.
+fn detect_repo(folder: &Path) -> Option<(RepoRef, std::path::PathBuf)> {
+    let root = folder.ancestors().take(16).find(|d| d.join(".git").is_dir())?;
+    let config = std::fs::read_to_string(root.join(".git").join("config")).ok()?;
+    let mut remotes: Vec<(String, String)> = Vec::new();
+    let mut section = String::new();
+    for line in config.lines().map(str::trim) {
+        if let Some(h) = line.strip_prefix('[') {
+            section = h.trim_end_matches(']').to_owned();
+        } else if let (Some(name), Some(url)) = (section.strip_prefix("remote \""), line.strip_prefix("url")) {
+            remotes.push((name.trim_end_matches('"').to_owned(), url.trim_start().trim_start_matches('=').trim().to_owned()));
+        }
+    }
+    remotes.sort_by_key(|(n, _)| n != "origin"); // origin first, stable otherwise
+    let (kind, name) = remotes.iter().find_map(|(_, u)| remote_ref(u))?;
+    let rel = folder.strip_prefix(root).ok()?;
+    let prefix = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+    let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
+    Some((RepoRef { kind: kind.to_owned(), name, prefix }, root.to_path_buf()))
+}
+
+const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_IMAGES_LISTED: usize = 60;
+
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else {
+        None
+    }
+}
+
+fn is_image_name(rel: &str) -> bool {
+    let l = rel.to_ascii_lowercase();
+    (l.ends_with(".png") || l.ends_with(".jpg") || l.ends_with(".jpeg")) && !rel.split('/').any(|p| p.starts_with('.'))
+}
+
+/// Accepts a GitHub, GitLab or Codeberg address (`https://github.com/owner/repo(.git)`, `gitlab.com/group/project`,
+/// `codeberg.org/owner/repo`, ...), a bare `owner/repo` (GitHub) or a Radicle id (`rad:z...` / `rad://z...`).
+/// Returns the git remote and a folder name; both are built from checked parts, so nothing can be read as a git option.
+pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
+    let s = raw.trim().trim_end_matches('/');
+    if let Some(rid) = s.strip_prefix("rad://").or_else(|| s.strip_prefix("rad:")) {
+        // Radicle ids are base58 (no 0, O, I, l) and start with z.
+        let ok = (20..=60).contains(&rid.len()) && rid.starts_with('z') && rid.bytes().all(|b| b.is_ascii_alphanumeric() && !b"0OIl".contains(&b));
+        if !ok {
+            return Err(invalid("That is not a valid Radicle repository id. It starts with z."));
+        }
+        return Ok((format!("rad://{rid}"), format!("rad-{}", &rid[1..9])));
+    }
+    let found = forge_path(s).or_else(|| {
+        // A bare owner/repo means GitHub, as before.
+        let bare = s.strip_suffix(".git").unwrap_or(s);
+        (!s.contains(':') && forge_path_ok("github", bare)).then(|| ("github", bare.to_owned()))
+    });
+    match found {
+        Some((kind, path)) => {
+            let host = FORGES.iter().find(|(k, _)| *k == kind).map(|(_, h)| *h).unwrap_or("github.com");
+            let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
+            Ok((format!("https://{host}/{path}.git"), name))
+        }
+        None => Err(invalid("Use a repository address like github.com/you/your-mod, gitlab.com/you/your-mod or codeberg.org/you/your-mod, owner/repo for GitHub, or a Radicle id (rad:z...).")),
+    }
+}
+
+fn clear_readonly(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let Ok(md) = e.metadata() else { continue };
+        if md.is_dir() {
+            clear_readonly(&e.path());
+        } else {
+            let mut perm = md.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(false);
+            let _ = std::fs::set_permissions(e.path(), perm);
+        }
+    }
+}
+
+/// A version number goes into a URL path, so only the characters a version can have pass (1.2.0, 1.0.0-beta.1, 2.0.0+build).
+pub(super) fn check_rev(rev: &str) -> Res<()> {
+    if rev.is_empty() || rev.len() > 64 || !rev.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)) || rev.starts_with('.') {
+        return Err(invalid("That version number is not valid."));
+    }
+    Ok(())
+}
+
+/// The reason for withdrawing or pulling a version: players and the team read it, so a few words are needed.
+pub(super) fn withdraw_reason(reason: &str) -> Res<&str> {
+    let r = reason.trim();
+    if r.chars().count() < 3 || r.chars().count() > 500 {
+        return Err(invalid("Say in a few words why (3 to 500 characters)."));
+    }
+    Ok(r)
+}
+
+/// Git marks its object files read-only, which makes a plain delete fail on Windows.
+fn remove_tree(dir: &Path) -> Res<()> {
+    if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
+        return Ok(());
+    }
+    clear_readonly(dir);
+    // an antivirus scan or an indexer often holds a fresh clone for a moment: wait and try again before giving up
+    let mut last = None;
+    for _ in 0..6 {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33 | 5)) => {
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            Err(e) => return Err(invalid(format!("Could not clear the old import folder: {}.", hz_kernel::io_message(&e)))),
+        }
+    }
+    Err(invalid(format!("Could not clear the old import folder: {}.", last.map(|e| hz_kernel::io_message(&e)).unwrap_or_default())))
+}
+
+fn tree_size(dir: &Path) -> u64 {
+    std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.metadata().map(|m| if m.is_dir() { tree_size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()).unwrap_or(0)
+}
+
+/// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
+/// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
+fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    let Ok(out) = cmd.output() else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            let (sha, at, subject) = (parts.next()?, parts.next()?, parts.next().unwrap_or(""));
+            is_commit_sha(sha).then(|| PushedCommit { sha: sha.to_owned(), at: at.to_owned(), subject: subject.trim().chars().take(120).collect() })
+        })
+        .collect()
+}
+
+fn is_commit_sha(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn recent_commits(folder: &Path) -> Vec<String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%s"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    match cmd.output() {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().chars().take(120).collect::<String>()).filter(|l| !l.is_empty()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Shallow clone with the creator's own git credentials: a private repository stays private, and nothing is stored by HorizonMods.
+fn git_clone(remote: &str, dest: &Path) -> Res<()> {
+    let mut cmd = Command::new("git");
+    // Links are checked out as plain files, and local-path remotes are refused. Radicle is the exception: git-remote-rad reads the
+    // local Radicle storage through git's file transport, and the remote is a validated rad:// id. Tests re-allow it for a throwaway repository.
+    let file_proto = if cfg!(test) || remote.starts_with("rad://") { "protocol.file.allow=always" } else { "protocol.file.allow=never" };
+    cmd.args(["-c", "core.symlinks=false", "-c", file_proto, "clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--", remote])
+        .arg(dest)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    let mut child = cmd.spawn().map_err(|_| invalid("Git is not installed. Install Git (git-scm.com) and try again."))?;
+    let stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut s) = stderr {
+            let _ = s.read_to_string(&mut text);
+        }
+        text
+    });
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait()? {
+            Some(s) => break s,
+            None if start.elapsed() > CLONE_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(invalid("Importing took too long. Check your connection and sign-in, then try again."));
+            }
+            None => std::thread::sleep(Duration::from_millis(200)),
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let why = reader.join().unwrap_or_default();
+    let why = why.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("git stopped without a message");
+    let hint = if remote.starts_with("rad://") { " For Radicle, install Radicle and run rad auth first." } else { " For a private repository, sign in to GitHub in Git first." };
+    Err(invalid(format!("Could not import the repository: {}.{hint}", why.chars().take(200).collect::<String>())))
+}
+
+impl Backend {
+    /// The projects remembered on this computer, each id once (older versions of the app could write the same one twice).
+    fn local_projects(&self) -> Vec<Local> {
+        let mut all: Vec<Local> = self.kv_json(PROJECTS_KEY).unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        all.retain(|l| seen.insert(l.ident.clone()));
+        all
+    }
+
+    fn set_local(&self, ident: &str, f: impl FnOnce(&mut Local)) -> Res<()> {
+        let mut all = self.local_projects();
+        if let Some(l) = all.iter_mut().find(|l| l.ident == ident) {
+            f(l);
+        }
+        self.set_kv_json(PROJECTS_KEY, &all)
+    }
+
+    /// The project as it is on this computer only, when no version of it was ever sent to review.
+    fn unsent(&self, ident: &str) -> Option<Local> {
+        self.local_projects().into_iter().find(|l| l.ident == ident && !l.sent)
+    }
+
+    /// Server view when reachable (and remembered for offline), merged with projects only known locally.
+    pub fn workshop_projects(&self) -> Res<Vec<WorkshopProject>> {
+        let local = self.local_projects();
+        let mut remote = Vec::new();
+        let mut fresh = false; // the server answered just now, so it knows every project that exists
+        if let Some(token) = self.token() {
+            let fetched = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/projects").ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            match fetched {
+                Some(v) => {
+                    fresh = v.get("items").is_some_and(Value::is_array);
+                    remote = parse_remote(&v);
+                    self.set_kv(REMOTE_CACHE_KEY, &v.to_string())?;
+                }
+                None => remote = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| parse_remote(&v)).unwrap_or_default(),
+            }
+        }
+        if fresh {
+            // a project that is on the server now was sent from somewhere (maybe another computer): this one knows it too
+            for l in local.iter().filter(|l| !l.sent && remote.iter().any(|r| r.ident == l.ident)) {
+                let _ = self.set_local(&l.ident, |x| x.sent = true);
+            }
+        }
+        let mut out: Vec<WorkshopProject> = local
+            .iter()
+            .filter(|l| !fresh || !l.sent || remote.iter().any(|r| r.ident == l.ident)) // a project the server no longer has (deleted) is not shown; one never sent is only here
+            .map(|l| {
+                let theirs = remote.iter().find(|r| r.ident == l.ident);
+                let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
+                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden) }
+            })
+            .collect();
+        out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
+        Ok(out)
+    }
+
+    /// Called by the background ticker: refreshes the UI while a version is still moving through review.
+    pub(crate) fn poll_workshop(&self) {
+        if self.token().is_none() {
+            return;
+        }
+        let pending = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| in_flight(&parse_remote(&v))).unwrap_or(false);
+        if pending && let Ok(p) = self.workshop_projects() {
+            self.emit("workshop", &p);
+        }
+    }
+
+    pub fn workshop_create_project(&self, title: &str, ident: &str, adult: bool) -> Res<WorkshopProject> {
+        let (token, handle) = self.require_member()?;
+        require_ident(ident)?;
+        let title = title.trim();
+        if title.is_empty() || title.chars().count() > 60 {
+            return Err(invalid("Give the project a title (up to 60 characters)."));
+        }
+        let (owner, slug) = ident.split_once('/').ok_or_else(|| invalid("The id must be owner/name."))?;
+        if owner != handle {
+            return Err(invalid(format!("Project ids start with your handle: {handle}/...")));
+        }
+        let _ = (token, slug);
+        // Nothing goes to the server now: the project is created there together with its first version sent to review.
+        if self.workshop_projects()?.iter().any(|p| p.ident == ident) {
+            return Err(invalid("You already have a project with that id."));
+        }
+        let mut all = self.local_projects();
+        all.retain(|l| l.ident != ident);
+        all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
+        self.set_kv_json(PROJECTS_KEY, &all)?;
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false };
+        self.emit("workshop", &self.workshop_projects()?);
+        Ok(p)
+    }
+
+    pub fn workshop_scan_folder(&self, raw: &str) -> Res<FolderScan> {
+        let folder = existing_dir(raw)?;
+        let mut files = Vec::new();
+        walk(&folder, "", 0, &mut files)?;
+        files.sort();
+        let existing = std::fs::read(folder.join("pack.json")).ok().filter(|b| b.len() < 1024 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("my-mod").to_lowercase();
+        let build = self.active_install().ok().and_then(|i| i.dto.build);
+        let draft = existing.unwrap_or_else(|| {
+            json!({
+                "ident": "", "title": name, "rev": "0.1.0", "blurb": "", "credits": [], "licence": "", "class": "asset",
+                "topics": [], "target": { "game": "horizon", "builds": build.into_iter().collect::<Vec<_>>() }, "place": [], "entry": []
+            })
+        });
+        let images = files.iter().filter(|f| is_image_name(f)).take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
+        let repo = detect_repo(&folder).map(|(r, _)| r);
+        Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
+    }
+
+    /// Imports a creator's repository (GitHub, GitLab, Codeberg or Radicle) and scans it like a chosen folder. The repository itself is never
+    /// uploaded or made public: only the pack the creator builds and publishes leaves the computer.
+    pub fn workshop_import_repo(&self, url: &str) -> Res<FolderScan> {
+        let (remote, name) = parse_repo(url)?;
+        self.import_from(&remote, &name)
+    }
+
+    /// The caller's role and latest creator application; the Workshop shows the application form while the role is still "user".
+    pub fn workshop_creator_status(&self) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/request")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Marks one of your mods 18+. Only staff can take the mark off again.
+    pub fn workshop_mark_adult(&self, ident: &str) -> Res<()> {
+        let (token, handle) = self.require_member()?;
+        require_ident(ident)?;
+        let (owner, slug) = ident.split_once('/').ok_or_else(|| invalid("The id must be owner/name."))?;
+        if owner != handle {
+            return Err(invalid("You can only mark your own mods."));
+        }
+        if self.unsent(ident).is_some() {
+            return self.set_local(ident, |l| l.adult = true);
+        }
+        self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "nsfw": true })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
+    }
+
+    /// Hides one of your mods from the site, search and downloads, or shows it again. Your own choice; copies people installed keep working.
+    pub fn workshop_set_hidden(&self, ident: &str, hidden: bool) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            return Err(invalid("This project has not been sent to review yet, so it is not on the site and there is nothing to hide."));
+        }
+        let path = if hidden { "hide" } else { "unhide" };
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/{path}"))?;
+        Ok(())
+    }
+
+    /// Deletes one of your mods. For 30 days the team can bring it back; after that it is erased for good. Copies people installed keep working.
+    pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            // only ever on this computer: it goes now, there is no 30 days
+            let mut all = self.local_projects();
+            all.retain(|l| l.ident != ident);
+            self.set_kv_json(PROJECTS_KEY, &all)?;
+            self.emit("workshop", &self.workshop_projects()?);
+            return Ok(());
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
+    }
+
+    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
+    /// The reason is shown to players and kept in the team's log.
+    pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        let body = json!({ "action": "yank", "reason": withdraw_reason(reason)? });
+        self.gateway(ApiRequest::json("PATCH", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}"))?;
+        Ok(())
+    }
+
+    /// The screenshots of one of your mods as the server has them (waiting for review or published).
+    pub fn workshop_gallery(&self, ident: &str) -> Res<Value> {
+        let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            return Ok(json!({ "items": [] }));
+        }
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/projects/{slug}/gallery"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Replaces the waiting screenshots with these files of your verified repository. The server reads them itself, nothing is uploaded from here.
+    pub fn workshop_set_gallery(&self, ident: &str, paths: &[String], repo: Option<&str>) -> Res<Value> {
+        let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            return Err(invalid("Send the first version to review first. Screenshots can be added right after it."));
+        }
+        let paths: Vec<&str> = paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
+        let mut body = json!({ "paths": paths });
+        if let Some(repo) = repo.map(str::trim).filter(|r| !r.is_empty()) {
+            body["repo"] = json!(repo);
+        }
+        let req = ApiRequest::json("PUT", String::new(), &body).with_token(Some(token));
+        let text = self.gateway(req, &format!("creator/projects/{slug}/gallery"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    fn own_slug(&self, ident: &str) -> Res<(String, String)> {
+        let (token, handle) = self.require_member()?;
+        require_ident(ident)?;
+        let (owner, slug) = ident.split_once('/').ok_or_else(|| invalid("The id must be owner/name."))?;
+        if owner != handle {
+            return Err(invalid("You can only change your own mods."));
+        }
+        Ok((token, slug.to_owned()))
+    }
+
+    /// Takes one repository off the list of verified ones. Versions already published from it keep pointing at it. Returns the new status.
+    pub fn workshop_remove_repo(&self, repo: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let repo = repo.trim();
+        if repo.is_empty() || repo.len() > 200 {
+            return Err(invalid("Choose the repository to remove."));
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({ "ref": repo })).with_token(Some(token)), "creator/repos")?;
+        self.workshop_creator_status()
+    }
+
+    pub fn workshop_creator_apply(&self, about: &str, link: &str) -> Res<Value> {
+        let (token, _) = self.require_member()?;
+        let body = json!({ "about": about.trim(), "link": link.trim() });
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "creator/request")?;
+        self.workshop_creator_status()
+    }
+
+    pub(super) fn import_from(&self, remote: &str, name: &str) -> Res<FolderScan> {
+        let dest = self.dirs.imports.join(name);
+        remove_tree(&dest)?;
+        if let Err(e) = git_clone(remote, &dest) {
+            let _ = remove_tree(&dest);
+            return Err(e);
+        }
+        remove_tree(&dest.join(".git"))?; // history is not part of a pack
+        // shortcut: the size is checked after the download, so a huge repository is fetched before it is refused; use a partial clone filter if that matters.
+        if tree_size(&dest) > MAX_IMPORT {
+            let _ = remove_tree(&dest);
+            return Err(invalid("The repository is larger than 500 MiB. Import a smaller one, or choose a folder with just the finished files."));
+        }
+        let mut scan = self.workshop_scan_folder(&dest.display().to_string())?;
+        // The clone has no history left, so the repository is the one that was asked for.
+        scan.repo = remote_ref(remote).map(|(kind, name)| RepoRef { kind: kind.to_owned(), name, prefix: String::new() });
+        Ok(scan)
+    }
+
+    /// Recent commit subjects of the chosen folder's repository, as raw material for the changelog.
+    pub fn workshop_recent_commits(&self, raw: &str) -> Res<Vec<String>> {
+        Ok(recent_commits(&existing_dir(raw)?))
+    }
+
+    /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.
+    pub fn workshop_pushed_commits(&self, raw: &str) -> Res<Vec<PushedCommit>> {
+        Ok(pushed_commits(&existing_dir(raw)?))
+    }
+
+    /// One image of the chosen folder for the screenshot picker: PNG or JPEG by its first bytes, up to 2 MiB, inside the folder.
+    pub fn workshop_image(&self, raw: &str, rel: &str) -> Res<Value> {
+        let folder = existing_dir(raw)?;
+        if !is_image_name(rel) || rel.starts_with('/') || rel.contains('\\') || rel.split('/').any(|p| p == "..") {
+            return Err(invalid("That is not an image path inside the folder."));
+        }
+        let file = folder.join(rel).canonicalize().map_err(|_| not_found("That image is gone."))?;
+        if !file.starts_with(&folder) || !file.is_file() {
+            return Err(invalid("That image is not inside the folder."));
+        }
+        if std::fs::metadata(&file)?.len() > MAX_IMAGE_BYTES {
+            return Err(invalid("Screenshots can be at most 2 MiB."));
+        }
+        let bytes = std::fs::read(&file)?;
+        let mime = image_mime(&bytes).ok_or_else(|| invalid("Screenshots must be PNG or JPEG files."))?;
+        Ok(json!({ "mime": mime, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) }))
+    }
+
+    /// Sets the long description shown on the mod's page.
+    pub fn workshop_set_description(&self, ident: &str, text: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        if self.unsent(ident).is_some() {
+            // kept here and sent with the first version
+            return self.set_local(ident, |l| l.description = text.trim().to_owned());
+        }
+        self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "description": text })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        Ok(())
+    }
+
+    /// Validates the manifest with the same rules the server applies, writes it into the folder as
+    /// `pack.json`, and builds a reproducible `.hzpack` in the app's builds folder.
+    /// `exclude`: files and folders of the chosen folder that stay out of the pack (a repository holds a lot that is not the mod).
+    pub fn workshop_build_pack(&self, raw: &str, manifest: &Value, exclude: &[String]) -> Res<BuiltPack> {
+        let folder = existing_dir(raw)?;
+        let m = hz_pack::validate(manifest).map_err(|issues| {
+            let first = issues.first().map(|i| i.message.clone()).unwrap_or_default();
+            invalid(format!("pack.json has {} problem(s). First: {first}", issues.len()))
+        })?;
+        let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
+        write_atomic(&folder.join("pack.json"), &text)?;
+        let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
+        check_pack_size(bytes.len() as u64)?;
+        let slug = m.ident.rsplit('/').next().unwrap_or("pack");
+        let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
+        write_atomic(&out, &bytes)?;
+        // In a local repository the pack is also saved there, so only commit and push are left.
+        let repo_path = detect_repo(&folder).and_then(|(_, root)| {
+            let name = format!("{slug}-{}.hzpack", m.rev);
+            std::fs::create_dir_all(root.join("packs")).ok()?;
+            write_atomic(&root.join("packs").join(&name), &bytes).ok()?;
+            Some(format!("packs/{name}"))
+        });
+        let mut files = Vec::new();
+        walk(&folder, "", 0, &mut files)?;
+        let kept = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).count();
+        Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: kept, repo_path })
+    }
+
+    /// What the server can do right now: uploading a pack needs its storage, reading one from your repository does not.
+    pub fn workshop_capabilities(&self) -> Res<Value> {
+        self.gateway_get_json("capabilities")
+    }
+
+    /// Publishes a pack you already committed to your verified GitHub or Radicle repository: the server reads it from there. `pack_path` is the path inside the repository.
+    pub fn workshop_publish_repo(&self, req: &PublishRequest) -> Res<WorkshopProject> {
+        let (token, _) = self.require_member()?;
+        let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
+        check_release(req)?;
+        let path = repo_pack_path(&req.pack_path)?;
+        let slug = project.ident.rsplit('/').next().unwrap_or_default();
+        let mut body = json!({ "path": path, "channel": req.channel, "changelog": req.changelog });
+        if let Some(repo) = req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            body["repo"] = json!(repo);
+        }
+        if let Some(commit) = req.commit.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            if !is_commit_sha(commit) {
+                return Err(invalid("Pick a commit from the list (a full commit id)."));
+            }
+            body["commit"] = json!(commit);
+        }
+        // the first version creates the project on the server, so what was chosen about it so far goes with it
+        let first = self.unsent(&project.ident);
+        if let Some(l) = &first {
+            body["nsfw"] = json!(l.adult);
+            if !l.description.is_empty() {
+                body["description"] = json!(l.description);
+            }
+        }
+        self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/versions/from-repo"))?;
+        if first.is_some() {
+            self.set_local(&project.ident, |l| l.sent = true)?;
+        }
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
+        all.into_iter().find(|p| p.id == project.id).ok_or_else(|| not_found("The project disappeared after publishing."))
+    }
+
+    pub fn workshop_publish(&self, req: &PublishRequest) -> Res<WorkshopProject> {
+        let (token, _) = self.require_member()?;
+        if !FOLDER_UPLOAD && !cfg!(test) {
+            return Err(invalid("Publishing a pack from a file is switched off for now. Commit the pack to your repository and publish it from there."));
+        }
+        let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
+        if !["release", "beta", "alpha"].contains(&req.channel.as_str()) {
+            return Err(invalid("Choose release, beta or alpha."));
+        }
+        if req.changelog.chars().count() > 2000 {
+            return Err(invalid("The changelog is too long (2000 characters at most)."));
+        }
+        let path = existing_file(&req.pack_path, "hzpack")?;
+        check_pack_size(std::fs::metadata(&path)?.len())?;
+        let manifest = super::transfers::read_pack_manifest(&path)?;
+        if manifest.ident != project.ident {
+            return Err(invalid(format!("This pack is {}, not {}.", manifest.ident, project.ident)));
+        }
+        let slug = project.ident.rsplit('/').next().unwrap_or_default();
+        let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("channel", &req.channel).append_pair("changelog", &req.changelog).finish();
+        let body = std::fs::read(&path)?;
+        self.gateway(ApiRequest::bytes(String::new(), body).with_token(Some(token)), &format!("creator/projects/{slug}/versions?{query}"))?;
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
+        all.into_iter().find(|p| p.id == project.id).ok_or_else(|| not_found("The project disappeared after publishing."))
+    }
+}
+
+/// The path of a pack inside the repository: Windows slashes and a leading ./ or / are fixed, a path on the creator's own disk is refused.
+fn repo_pack_path(raw: &str) -> Res<String> {
+    let p = raw.trim().replace('\\', "/");
+    let p = p.trim_start_matches("./").trim_start_matches('/');
+    if p.is_empty() || p.contains(':') || !p.to_ascii_lowercase().ends_with(".hzpack") {
+        return Err(invalid("Enter the path of the .hzpack file inside your repository (not on your computer), like packs/my-mod-1.0.0.hzpack."));
+    }
+    Ok(p.to_string())
+}
+
+fn check_release(req: &PublishRequest) -> Res<()> {
+    if !["release", "beta", "alpha"].contains(&req.channel.as_str()) {
+        return Err(invalid("Choose release, beta or alpha."));
+    }
+    if req.changelog.chars().count() > 2000 {
+        return Err(invalid("The changelog is too long (2000 characters at most)."));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pack_path_is_tidied_and_one_from_your_own_disk_is_refused() {
+        assert_eq!(repo_pack_path(" .\\packs\\My-Mod-1.0.0.hzpack ").unwrap(), "packs/My-Mod-1.0.0.hzpack");
+        assert_eq!(repo_pack_path("/packs/a.hzpack").unwrap(), "packs/a.hzpack");
+        for bad in ["", "packs/a.zip", "C:\\Users\\me\\builds\\a.hzpack", "C:/x/a.hzpack"] {
+            assert!(repo_pack_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn repository_addresses_are_parsed_strictly() {
+        for ok in ["github.com/ann/Tide-Lines", "https://github.com/ann/tide.lines.git", "ann/tide_lines", " https://github.com/ann/x/ "] {
+            assert!(parse_repo(ok).unwrap().0.starts_with("https://github.com/ann/"), "{ok}");
+        }
+        assert_eq!(parse_repo("ann/Tide-Lines").unwrap(), ("https://github.com/ann/Tide-Lines.git".to_owned(), "tide-lines".to_owned()));
+        let rid = "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5";
+        assert_eq!(parse_repo(rid).unwrap().0, "rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5");
+        for bad in ["", "ann", "--upload-pack=x/y", "ann/--evil", "-ann/x", "ann/x/tree/main", "https://evil.com/ann/x", "file:///c/x", "ann/..", "ann/x y", "rad:abc", "rad:z0OIl0OIl0OIl0OIl0OIl0OIl", "a_b/x"] {
+            assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn gitlab_and_codeberg_addresses_are_parsed_strictly() {
+        assert_eq!(parse_repo("https://gitlab.com/lights/sub/Glow.git").unwrap(), ("https://gitlab.com/lights/sub/Glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("gitlab.com/ann/tide").unwrap().0, "https://gitlab.com/ann/tide.git");
+        assert_eq!(parse_repo("https://codeberg.org/cora/glow/").unwrap(), ("https://codeberg.org/cora/glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("codeberg.org/cora_b/glow").unwrap().0, "https://codeberg.org/cora_b/glow.git", "Codeberg owners may have _");
+        for bad in [
+            "https://gitlab.com/ann/x/-/tree/main", // a GitLab page, not a project
+            "https://gitlab.com/ann",
+            "https://gitlab.com/ann/../x",
+            "https://gitlab.com/ann/--evil",
+            "https://codeberg.org/cora/glow/src/branch/main",
+            "https://codeberg.org/cora",
+            "https://gitlab.example.com/ann/x", // self-managed instances are not supported yet
+        ] {
+            assert!(parse_repo(bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn remotes_on_every_forge_are_recognised() {
+        let cases = [
+            ("https://github.com/ann/tide.git", Some(("github", "ann/tide"))),
+            ("git@github.com:ann/tide.git", Some(("github", "ann/tide"))),
+            ("https://gitlab.com/lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("git@gitlab.com:lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("ssh://git@gitlab.com/lights/glow.git", Some(("gitlab", "lights/glow"))),
+            ("https://codeberg.org/cora/glow", Some(("codeberg", "cora/glow"))),
+            ("git@codeberg.org:cora/glow.git", Some(("codeberg", "cora/glow"))),
+            ("https://gitlab.com/lights/glow/-/tree/main", None),
+            ("https://bitbucket.org/ann/tide.git", None),
+            ("ann/tide", None), // a remote is always a full address
+        ];
+        for (url, want) in cases {
+            assert_eq!(remote_ref(url).as_ref().map(|(k, n)| (*k, n.as_str())), want, "{url}");
+        }
+    }
+
+    #[test]
+    fn statuses_map_to_the_ui_set() {
+        assert_eq!(status_of("in_review").0, WorkshopStatus::InReview);
+        assert_eq!(status_of("yanked").1, Some("Withdrawn by you."));
+        assert_eq!(status_of("whatever").0, WorkshopStatus::Processing);
+    }
+
+    #[test]
+    fn remote_projects_parse_and_flag_pending_review() {
+        let v = json!({"items":[{"ident":"a/b","title":"B","versions":[{"rev":"1.0.0","channel":"release","status":"in_review","createdAt":"2026-01-01T00:00:00Z"}]}]});
+        let p = parse_remote(&v);
+        assert_eq!(p[0].versions[0].status, WorkshopStatus::InReview);
+        assert!(in_flight(&p));
+    }
+}

@@ -1,0 +1,228 @@
+//! HorizonMods desktop shell. `core` holds all logic; this file only wires Tauri (window, plugins, events).
+mod commands;
+pub mod core;
+mod error;
+
+use core::{Backend, Deps, Notifier, deeplink};
+use serde_json::Value;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_deep_link::DeepLinkExt;
+
+/// The page a `horizon://` link asked for when the app was started by that link: the window is not listening yet, so the page asks for it once it is.
+pub struct PendingLink(pub std::sync::Mutex<Option<deeplink::DeepLink>>);
+
+struct TauriNotifier(AppHandle);
+
+impl Notifier for TauriNotifier {
+    fn emit(&self, event: &str, payload: Value) {
+        // A closed window has nobody to tell, so a failed emit is not an error.
+        let _ = self.0.emit(&format!("hz://{event}"), payload);
+    }
+}
+
+fn focus_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// A `horizon://` link brings the window forward and tells the UI what it asked for. Nothing is installed from here.
+fn handle_link(app: &AppHandle, raw: &str) {
+    focus_main(app);
+    match deeplink::parse(raw) {
+        // The one-time code is for the backend only, so it never reaches the page.
+        Ok(deeplink::DeepLink::Auth { code, state }) => {
+            if let Some(b) = app.try_state::<Arc<Backend>>() {
+                let b = Arc::clone(&b);
+                std::thread::spawn(move || {
+                    if let Err(e) = b.account_complete_sign_in(&code, &state) {
+                        b.notice("deeplink", &error::user_message(&e));
+                    }
+                });
+            }
+        }
+        Ok(link) => {
+            let _ = app.emit("hz://deeplink", link);
+        }
+        Err(e) => {
+            if let Some(b) = app.try_state::<Arc<Backend>>() {
+                b.notice("deeplink", &error::user_message(&e));
+            }
+        }
+    }
+}
+
+pub fn run() {
+    let result = tauri::Builder::default()
+        // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+                    focus_main(app);
+            argv.iter().filter(|a| a.starts_with("horizon://")).for_each(|a| handle_link(app, a));
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            let deps = Deps::system(Arc::new(TauriNotifier(app.handle().clone())))?;
+            let backend = Backend::open(&root, deps)?;
+            backend.start_background();
+            app.manage(backend);
+            app.manage(PendingLink(std::sync::Mutex::new(None)));
+            // Started by a link (the browser's "Open in HorizonMods"): keep it for the page. Sign-in links are completed right away.
+            let mut cold: Vec<String> = app.deep_link().get_current().ok().flatten().map(|u| u.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
+            cold.extend(std::env::args().filter(|a| a.starts_with("horizon://")));
+            cold.dedup();
+            for raw in cold {
+                match deeplink::parse(&raw) {
+                    Ok(deeplink::DeepLink::Auth { .. }) | Err(_) => handle_link(app.handle(), &raw),
+                    Ok(link) => {
+                        if let Some(p) = app.try_state::<PendingLink>() {
+                            *p.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+                        }
+                    }
+                }
+            }
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |e| e.urls().iter().for_each(|u| handle_link(&handle, u.as_str())));
+            // Installed builds register the scheme in the installer; development builds do it here.
+            #[cfg(debug_assertions)]
+            app.deep_link().register_all()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::hz_game_status,
+            commands::hz_game_rescan,
+            commands::hz_game_add_folder,
+            commands::hz_game_hero,
+            commands::hz_library_demo_seed,
+            commands::hz_game_select_install,
+            commands::hz_library_list,
+            commands::hz_library_install_from_file,
+            commands::hz_library_uninstall,
+            commands::hz_library_repair,
+            commands::hz_library_set_enabled,
+            commands::hz_library_pin_version,
+            commands::hz_library_set_tunable,
+            commands::hz_catalog_discover,
+            commands::hz_catalog_search,
+            commands::hz_catalog_detail,
+            commands::hz_catalog_install,
+            commands::hz_loadouts_list,
+            commands::hz_loadouts_create,
+            commands::hz_loadouts_duplicate,
+            commands::hz_loadouts_remove,
+            commands::hz_loadouts_activate,
+            commands::hz_loadouts_export,
+            commands::hz_loadouts_import,
+            commands::hz_sequence_get,
+            commands::hz_sequence_set,
+            commands::hz_sequence_auto_sort,
+            commands::hz_apply_preview,
+            commands::hz_apply_launch,
+            commands::hz_apply_reset_to_stock,
+            commands::hz_apply_launch_state,
+            commands::hz_transfers_list,
+            commands::hz_transfers_pause,
+            commands::hz_transfers_resume,
+            commands::hz_transfers_cancel,
+            commands::hz_system_pending_link,
+            commands::hz_updates_check,
+            commands::hz_updates_apply_mod,
+            commands::hz_index_status,
+            commands::hz_index_refresh,
+            commands::hz_updates_apply_app,
+            commands::hz_updates_set_policy,
+            commands::hz_settings_get,
+            commands::hz_settings_update,
+            commands::hz_account_get,
+            commands::hz_account_sign_in,
+            commands::hz_account_sign_out,
+            commands::hz_account_sign_out_everywhere,
+            commands::hz_account_security,
+            commands::hz_account_end_session,
+            commands::hz_account_confirm_code,
+            commands::hz_workshop_projects,
+            commands::hz_workshop_create_project,
+            commands::hz_workshop_scan_folder,
+            commands::hz_workshop_import_repo,
+            commands::hz_workshop_creator_status,
+            commands::hz_account_age,
+            commands::hz_account_set_birth,
+            commands::hz_workshop_mark_adult,
+            commands::hz_workshop_delete_project,
+            commands::hz_workshop_withdraw_version,
+            commands::hz_workshop_set_hidden,
+            commands::hz_workshop_gallery,
+            commands::hz_workshop_image,
+            commands::hz_workshop_recent_commits,
+            commands::hz_workshop_pushed_commits,
+            commands::hz_workshop_set_description,
+            commands::hz_workshop_publish_repo,
+            commands::hz_workshop_capabilities,
+            commands::hz_workshop_set_gallery,
+            commands::hz_catalog_gallery,
+            commands::hz_catalog_rating,
+            commands::hz_catalog_rate,
+            commands::hz_catalog_notes,
+            commands::hz_catalog_creator,
+            commands::hz_catalog_following,
+            commands::hz_catalog_follow,
+            commands::hz_catalog_unfollow,
+            commands::hz_account_bio,
+            commands::hz_account_look,
+            commands::hz_account_image,
+            commands::hz_account_image_remove,
+            commands::hz_account_set_look,
+            commands::hz_catalog_notes_read,
+            commands::hz_catalog_comments,
+            commands::hz_catalog_comment_add,
+            commands::hz_catalog_comment_edit,
+            commands::hz_catalog_comment_delete,
+            commands::hz_catalog_report,
+            commands::hz_workshop_creator_apply,
+            commands::hz_workshop_verify_forge,
+            commands::hz_workshop_verify_radicle,
+            commands::hz_workshop_remove_repo,
+            commands::hz_system_open_url,
+            commands::hz_system_defender_scan,
+            commands::hz_system_notices,
+            commands::hz_system_notices_read,
+            commands::hz_workshop_build_pack,
+            commands::hz_workshop_publish,
+            commands::hz_system_pick_folder,
+            commands::hz_system_pick_file,
+            commands::hz_system_file_hash,
+            commands::hz_ports_list,
+            commands::hz_ports_installed,
+            commands::hz_ports_activate,
+            commands::hz_ports_uninstall,
+            commands::hz_ports_use_folder,
+            commands::hz_ports_detect,
+            commands::hz_ports_use_existing,
+            commands::hz_ports_followed,
+            commands::hz_ports_follow,
+            commands::hz_ports_unfollow,
+            commands::hz_ports_mark_updated,
+            commands::hz_ports_plan,
+            commands::hz_ports_install,
+            commands::hz_ports_check,
+            commands::hz_launcher_get,
+            commands::hz_launcher_set,
+            commands::hz_saves_get,
+            commands::hz_saves_set,
+            commands::hz_saves_snapshot,
+            commands::hz_saves_restore,
+            commands::hz_saves_delete,
+            commands::hz_system_is_online,
+            commands::hz_system_loader_wanted,
+        ])
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        eprintln!("HorizonMods could not start: {e}");
+        std::process::exit(1);
+    }
+}
