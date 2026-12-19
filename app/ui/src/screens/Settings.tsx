@@ -25,8 +25,8 @@ export function Settings() {
   const [askBirth, setAskBirth] = useState(false);
   const [theme, setTheme] = useState<Theme>(getTheme);
   if (!settings) return null;
-  const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void) => (
-    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
+  const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
   );
   // 18+ content: the date of birth is asked the first time someone turns it on, not at sign-in.
   const adultHelp = !member ? "Sign in to see mods marked 18+."
@@ -91,7 +91,8 @@ export function Settings() {
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
-        {flag("nsfw", "Show adult content in Discover", adultHelp, adultLocked, setAdult)}
+        {/* The setting belongs to this PC, not to an account: it only shows as on for an account allowed to see 18+ mods. */}
+        {flag("nsfw", "Show adult content in Discover", adultHelp, adultLocked, setAdult, settings.nsfw && !!age?.adult)}
         {askBirth && <BirthGate onDone={born} onCancel={() => setAskBirth(false)} />}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>

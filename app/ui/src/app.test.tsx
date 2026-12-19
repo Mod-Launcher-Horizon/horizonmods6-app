@@ -901,6 +901,19 @@ describe("18+", () => {
     expect((await screen.findAllByText("18+")).length).toBeGreaterThan(0);
   });
 
+  it("does not show the switch as on for an account without a date of birth, even when it was on for another account on this PC", async () => {
+    const { user, backend } = setup("/");
+    void backend.settings.update({ nsfw: true }); // left on by someone else who used this PC, before the app reads its settings
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    const sw = await screen.findByRole("switch", { name: "Show adult content in Discover" });
+    await waitFor(() => expect(sw).toBeEnabled());
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    await user.click(sw);
+    expect(await screen.findByRole("dialog", { name: "When were you born?" })).toBeInTheDocument();
+  });
+
   it("keeps the switch locked for guests", async () => {
     const { user } = setup("/");
     await user.click(await screen.findByRole("link", { name: "Settings" }));
