@@ -26,6 +26,23 @@ describe("a port the person installed themselves", () => {
   });
 });
 
+describe("PengVIn", () => {
+  it("shows the folder its mods go in, once it is installed", async () => {
+    const backend = new MockBackend({ simulate: false });
+    await backend.ports.useExisting("PengVIn", "https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b", "/home/me/PengVIn/current/pengvin");
+    const store = createAppStore(backend);
+    await store.getState().refresh();
+    render(<StoreContext.Provider value={{ store, backend }}><GamePorts /></StoreContext.Provider>);
+    expect(await screen.findByText("C:/Games/Steam/steamapps/common/GTA VI/horizon/plugins")).toBeInTheDocument();
+  });
+
+  it("says nothing about it when PengVIn is not installed", async () => {
+    shown(() => <GamePorts />);
+    await screen.findByRole("region", { name: "Installed ports" });
+    expect(screen.queryByText(/Mods for PengVIn/)).toBeNull();
+  });
+});
+
 describe("game ports", () => {
   it("shows the installed ports first, then the ones that can be installed", async () => {
     shown(() => <GamePorts />);

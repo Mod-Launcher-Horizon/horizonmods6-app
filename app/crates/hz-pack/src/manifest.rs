@@ -606,7 +606,7 @@ fn v2_issues(m: &PackManifest) -> Vec<PackIssue> {
         let ext = e.file.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
         match e.kind {
             EntryKind::Script => out.push(issue("entry_script", format!("entry.{i}.kind"), "scripts are not supported; entries are native DLLs (pulse) or ASI plugins (asi)")),
-            EntryKind::Pulse if ext != "dll" => out.push(issue("entry_ext", format!("entry.{i}.file"), "a pulse entry must be a .dll file")),
+            EntryKind::Pulse if ext != "dll" && ext != "so" => out.push(issue("entry_ext", format!("entry.{i}.file"), "a pulse entry must be a .dll file (.so for a Linux port such as PengVIn)")),
             EntryKind::Asi if ext != "asi" => out.push(issue("entry_ext", format!("entry.{i}.file"), "a asi entry must be a .asi file")),
             _ => {}
         }
