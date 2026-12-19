@@ -5,6 +5,22 @@ import { Confirm } from "./ui";
 
 const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
 
+/** PengVIn reads its mods from one folder that the player sets in its own launcher; HorizonMods puts the switched-on mods in this one. */
+function PengvinMods({ folder }: { folder: string }) {
+  const act = useApp((s) => s.act);
+  return (
+    <div className="note">
+      <p className="small" style={{ margin: 0 }}>
+        <strong>Mods for PengVIn.</strong> Once, open PengVIn Launcher, go to Mods and choose this folder. HorizonMods keeps the mods you switch on there; PengVIn lists them and you turn each one on in its own Mods tab.
+      </p>
+      <p className="small" style={{ margin: "6px 0 0" }}>
+        <code>{folder}</code>{" "}
+        <button type="button" className="btn btn-s" onClick={() => void act(async () => { await navigator.clipboard.writeText(folder); return true; }, "Folder copied")}>Copy</button>
+      </p>
+    </div>
+  );
+}
+
 /**
  * The ports that are installed, and which one starts the game. Saves are shared between ports of the same engine, so switching
  * keeps the story; each port keeps its own shaders. Taking a port off never touches the saves and asks about the shaders only.
@@ -13,6 +29,7 @@ const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.m
 export function InstalledPorts({ version = 0, onList }: { version?: number; onList?(list: InstalledPort[]): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
+  const gamePath = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.path ?? null);
   const [list, setList] = useState<InstalledPort[] | null>(null);
   const [asking, setAsking] = useState<InstalledPort | null>(null);
   const [shaders, setShaders] = useState(false);
@@ -54,6 +71,7 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
           </ul>
         </>
       )}
+      {gamePath && list.some((p) => p.name === "PengVIn") && <PengvinMods folder={`${gamePath.replace(/[\\/]+$/, "")}/horizon/plugins`} />}
       {asking && (
         <Confirm title={`Uninstall ${asking.name}?`} confirmLabel="Uninstall" onClose={() => setAsking(null)} onConfirm={() => void remove(asking, shaders && asking.cacheBytes !== null)}>
           <p>{asking.keepsFiles ? `The folder of ${asking.name} is yours, so nothing in it is deleted; HorizonMods just stops using it.` : `${asking.name} will be deleted from this PC.`} Your saves are kept{asking.sharesSaves ? " and stay available to your other ports" : ""}.</p>
