@@ -6,6 +6,7 @@ import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
 import { GamePorts } from "../components/GamePorts";
 import { SavesSetting } from "../components/SavesSetting";
+import { BirthGate } from "../components/BirthGate";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
 
@@ -18,11 +19,32 @@ export function Settings() {
   const act = useApp((s) => s.act);
   const refresh = useApp((s) => s.refresh);
   const [removing, setRemoving] = useState<GameInstall | null>(null);
+  const setAge = useApp((s) => s.setAge);
+  const toast = useApp((s) => s.toast);
+  const member = useApp((s) => s.account.kind === "member");
+  const [askBirth, setAskBirth] = useState(false);
   const [theme, setTheme] = useState<Theme>(getTheme);
   if (!settings) return null;
-  const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
-    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
+  const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void) => (
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
   );
+  // 18+ content: the date of birth is asked the first time someone turns it on, not at sign-in.
+  const adultHelp = !member ? "Sign in to see mods marked 18+."
+    : !age ? "Checking your account."
+    : age.adult ? "Mods marked 18+. Hidden unless you opt in."
+    : age.birthSet ? "Only for accounts aged 18 or older."
+    : "Mods marked 18+. Turning this on asks for your month and year of birth, once.";
+  const adultLocked = !member || !age || (age.birthSet && !age.adult);
+  const setAdult = (on: boolean) => {
+    if (on && age && !age.birthSet) setAskBirth(true);
+    else void update({ nsfw: on });
+  };
+  const born = (a: NonNullable<typeof age>) => {
+    setAskBirth(false);
+    setAge(a);
+    if (a.adult) void update({ nsfw: true });
+    else toast("error", "Mods marked 18+ are only for people aged 18 and over.");
+  };
   return (
     <div className="page settings">
       <h1>Settings</h1>
@@ -69,7 +91,8 @@ export function Settings() {
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
-        {flag("nsfw", "Show adult content in Discover", age?.adult ? "Mods marked 18+. Hidden unless you opt in." : "Needs a signed-in account whose date of birth shows you are 18 or older.", !age?.adult)}
+        {flag("nsfw", "Show adult content in Discover", adultHelp, adultLocked, setAdult)}
+        {askBirth && <BirthGate onDone={born} onCancel={() => setAskBirth(false)} />}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>
       <section className="stack card-section"><h2>Keyboard</h2>
