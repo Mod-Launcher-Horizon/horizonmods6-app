@@ -684,6 +684,25 @@ fn nothing_changes_while_the_game_runs() {
 }
 
 #[test]
+fn a_game_that_stops_with_an_error_after_a_modded_launch_says_so_and_points_to_safe_launch() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/a.cfg".into());
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let s = e.b.launch_state();
+    assert_eq!(s.phase, LaunchPhase::Failed);
+    assert!(s.message.contains("crashed") && s.message.contains("Safe launch"), "{}", s.message);
+    let notices = e.b.notices_unread().unwrap();
+    assert!(notices.iter().any(|n| n.body.contains("Safe launch")), "the message waits for a player who looked away: {notices:?}");
+    // a clean exit is just "closed"
+    *lock(&e.spawner.crash_when_exists) = None;
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.launch_state().phase, LaunchPhase::Idle);
+}
+
+#[test]
 fn safe_launch_isolates_the_crashing_mod() {
     let e = Env::new();
     for (i, n) in ["a", "b", "c", "d", "e"].iter().enumerate() {
@@ -926,14 +945,27 @@ fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_serve
     e.b.count_playtime();
     assert_eq!(e.b.played_minutes("ann/one"), 0, "the game is not running");
     *lock(&e.procs.0) = vec!["Game.exe".into()];
-    for _ in 0..30 {
-        e.b.count_playtime();
-    }
-    assert_eq!((e.b.played_minutes("ann/one"), e.b.played_minutes("ann/other")), (15, 0));
+    e.b.count_playtime();
+    assert_eq!(e.b.played_minutes("ann/one"), 0, "a guest's play is not counted: there is no one to credit it to");
 
     assert!(e.b.catalog_rate("ann/one", 5).is_err(), "rating needs a sign-in");
     e.b.set_kv("account.token", "tok").unwrap();
+    e.b.set_kv("account.handle", "Bob").unwrap();
     e.api.on("playtime", Ok("{}".into()));
+    // ticks that come 45 s apart count 45 s each (issue 74), not one 30-second step
+    for _ in 0..20 {
+        e.clock.advance(45);
+        e.b.count_playtime();
+    }
+    assert_eq!((e.b.played_minutes("ann/one"), e.b.played_minutes("ann/other")), (15, 0));
+    let sent = lock(&e.api.seen).iter().filter(|s| s.starts_with("PUT ") && s.ends_with("/mods/ann/one/playtime")).count();
+    assert!(sent >= 3, "sent every 5 minutes while the game runs, not only when the rating panel opens: {sent}");
+    // another account on the same PC starts from zero (issue 68)
+    e.b.set_kv("account.handle", "carol").unwrap();
+    assert_eq!(e.b.played_minutes("ann/one"), 0);
+    e.b.set_kv("account.handle", "bob").unwrap();
+    assert_eq!(e.b.played_minutes("ann/one"), 15, "handles are matched case-insensitively");
+    lock(&e.api.seen).clear();
     e.api.on("ratings", Ok(json!({ "stars": 5, "average": 5.0, "count": 1 }).to_string()));
     assert_eq!(e.b.catalog_rate("ann/one", 5).unwrap()["stars"], 5);
     let seen = lock(&e.api.seen).clone();

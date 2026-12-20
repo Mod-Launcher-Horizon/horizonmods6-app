@@ -275,10 +275,32 @@ impl Backend {
         if handoff {
             self.follow_handoff();
         }
-        let state = if mode == LaunchMode::Safe { self.safe_verdict(!ok) } else { LaunchState::idle("The game was closed.") };
+        let state = if mode == LaunchMode::Safe {
+            self.safe_verdict(!ok)
+        } else if !ok && !handoff {
+            // A launcher that handed off says nothing about the game, so only the game's own exit counts.
+            let message = if mode == LaunchMode::Modded {
+                "The game stopped with an error, so it may have crashed. If it happens again, try Safe launch: it switches mods off in groups to find the one that causes it."
+            } else {
+                "The game stopped with an error. It ran without mods, so a mod is not the cause."
+            };
+            self.notice("launch", message);
+            LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message: message.to_owned(), suspect: None }
+        } else {
+            LaunchState::idle("The game was closed.")
+        };
         self.set_launch(state);
+        self.send_session_playtime();
         let status = self.game_status();
         self.emit("game", &status);
+    }
+
+    /// After a session: send the play time of the mods it ran with, so the last minutes count without waiting.
+    fn send_session_playtime(&self) {
+        let Ok(i) = self.active_install() else { return };
+        if let Ok(hz_apply::LedgerState::Applied { mods, .. }) = self.deployer(&i).state() {
+            self.send_playtime_for(&mods);
+        }
     }
 
     /// A launcher or loader often starts the game and exits at once. The launch is over when the game is, not the launcher:

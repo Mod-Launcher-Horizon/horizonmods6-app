@@ -31,6 +31,18 @@ describe("ratings and comments", () => {
     expect(screen.getByRole("radio", { name: "3 stars" })).toBeDisabled();
   });
 
+  it("show no stars to the person who made the mod (issue 70)", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    await backend.account.signIn();
+    store.setState({ account: await backend.account.get() });
+    vi.spyOn(backend.catalog, "rating").mockResolvedValue({ average: 4.5, count: 3, mine: null, minutes: 40, needed: 15, own: true });
+    render(<StoreContext.Provider value={{ store, backend }}><Feedback ident={NOT_PLAYED} /></StoreContext.Provider>);
+    expect(await screen.findByText(/This is your mod/)).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Your rating" })).toBeNull();
+    expect(screen.queryByText(/more minutes/)).toBeNull();
+  });
+
   it("let a player who has played rate, and show the choice", async () => {
     const { backend, user } = await shown(PLAYED, true);
     const four = await screen.findByRole("radio", { name: "4 stars" });

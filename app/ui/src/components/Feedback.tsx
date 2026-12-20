@@ -27,7 +27,8 @@ export function Feedback({ ident }: { ident: string }) {
   useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const left = rating && rating.minutes !== null ? Math.max(0, rating.needed - rating.minutes) : null;
-  const canRate = me !== null && left === 0;
+  const own = rating?.own === true;
+  const canRate = me !== null && left === 0 && !own;
   const rate = async (stars: number) => {
     const r = await act(() => backend.catalog.rate(ident, stars), "Thanks for rating");
     if (r) backend.catalog.rating(ident).then(setRating, () => undefined);
@@ -54,14 +55,17 @@ export function Feedback({ ident }: { ident: string }) {
       <h4>Rating</h4>
       <div className="fb-rate">
         <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>
-        <div className="fb-stars" role="radiogroup" aria-label="Your rating">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" role="radio" aria-checked={rating?.mine === n} aria-label={`${n} ${n === 1 ? "star" : "stars"}`} className={(rating?.mine ?? 0) >= n ? "on" : ""} disabled={!canRate} onClick={() => void rate(n)}>{"★"}</button>
-          ))}
-        </div>
+        {!own && (
+          <div className="fb-stars" role="radiogroup" aria-label="Your rating">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button key={n} type="button" role="radio" aria-checked={rating?.mine === n} aria-label={`${n} ${n === 1 ? "star" : "stars"}`} className={(rating?.mine ?? 0) >= n ? "on" : ""} disabled={!canRate} onClick={() => void rate(n)}>{"★"}</button>
+            ))}
+          </div>
+        )}
       </div>
       <p className="muted small">
         {me === null ? "Sign in to rate and comment."
+          : own ? "This is your mod: players rate it, its creator doesn't."
           : left === null ? ""
           : left > 0 ? `Play with this mod for ${left} more ${left === 1 ? "minute" : "minutes"} to rate it. Time counts while the game runs with the mod switched on.`
           : rating?.mine ? "Click a star to change your rating." : "You have played this mod. Tell others what you think."}
