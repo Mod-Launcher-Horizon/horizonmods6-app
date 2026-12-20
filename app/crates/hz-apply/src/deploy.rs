@@ -171,6 +171,16 @@ impl Deployer {
         Ok(state_of(&ledger::read(&ledger::path_in(&self.state_dir))?))
     }
 
+    /// The game files the current apply placed: they are the launcher's, not the game's. Empty when the game is stock.
+    pub fn placed_files(&self) -> Result<std::collections::HashSet<SafePath>> {
+        let recs = ledger::read(&ledger::path_in(&self.state_dir))?;
+        if !matches!(state_of(&recs), LedgerState::Applied { .. }) {
+            return Ok(std::collections::HashSet::new());
+        }
+        let start = recs.iter().rposition(|r| matches!(r, Record::Begin { .. })).unwrap_or(0);
+        Ok(recs[start..].iter().filter_map(|r| if let Record::Placed { dest, .. } = r { Some(dest.clone()) } else { None }).collect())
+    }
+
     pub fn reset_to_stock(&self) -> Result<usize> {
         reset_to_stock(&self.state_dir, self.probe.as_ref(), self.fs.as_ref(), self.clock.as_ref())
     }

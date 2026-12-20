@@ -67,7 +67,15 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <p className="small">{mod.blurb}</p>
       {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
       {mod.revoked && <div className="note note-bad" role="alert"><strong>Revoked by HorizonMods moderators</strong> ({mod.revoked}). It stays switched off. Remove it, or install another version.</div>}
-      {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Code changed on this PC</strong> A DLL or program of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
+      {mod.withdrawn && !mod.revoked && (
+        <div className="note note-warn" role="note">
+          <strong>Withdrawn by its creator</strong> Version {mod.rev} is no longer offered. It still works, but it won't get fixes.
+          {mod.offeredRev && mod.offeredRev !== mod.rev
+            ? <> Version {mod.offeredRev} is the one offered now. <button type="button" className="btn btn-s" onClick={() => void act(() => backend.catalog.install(mod.ident, mod.offeredRev ?? undefined).then(() => true), `Downloading ${mod.offeredRev}`)}>Install {mod.offeredRev}</button></>
+            : " No other version is offered."}
+        </div>
+      )}
+      {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Files changed on this PC</strong> A file of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
       {mod.review !== "reviewed" && mod.nativeCode && <div className="note note-warn" role="note"><strong>Unreviewed code</strong> This copy holds a DLL or program that HorizonMods moderators have not reviewed (for example a pack you installed from a file). Only switch it on if you trust where it came from.</div>}
       <WhatItDoes licence={mod.licence} permissions={mod.permissions} features={mod.features} />
       <ul className="facts small muted">

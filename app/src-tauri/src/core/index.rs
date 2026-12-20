@@ -10,6 +10,7 @@ use crate::error::invalid;
 use hz_apply::PlanMod;
 use hz_index::{Index, IndexState, Release};
 use hz_kernel::{AppError, ErrorCode};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// How often the index is fetched again while the app runs.
@@ -36,6 +37,20 @@ pub(crate) fn code_changed_key(ident: &str, rev: &str) -> String {
 
 fn sha_key(ident: &str, rev: &str) -> String {
     format!("pack.sha.{ident}@{rev}")
+}
+
+/// Size and modification time (ms) of every file under `dir`, by relative path.
+fn stat_files(dir: &Path) -> BTreeMap<String, (u64, i64)> {
+    let mut files = Vec::new();
+    walk_files(dir, dir, &mut files);
+    files
+        .into_iter()
+        .filter_map(|rel| {
+            let m = std::fs::metadata(dir.join(&rel)).ok()?;
+            let ms = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
+            Some((rel, (m.len(), ms)))
+        })
+        .collect()
 }
 
 fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
@@ -215,6 +230,17 @@ impl Backend {
         }
     }
 
+    /// An installed release that its creator or staff withdrew (and that is not revoked): Some(the newest version still
+    /// offered, if any).
+    pub(crate) fn withdrawn_state(&self, ident: &str, rev: &str) -> Option<Option<String>> {
+        let c = self.index_cached()?;
+        let r = c.index.find(ident, rev)?;
+        if !r.withdrawn || c.index.is_revoked(ident, rev) {
+            return None;
+        }
+        Some(c.index.latest(ident, "release").map(|l| l.rev.clone()))
+    }
+
     /// Revoked releases among the installed ones, with the reason.
     pub(crate) fn revocation_reason(&self, ident: &str, rev: &str) -> Option<String> {
         let index = self.index_cached()?.index;
@@ -271,36 +297,52 @@ impl Backend {
         }
     }
 
-    /// Before a launch: revoked mods are refused, and the native code of reviewed releases is hashed again, so a DLL
-    /// changed on disk since install is never loaded. Mods that are not reviewed releases are not checked here (the
+    /// Before a launch: revoked mods are refused, and the files of reviewed releases are checked against the signed
+    /// index, so nothing changed on disk since install is deployed as reviewed. Files whose size and time are as they
+    /// were at the last full check are not hashed again. Mods that are not reviewed releases are not checked here (the
     /// launch preview warns about their code).
     pub(crate) fn verify_before_launch(&self, mods: &[PlanMod]) -> Res<()> {
         for m in mods {
             if let Some(reason) = self.revocation_reason(&m.ident, &m.rev) {
                 return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}). Switch it off in the Garage.", m.ident, m.rev)));
             }
-            if let Some(path) = self.changed_reviewed_code(&m.ident, &m.rev) {
+            if let Some(path) = self.changed_reviewed_files(&m.ident, &m.rev, false) {
                 let _ = self.set_kv(&code_changed_key(&m.ident, &m.rev), "1");
-                return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} changed since it was installed. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
+                return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} is no longer the reviewed file. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
             }
         }
         Ok(())
     }
 
-    /// For a reviewed release: the first DLL, ASI plugin or program on disk that is not exactly the reviewed one.
-    pub(crate) fn changed_reviewed_code(&self, ident: &str, rev: &str) -> Option<String> {
+    /// For a reviewed release: the first file on disk that is not exactly the reviewed one (changed, added or missing),
+    /// as the signed index lists them. A full check that passes records each file's size and time; later checks hash
+    /// again only when those changed, unless `deep` (Repair).
+    pub(crate) fn changed_reviewed_files(&self, ident: &str, rev: &str, deep: bool) -> Option<String> {
         let c = self.index_cached()?;
         if self.review_state(ident, rev) != "reviewed" {
             return None;
         }
         let release = c.index.find(ident, rev)?;
         let dir = self.staged_dir(ident, rev);
-        let mut on_disk = Vec::new();
-        walk_files(&dir, &dir, &mut on_disk);
-        on_disk.into_iter().filter(|p| is_native_code(p)).find(|path| {
-            let listed = release.files.iter().find(|f| &f.path == path);
-            !listed.is_some_and(|f| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == f.sha256))
-        })
+        let key = format!("staged.stat.{ident}@{rev}");
+        let now = stat_files(&dir);
+        if !deep && self.kv_json::<BTreeMap<String, (u64, i64)>>(&key).is_some_and(|seen| seen == now) {
+            // Whoever changes a file can set its size and time back: code, which runs, is always hashed again.
+            return now.keys().filter(|p| is_native_code(p)).find(|path| {
+                let listed = release.files.iter().find(|f| &f.path == *path);
+                !listed.is_some_and(|f| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == f.sha256))
+            }).cloned();
+        }
+        match hz_index::check_files(&dir, &release.files) {
+            Ok(Ok(())) => {
+                let _ = self.set_kv_json(&key, &now);
+                None
+            }
+            Ok(Err(diff)) => diff.first().map(|m| match m {
+                hz_index::FileMismatch::Missing(p) | hz_index::FileMismatch::Extra(p) | hz_index::FileMismatch::Changed(p) => p.clone(),
+            }),
+            Err(_) => Some("a file".to_owned()),
+        }
     }
 
     /// Launch-preview warnings: switched-on mods with native code that moderators did not review.

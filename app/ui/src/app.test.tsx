@@ -232,7 +232,7 @@ describe("Repair after changed code", () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
     await user.click((await screen.findAllByText(first.title))[0]!);
-    expect(await screen.findByText("Code changed on this PC")).toBeInTheDocument();
+    expect(await screen.findByText("Files changed on this PC")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Repair" }));
     expect(repair).toHaveBeenCalledWith(first.ident);
   });
