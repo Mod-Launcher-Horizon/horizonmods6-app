@@ -1,7 +1,7 @@
 # Plugin loader (proxy DLL) — design
 
 ## Intent
-Mods are native DLLs placed in `horizon/plugins/` of the game folder, but nothing loads them, so they never run. Add a loader that works the same under every game port (larp, Kelvaroq, Vodka, PengVIn).
+Mods are native DLLs placed in `horizon/plugins/` of the game folder, but nothing loads them, so they never run. Add a loader that works the same under every game port (larp, PengVIn).
 
 ## Goals
 - Every DLL in `horizon/plugins/` is loaded into the game at start, under any port that runs the game as a normal Windows process.
@@ -31,4 +31,4 @@ Exact forwarded export list (read from the Windows SDK), log rotation, UI wordin
 
 ## Amendment 2026-12-19: xinput1_4.dll, not version.dll
 
-Tried on real ports: Kelvaroq ignores both, and the ports that run the game inside their own process (larp and its forks) never look at a `version.dll`; they load XInput from their own folder first, which is how ViceHook and VISE get in (`vise_core.dll` + an `xinput1_4.dll` proxy; VISE lists CNF-Larp, Larp, Darner and others as working). So the proxy is now `xinput1_4.dll` (named exports forwarded to System32). It has to sit beside the port's exe, so it works when that is the game folder (Darner's always is). Darner also has its own `mods\` folder, which HorizonMods uses instead (see `plugin_loader::Host`). PengVIn (Linux, `.so` mods, its own folder setting) is handled separately.
+Tried on real ports: the ports that run the game inside their own process (larp and its forks) never look at a `version.dll`; they load XInput from their own folder first, which is how ViceHook and VISE get in (`vise_core.dll` + an `xinput1_4.dll` proxy; VISE lists CNF-Larp, Larp, Darner and others as working). So the proxy is now `xinput1_4.dll` (named exports forwarded to System32). It has to sit beside the port's exe, so it works when that is the game folder (Darner's always is). Darner also has its own `mods\` folder, which HorizonMods uses instead (see `plugin_loader::Host`). PengVIn (Linux, `.so` mods, its own folder setting) is handled separately.

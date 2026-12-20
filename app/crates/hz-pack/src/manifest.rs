@@ -362,7 +362,7 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
             bad("requires.os".into(), "must be windows, linux and/or macos");
         }
         if r.ports.len() > 8 || r.ports.iter().any(|p| !port_name_ok(p)) {
-            bad("requires.ports".into(), "at most 8 port names, lower case letters, digits and dashes (like kelvaroq)");
+            bad("requires.ports".into(), "at most 8 port names, lower case letters, digits and dashes (like larp)");
         }
     }
     if let Some(l) = &m.launch {

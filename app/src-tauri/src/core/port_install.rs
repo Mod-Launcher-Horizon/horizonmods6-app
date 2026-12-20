@@ -429,7 +429,7 @@ fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
 /// folders down from the places people keep programs. The app's own ports folder is skipped.
 pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBuf> {
     let want = format!("{}.exe", repo.to_lowercase());
-    // Installers put a program in one of a few fixed places (Kelvaroq: AppData/Local/Programs/Kelvaroq). Look there first, so a
+    // Installers put a program in one of a few fixed places (for example AppData/Local/Programs/<name>). Look there first, so a
     // big Downloads or Documents folder cannot use up the search budget before it gets there.
     let spots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(std::env::var_os).map(PathBuf::from).flat_map(|b| [b.join("Programs"), b]).collect();
     if let Some(found) = in_install_spots(&want, &spots) {
@@ -567,11 +567,11 @@ mod tests {
     #[test]
     fn an_installed_program_is_found_in_its_install_folder_whatever_the_case() {
         let dir = std::env::temp_dir().join(format!("hz-spot-{}", std::process::id()));
-        let app = dir.join("Programs").join("Kelvaroq");
+        let app = dir.join("Programs").join("Sample");
         std::fs::create_dir_all(&app).unwrap();
-        std::fs::write(app.join("Kelvaroq.exe"), b"x").unwrap();
-        std::fs::write(app.join("kelvaroq-cli.exe"), b"x").unwrap();
-        assert_eq!(in_install_spots("kelvaroq.exe", &[dir.join("Programs")]), Some(app.join("Kelvaroq.exe")));
+        std::fs::write(app.join("Sample.exe"), b"x").unwrap();
+        std::fs::write(app.join("sample-cli.exe"), b"x").unwrap();
+        assert_eq!(in_install_spots("sample.exe", &[dir.join("Programs")]), Some(app.join("Sample.exe")));
         assert_eq!(in_install_spots("larp.exe", &[dir.join("Programs")]), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }

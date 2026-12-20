@@ -25,7 +25,7 @@ describe("Game ports in Settings", () => {
     expect(await screen.findByRole("button", { name: "Use larp" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Use larp" }));
     await waitFor(async () => expect((await backend.launcher.get()).exe).toMatch(/powershell/i));
-    expect(await screen.findByRole("button", { name: "Use Kelvaroq" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use Sample port" })).toBeInTheDocument();
 
     // a port with its own shader cache gets the question; one that keeps its own does not
     await user.click(screen.getByRole("button", { name: "Uninstall larp" }));
@@ -33,10 +33,10 @@ describe("Game ports in Settings", () => {
     expect(dialog.getByText(/Your saves are kept/)).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /Also delete its shaders/ })).not.toBeChecked();
     await user.click(dialog.getByRole("button", { name: "Uninstall" }));
-    await waitFor(async () => expect((await backend.ports.installed()).map((p) => p.id)).toEqual(["kelvaroq"]));
+    await waitFor(async () => expect((await backend.ports.installed()).map((p) => p.id)).toEqual(["sample-port"]));
 
-    await user.click(await screen.findByRole("button", { name: "Uninstall Kelvaroq" }));
-    const last = within(await screen.findByRole("dialog", { name: "Uninstall Kelvaroq?" }));
+    await user.click(await screen.findByRole("button", { name: "Uninstall Sample port" }));
+    const last = within(await screen.findByRole("dialog", { name: "Uninstall Sample port?" }));
     expect(last.queryByRole("checkbox")).toBeNull();
     expect(last.getByText(/your only port/)).toBeInTheDocument();
     await user.click(last.getByRole("button", { name: "Uninstall" }));
@@ -271,11 +271,11 @@ describe("Home", () => {
     const status = await backend.game.status();
     vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
     const url = (await backend.ports.list()).items.find((p) => p.installable)!.url;
-    backend.foundCopies[url] = "C:\\Users\\me\\AppData\\Local\\Programs\\Kelvaroq\\Kelvaroq.exe";
+    backend.foundCopies[url] = "C:\\Users\\me\\AppData\\Local\\Programs\\Sample\\Sample.exe";
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
     const offer = await screen.findByRole("region", { name: "Port found" });
-    expect(offer).toHaveTextContent(/Kelvaroq\.exe/);
+    expect(offer).toHaveTextContent(/Sample\.exe/);
     await user.click(within(offer).getByRole("button", { name: /^Use / }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Port found" })).toBeNull());
     expect(screen.queryByRole("region", { name: "Port needed" })).toBeNull();
@@ -285,7 +285,7 @@ describe("Home", () => {
     const backend = new MockBackend();
     const status = await backend.game.status();
     vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, consoleBuild: true })) });
-    backend.foundCopies[(await backend.ports.list()).items.find((p) => p.installable)!.url] = "D:\\\\Kelvaroq\\\\Kelvaroq.exe";
+    backend.foundCopies[(await backend.ports.list()).items.find((p) => p.installable)!.url] = "D:\\\\Sample\\\\Sample.exe";
     render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
     await screen.findByRole("region", { name: "Port found" });
     expect(screen.queryByRole("button", { name: "Install a game port" })).toBeNull();
