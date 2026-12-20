@@ -152,7 +152,14 @@ impl Backend {
     pub(crate) fn index_for_install(&self) -> Res<Option<Index>> {
         match self.index_cached() {
             // The reviewed list is required once the app can verify it: with no copy yet, nothing is installed.
-            None if self.deps.index_verifier.enabled() => Err(invalid("The list of reviewed mods has not been loaded yet. Connect to the internet and try again.")),
+            None if self.deps.index_verifier.enabled() => {
+                // Never fetched (first start, or every earlier fetch failed): one try now, then refuse.
+                let _ = self.index_refresh();
+                match self.index_cached() {
+                    Some(c) if c.state != IndexState::Expired => Ok(Some(c.index)),
+                    _ => Err(invalid("The list of reviewed mods has not been loaded yet. Connect to the internet and try again.")),
+                }
+            }
             None => Ok(None),
             Some(c) if c.state == IndexState::Expired => Err(invalid(
                 "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Connect to the internet and open the app again; installed mods keep working.",

@@ -179,7 +179,7 @@ impl Backend {
                 if mods.is_empty() {
                     let revoked: Vec<String> = self.library_list()?.into_iter().filter(|m| m.revoked.is_some()).map(|m| m.ident).collect();
                     if !revoked.is_empty() {
-                        return Err(invalid(format!("HorizonMods moderators revoked {}, so it is switched off. Turn on other mods in the Garage, or launch stock.", revoked.join(", "))));
+                        return Err(invalid(format!("No mods are switched on. HorizonMods moderators revoked {}, so it stays off. Turn on other mods in the Garage, or launch stock.", revoked.join(", "))));
                     }
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
