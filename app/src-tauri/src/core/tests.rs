@@ -2134,3 +2134,74 @@ fn an_account_the_server_no_longer_knows_is_logged_out_with_one_notice() {
     let _ = e.b.account_age();
     assert_eq!(count(&e), 1, "a guest is not told again");
 }
+
+fn sign_in_as(e: &Env, handle: &str) {
+    for (k, v) in [("account.token", format!("tok-{handle}")), ("account.handle", handle.to_owned()), ("account.verified", e.b.now().to_string())] {
+        e.b.set_kv(k, &v).unwrap();
+    }
+}
+
+#[test]
+fn a_suspended_account_is_told_and_cannot_start_a_project_until_the_server_lets_it_back() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    let suspended = "This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake.";
+    e.api.on("me/security", Err(crate::error::invalid(suspended)));
+    assert!(e.b.account_security().is_err());
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: true, .. }), "still signed in (installed mods keep working), but suspended");
+    assert!(!e.events("account").is_empty(), "the app is told at once");
+
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    let err = e.b.workshop_create_project("Tide", "ann/tide", false).unwrap_err();
+    assert!(err.message.contains("suspended"), "{err}");
+    assert!(e.b.workshop_projects().unwrap().iter().all(|p| p.ident != "ann/tide"), "nothing was created on this PC");
+
+    // The team lifts it: the next answer clears it.
+    e.api.on("me/security", Ok(json!({"level": "standard", "passkeys": [], "sessions": []}).to_string()));
+    e.b.account_security().unwrap();
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: false, .. }));
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+
+    // Signing out forgets it, so the next account on this PC doesn't inherit it.
+    e.api.on("me/security", Err(crate::error::invalid(suspended)));
+    let _ = e.b.account_security();
+    sign_in_as(&e, "bob");
+    e.b.account_sign_out().unwrap();
+    sign_in_as(&e, "bob");
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: false, .. }));
+}
+
+#[test]
+fn on_a_shared_pc_the_workshop_lists_only_the_signed_in_accounts_projects() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/live", "title": "Live", "versions": []}]}).to_string()));
+    e.b.workshop_create_project("Draft", "ann/draft", false).unwrap();
+    let ann: Vec<String> = e.b.workshop_projects().unwrap().into_iter().map(|p| p.ident).collect();
+    assert!(ann.contains(&"ann/draft".to_owned()) && ann.contains(&"ann/live".to_owned()), "{ann:?}");
+
+    sign_in_as(&e, "bob");
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    e.b.workshop_create_project("Mine", "bob/mine", false).unwrap();
+    let bob: Vec<String> = e.b.workshop_projects().unwrap().into_iter().map(|p| p.ident).collect();
+    assert_eq!(bob, vec!["bob/mine".to_owned()], "not ann's draft");
+
+    // Offline, the last list the server gave (ann's, cached) isn't shown to bob either.
+    sign_in_as(&e, "ann");
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/live", "title": "Live", "versions": []}]}).to_string()));
+    e.b.workshop_projects().unwrap();
+    sign_in_as(&e, "bob");
+    e.api.on("creator/projects", Err(crate::error::offline("Can't reach the HorizonMods server")));
+    let bob: Vec<String> = e.b.workshop_projects().unwrap().into_iter().map(|p| p.ident).collect();
+    assert_eq!(bob, vec!["bob/mine".to_owned()]);
+}
+
+#[test]
+fn a_name_the_creator_deleted_is_refused_when_starting_a_project_not_at_publish() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    e.api.on("creator/projects", Ok(json!({"items": [], "deleted": [{"ident": "ann/old", "deletedAt": "2027-01-15T00:00:00Z", "freeAt": "2027-02-14T00:00:00Z"}]}).to_string()));
+    let err = e.b.workshop_create_project("Old", "ann/old", false).unwrap_err();
+    assert!(err.message.contains("held until 2027-02-14"), "{err}");
+    e.b.workshop_create_project("New", "ann/new", false).unwrap();
+}

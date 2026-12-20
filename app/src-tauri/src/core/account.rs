@@ -21,6 +21,8 @@ struct SessionUser {
     handle: String,
 }
 
+const SUSPENDED_KEY: &str = "account.suspended";
+
 impl Backend {
     pub(crate) fn token(&self) -> Option<String> {
         self.kv("account.token").filter(|t| !t.is_empty())
@@ -33,7 +35,9 @@ impl Backend {
     pub fn account_get(&self) -> Account {
         let verified: i64 = self.kv("account.verified").and_then(|s| s.parse().ok()).unwrap_or(0);
         match (self.token(), self.handle()) {
-            (Some(_), Some(handle)) if self.now() <= verified + OFFLINE_GRACE_SECS => Account::Member { handle, offline_until: Some(iso_utc(verified + OFFLINE_GRACE_SECS)) },
+            (Some(_), Some(handle)) if self.now() <= verified + OFFLINE_GRACE_SECS => {
+                Account::Member { handle, offline_until: Some(iso_utc(verified + OFFLINE_GRACE_SECS)), suspended: self.kv(SUSPENDED_KEY).as_deref() == Some("1") }
+            }
             _ => Account::Guest,
         }
     }
@@ -62,6 +66,7 @@ impl Backend {
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
         self.set_kv("account.token", &s.token)?;
         self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
         Ok(self.account_get())
     }
@@ -115,6 +120,7 @@ impl Backend {
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
         self.set_kv("account.token", &s.token)?;
         self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
         self.set_kv("auth.state", "")?;
         let account = self.account_get();
@@ -175,7 +181,7 @@ impl Backend {
     }
 
     pub fn account_sign_out(&self) -> Res<Account> {
-        for k in ["account.token", "account.handle", "account.verified"] {
+        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
             self.set_kv(k, "")?;
         }
         // The adult-content choice belongs to the account: the next person on this PC starts with it off.
@@ -204,13 +210,35 @@ impl Backend {
     /// The server no longer accepts this session: forget it and tell the UI.
     pub(crate) fn expire_session(&self) {
         let was_in = self.token().is_some();
-        for k in ["account.token", "account.handle", "account.verified"] {
+        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
             let _ = self.set_kv(k, "");
         }
         if was_in {
             self.notice("account", "You've been logged out");
         }
         self.emit("account", &Account::Guest);
+    }
+
+    /// The server said this account is suspended ("1"), or nothing. Set and cleared by what the server answers.
+    pub(crate) fn note_suspended(&self, suspended: bool) {
+        let was = self.kv(SUSPENDED_KEY).as_deref() == Some("1");
+        if was == suspended || self.token().is_none() {
+            return;
+        }
+        let _ = self.set_kv(SUSPENDED_KEY, if suspended { "1" } else { "" });
+        if suspended {
+            self.notice("account", "This account is suspended. You can still play and use your installed mods, but the server refuses uploads, ratings, comments and follows. Ask the HorizonMods team if you think this is a mistake.");
+        }
+        self.emit("account", &self.account_get());
+    }
+
+    /// For what a suspended account can't do, even when nothing reaches the server yet (a new Workshop project).
+    pub(crate) fn require_active_member(&self) -> Res<(String, String)> {
+        let who = self.require_member()?;
+        if self.kv(SUSPENDED_KEY).as_deref() == Some("1") {
+            return Err(invalid("This account is suspended, so it can't start or upload projects. Ask the HorizonMods team if you think this is a mistake."));
+        }
+        Ok(who)
     }
 
     pub(crate) fn require_member(&self) -> Res<(String, String)> {

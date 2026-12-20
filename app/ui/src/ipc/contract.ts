@@ -174,7 +174,7 @@ export type InstalledPort = { id: string; name: string; active: boolean; sharesS
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[]; supportedNames: string[] };
 
-export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
+export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null; /** The server refuses this account's requests. */ suspended?: boolean };
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
