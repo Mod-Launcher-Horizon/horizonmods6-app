@@ -187,7 +187,7 @@ pub(crate) fn newest_commit_url(repo: &str) -> Option<String> {
     let name = parts.next().map(|n| n.strip_suffix(".git").unwrap_or(n)).filter(|p| segment_ok(p))?;
     match host {
         "github.com" => Some(format!("https://api.github.com/repos/{owner}/{name}/commits?per_page=1")),
-        "codeberg.org" | "git.gtahub.st" => Some(format!("https://{host}/api/v1/repos/{owner}/{name}/commits?limit=1&stat=false&verification=false&files=false")),
+        "codeberg.org" => Some(format!("https://{host}/api/v1/repos/{owner}/{name}/commits?limit=1&stat=false&verification=false&files=false")),
         _ => None,
     }
 }
@@ -321,12 +321,12 @@ mod tests {
 
     #[test]
     fn a_pack_made_for_other_ports_warns_only_when_the_port_in_use_is_known_and_not_listed() {
-        let req = Requires { ports: vec!["pengvin".into(), "vodka".into()], ..Requires::default() };
+        let req = Requires { ports: vec!["pengvin".into(), "pengvin2".into()], ..Requires::default() };
         let amd = vendors(&[]);
-        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for PengVIn or Vodka, your game port is larp");
-        assert!(host_note(&req, &amd, "windows", Some("vodka")).is_none());
+        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for PengVIn or Pengvin2, your game port is larp");
+        assert!(host_note(&req, &amd, "windows", Some("pengvin2")).is_none());
         assert!(host_note(&req, &amd, "windows", None).is_none()); // no port in use or an unlisted launcher: no guess
-        assert!(host_note(&Requires::default(), &amd, "windows", Some("vodka")).is_none()); // empty list means any
+        assert!(host_note(&Requires::default(), &amd, "windows", Some("pengvin2")).is_none()); // empty list means any
     }
 
     #[test]

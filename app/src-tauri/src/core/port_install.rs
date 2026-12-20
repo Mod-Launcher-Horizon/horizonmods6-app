@@ -1,5 +1,4 @@
-//! One-click install of a community port that publishes a ready-to-run `.exe`, or a portable `.zip` holding its launcher, in its latest release on GitHub, Codeberg or
-//! git.gtahub.st (a port launcher like any other single-file program). The `.exe` is checked against the checksum GitHub shows
+//! One-click install of a community port that publishes a ready-to-run `.exe`, or a portable `.zip` holding its launcher, in its latest release on GitHub, Codeberg (a port launcher like any other single-file program). The `.exe` is checked against the checksum GitHub shows
 //! for it, or the checksum file the release carries; a release with neither is installed only when the person says so. That
 //! check finds a damaged or swapped file, not a malicious author: the person confirms they trust the port first. HorizonMods
 //! never starts the program while installing; it starts only when the person launches the game.
@@ -55,7 +54,7 @@ fn parse_repo(url: &str) -> Option<Repo> {
     let rest = t.get(8..).filter(|_| t[..8].eq_ignore_ascii_case("https://"))?;
     let (host, path) = rest.split_once('/')?;
     let host = host.to_lowercase();
-    if !matches!(host.as_str(), "github.com" | "codeberg.org" | "git.gtahub.st") {
+    if !matches!(host.as_str(), "github.com" | "codeberg.org") {
         return None;
     }
     let mut p = path.split(['/', '?', '#']);
@@ -164,7 +163,7 @@ struct Found {
 
 impl Backend {
     fn find_release(&self, url: &str) -> Res<Found> {
-        let repo = parse_repo(url).ok_or_else(|| invalid("HorizonMods can install ports from GitHub, Codeberg and git.gtahub.st only. Open the repository and install it yourself."))?;
+        let repo = parse_repo(url).ok_or_else(|| invalid("HorizonMods can install ports from GitHub and Codeberg only. Open the repository and install it yourself."))?;
         let body = self.deps.api.call(ApiRequest::get(releases_url(&repo)))?;
         let list: Value = serde_json::from_str(&body).map_err(|_| invalid("The host sent something unexpected."))?;
         let gpu = super::ports::host_gpu();
@@ -580,10 +579,10 @@ mod tests {
     fn the_launcher_beats_the_runtime_that_shares_the_port_name() {
         let d = std::env::temp_dir().join(format!("hz-launch-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for n in ["vodka.exe", "vodka-launcher.exe", "vodka-cli.exe"] {
+        for n in ["sample.exe", "sample-launcher.exe", "sample-cli.exe"] {
             std::fs::write(d.join(n), b"x").unwrap();
         }
-        assert_eq!(find_launcher(&d, "vodka").unwrap(), PathBuf::from("vodka-launcher.exe"));
+        assert_eq!(find_launcher(&d, "sample").unwrap(), PathBuf::from("sample-launcher.exe"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -604,7 +603,6 @@ mod tests {
     #[test]
     fn only_repositories_on_known_hosts_can_be_installed() {
         assert!(installable("https://github.com/a/b") && installable("https://GitHub.com/a/b/releases") && installable("https://codeberg.org/a/b/"));
-        assert!(installable("https://git.gtahub.st/a/b.git"));
         assert!(!installable("https://radicle.network/a/b") && !installable("http://github.com/a/b") && !installable("https://github.com/a/b c"));
     }
 

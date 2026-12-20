@@ -31,4 +31,4 @@ Exact forwarded export list (read from the Windows SDK), log rotation, UI wordin
 
 ## Amendment 2026-12-19: xinput1_4.dll, not version.dll
 
-Tried on real ports: the ports that run the game inside their own process (larp and its forks) never look at a `version.dll`; they load XInput from their own folder first, which is how ViceHook and VISE get in (`vise_core.dll` + an `xinput1_4.dll` proxy; VISE lists CNF-Larp and Larp as working). So the proxy is now `xinput1_4.dll` (named exports forwarded to System32). It has to sit beside the port's exe, so it works when that is the game folder. PengVIn (Linux, `.so` mods, its own folder setting) is handled separately.
+Tried on real ports: the ports that run the game inside their own process never look at a `version.dll`; they load XInput from their own folder first, which is how a mod loader gets in. So the proxy is now `xinput1_4.dll` (named exports forwarded to System32). It has to sit beside the port's exe, so it works when that is the game folder. PengVIn (Linux, `.so` mods, its own folder setting) is handled separately.

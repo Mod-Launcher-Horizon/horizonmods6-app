@@ -584,10 +584,10 @@ fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_o
     assert_eq!(std::fs::read(e.root.join("gamedata/saves/story.sav")).unwrap(), b"chapter 3", "the saves moved to the shared folder");
     assert_eq!(std::path::PathBuf::from(e.b.saves_get().unwrap().dir), e.root.join("gamedata").join("saves"), "snapshots watch it");
     // a second port, installed by HorizonMods, with a save of its own that must not be lost
-    let second = e.root.join("ports/vodka/current");
+    let second = e.root.join("ports/sample/current");
     std::fs::create_dir_all(second.join("data")).unwrap();
     std::fs::write(second.join("data/old.sav"), b"other").unwrap();
-    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    e.b.register_port(port("sample", &second, e.root.join("ports/sample").display().to_string(), false)).unwrap();
     assert_eq!(std::fs::read(second.join("data/story.sav")).unwrap(), b"chapter 3", "the story carries over to the other port");
     assert!(std::fs::read_dir(&second).unwrap().flatten().any(|d| d.file_name().to_string_lossy().starts_with("data.hz-before-")), "what it had is set aside, not deleted");
     std::fs::write(second.join("data/new.sav"), b"chapter 4").unwrap();
@@ -596,25 +596,25 @@ fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_o
     std::fs::write(second.join("cache/shader.bin"), b"compiled").unwrap();
     assert!(!mine.join("cache").exists());
     let view = e.b.ports_installed();
-    assert_eq!(view.iter().filter(|p| p.active).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["vodka"]);
-    assert_eq!(view.iter().find(|p| p.id == "vodka").unwrap().cache_bytes, Some(8));
+    assert_eq!(view.iter().filter(|p| p.active).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["sample"]);
+    assert_eq!(view.iter().find(|p| p.id == "sample").unwrap().cache_bytes, Some(8));
     // switching
     e.b.ports_activate("larp").unwrap();
     assert!(e.b.launcher_get().exe.ends_with("larp.exe"));
     assert!(e.b.ports_activate("nothing").is_err());
     // taking a port off keeps the saves and, unless asked, the shaders
-    e.b.ports_uninstall("vodka", false).unwrap();
+    e.b.ports_uninstall("sample", false).unwrap();
     assert!(!second.exists());
     assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
-    assert_eq!(std::fs::read(e.root.join("ports-data/vodka/cache/shader.bin")).unwrap(), b"compiled");
+    assert_eq!(std::fs::read(e.root.join("ports-data/sample/cache/shader.bin")).unwrap(), b"compiled");
     assert_eq!(e.b.ports_installed().len(), 1);
     // installed again, it finds its shaders and the story at once
     std::fs::create_dir_all(second.join("data")).unwrap();
-    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    e.b.register_port(port("sample", &second, e.root.join("ports/sample").display().to_string(), false)).unwrap();
     assert_eq!(std::fs::read(second.join("cache/shader.bin")).unwrap(), b"compiled");
     assert_eq!(std::fs::read(second.join("data/new.sav")).unwrap(), b"chapter 4");
-    e.b.ports_uninstall("vodka", true).unwrap();
-    assert!(!e.root.join("ports-data/vodka").exists());
+    e.b.ports_uninstall("sample", true).unwrap();
+    assert!(!e.root.join("ports-data/sample").exists());
     assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
     // the last one: the person's own folder is kept and gets a real copy of the saves back; then there is no launcher
     e.b.ports_uninstall("larp", false).unwrap();
