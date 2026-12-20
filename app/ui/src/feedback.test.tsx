@@ -78,4 +78,17 @@ describe("ratings and comments", () => {
     await user.click(screen.getByRole("button", { name: "Send report" }));
     await waitFor(() => expect(spy).toHaveBeenCalledWith("comment", "c9", "abuse", ""));
   });
+  it("lets a signed-in player report the mod itself", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    await backend.account.signIn();
+    store.setState({ account: await backend.account.get() });
+    const spy = vi.spyOn(backend.catalog, "report");
+    render(<StoreContext.Provider value={{ store, backend }}><Feedback ident={PLAYED} /></StoreContext.Provider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Report this mod" }));
+    await user.selectOptions(screen.getByLabelText("Reason"), "malware");
+    await user.click(screen.getByRole("button", { name: "Send report" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("mod", PLAYED, "malware", ""));
+  });
 });

@@ -383,7 +383,7 @@ export class MockBackend implements Backend {
   private follows: { name: string; url: string; seen: string }[] = [];
   private installedPorts: { id: string; name: string; exe: string; sharesSaves: boolean; cacheBytes: number | null; keepsFiles: boolean }[] = [
     { id: "larp", name: "larp", exe: "C:\\Windows\\powershell.exe", sharesSaves: true, cacheBytes: 2_400_000_000, keepsFiles: true },
-    { id: "kelvaroq", name: "Kelvaroq", exe: "C:\\ports\\kelvaroq\\Kelvaroq.exe", sharesSaves: false, cacheBytes: null, keepsFiles: false },
+    { id: "sample-port", name: "Sample port", exe: "C:\\ports\\sample\\Sample.exe", sharesSaves: false, cacheBytes: null, keepsFiles: false },
   ];
   private portsView() {
     return this.installedPorts.map((p) => ({ id: p.id, name: p.name, active: this.launcherSet.exe === p.exe, sharesSaves: p.sharesSaves, cacheBytes: p.cacheBytes, folder: "", keepsFiles: p.keepsFiles }));
@@ -404,7 +404,7 @@ export class MockBackend implements Backend {
     },
     followed: async () => [...this.follows],
     follow: async (name, url) => {
-      if (!/^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
+      if (!/^https:\/\/(github\.com|codeberg\.org)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
       return [...this.follows];
     },

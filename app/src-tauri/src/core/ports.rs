@@ -63,7 +63,6 @@ pub(crate) fn curated(os: &str) -> Vec<Port> {
     };
     vec![
         port("larp", "cnf", "https://fluxer.com/channels/1574511353316511744/1578858650338861061", true, false, "Runs the Xbox Series files of the game. Needs an NVIDIA card. Get the package from the Fluxer channel, unpack it, then choose its folder here.", true),
-        port("Darner", "TrustNo1", "https://git.gtahub.st/TrustNo1/Darner", true, true, "Runs the Xbox Series files of the game natively on Windows, from your own copy of the game. Works on NVIDIA and AMD. A single darner.exe; the optional DLSS file (NVIDIA cards only) is a separate download, see its release notes.", false),
     ]
 }
 
@@ -188,7 +187,7 @@ pub(crate) fn newest_commit_url(repo: &str) -> Option<String> {
     let name = parts.next().map(|n| n.strip_suffix(".git").unwrap_or(n)).filter(|p| segment_ok(p))?;
     match host {
         "github.com" => Some(format!("https://api.github.com/repos/{owner}/{name}/commits?per_page=1")),
-        "codeberg.org" | "git.gtahub.st" => Some(format!("https://{host}/api/v1/repos/{owner}/{name}/commits?limit=1&stat=false&verification=false&files=false")),
+        "codeberg.org" => Some(format!("https://{host}/api/v1/repos/{owner}/{name}/commits?limit=1&stat=false&verification=false&files=false")),
         _ => None,
     }
 }
@@ -290,11 +289,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_chosen_ports_are_offered_on_windows_and_the_two_with_releases_can_be_installed() {
+    fn only_the_chosen_port_is_offered_on_windows() {
         let list = curated("windows");
-        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp", "Darner"]);
-        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false, true]);
-        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true, false]);
+        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["larp"]);
+        assert_eq!(list.iter().map(|p| p.installable).collect::<Vec<_>>(), [false]);
+        assert_eq!(list.iter().map(|p| p.local).collect::<Vec<_>>(), [true]);
         assert!(curated("macos").is_empty());
         assert_eq!(curated("linux").iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["PengVIn"]);
         assert!(curated("linux")[0].installable);
@@ -322,12 +321,12 @@ mod tests {
 
     #[test]
     fn a_pack_made_for_other_ports_warns_only_when_the_port_in_use_is_known_and_not_listed() {
-        let req = Requires { ports: vec!["pengvin".into(), "darner".into()], ..Requires::default() };
+        let req = Requires { ports: vec!["pengvin".into(), "pengvin2".into()], ..Requires::default() };
         let amd = vendors(&[]);
-        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for PengVIn or Darner, your game port is larp");
-        assert!(host_note(&req, &amd, "windows", Some("darner")).is_none());
+        assert_eq!(host_note(&req, &amd, "windows", Some("larp")).unwrap(), "made for PengVIn or Pengvin2, your game port is larp");
+        assert!(host_note(&req, &amd, "windows", Some("pengvin2")).is_none());
         assert!(host_note(&req, &amd, "windows", None).is_none()); // no port in use or an unlisted launcher: no guess
-        assert!(host_note(&Requires::default(), &amd, "windows", Some("vodka")).is_none()); // empty list means any
+        assert!(host_note(&Requires::default(), &amd, "windows", Some("pengvin2")).is_none()); // empty list means any
     }
 
     #[test]

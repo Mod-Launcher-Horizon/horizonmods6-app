@@ -584,10 +584,10 @@ fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_o
     assert_eq!(std::fs::read(e.root.join("gamedata/saves/story.sav")).unwrap(), b"chapter 3", "the saves moved to the shared folder");
     assert_eq!(std::path::PathBuf::from(e.b.saves_get().unwrap().dir), e.root.join("gamedata").join("saves"), "snapshots watch it");
     // a second port, installed by HorizonMods, with a save of its own that must not be lost
-    let second = e.root.join("ports/vodka/current");
+    let second = e.root.join("ports/sample/current");
     std::fs::create_dir_all(second.join("data")).unwrap();
     std::fs::write(second.join("data/old.sav"), b"other").unwrap();
-    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    e.b.register_port(port("sample", &second, e.root.join("ports/sample").display().to_string(), false)).unwrap();
     assert_eq!(std::fs::read(second.join("data/story.sav")).unwrap(), b"chapter 3", "the story carries over to the other port");
     assert!(std::fs::read_dir(&second).unwrap().flatten().any(|d| d.file_name().to_string_lossy().starts_with("data.hz-before-")), "what it had is set aside, not deleted");
     std::fs::write(second.join("data/new.sav"), b"chapter 4").unwrap();
@@ -596,25 +596,25 @@ fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_o
     std::fs::write(second.join("cache/shader.bin"), b"compiled").unwrap();
     assert!(!mine.join("cache").exists());
     let view = e.b.ports_installed();
-    assert_eq!(view.iter().filter(|p| p.active).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["vodka"]);
-    assert_eq!(view.iter().find(|p| p.id == "vodka").unwrap().cache_bytes, Some(8));
+    assert_eq!(view.iter().filter(|p| p.active).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["sample"]);
+    assert_eq!(view.iter().find(|p| p.id == "sample").unwrap().cache_bytes, Some(8));
     // switching
     e.b.ports_activate("larp").unwrap();
     assert!(e.b.launcher_get().exe.ends_with("larp.exe"));
     assert!(e.b.ports_activate("nothing").is_err());
     // taking a port off keeps the saves and, unless asked, the shaders
-    e.b.ports_uninstall("vodka", false).unwrap();
+    e.b.ports_uninstall("sample", false).unwrap();
     assert!(!second.exists());
     assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
-    assert_eq!(std::fs::read(e.root.join("ports-data/vodka/cache/shader.bin")).unwrap(), b"compiled");
+    assert_eq!(std::fs::read(e.root.join("ports-data/sample/cache/shader.bin")).unwrap(), b"compiled");
     assert_eq!(e.b.ports_installed().len(), 1);
     // installed again, it finds its shaders and the story at once
     std::fs::create_dir_all(second.join("data")).unwrap();
-    e.b.register_port(port("vodka", &second, e.root.join("ports/vodka").display().to_string(), false)).unwrap();
+    e.b.register_port(port("sample", &second, e.root.join("ports/sample").display().to_string(), false)).unwrap();
     assert_eq!(std::fs::read(second.join("cache/shader.bin")).unwrap(), b"compiled");
     assert_eq!(std::fs::read(second.join("data/new.sav")).unwrap(), b"chapter 4");
-    e.b.ports_uninstall("vodka", true).unwrap();
-    assert!(!e.root.join("ports-data/vodka").exists());
+    e.b.ports_uninstall("sample", true).unwrap();
+    assert!(!e.root.join("ports-data/sample").exists());
     assert_eq!(std::fs::read(e.root.join("gamedata/saves/new.sav")).unwrap(), b"chapter 4");
     // the last one: the person's own folder is kept and gets a real copy of the saves back; then there is no launcher
     e.b.ports_uninstall("larp", false).unwrap();
@@ -765,7 +765,8 @@ fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (Strin
 fn catalog_install_queues_downloads_verifies_and_never_enables() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
-    ticket_for(&e, "ann/one", "1.0.0", &pack);
+reviewed(&e, "ann/one", "1.0.0", &pack);
+        ticket_for(&e, "ann/one", "1.0.0", &pack);
     let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     assert_eq!((t.state, t.ident.as_str()), (TransferState::Queued, "ann/one"));
     wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
@@ -780,7 +781,8 @@ fn catalog_install_queues_downloads_verifies_and_never_enables() {
 fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
-    ticket_for(&e, "ann/one", "1.0.0", &pack);
+reviewed(&e, "ann/one", "1.0.0", &pack);
+        ticket_for(&e, "ann/one", "1.0.0", &pack);
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     assert!(!e.b.library_list().unwrap()[0].damaged);
@@ -801,7 +803,8 @@ fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
 fn a_download_that_is_not_what_was_promised_fails() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/other", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "swap.hzpack");
-    let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+reviewed(&e, "ann/one", "1.0.0", &pack);
+        let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
     assert_eq!(sha.len(), 64);
     assert!(lock(&e.http.0).contains_key(&url));
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
@@ -1386,7 +1389,9 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
 fn updates_only_offer_compatible_newer_versions() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");
-    ticket_for(&e, "ann/one", "1.0.0", &pack);
+serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack), release(&e, "2.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+        ticket_for(&e, "ann/one", "1.0.0", &pack);
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     wait_until("install", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     let detail = json!({"versions": [{"rev": "2.0.0", "status": "published", "builds": ["9.9"]}]});
@@ -1803,6 +1808,12 @@ fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
     e.api.on("/v1/index", Ok(raw.to_string()));
 }
 
+/// For tests that are not about the index: the reviewed list holds exactly this release, so installs are allowed.
+fn reviewed(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
+    serve_index(e, 1, json!([{"ident": ident, "releases": [release(e, rev, pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+}
+
 const LIVE: &str = "2027-01-29T00:00:00Z";
 
 #[test]
@@ -1812,6 +1823,16 @@ fn without_an_index_everything_works_as_before() {
     assert!(e.b.index_refresh().is_err(), "no index served: the error is reported, nothing is blocked");
     e.mod_on("ann/one", "1.0.0", "a.cfg");
     assert_eq!(e.b.library_list().unwrap()[0].review, "unknown");
+}
+
+#[test]
+fn nothing_is_installed_while_the_reviewed_list_was_never_loaded() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let err = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err();
+    assert!(err.message.contains("reviewed mods has not been loaded"), "{err}");
+    assert!(e.b.library_list().unwrap().is_empty());
 }
 
 #[test]
@@ -1886,6 +1907,30 @@ fn an_imported_loadout_keeps_the_name_limit_names_missing_mods_and_drops_revoked
     assert!(again.name.ends_with(" (2)") && again.name.chars().count() == 60, "{}", again.name);
     let listed = e.b.loadouts_list().unwrap().into_iter().find(|x| x.id == l.id).unwrap();
     assert!(listed.dropped_pins.is_empty() && listed.missing == ["ann/ghost"], "the list keeps naming what is missing");
+}
+
+#[test]
+fn a_launch_with_only_a_revoked_mod_names_it() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    assert!(err.message.contains("No mods are switched on") && err.message.contains("revoked ann/one"), "{err}");
+}
+
+#[test]
+fn the_adult_content_choice_ends_with_the_account() {
+    let e = Env::new();
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+    assert!(e.b.settings_get().stored.nsfw);
+    e.b.account_sign_out().unwrap();
+    assert!(!e.b.settings_get().stored.nsfw);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Empty } from "../components/ui";
 import { Icon } from "../components/icons";
 import type { UpdatePolicy, UpdateReport } from "../ipc/contract";
@@ -15,6 +15,11 @@ export function Updates() {
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const check = () => void act(() => backend.updates.check()).then((r) => r && setReport(r));
   useEffect(check, []); // once on open; check closes over stable store actions only
+  // When the downloads this screen started are done, the list is checked again so a finished update leaves it.
+  const transfers = useApp((s) => s.transfers);
+  const working = transfers.some((t) => ["queued", "active", "paused", "verifying"].includes(t.state));
+  const was = useRef(false);
+  useEffect(() => { if (was.current && !working) check(); was.current = working; }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = report?.mods.filter((m) => m.compatible) ?? [];
   return (

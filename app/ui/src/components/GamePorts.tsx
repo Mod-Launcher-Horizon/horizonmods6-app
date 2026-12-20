@@ -97,7 +97,7 @@ export function GamePortsModal({ onClose }: { onClose(): void }) {
 /** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
 function PortsSection({ found, useMine, installed, ports, all, onAll, open, followed, toggle, install, useCopy, busy }: { found: Record<string, string>; useMine(p: Port, path: string | null): void; installed: string[]; useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null }) {
   const { gpu } = ports;
-  const canFollow = (url: string) => /^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url);
+  const canFollow = (url: string) => /^https:\/\/(github\.com|codeberg\.org)\//.test(url);
   const known = gpu.nvidia || gpu.amd;
   const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
   const matching = all || !known ? ports.items : ports.items.filter(fits);

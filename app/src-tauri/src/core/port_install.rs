@@ -1,5 +1,4 @@
-//! One-click install of a community port that publishes a ready-to-run `.exe`, or a portable `.zip` holding its launcher, in its latest release on GitHub, Codeberg or
-//! git.gtahub.st (a port launcher like any other single-file program). The `.exe` is checked against the checksum GitHub shows
+//! One-click install of a community port that publishes a ready-to-run `.exe`, or a portable `.zip` holding its launcher, in its latest release on GitHub, Codeberg (a port launcher like any other single-file program). The `.exe` is checked against the checksum GitHub shows
 //! for it, or the checksum file the release carries; a release with neither is installed only when the person says so. That
 //! check finds a damaged or swapped file, not a malicious author: the person confirms they trust the port first. HorizonMods
 //! never starts the program while installing; it starts only when the person launches the game.
@@ -55,7 +54,7 @@ fn parse_repo(url: &str) -> Option<Repo> {
     let rest = t.get(8..).filter(|_| t[..8].eq_ignore_ascii_case("https://"))?;
     let (host, path) = rest.split_once('/')?;
     let host = host.to_lowercase();
-    if !matches!(host.as_str(), "github.com" | "codeberg.org" | "git.gtahub.st") {
+    if !matches!(host.as_str(), "github.com" | "codeberg.org") {
         return None;
     }
     let mut p = path.split(['/', '?', '#']);
@@ -164,7 +163,7 @@ struct Found {
 
 impl Backend {
     fn find_release(&self, url: &str) -> Res<Found> {
-        let repo = parse_repo(url).ok_or_else(|| invalid("HorizonMods can install ports from GitHub, Codeberg and git.gtahub.st only. Open the repository and install it yourself."))?;
+        let repo = parse_repo(url).ok_or_else(|| invalid("HorizonMods can install ports from GitHub and Codeberg only. Open the repository and install it yourself."))?;
         let body = self.deps.api.call(ApiRequest::get(releases_url(&repo)))?;
         let list: Value = serde_json::from_str(&body).map_err(|_| invalid("The host sent something unexpected."))?;
         let gpu = super::ports::host_gpu();
@@ -277,7 +276,6 @@ impl Backend {
             }
             exe
         };
-        let exe = if runs_from_game_folder(&f.repo.name) { self.place_beside_game(&exe, false)? } else { exe };
         let home = if super::port_store::shares_saves(url) { exe.parent().map(|p| p.display().to_string()).unwrap_or_default() } else { String::new() };
         self.register_port(super::port_store::InstalledPort {
             id: format!("{}-{}", f.repo.owner, f.repo.name),
@@ -430,7 +428,7 @@ fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
 /// folders down from the places people keep programs. The app's own ports folder is skipped.
 pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBuf> {
     let want = format!("{}.exe", repo.to_lowercase());
-    // Installers put a program in one of a few fixed places (Kelvaroq: AppData/Local/Programs/Kelvaroq). Look there first, so a
+    // Installers put a program in one of a few fixed places (for example AppData/Local/Programs/<name>). Look there first, so a
     // big Downloads or Documents folder cannot use up the search budget before it gets there.
     let spots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(std::env::var_os).map(PathBuf::from).flat_map(|b| [b.join("Programs"), b]).collect();
     if let Some(found) = in_install_spots(&want, &spots) {
@@ -485,45 +483,7 @@ fn in_install_spots(want: &str, spots: &[PathBuf]) -> Option<PathBuf> {
     None
 }
 
-/// Darner looks for the game's exe next to itself, so it only works from the game's folder.
-fn runs_from_game_folder(repo: &str) -> bool {
-    repo.eq_ignore_ascii_case("darner")
-}
-
-/// Where `exe` has to be for a port that runs from the game's folder: the same file name in `game_dir`. Nothing to do when it is there already.
-fn beside(exe: &std::path::Path, game_dir: &std::path::Path) -> Option<PathBuf> {
-    let same = |a: &std::path::Path, b: &std::path::Path| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b);
-    let (here, name) = (exe.parent()?, exe.file_name()?);
-    (!same(here, game_dir)).then(|| game_dir.join(name))
-}
-
 impl Backend {
-    /// Puts a port that runs from the game's folder next to the game's exe and returns where it is now. `move_it` moves the person's own
-    /// file there (it never replaces a file that is already in the game folder); otherwise a copy is made, replacing an older copy.
-    pub(super) fn place_beside_game(&self, exe: &std::path::Path, move_it: bool) -> Res<PathBuf> {
-        let game_exe = self.active_install()?.raw.exe;
-        let game_dir = game_exe.parent().ok_or_else(|| invalid("The game's folder is not known. Choose the game first."))?;
-        let Some(target) = beside(exe, game_dir) else { return Ok(exe.to_path_buf()) };
-        self.require_game_stopped_for("moving a port")?;
-        if move_it {
-            if target.exists() {
-                return Err(invalid(format!("The game folder already has {}. Use that copy (choose it), or remove it first.", target.file_name().unwrap_or_default().to_string_lossy())));
-            }
-            if std::fs::rename(exe, &target).is_err() {
-                // another drive: copy first, delete the original only when the copy is whole
-                std::fs::copy(exe, &target)?;
-                if std::fs::metadata(&target)?.len() != std::fs::metadata(exe)?.len() {
-                    let _ = std::fs::remove_file(&target);
-                    return Err(invalid("The copy into the game folder is incomplete. Nothing was moved."));
-                }
-                std::fs::remove_file(exe)?;
-            }
-        } else {
-            std::fs::copy(exe, &target).map_err(|_| invalid("Could not put the port in the game folder. Close it and try again."))?;
-        }
-        Ok(target)
-    }
-
     /// The copy of this port the person already has on the PC, if one can be found. Nothing is started or changed.
     pub fn ports_detect(&self, url: &str) -> Option<String> {
         let r = parse_repo(url)?;
@@ -545,7 +505,6 @@ impl Backend {
         } else {
             return Err(invalid("Choose the folder of the port, or its program."));
         };
-        let exe = if runs_from_game_folder(&r.name) { self.place_beside_game(&exe, true)? } else { exe };
         self.register_port(super::port_store::InstalledPort {
             id: format!("{}-{}", r.owner, r.name),
             name: display.to_owned(),
@@ -607,24 +566,12 @@ mod tests {
     #[test]
     fn an_installed_program_is_found_in_its_install_folder_whatever_the_case() {
         let dir = std::env::temp_dir().join(format!("hz-spot-{}", std::process::id()));
-        let app = dir.join("Programs").join("Kelvaroq");
+        let app = dir.join("Programs").join("Sample");
         std::fs::create_dir_all(&app).unwrap();
-        std::fs::write(app.join("Kelvaroq.exe"), b"x").unwrap();
-        std::fs::write(app.join("kelvaroq-cli.exe"), b"x").unwrap();
-        assert_eq!(in_install_spots("kelvaroq.exe", &[dir.join("Programs")]), Some(app.join("Kelvaroq.exe")));
+        std::fs::write(app.join("Sample.exe"), b"x").unwrap();
+        std::fs::write(app.join("sample-cli.exe"), b"x").unwrap();
+        assert_eq!(in_install_spots("sample.exe", &[dir.join("Programs")]), Some(app.join("Sample.exe")));
         assert_eq!(in_install_spots("larp.exe", &[dir.join("Programs")]), None);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn darner_must_sit_in_the_game_folder() {
-        let dir = std::env::temp_dir().join(format!("hz-beside-{}", std::process::id()));
-        let (game, other) = (dir.join("game"), dir.join("other"));
-        std::fs::create_dir_all(&game).unwrap();
-        std::fs::create_dir_all(&other).unwrap();
-        assert!(runs_from_game_folder("Darner") && !runs_from_game_folder("kelvaroq"));
-        assert_eq!(beside(&other.join("darner.exe"), &game), Some(game.join("darner.exe")));
-        assert_eq!(beside(&game.join("darner.exe"), &game), None); // already there
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -632,10 +579,10 @@ mod tests {
     fn the_launcher_beats_the_runtime_that_shares_the_port_name() {
         let d = std::env::temp_dir().join(format!("hz-launch-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for n in ["vodka.exe", "vodka-launcher.exe", "vodka-cli.exe"] {
+        for n in ["sample.exe", "sample-launcher.exe", "sample-cli.exe"] {
             std::fs::write(d.join(n), b"x").unwrap();
         }
-        assert_eq!(find_launcher(&d, "vodka").unwrap(), PathBuf::from("vodka-launcher.exe"));
+        assert_eq!(find_launcher(&d, "sample").unwrap(), PathBuf::from("sample-launcher.exe"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -656,7 +603,6 @@ mod tests {
     #[test]
     fn only_repositories_on_known_hosts_can_be_installed() {
         assert!(installable("https://github.com/a/b") && installable("https://GitHub.com/a/b/releases") && installable("https://codeberg.org/a/b/"));
-        assert!(installable("https://git.gtahub.st/a/b.git"));
         assert!(!installable("https://radicle.network/a/b") && !installable("http://github.com/a/b") && !installable("https://github.com/a/b c"));
     }
 

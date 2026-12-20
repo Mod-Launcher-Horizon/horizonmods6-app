@@ -269,7 +269,7 @@ export function Shell() {
             <input className="input side-search" type="search" placeholder="Search your mods" aria-label="Search your mods" value={q} onChange={(e) => setQ(e.target.value)} />
             <NavLink to="/" end className="game-entry">
               <GameIcon src={active?.icon} />
-              <span><strong>Game</strong><span className="muted small">{running ? "Running" : "Ready"}</span></span>
+              <span><strong>Game</strong><span className="muted small">{running ? "Running" : active ? "Ready" : "Not detected"}</span></span>
             </NavLink>
             <NavLink to="/settings" className="side-link side-add">+ Add or change game</NavLink>
             <h2 className="side-h">Tools</h2>

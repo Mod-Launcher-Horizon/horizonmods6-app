@@ -64,13 +64,13 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
-- `hz_ports_list` returns the short hand-picked list (larp, Vodka, Darner; Windows only, no network call) and the adapter names
+- `hz_ports_list` returns the short hand-picked list (larp; Windows only, no network call) and the adapter names
   from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
 - PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program), then sets `~/.local/share/PengVIn/current/pengvin gui` as the launcher. No other Radicle address is ever installed.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
-  `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org / git.gtahub.st APIs (no token) and the UI shows
+  `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org APIs (no token) and the UI shows
   "Port update is ready". Other hosts are refused. Any commit counts as an update.
-- `hz_ports_plan` / `hz_ports_install`: only ports whose latest releases (10 newest, GitHub, Codeberg, git.gtahub.st) publish a ready-to-run `.exe` (a port launcher like any single-file
+- `hz_ports_plan` / `hz_ports_install`: only ports whose latest releases (10 newest, GitHub and Codeberg) publish a ready-to-run `.exe` (a port launcher like any single-file
   program). The `.exe` is chosen by rules (not setup/install/update, not linux/mac, not made for another card than the detected one; launcher/windows names preferred, then the
   smaller file). The SHA-256 is the one GitHub shows for the file, else the release checksum file; with neither, install only with the person's explicit `allowUnverified`.
   Streamed to disk, kept as `<data>/ports/<owner>__<repo>/<tag>/<file>.exe`, set as a standalone Launcher, and the port is followed. Nothing is run by HorizonMods; the checksum

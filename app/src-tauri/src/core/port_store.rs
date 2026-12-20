@@ -1,5 +1,5 @@
 //! The ports a person has installed, which one is in use, and what they share. Saves are one folder for every port of the larp
-//! family (larp, Vodka): each port's `data` folder is a link to it, so switching ports keeps the story. Shaders are never shared:
+//! family: each port's `data` folder is a link to it, so switching ports keeps the story. Shaders are never shared:
 //! each port's cache lives in its own folder under `ports-data/<id>/cache`, linked into the port, and survives updates. Taking a
 //! port off leaves the saves alone and asks only about the shaders.
 use super::launcher::Launcher;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 const KEY: &str = "ports.installed";
 /// Ports built from the same engine, whose saves are the same: HorizonMods links their `data` folders to one place.
-const SAVES_SHARED: &[&str] = &["github.com/skuza-oss/vodka"];
+const SAVES_SHARED: &[&str] = &[];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,20 +119,6 @@ pub(crate) fn strip_links(root: &Path) {
 }
 
 impl Backend {
-    /// A port's program was moved: the launcher and the installed entry now point at the new place.
-    pub(super) fn port_exe_moved(&self, from: &str, to: &str) -> Res<()> {
-        let mut list = self.port_list();
-        for p in list.iter_mut().filter(|p| p.exe == from) {
-            p.exe = to.to_owned();
-        }
-        self.set_kv_json(KEY, &list)?;
-        let l = self.launcher_get();
-        if l.exe == from {
-            self.launcher_set(to, &l.args, l.standalone)?;
-        }
-        Ok(())
-    }
-
     pub(crate) fn port_list(&self) -> Vec<InstalledPort> {
         self.kv_json(KEY).unwrap_or_default()
     }
