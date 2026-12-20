@@ -3,9 +3,7 @@
 //! both files, so stock launch and reset remove them. `horizon/plugins.list` names the DLLs (the `entry` files of the plugin
 //! packs, wherever their `place` rules put them) in the person's Sequence order.
 //!
-//! The game ports run the game inside their own process and load XInput from their own folder first, so an `xinput1_4.dll` there is how a mod loader (ViceHook, VISE, this one) gets in; a `version.dll` is never looked at. Darner loads the `.dll` and `.asi` files of a `mods` folder next to
-//! `darner.exe` itself (and Kelvaroq, which does neither, is gone), so for it the plugins are copied there instead and there is
-//! no proxy DLL at all (see `Host`).
+//! The game ports run the game inside their own process and load XInput from their own folder first, so an `xinput1_4.dll` there is how a mod loader (ViceHook, VISE, this one) gets in; a `version.dll` is never looked at.
 use super::{Backend, Res};
 use hz_apply::{Plan, PlaceRule, PlanMod, SafePath};
 use sha2::{Digest, Sha256};
@@ -21,20 +19,6 @@ const LIST: &str = "plugins.list";
 
 fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
-}
-
-/// How the active port wants its plugins delivered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Host {
-    /// The proxy `xinput1_4.dll` beside the port's exe loads them. shortcut: it goes in the game folder, so it only works when the port's exe is there too (Darner's always is); a port started from another folder will not see it.
-    Proxy,
-    /// The port loads whatever is in `<game folder>/mods` by itself (Darner, whose `darner.exe` sits beside the game exe).
-    ModsFolder,
-}
-
-/// `port` is the short name of the game port in use.
-pub(crate) fn host_for(port: Option<&str>) -> Host {
-    if port == Some("darner") { Host::ModsFolder } else { Host::Proxy }
 }
 
 /// The plugin DLL of every switched-on mod: where the pack keeps it, and the game-relative path the plan installs it at
@@ -71,13 +55,10 @@ pub(crate) enum LoaderPlan {
 
 /// `plan` is the plan of the switched-on mods without the loader.
 /// `runner` is the folder of the exe that runs the game.
-pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8], host: Host) -> Res<LoaderPlan> {
+pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8]) -> Res<LoaderPlan> {
     let files = plugin_files(mods, plan);
     if files.is_empty() {
         return Ok(LoaderPlan::NotNeeded);
-    }
-    if host == Host::ModsFolder {
-        return mods_folder(root, &files);
     }
     let list: Vec<String> = files.into_iter().map(|(_, dest)| dest).collect();
     if loader.is_empty() {
@@ -106,29 +87,6 @@ pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], 
         place: vec![rule(FILE, FILE)?, rule(LIST, &format!("horizon/{LIST}"))?],
         needs: vec![],
     }))
-}
-
-/// Copies the entry DLLs into a folder of ours and places them in `mods/`. Two plugins with the same file name keep both, the
-/// second one as `2-name.dll`. shortcut: only the entry files are copied, so a helper DLL a plugin keeps beside its entry is
-/// not found there; plugins for this port should be one file, or link their helpers statically.
-fn mods_folder(root: &Path, files: &[(PathBuf, String)]) -> Res<LoaderPlan> {
-    let staged = root.join("loader-mods");
-    let _ = std::fs::remove_dir_all(&staged);
-    std::fs::create_dir_all(&staged)?;
-    let mut place = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (src, _) in files {
-        let base = src.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let mut name = base.clone();
-        let mut n = 2;
-        while !seen.insert(name.to_ascii_lowercase()) {
-            name = format!("{n}-{base}");
-            n += 1;
-        }
-        std::fs::copy(src, staged.join(&name))?;
-        place.push(PlaceRule { src: SafePath::parse(&name)?, dest: Some(SafePath::parse(&format!("mods/{name}"))?), dest_dir: false });
-    }
-    Ok(LoaderPlan::Place(PlanMod { ident: LOADER_IDENT.to_owned(), rev: env!("CARGO_PKG_VERSION").to_owned(), staged, place, needs: vec![] }))
 }
 
 const RUNNER_KEY: &str = "plugins.runner";
@@ -173,7 +131,7 @@ impl Backend {
     pub(crate) fn loader_for(&self, game: &Path, mods: &[PlanMod]) -> Res<Option<PlanMod>> {
         let plan = hz_apply::plan(mods)?;
         let runner = runner_dir(&self.launcher_get(), game);
-        let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER, host_for(self.active_port().as_deref()))?;
+        let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER)?;
         if !matches!(decided, LoaderPlan::Runner(_)) {
             self.runner_proxy_remove();
         }
@@ -217,44 +175,33 @@ mod tests {
         let plan_of = |m: &[PlanMod]| hz_apply::plan(m).unwrap();
 
         let only_cfg = [cfg.clone()];
-        assert!(matches!(decide(&root, &game, &game, &only_cfg, &plan_of(&only_cfg), b"L", Host::Proxy).unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &only_cfg, &plan_of(&only_cfg), b"L").unwrap(), LoaderPlan::NotNeeded));
         let both = [two.clone(), one.clone()];
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"", Host::Proxy).unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"").unwrap(), LoaderPlan::NotNeeded));
 
-        let LoaderPlan::Place(m) = decide(&root, &game, &game, &both, &plan_of(&both), b"L", Host::Proxy).unwrap() else { panic!("loader expected") };
+        let LoaderPlan::Place(m) = decide(&root, &game, &game, &both, &plan_of(&both), b"L").unwrap() else { panic!("loader expected") };
         assert_eq!(std::fs::read(m.staged.join(FILE)).unwrap(), b"L");
         // entries only (not the helper dep.dll), in the order of the Sequence
         assert_eq!(std::fs::read_to_string(m.staged.join(LIST)).unwrap(), format!("base={}\nhorizon/plugins/two.asi\nhorizon/plugins/ann/one/one.dll", game.display()));
 
         // our own file left by the previous launch is fine; someone else's is not
         std::fs::write(game.join(FILE), b"L").unwrap();
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L", Host::Proxy).unwrap(), LoaderPlan::Place(_)));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L").unwrap(), LoaderPlan::Place(_)));
         std::fs::write(game.join(FILE), b"theirs").unwrap();
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L", Host::Proxy).unwrap(), LoaderPlan::Foreign));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L").unwrap(), LoaderPlan::Foreign));
     }
 
     #[test]
-    fn darner_gets_the_plugins_in_its_mods_folder_and_no_proxy_dll() {
+    fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there() {
         let t = tempfile::tempdir().unwrap();
         let (root, game) = (t.path().join("root"), t.path().join("game"));
         std::fs::create_dir_all(&game).unwrap();
         let one = staged(t.path(), "one", PackFolder::new("ann/one", "1.0.0").file("p.dll", b"1").place("p.dll", Some("game:/horizon/plugins/ann/p.dll")).plugin("p.dll"));
         let two = staged(t.path(), "two", PackFolder::new("bob/two", "1.0.0").file("p.dll", b"2").place("p.dll", Some("game:/horizon/plugins/bob/p.dll")).plugin("p.dll"));
         let mods = [one, two];
-        let plan = hz_apply::plan(&mods).unwrap();
-        // the proxy is not needed, so an empty loader does not matter, and somebody else's xinput1_4.dll is left alone
-        std::fs::write(game.join(FILE), b"theirs").unwrap();
-        let LoaderPlan::Place(m) = decide(&root, &game, &game, &mods, &plan, b"", Host::ModsFolder).unwrap() else { panic!("plugins expected") };
-        let dests: Vec<String> = m.place.iter().map(|p| p.dest.as_ref().unwrap().as_str().to_owned()).collect();
-        assert_eq!(dests, ["mods/p.dll", "mods/2-p.dll"]);
-        assert_eq!(std::fs::read(m.staged.join("p.dll")).unwrap(), b"1");
-        assert_eq!(std::fs::read(m.staged.join("2-p.dll")).unwrap(), b"2");
         // a port that runs from a folder of its own gets the proxy there, outside the game folder
         let runner = t.path().join("larp/bin");
         let both = [mods[0].clone(), mods[1].clone()];
-        assert!(matches!(decide(&root, &game, &runner, &both, &hz_apply::plan(&both).unwrap(), b"L", Host::Proxy).unwrap(), LoaderPlan::Runner(l) if l == ["horizon/plugins/ann/p.dll", "horizon/plugins/bob/p.dll"]));
-        assert_eq!(host_for(Some("darner")), Host::ModsFolder);
-        assert_eq!(host_for(Some("larp")), Host::Proxy);
-        assert_eq!(host_for(None), Host::Proxy);
+        assert!(matches!(decide(&root, &game, &runner, &both, &hz_apply::plan(&both).unwrap(), b"L").unwrap(), LoaderPlan::Runner(l) if l == ["horizon/plugins/ann/p.dll", "horizon/plugins/bob/p.dll"]));
     }
 }

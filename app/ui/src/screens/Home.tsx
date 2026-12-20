@@ -60,7 +60,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   return (
     <section className="notice" aria-label="Port found">
       <strong>Found {found.name} on this PC</strong>
-      <p className="muted small">It is at <code>{found.path}</code>. {/darner/i.test(found.name) ? "Darner only runs from the game folder, so Use moves darner.exe next to the game\u2019s exe." : "Use it to start the game, where it is: its settings and saves stay untouched."}</p>
+      <p className="muted small">It is at <code>{found.path}</code>. Use it to start the game, where it is: its settings and saves stay untouched.</p>
       <div className="row">
         <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.ports.useExisting(found.name, found.url, found.path), `${found.name} is set as your launcher`).then((r) => { if (r) { setFound(null); onShown(false); onUsed(); } })}>Use {found.name}</button>
         <button type="button" className="btn" onClick={later}>Not now</button>
