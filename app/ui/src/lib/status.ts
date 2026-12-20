@@ -8,6 +8,8 @@ export function modStatus(mod: LibraryMod, clashed: boolean): { label: string; t
   if (mod.revoked) return { label: "Revoked", tone: "bad" };
   if (!mod.enabled) return { label: "Off", tone: "off" };
   if (mod.compat === "incompatible") return { label: compatLabel.incompatible, tone: "bad" };
+  // (after the reasons it would not run) a copy from a file or changed on disk, of a mod the reviewed list knows: the title and files are the copy's own
+  if (mod.review === "unreviewed") return { label: "Unreviewed copy", tone: "warn" };
   if (clashed) return { label: "Clash", tone: "warn" };
   if (mod.hostNote && mod.compat === "compatible") return { label: "Other setup", tone: "warn" };
   return { label: compatLabel[mod.compat], tone: mod.compat === "compatible" ? "ok" : "warn" };

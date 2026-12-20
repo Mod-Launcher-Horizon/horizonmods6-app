@@ -53,7 +53,7 @@ fn list_files(dir: &Path, rel: &mut Vec<String>, prefix: &str) -> Result<()> {
         } else if ty.is_file() {
             rel.push(rel_name);
         } else {
-            return Err(ApplyError::Unsafe(format!("{rel_name} is a link")));
+            return Err(ApplyError::UnsafeContent(format!("{rel_name} is a link, which a pack may not contain")));
         }
     }
     Ok(())
@@ -70,7 +70,7 @@ fn expand(m: &PlanMod, rule: &PlaceRule, dest: &SafePath) -> Result<Vec<(SafePat
         let target = if rule.dest_dir { dest.join(&SafePath::parse(rule.src.file_name())?) } else { dest.clone() };
         Ok(vec![(target, src)])
     } else {
-        Err(ApplyError::Unsafe(format!("{} is a link", rule.src.as_str())))
+        Err(ApplyError::UnsafeContent(format!("{} is a link, which a pack may not contain", rule.src.as_str())))
     }
 }
 

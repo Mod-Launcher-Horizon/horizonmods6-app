@@ -216,8 +216,18 @@ impl Backend {
             if manifest.ident != ident || manifest.rev != rev {
                 return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
             }
+            // A copy of this version installed from a file (or changed on disk) would be reused by stage() and then fail
+            // the check below, so the genuine release could never be installed. The download replaces it.
+            let release = self.index_release(&ident, &rev)?;
+            let old = self.staged_dir(&ident, &rev);
+            if let Some(r) = &release
+                && old.is_dir()
+                && !matches!(hz_index::check_files(&old, &r.files), Ok(Ok(())))
+            {
+                std::fs::remove_dir_all(&old)?;
+            }
             let staged = hz_apply::stage(&path, &self.dirs.staging, Some(&sha))?;
-            if let Some(release) = self.index_release(&ident, &rev)? {
+            if let Some(release) = release {
                 self.check_staged_against_index(&staged.dir, &release)?;
             }
             self.remember_pack_sha(&ident, &rev, &sha);
@@ -253,6 +263,37 @@ pub(crate) fn read_pack_manifest(path: &std::path::Path) -> Result<hz_pack::Pack
     let file = File::open(path)?;
     hz_pack::read_manifest(file).map_err(|e| match e.context.get("issues") {
         Some(codes) => invalid(format!("This pack's pack.json has problems ({codes}).")),
+        // serde's own words ("key must be a string at line 1 column 3") mean nothing to a player
+        None if looks_like_json_error(&e.message) => invalid(format!("This pack's pack.json is not valid JSON, so the pack can't be read ({}). Ask its creator for a fixed file.", e.message)),
         None => e,
     })
+}
+
+/// serde_json's messages end with "at line N column M".
+fn looks_like_json_error(msg: &str) -> bool {
+    msg.contains(" at line ") && msg.contains(" column ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_pack_whose_pack_json_is_not_json_is_described_in_plain_words() {
+        let t = tempfile::tempdir().unwrap();
+        let pack = t.path().join("broken.hzpack");
+        let mut w = zip::ZipWriter::new(File::create(&pack).unwrap());
+        w.start_file("pack.json", zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(b"{ident: 'ann/broken',").unwrap();
+        w.finish().unwrap();
+        let err = read_pack_manifest(&pack).unwrap_err().to_string();
+        assert!(err.contains("is not valid JSON") && err.contains("Ask its creator"), "{err}");
+    }
+
+    #[test]
+    fn only_serde_style_messages_count_as_json_errors() {
+        assert!(looks_like_json_error("key must be a string at line 1 column 2"));
+        assert!(!looks_like_json_error("pack.json is missing"));
+    }
 }
