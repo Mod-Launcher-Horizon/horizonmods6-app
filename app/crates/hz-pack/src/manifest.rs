@@ -89,7 +89,7 @@ pub struct Requires {
     pub gpu: Vec<String>,
     #[serde(default)]
     pub os: Vec<String>,
-    /// Short lower-case names of the game ports the pack works with (kelvaroq, darner, ...). Empty means any.
+    /// Short lower-case names of the game ports the pack works with (larp, pengvin, ...). Empty means any.
     #[serde(default)]
     pub ports: Vec<String>,
 }
