@@ -725,6 +725,8 @@ impl Backend {
         let m = hz_pack::validate(manifest).map_err(|issues| invalid(describe_issues(&issues)))?;
         let mut files = Vec::new();
         walk(&folder, "", 0, &mut files)?;
+        // in name order, so the file named below is the same on every system (directory listings come in any order)
+        files.sort();
         // A key or password in the folder must never reach players: every file of the pack goes to everyone who installs it.
         if let Some(f) = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).find(|f| is_private_key(&folder, f)) {
             return Err(invalid(format!("{f} looks like a private key, so it can't go into a pack: everyone who installs the mod would get it. Leave it out (untick it in the file list), or move it out of the folder, and build again.")));
