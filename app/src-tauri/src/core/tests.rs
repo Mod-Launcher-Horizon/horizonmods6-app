@@ -1826,6 +1826,16 @@ fn without_an_index_everything_works_as_before() {
 }
 
 #[test]
+fn nothing_is_installed_while_the_reviewed_list_was_never_loaded() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let err = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err();
+    assert!(err.message.contains("reviewed mods has not been loaded"), "{err}");
+    assert!(e.b.library_list().unwrap().is_empty());
+}
+
+#[test]
 fn installs_take_only_the_reviewed_file_and_check_every_file_after_staging() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");

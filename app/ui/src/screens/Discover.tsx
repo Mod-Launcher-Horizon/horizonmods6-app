@@ -22,7 +22,7 @@ function useInstallState() {
 function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; onOpen(): void }) {
   const install = useApp((s) => s.installFromCatalog);
   const state = useInstallState()(mod.ident);
-  const fits = build ? mod.builds.includes(build) : null;
+  const fits = build && mod.builds.length ? mod.builds.includes(build) : null; // a mod that lists no builds is not "another build"
   return (
     <ModTile mod={look(mod)} open={onOpen} flag={fits === false ? "Other build" : undefined}
       foot={<button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available" || fits === false} title={fits === false ? "This mod is not for your game build" : undefined} onClick={() => void install(mod.ident)}>
