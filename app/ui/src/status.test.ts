@@ -12,4 +12,10 @@ describe("mod status on other hardware", () => {
     expect(modStatus({ ...note, compat: "incompatible" }, false).label).toBe("Incompatible");
     expect(modStatus({ ...note, hostNote: null }, false).label).toBe("Compatible");
   });
+
+  it("says Revoked for a revoked mod, on or off", async () => {
+    const [m] = (await new MockBackend({ simulate: false }).library.list()) as [LibraryMod];
+    expect(modStatus({ ...m, enabled: false, revoked: "malware" }, false)).toEqual({ label: "Revoked", tone: "bad" });
+    expect(modStatus({ ...m, enabled: true, revoked: "malware" }, false).label).toBe("Revoked");
+  });
 });

@@ -1882,6 +1882,30 @@ fn revoked_releases_are_switched_off_and_stay_off() {
 }
 
 #[test]
+fn a_launch_with_only_a_revoked_mod_names_it() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    assert!(err.message.contains("No mods are switched on") && err.message.contains("revoked ann/one"), "{err}");
+}
+
+#[test]
+fn the_adult_content_choice_ends_with_the_account() {
+    let e = Env::new();
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+    assert!(e.b.settings_get().stored.nsfw);
+    e.b.account_sign_out().unwrap();
+    assert!(!e.b.settings_get().stored.nsfw);
+}
+
+#[test]
 fn a_revocation_switches_the_mod_off_in_every_loadout_not_only_the_active_one() {
     let e = Env::new();
     let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
