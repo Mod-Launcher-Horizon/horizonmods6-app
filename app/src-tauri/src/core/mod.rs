@@ -290,6 +290,7 @@ impl Backend {
         self.poll_workshop();
         self.count_playtime();
         self.index_refresh_if_due();
+        self.auto_update_if_due();
     }
 }
 

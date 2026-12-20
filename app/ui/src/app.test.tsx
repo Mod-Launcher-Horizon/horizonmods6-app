@@ -865,3 +865,39 @@ describe("Messages the launcher left", () => {
   });
 });
 
+
+describe("Updates", () => {
+  const report = (policy: "auto" | "notify" | "never") => ({
+    checkedAt: "2026-12-20T00:00:00Z",
+    mods: [
+      { ident: "kestrel/neon-pavement", from: "2.0.0", to: "2.1.0", policy, compatible: true },
+      { ident: "tern/cypress-textures", from: "0.3.0", to: "0.4.0", policy: "notify" as const, compatible: true },
+    ],
+    app: { current: "0.1.0", available: null, forced: false },
+  });
+
+  it("leaves a mod set to Never out of Update all compatible (issue 72)", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.updates, "check").mockResolvedValue(report("never"));
+    const apply = vi.spyOn(backend.updates, "applyMod").mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/updates"]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByText(/2 ready to install · 1 set to Never/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Update all compatible" }));
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(apply).toHaveBeenCalledWith("tern/cypress-textures");
+    expect(await screen.findByText("1 update added to Transfers")).toBeTruthy();
+  });
+
+  it("says how many went to Transfers when one of them fails (issue 73)", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.updates, "check").mockResolvedValue(report("notify"));
+    vi.spyOn(backend.updates, "applyMod").mockImplementation(async (ident) => { if (ident === "kestrel/neon-pavement") throw new Error("No such mod."); return {} as never; });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/updates"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Update all compatible" }));
+    expect(await screen.findByText("No such mod.")).toBeTruthy();
+    expect(await screen.findByText(/1 of 2 updates added to Transfers/)).toBeTruthy();
+    expect(screen.queryByText("Updates added to Transfers")).toBeNull();
+  });
+});
