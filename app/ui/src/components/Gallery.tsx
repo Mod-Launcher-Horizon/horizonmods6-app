@@ -13,6 +13,11 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState(false);
   const [held, setHeld] = useState(false);
+  // Screenshots that could not be loaded (gone from the server, blocked, offline): shown as a plain panel, not a black frame.
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  const fail = (src: string) => setBroken((b) => (b.has(src) ? b : new Set(b).add(src)));
+  // A picture blocked at once can fail before React has put it on the page, and React drops that error event: look again once it is there.
+  const failed = (src: string) => (el: HTMLImageElement | null) => { if (el && el.complete && el.naturalWidth === 0 && el.currentSrc) fail(src); };
   const many = sources.length > 1;
   // Depends on `i`, so any move (its own or a click) starts the 5 seconds again.
   useEffect(() => {
@@ -20,7 +25,9 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
     const t = setTimeout(() => setI((n) => (n + 1) % sources.length), AUTOPLAY_MS);
     return () => clearTimeout(t);
   }, [i, many, held, zoom, sources.length]);
-  useEffect(() => setI(0), [sources]);
+  // The page may hand over a new array with the same pictures on any render: start again only when the pictures change.
+  const key = sources.join("\n");
+  useEffect(() => { setI(0); setBroken(new Set()); }, [key]);
   if (sources.length === 0) return null;
   const go = (d: number) => setI((n) => (n + d + sources.length) % sources.length);
   return (
@@ -31,9 +38,13 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
         <div className="gallery-track" style={{ transform: `translateX(-${i * 100}%)` }}>
           {sources.map((src, n) => (
             <div key={src + n} className="gallery-slide" style={{ ["--shot" as string]: `url("${src}")` }} aria-hidden={n !== i}>
-              <button type="button" className="gallery-open" tabIndex={n === i ? 0 : -1} aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>
-                <img className="gallery-img" src={src} alt={`${label}, ${n + 1} of ${sources.length}`} decoding="async" referrerPolicy="no-referrer" />
-              </button>
+              {broken.has(src) ? (
+                <Missing text={`${label}, ${n + 1} of ${sources.length}: couldn't be loaded`} />
+              ) : (
+                <button type="button" className="gallery-open" tabIndex={n === i ? 0 : -1} aria-label="View larger" title="View larger" onClick={() => setZoom(true)}>
+                  <img className="gallery-img" src={src} alt={`${label}, ${n + 1} of ${sources.length}`} decoding="async" referrerPolicy="no-referrer" ref={failed(src)} onError={() => fail(src)} />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -49,18 +60,23 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
         <div className="gallery-thumbs">
           {sources.map((s, n) => (
             <button key={s + n} type="button" className={n === i ? "gallery-thumb on" : "gallery-thumb"} aria-label={`Show screenshot ${n + 1}`} aria-current={n === i} onClick={() => setI(n)}>
-              <img src={s} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+              {broken.has(s) ? <span className="gallery-thumb-missing" aria-hidden="true" /> : <img src={s} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" ref={failed(s)} onError={() => fail(s)} />}
             </button>
           ))}
         </div>
       )}
-      {zoom && <Lightbox sources={sources} at={i} go={go} onClose={() => setZoom(false)} label={label} />}
+      {zoom && <Lightbox sources={sources} at={i} go={go} onClose={() => setZoom(false)} label={label} broken={broken} fail={fail} failed={failed} />}
     </div>
   );
 }
 
 /** The picture as large as the window allows. Arrow keys step, Esc or a click outside closes (and only this, not the window under it). */
-function Lightbox({ sources, at, go, onClose, label }: { sources: string[]; at: number; go(d: number): void; onClose(): void; label: string }) {
+/** In place of a screenshot that could not be loaded. */
+function Missing({ text }: { text: string }) {
+  return <div className="gallery-missing" role="img" aria-label={text}><span aria-hidden="true">This screenshot couldn't be loaded.</span></div>;
+}
+
+function Lightbox({ sources, at, go, onClose, label, broken, fail, failed }: { sources: string[]; at: number; go(d: number): void; onClose(): void; label: string; broken: ReadonlySet<string>; fail(src: string): void; failed(src: string): (el: HTMLImageElement | null) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   return createPortal(
@@ -70,7 +86,7 @@ function Lightbox({ sources, at, go, onClose, label }: { sources: string[]; at: 
         e.stopPropagation();
         if (e.key === "Escape") onClose(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
       }}>
-      <img src={sources[at]} alt={`${label}, ${at + 1} of ${sources.length}, large`} referrerPolicy="no-referrer" />
+      {broken.has(sources[at]!) ? <Missing text={`${label}, ${at + 1} of ${sources.length}: couldn't be loaded`} /> : <img src={sources[at]} alt={`${label}, ${at + 1} of ${sources.length}, large`} referrerPolicy="no-referrer" ref={failed(sources[at]!)} onError={() => fail(sources[at]!)} />}
       <button type="button" className="gallery-nav close" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>
       {sources.length > 1 && (
         <>
