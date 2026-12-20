@@ -16,7 +16,7 @@ export function Feedback({ ident }: { ident: string }) {
   const [rating, setRating] = useState<RatingState | null>(null);
   const [comments, setComments] = useState<ModComment[] | null>(null);
   const [text, setText] = useState("");
-  const [reporting, setReporting] = useState<ModComment | null>(null);
+  const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [reason, setReason] = useState<ReportReason>("spam");
   const [detail, setDetail] = useState("");
@@ -46,7 +46,7 @@ export function Feedback({ ident }: { ident: string }) {
   };
   const report = async () => {
     if (!reporting) return;
-    if (await act(async () => { await backend.catalog.report("comment", reporting.id, reason, detail); return true; }, "Thanks, a moderator will look at it")) { setReporting(null); setDetail(""); }
+    if (await act(async () => { await backend.catalog.report(reporting.kind, reporting.id, reason, detail); return true; }, "Thanks, a moderator will look at it")) { setReporting(null); setDetail(""); }
   };
 
   return (
@@ -67,6 +67,7 @@ export function Feedback({ ident }: { ident: string }) {
           : rating?.mine ? "Click a star to change your rating." : "You have played this mod. Tell others what you think."}
       </p>
 
+      {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
       <h4>Comments{comments ? ` (${comments.length})` : ""}</h4>
       {me !== null && (
         <div className="fb-form">
@@ -82,7 +83,7 @@ export function Feedback({ ident }: { ident: string }) {
                 {me !== null && (
                   <span className="fb-actions">
                     {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing({ id: c.id, text: c.body })}>Edit</button>}
-                    {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting(c)}>Report</button>}
+                    {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "comment", id: c.id, title: "Report this comment", about: `${c.author}: ${c.body.slice(0, 160)}` })}>Report</button>}
                     {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>}
                   </span>
                 )}
@@ -98,8 +99,8 @@ export function Feedback({ ident }: { ident: string }) {
         </ul>
       )}
       {reporting && (
-        <Modal title="Report this comment" onClose={() => setReporting(null)}>
-          <p className="muted small">{reporting.author}: {reporting.body.slice(0, 160)}</p>
+        <Modal title={reporting.title} onClose={() => setReporting(null)}>
+          <p className="muted small">{reporting.about}</p>
           <label className="field">Reason<select className="input" value={reason} onChange={(e) => setReason(e.target.value as ReportReason)}>{REASONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label className="field">Details (optional)<textarea className="input" rows={3} maxLength={1000} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
           <div className="row-end"><button type="button" className="btn btn-ghost" onClick={() => setReporting(null)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void report()}>Send report</button></div>

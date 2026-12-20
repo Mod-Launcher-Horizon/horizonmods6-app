@@ -42,7 +42,7 @@ cargo test -p hz-app    # core tests, no window
 Without the Vite UI built, `cargo build` still works: `build.rs` creates an empty `app/ui/dist`.
 
 Dev switches (environment variables):
-`HORIZON_GATEWAY_URL` (default `http://localhost:8787/v1`; https, or http on localhost only),
+`HORIZON_GATEWAY_URL` (default: the production API, also in debug builds; set `http://localhost:8787/v1` to use a local gateway; https, or http on localhost only),
 `HORIZON_DEV_HANDLE` / `HORIZON_DEV_ROLE` (sign in through the gateway's dev session until a real provider exists).
 The game's store ids are placeholders in hz-locate; set the real ones as JSON in the vault setting `game.spec`.
 
