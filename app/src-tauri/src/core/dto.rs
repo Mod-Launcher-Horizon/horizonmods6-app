@@ -143,8 +143,16 @@ pub struct Loadout {
     pub id: String,
     pub name: String,
     pub active: bool,
+    /// Mods it turns on that are installed (the ones a launch deploys).
     pub enabled_count: usize,
     pub updated_at: String,
+    /// Mods it turns on that aren't installed: a launch leaves them out until they are.
+    pub missing: Vec<String>,
+    /// Pinned versions that were revoked ("ident rev"): not used, the newest safe version runs instead.
+    pub revoked_pins: Vec<String>,
+    /// Only after an import: pins on revoked versions that were dropped ("ident rev (reason)").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped_pins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

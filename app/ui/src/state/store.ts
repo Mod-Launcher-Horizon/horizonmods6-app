@@ -112,7 +112,16 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }));
     }
   });
-  backend.on("game", (game) => s.setState({ game }));
+  backend.on("game", (game) => {
+    const before = s.getState().game?.activeId;
+    s.setState({ game });
+    // Mods that are on and the loadouts belong to the active game: when it changes (or is found only after the first
+    // load, at start), what the app showed was another game's.
+    if (game.activeId !== before) {
+      void Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list()])
+        .then(([mods, sequence, loadouts]) => s.setState({ mods, sequence, loadouts }), () => undefined);
+    }
+  });
   backend.on("launch", (launch) => s.setState({ launch }));
   // A review that finishes while the app is open is worth a word, whatever screen is showing.
   const DECIDED: Partial<Record<WorkshopStatus, string>> = { published: "is live in Discover", changes_requested: "needs changes", rejected: "was not accepted" };

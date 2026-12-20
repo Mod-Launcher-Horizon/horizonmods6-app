@@ -72,7 +72,17 @@ export type LibraryMod = {
 export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };
 
 // ---- loadouts / sequence ----
-export type Loadout = { id: string; name: string; active: boolean; enabledCount: number; updatedAt: string };
+export type Loadout = {
+  id: string; name: string; active: boolean;
+  /** Mods it turns on that are installed. */
+  enabledCount: number; updatedAt: string;
+  /** Mods it turns on that aren't installed (left out of a launch). */
+  missing?: string[];
+  /** Pinned versions that were revoked ("ident rev"); the newest safe version runs instead. */
+  revokedPins?: string[];
+  /** Only right after an import: revoked pins that were dropped. */
+  droppedPins?: string[];
+};
 export type Clash = {
   kind: "file" | "declared" | "cycle";
   idents: string[];

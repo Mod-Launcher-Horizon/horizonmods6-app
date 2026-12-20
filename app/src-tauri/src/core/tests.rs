@@ -1861,6 +1861,34 @@ fn revoked_releases_are_switched_off_and_stay_off() {
 }
 
 #[test]
+fn an_imported_loadout_keeps_the_name_limit_names_missing_mods_and_drops_revoked_pins() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    let file = json!({"format": "hz-loadout", "version": 1, "name": "N".repeat(500), "entries": [
+        {"ident": "ann/one", "enabled": true, "pinned_rev": "1.0.0", "tunables": {}},
+        {"ident": "ann/ghost", "enabled": true, "pinned_rev": null, "tunables": {}},
+    ]});
+    let path = e.scratch.path().join("shared.hzloadout");
+    std::fs::write(&path, file.to_string()).unwrap();
+    let l = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    assert_eq!(l.name.chars().count(), 60, "the same limit as creating one (issue 60)");
+    assert_eq!((l.enabled_count, l.missing.clone()), (1, vec!["ann/ghost".to_owned()]), "a mod that is not installed is named, not counted (issue 61)");
+    assert_eq!(l.dropped_pins, ["ann/one 1.0.0 (malware)"], "issue 62");
+    assert!(l.revoked_pins.is_empty(), "the pin is gone");
+    let again = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    assert!(again.name.ends_with(" (2)") && again.name.chars().count() == 60, "{}", again.name);
+    let listed = e.b.loadouts_list().unwrap().into_iter().find(|x| x.id == l.id).unwrap();
+    assert!(listed.dropped_pins.is_empty() && listed.missing == ["ann/ghost"], "the list keeps naming what is missing");
+}
+
+#[test]
 fn a_revocation_switches_the_mod_off_in_every_loadout_not_only_the_active_one() {
     let e = Env::new();
     let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
