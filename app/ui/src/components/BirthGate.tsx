@@ -12,7 +12,7 @@ export function BirthGate() {
   const [year, setYear] = useState("");
   const now = new Date();
   const y = Number(year);
-  const ok = month !== "" && /^\d{4}$/.test(year) && y >= 1900 && y * 12 + Number(month) <= now.getFullYear() * 12 + now.getMonth() + 1;
+  const ok = month !== "" && /^\d{4}$/.test(year) && y >= 1920 && y <= now.getFullYear() - 5 && y * 12 + Number(month) <= now.getFullYear() * 12 + now.getMonth() + 1;
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     void act(() => backend.account.setBirth(y, Number(month))).then((a) => a && setAge(a));
@@ -35,6 +35,7 @@ export function BirthGate() {
               <input className="input" inputMode="numeric" maxLength={4} placeholder="1998" value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, ""))} />
             </label>
           </div>
+          {year.length === 4 && month !== "" && !ok && <p className="status-bad small" role="alert">That date does not look right. Check the month and the year.</p>}
           <p className="muted small">You cannot change this yourself later. If you make a mistake, an admin can fix it.</p>
         </div>
         <div className="row-end">
