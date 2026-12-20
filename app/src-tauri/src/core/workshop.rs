@@ -99,6 +99,46 @@ fn in_flight(projects: &[WorkshopProject]) -> bool {
     projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
 }
 
+/// Every problem of a pack.json, each with the field it is about ("place[0].dest"), as one message.
+pub(crate) fn describe_issues(issues: &[hz_pack::PackIssue]) -> String {
+    let field = |p: &str| {
+        let mut out = String::new();
+        for part in p.split('.').filter(|s| !s.is_empty()) {
+            if part.chars().all(|c| c.is_ascii_digit()) {
+                out.push_str(&format!("[{part}]"));
+            } else {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(part);
+            }
+        }
+        out
+    };
+    let list: Vec<String> = issues.iter().map(|i| if i.path.is_empty() { i.message.clone() } else { format!("{}: {}", field(&i.path), i.message) }).collect();
+    match list.len() {
+        0 => "pack.json has a problem.".to_owned(),
+        1 => format!("pack.json has a problem. {}", list[0]),
+        n => format!("pack.json has {n} problems. {}", list.join("; ")),
+    }
+}
+
+/// A private key by its name (ssh's id_rsa and friends) or by its contents (PEM "PRIVATE KEY" blocks, PuTTY keys).
+fn is_private_key(folder: &Path, rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    if matches!(name.as_str(), "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519" | "id_ecdsa_sk" | "id_ed25519_sk") {
+        return true;
+    }
+    let path = folder.join(rel);
+    let Ok(meta) = std::fs::metadata(&path) else { return false };
+    if meta.len() > 64 * 1024 {
+        return false; // keys are small; a large asset is not read here
+    }
+    let Ok(bytes) = std::fs::read(&path) else { return false };
+    let text = String::from_utf8_lossy(&bytes);
+    (text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----")) || text.starts_with("PuTTY-User-Key-File-")
+}
+
 fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()> {
     if depth > MAX_SCAN_DEPTH {
         return Err(invalid("The folder is nested too deeply."));
@@ -545,6 +585,18 @@ impl Backend {
 
     /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
     /// The reason is shown to players and kept in the team's log.
+    /// Deletes a version that is still in review or was sent back for changes: the server removes the stored pack (a file
+    /// uploaded by mistake isn't kept) and the version number can be used again. Published versions are withdrawn instead.
+    pub fn workshop_delete_version(&self, ident: &str, rev: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}"))?;
+        if let Ok(all) = self.workshop_projects() {
+            self.emit("workshop", &all);
+        }
+        Ok(())
+    }
+
     pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         check_rev(rev)?;
@@ -670,10 +722,13 @@ impl Backend {
     /// `exclude`: files and folders of the chosen folder that stay out of the pack (a repository holds a lot that is not the mod).
     pub fn workshop_build_pack(&self, raw: &str, manifest: &Value, exclude: &[String]) -> Res<BuiltPack> {
         let folder = existing_dir(raw)?;
-        let m = hz_pack::validate(manifest).map_err(|issues| {
-            let first = issues.first().map(|i| i.message.clone()).unwrap_or_default();
-            invalid(format!("pack.json has {} problem(s). First: {first}", issues.len()))
-        })?;
+        let m = hz_pack::validate(manifest).map_err(|issues| invalid(describe_issues(&issues)))?;
+        let mut files = Vec::new();
+        walk(&folder, "", 0, &mut files)?;
+        // A key or password in the folder must never reach players: every file of the pack goes to everyone who installs it.
+        if let Some(f) = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).find(|f| is_private_key(&folder, f)) {
+            return Err(invalid(format!("{f} looks like a private key, so it can't go into a pack: everyone who installs the mod would get it. Leave it out (untick it in the file list), or move it out of the folder, and build again.")));
+        }
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
         write_atomic(&folder.join("pack.json"), &text)?;
         let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
@@ -688,9 +743,7 @@ impl Backend {
             write_atomic(&root.join("packs").join(&name), &bytes).ok()?;
             Some(format!("packs/{name}"))
         });
-        let mut files = Vec::new();
-        walk(&folder, "", 0, &mut files)?;
-        let kept = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).count();
+        let kept = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).count() + usize::from(!files.iter().any(|f| f == "pack.json"));
         Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: kept, repo_path })
     }
 

@@ -333,6 +333,8 @@ export interface Backend {
     deleteProject(ident: string): Promise<void>;
     /** Withdraws one of your versions (published or in review): it stops downloading at once, and players see the reason. */
     withdrawVersion(ident: string, rev: string, reason: string): Promise<void>;
+    /** A version still in review or sent back for changes: removed with its stored pack, and its number is free again. */
+    deleteVersion(ident: string, rev: string): Promise<void>;
     /** Hides your mod from the site, search and downloads, or shows it again. Copies people installed are not affected. */
     setHidden(ident: string, hidden: boolean): Promise<void>;
     /** The screenshots of one of your mods as the server has them. */

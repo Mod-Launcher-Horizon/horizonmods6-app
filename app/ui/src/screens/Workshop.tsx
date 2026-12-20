@@ -689,6 +689,7 @@ export function Workshop() {
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  const [deletingRev, setDeletingRev] = useState<string | null>(null);
   const [why, setWhy] = useState("");
   const [hiding, setHiding] = useState(false);
   const act = useApp((s) => s.act);
@@ -790,6 +791,18 @@ export function Workshop() {
                       {v.note && <p className="ws-note small">{v.note}</p>}
                       {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
                         <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
+                      )}
+                      {(v.status === "in_review" || v.status === "changes_requested") && deletingRev !== v.rev && withdrawing !== v.rev && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(v.rev)}>Delete {v.rev}…</button></div>
+                      )}
+                      {deletingRev === v.rev && (
+                        <div className="ws-new" role="group" aria-label={`Delete ${v.rev}`}>
+                          <span className="ws-hint">Deletes {v.rev} and the pack you uploaded for it from the server, for example if a private file went in by mistake. The version number can be used again. This can't be undone.</span>
+                          <div className="toolbar">
+                            <button type="button" className="btn btn-s btn-danger" onClick={() => void act(() => backend.workshop.deleteVersion(project.ident, v.rev).then(() => true), `${v.rev} deleted`).then((ok) => { if (ok) { setDeletingRev(null); refresh(); } })}>Delete version</button>
+                            <button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(null)}>Cancel</button>
+                          </div>
+                        </div>
                       )}
                       {withdrawing === v.rev && (
                         <form className="ws-new" onSubmit={(e) => {
