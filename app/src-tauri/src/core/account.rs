@@ -1,6 +1,6 @@
 //! The optional account. Guests can do everything except the community and Workshop features.
 use super::api::ApiRequest;
-use super::dto::Account;
+use super::dto::{Account, SettingsPatch};
 use super::time::iso_utc;
 use super::{Backend, Res};
 use crate::error::invalid;
@@ -178,6 +178,8 @@ impl Backend {
         for k in ["account.token", "account.handle", "account.verified"] {
             self.set_kv(k, "")?;
         }
+        // The adult-content choice belongs to the account: the next person on this PC starts with it off.
+        self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;
         Ok(Account::Guest)
     }
 

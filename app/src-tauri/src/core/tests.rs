@@ -765,7 +765,8 @@ fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (Strin
 fn catalog_install_queues_downloads_verifies_and_never_enables() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
-    ticket_for(&e, "ann/one", "1.0.0", &pack);
+reviewed(&e, "ann/one", "1.0.0", &pack);
+        ticket_for(&e, "ann/one", "1.0.0", &pack);
     let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     assert_eq!((t.state, t.ident.as_str()), (TransferState::Queued, "ann/one"));
     wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
@@ -780,7 +781,8 @@ fn catalog_install_queues_downloads_verifies_and_never_enables() {
 fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
-    ticket_for(&e, "ann/one", "1.0.0", &pack);
+reviewed(&e, "ann/one", "1.0.0", &pack);
+        ticket_for(&e, "ann/one", "1.0.0", &pack);
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     assert!(!e.b.library_list().unwrap()[0].damaged);
@@ -801,7 +803,8 @@ fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
 fn a_download_that_is_not_what_was_promised_fails() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/other", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "swap.hzpack");
-    let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+reviewed(&e, "ann/one", "1.0.0", &pack);
+        let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
     assert_eq!(sha.len(), 64);
     assert!(lock(&e.http.0).contains_key(&url));
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
@@ -1386,7 +1389,9 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
 fn updates_only_offer_compatible_newer_versions() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");
-    ticket_for(&e, "ann/one", "1.0.0", &pack);
+serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack), release(&e, "2.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+        ticket_for(&e, "ann/one", "1.0.0", &pack);
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     wait_until("install", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     let detail = json!({"versions": [{"rev": "2.0.0", "status": "published", "builds": ["9.9"]}]});
@@ -1801,6 +1806,12 @@ fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
     let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
     let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
     e.api.on("/v1/index", Ok(raw.to_string()));
+}
+
+/// For tests that are not about the index: the reviewed list holds exactly this release, so installs are allowed.
+fn reviewed(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
+    serve_index(e, 1, json!([{"ident": ident, "releases": [release(e, rev, pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
 }
 
 const LIVE: &str = "2027-01-29T00:00:00Z";
