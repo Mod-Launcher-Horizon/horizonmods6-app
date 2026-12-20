@@ -5,6 +5,7 @@ export type Tone = "ok" | "warn" | "off" | "bad";
 const compatLabel = { compatible: "Compatible", "needs-update": "Needs update", incompatible: "Incompatible", unknown: "Unknown build" } as const;
 
 export function modStatus(mod: LibraryMod, clashed: boolean): { label: string; tone: Tone } {
+  if (mod.revoked) return { label: "Revoked", tone: "bad" };
   if (!mod.enabled) return { label: "Off", tone: "off" };
   if (mod.compat === "incompatible") return { label: compatLabel.incompatible, tone: "bad" };
   if (clashed) return { label: "Clash", tone: "warn" };

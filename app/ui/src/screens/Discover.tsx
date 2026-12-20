@@ -25,8 +25,8 @@ function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; o
   const fits = build ? mod.builds.includes(build) : null;
   return (
     <ModTile mod={look(mod)} open={onOpen} flag={fits === false ? "Other build" : undefined}
-      foot={<button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available"} onClick={() => void install(mod.ident)}>
-        {state === "installed" ? "Installed" : state === "queued" ? "Queued" : "Get"}
+      foot={<button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available" || fits === false} title={fits === false ? "This mod is not for your game build" : undefined} onClick={() => void install(mod.ident)}>
+        {state === "installed" ? "Installed" : state === "queued" ? "Queued" : fits === false ? "Other build" : "Get"}
       </button>} />
   );
 }
