@@ -16,12 +16,12 @@ describe("a port the person installed themselves", () => {
     const backend = new MockBackend({ simulate: false });
     const real = await backend.ports.list();
     const p = real.items.find((i) => i.installable)!;
-    backend.foundCopies[p.url] = "D:\\Games\\Kelvaroq\\Kelvaroq.exe";
+    backend.foundCopies[p.url] = "D:\\Games\\Sample\\Sample.exe";
     vi.spyOn(backend.ports, "list").mockResolvedValue({ ...real, gpu: { nvidia: true, amd: true, names: [] } });
     const { user } = shown(() => <GamePorts />, backend);
     expect(await screen.findByText(/Found your own copy/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: `Use my copy of ${p.name}` }));
-    await waitFor(async () => expect((await backend.launcher.get()).exe).toBe("D:\\Games\\Kelvaroq\\Kelvaroq.exe"));
+    await waitFor(async () => expect((await backend.launcher.get()).exe).toBe("D:\\Games\\Sample\\Sample.exe"));
     await waitFor(() => expect(screen.queryByText(/Found your own copy/)).toBeNull());
   });
 });
@@ -47,7 +47,7 @@ describe("game ports", () => {
   it("shows the installed ports first, then the ones that can be installed", async () => {
     shown(() => <GamePorts />);
     expect(await screen.findByRole("region", { name: "Installed ports" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Use Kelvaroq" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Sample port" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Available ports" })).toBeInTheDocument();
   });
 
@@ -85,7 +85,7 @@ describe("game ports", () => {
     const { backend, user } = shown(() => <GamePorts />);
     await user.click(await screen.findByRole("button", { name: "Install Port A" }));
     await user.click(await screen.findByRole("button", { name: "Install" }));
-    await waitFor(async () => expect((await backend.ports.installed()).map((p) => p.name)).toEqual(expect.arrayContaining(["larp", "Kelvaroq", "Port A"])));
+    await waitFor(async () => expect((await backend.ports.installed()).map((p) => p.name)).toEqual(expect.arrayContaining(["larp", "Sample port", "Port A"])));
     expect(await screen.findByRole("button", { name: "Use larp" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Install Port A" })).toHaveTextContent("Reinstall");
   });
