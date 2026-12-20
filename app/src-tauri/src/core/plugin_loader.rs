@@ -3,7 +3,7 @@
 //! both files, so stock launch and reset remove them. `horizon/plugins.list` names the DLLs (the `entry` files of the plugin
 //! packs, wherever their `place` rules put them) in the person's Sequence order.
 //!
-//! The game ports run the game inside their own process and load XInput from their own folder first, so an `xinput1_4.dll` there is how a mod loader (ViceHook, VISE, this one) gets in; a `version.dll` is never looked at.
+//! The game ports run the game inside their own process and load XInput from their own folder first, so an `xinput1_4.dll` there is how a mod loader (this one) gets in; a `version.dll` is never looked at.
 use super::{Backend, Res};
 use hz_apply::{Plan, PlaceRule, PlanMod, SafePath};
 use sha2::{Digest, Sha256};
@@ -45,7 +45,7 @@ fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<(PathBuf, String)> {
 pub(crate) enum LoaderPlan {
     /// No plugin DLL is switched on, or this build cannot carry the loader.
     NotNeeded,
-    /// Another `xinput1_4.dll` (usually another mod loader, such as VISE) is in the game folder; it is left alone and plugins will not load.
+    /// Another `xinput1_4.dll` (another mod loader) is in the game folder; it is left alone and plugins will not load.
     Foreign,
     Place(PlanMod),
     /// The port's exe is not in the game folder (larp runs from its own package), so the proxy has to go beside that exe, where the

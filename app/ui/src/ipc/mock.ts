@@ -404,7 +404,7 @@ export class MockBackend implements Backend {
     },
     followed: async () => [...this.follows],
     follow: async (name, url) => {
-      if (!/^https:\/\/(github\.com|codeberg\.org|git\.gtahub\.st)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
+      if (!/^https:\/\/(github\.com|codeberg\.org)\//.test(url)) throw new Error("HorizonMods cannot check this host for updates. Open the repository yourself now and then.");
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];
       return [...this.follows];
     },

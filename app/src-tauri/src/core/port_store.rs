@@ -1,5 +1,5 @@
 //! The ports a person has installed, which one is in use, and what they share. Saves are one folder for every port of the larp
-//! family (larp, Vodka): each port's `data` folder is a link to it, so switching ports keeps the story. Shaders are never shared:
+//! family: each port's `data` folder is a link to it, so switching ports keeps the story. Shaders are never shared:
 //! each port's cache lives in its own folder under `ports-data/<id>/cache`, linked into the port, and survives updates. Taking a
 //! port off leaves the saves alone and asks only about the shaders.
 use super::launcher::Launcher;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 const KEY: &str = "ports.installed";
 /// Ports built from the same engine, whose saves are the same: HorizonMods links their `data` folders to one place.
-const SAVES_SHARED: &[&str] = &["github.com/skuza-oss/vodka"];
+const SAVES_SHARED: &[&str] = &[];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
