@@ -12,10 +12,10 @@
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
-| `/settings` | Settings | Deploy method, channel, update policy, telemetry (off by default), crash reports, NSFW opt-in, streamer mode, shortcuts. |
+| `/settings` | Settings | Deploy method, update policy, NSFW opt-in, streamer mode, shortcuts. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
 
-Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 1120x720 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
+Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
 
 ## State
 `src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.

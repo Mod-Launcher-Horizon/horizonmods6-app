@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryMod } from "../ipc/contract";
-import { autoSort, computeClashes, horizonSegments, moveItem } from "./sequence";
+import { autoSort, computeClashes, horizonSegments, moveFree, moveItem } from "./sequence";
 
 const mod = (ident: string, extra: Partial<LibraryMod> = {}) =>
   ({ ident, title: ident, enabled: true, files: [], needs: [], clashes: [], loadAfter: [], compat: "compatible", ...extra }) as LibraryMod;
@@ -30,5 +30,16 @@ describe("sequence", () => {
   it("builds the load horizon", () => {
     const mods = [mod("a"), mod("b", { enabled: false }), mod("c", { compat: "needs-update" })];
     expect(horizonSegments(["a", "b", "c"], mods, [])).toEqual(["ok", "off", "warn"]);
+  });
+});
+
+describe("moving past locked rows", () => {
+  it("steps over them and keeps every locked row in its slot", () => {
+    expect(moveFree(["lock", "a", "b"], ["lock"], 1, 0)).toEqual(["lock", "a", "b"]);
+    expect(moveFree(["a", "lock", "b"], ["lock"], 0, 1)).toEqual(["b", "lock", "a"]);
+    expect(moveFree(["a", "lock", "b", "c"], ["lock"], 3, 0)).toEqual(["c", "lock", "a", "b"]);
+    expect(moveFree(["a", "b", "lock"], ["lock"], 0, 2)).toEqual(["a", "b", "lock"]);
+    expect(moveFree(["a", "b", "c"], [], 0, 2)).toEqual(["b", "c", "a"]);
+    expect(moveFree(["lock", "a", "b"], ["lock"], 0, 2)).toEqual(["lock", "a", "b"]);
   });
 });

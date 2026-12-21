@@ -1,5 +1,5 @@
 import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../components/ui";
-import type { AppChannel, DeployMethod, GameInstall, Settings as S, UpdatePolicy } from "../ipc/contract";
+import type { DeployMethod, GameInstall, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useState } from "react";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
 import { useApp, useBackend } from "../state/store";
@@ -20,7 +20,7 @@ export function Settings() {
   const [removing, setRemoving] = useState<GameInstall | null>(null);
   const [theme, setTheme] = useState<Theme>(getTheme);
   if (!settings) return null;
-  const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
+  const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={settings[key]} disabled={locked} onChange={(v) => void update({ [key]: v } as Partial<S>)} /></label>
   );
   return (
@@ -58,7 +58,6 @@ export function Settings() {
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
       </section>
       <section className="stack card-section"><h2>Updates</h2>
-        <div className="setting"><strong>App channel</strong><br /><Segmented<AppChannel> label="App channel" value={settings.channel} onChange={(channel) => void update({ channel })} options={[{ id: "stable", label: "Stable" }, { id: "beta", label: "Beta" }]} /></div>
         <label className="setting"><strong>Default mod update policy</strong><br />
           <select value={settings.updatePolicy} onChange={(e) => void update({ updatePolicy: e.target.value as UpdatePolicy })}>
             <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
@@ -70,8 +69,6 @@ export function Settings() {
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
-        {flag("telemetry", "Anonymous usage statistics", "Off by default. Never includes paths or account details.")}
-        {flag("crashReports", "Send crash reports", "File paths are scrubbed before sending.")}
         {flag("nsfw", "Show adult content in Discover", age?.adult ? "Mods marked 18+. Hidden unless you opt in." : "Needs a signed-in account whose date of birth shows you are 18 or older.", !age?.adult)}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>

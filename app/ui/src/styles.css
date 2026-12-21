@@ -281,6 +281,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .panel-slot { display: flex; flex: none; min-height: 0; }
 .panel-side { align-self: stretch; height: 100%; width: 320px; border-radius: 0; border-width: 0 0 0 1px; overflow-y: auto; background: color-mix(in srgb, var(--hz-side) 92%, transparent); }
 @media (max-width: 1240px) { .panel-side { width: 264px; } }
+/* the smallest window (960 x 600): lists keep their switches in view */
+@media (max-width: 1100px) { .side { width: 184px; } .panel-side { width: 228px; } .list th, .list td { padding-left: 7px; padding-right: 7px; } }
+.panel-side li { overflow-wrap: anywhere; }
 .home { gap: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .panel-side { animation: panel-in .26s cubic-bezier(.2, .7, .2, 1) both; }

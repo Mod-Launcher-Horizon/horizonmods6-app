@@ -315,41 +315,17 @@ pub enum DeployMethod {
     Copy,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum AppChannel {
-    #[default]
-    Stable,
-    Beta,
-}
-
 /// What is persisted; `dataDir` is derived and never stored.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Older versions also saved `channel`, `telemetry` and `crashReports`, which did nothing. A saved `crashReports: true` was
+/// the default and not the player's choice, so real reporting needs a new name.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StoredSettings {
     pub deploy: DeployMethod,
-    pub channel: AppChannel,
-    pub telemetry: bool,
-    pub crash_reports: bool,
     pub nsfw: bool,
     pub streamer_mode: bool,
     pub update_policy: UpdatePolicy,
     pub onboarded: bool,
-}
-
-impl Default for StoredSettings {
-    fn default() -> Self {
-        Self {
-            deploy: DeployMethod::default(),
-            channel: AppChannel::default(),
-            telemetry: false,
-            crash_reports: true,
-            nsfw: false,
-            streamer_mode: false,
-            update_policy: UpdatePolicy::default(),
-            onboarded: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -364,9 +340,6 @@ pub struct Settings {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub deploy: Option<DeployMethod>,
-    pub channel: Option<AppChannel>,
-    pub telemetry: Option<bool>,
-    pub crash_reports: Option<bool>,
     pub nsfw: Option<bool>,
     pub streamer_mode: Option<bool>,
     pub update_policy: Option<UpdatePolicy>,

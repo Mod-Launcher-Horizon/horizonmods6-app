@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { junkFiles } from "../lib/files";
 
 /** Key files, whatever folder they are in. */
 const KEY_FILE = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?(\.pub)?|.+\.(pem|key|p12|pfx|ppk|kdbx|keystore|jks)|credentials?(\.[a-z0-9]+)?)$/i;
@@ -99,7 +100,7 @@ export function FilePicker({ files, out, onChange }: { files: string[]; out: Set
       <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files, the readme, and anything named like a key, password or private note start out left off. Everyone who installs the mod gets every ticked file.</p>
       <div className="toolbar">
         <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set())}>Include all</button>
-        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set(defaultLeftOut(files)))}>Back to the suggestion</button>
+        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set([...defaultLeftOut(files), ...junkFiles(files)]))}>Back to the suggestion</button>
       </div>
       <Items node={root} out={out} set={set} />
     </details>

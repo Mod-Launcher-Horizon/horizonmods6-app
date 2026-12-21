@@ -940,7 +940,9 @@ fn sequence_validation_auto_sort_and_clashes() {
 #[test]
 fn settings_persist_and_ignore_unknown_fields() {
     let e = Env::new();
-    assert!(!e.b.settings_get().stored.telemetry && e.b.settings_get().stored.crash_reports);
+    e.b.set_kv("settings", r#"{"crashReports":true,"telemetry":false,"channel":"beta","streamerMode":true}"#).unwrap();
+    assert!(e.b.settings_get().stored.streamer_mode, "settings saved by an older version still load");
+    e.b.set_kv("settings", "{}").unwrap();
     let patch: super::dto::SettingsPatch = serde_json::from_value(json!({"nsfw": true, "onboarded": true, "dataDir": "C:/evil"})).unwrap();
     let s = e.b.settings_update(patch).unwrap();
     assert!(s.stored.nsfw && s.stored.onboarded);
