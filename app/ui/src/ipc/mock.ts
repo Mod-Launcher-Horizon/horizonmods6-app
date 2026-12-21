@@ -227,7 +227,12 @@ export class MockBackend implements Backend {
       if (mods.length === 0) throw new Error("no such creator");
       return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, avatar: null, banner: null, theme: "", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
-    following: async () => ({ creators: [...this.creatorsFollowed], mods: [] }),
+    following: async () => ({ creators: this.creatorsFollowed.filter((f) => !f.includes("/")), mods: this.creatorsFollowed.filter((f) => f.includes("/")) }),
+    bundle: async (code) => {
+      this.requireOnline();
+      if (code !== "DUSK23") throw new Error("No such bundle.");
+      return { code, title: "Night Drive", blurb: "What we use for late drives.", curator: "sable", idents: ["nova-ridge/gulf-coast-dusk", "tern/everglade-ambience", "delta/wave-riders"] };
+    },
     follow: async (handle) => { if (!this.creatorsFollowed.includes(handle)) this.creatorsFollowed = [...this.creatorsFollowed, handle]; },
     unfollow: async (handle) => { this.creatorsFollowed = this.creatorsFollowed.filter((h) => h !== handle); },
     notes: async () => {
@@ -509,6 +514,11 @@ export class MockBackend implements Backend {
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
     signOutEverywhere: async () => {
       if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
+      this.acct = { kind: "guest" };
+      return this.acct;
+    },
+    deleteAccount: async (handle) => {
+      if (this.acct.kind !== "member" || handle.trim().toLowerCase() !== this.acct.handle) throw new Error("Type your own name to delete the account.");
       this.acct = { kind: "guest" };
       return this.acct;
     },

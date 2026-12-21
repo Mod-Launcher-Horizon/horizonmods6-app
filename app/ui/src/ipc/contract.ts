@@ -175,6 +175,8 @@ export type Port = { name: string; authors: string; url: string; nvidia: boolean
 export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
+/** A set of mods somebody shared. `idents` holds only what this person can open. */
+export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 /** What the team tells this one person: something about their account, or that a report they sent was handled. */
@@ -233,7 +235,7 @@ export type Events = {
   online: boolean;
   account: Account;
   /** A horizon:// link the app was opened with. Only what the screens act on is listed. */
-  deeplink: { kind: string; ident?: string };
+  deeplink: { kind: string; ident?: string; code?: string };
 };
 
 export interface Backend {
@@ -265,8 +267,11 @@ export interface Backend {
     creator(handle: string): Promise<CreatorProfile>;
     /** The creators and mods the signed-in person follows. */
     following(): Promise<{ creators: string[]; mods: string[] }>;
-    follow(handle: string): Promise<void>;
-    unfollow(handle: string): Promise<void>;
+    /** A creator by handle, or one mod by "owner/name". */
+    follow(target: string): Promise<void>;
+    unfollow(target: string): Promise<void>;
+    /** A shared set of mods by its 6-character code; rejects when there is none (or it is not for this person). */
+    bundle(code: string): Promise<Bundle>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;
     /** Marks alerts read; no ids marks all. */
@@ -286,7 +291,7 @@ export interface Backend {
     editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
     /** Your own comment. */
     deleteComment(id: string): Promise<void>;
-    report(kind: "comment" | "mod", target: string, reason: ReportReason, detail: string): Promise<void>;
+    report(kind: "comment" | "mod" | "bundle", target: string, reason: ReportReason, detail: string): Promise<void>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };
@@ -341,6 +346,8 @@ export interface Backend {
     signOut(): Promise<Account>;
     /** Ends the account's sessions on every device, then signs out here. On a Maximum account this first needs a passkey check (see confirmCode). */
     signOutEverywhere(): Promise<Account>;
+    /** Deletes the account for good and signs out here. `handle` is what the person typed to confirm. May need a passkey check, like signOutEverywhere. */
+    deleteAccount(handle: string): Promise<Account>;
     /** The account's security as the server has it. Passkeys are managed on the website only. */
     security(): Promise<SecurityInfo>;
     /** Ends one of the other sign-ins of this account. */

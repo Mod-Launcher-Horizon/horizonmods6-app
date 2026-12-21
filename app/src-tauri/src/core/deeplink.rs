@@ -19,6 +19,12 @@ fn token_ok(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
 }
 
+/// The 6 letters and digits a bundle is shared by, in capitals however they were typed.
+pub fn share_code(raw: &str) -> Res<String> {
+    let code = raw.trim().to_ascii_uppercase();
+    if code.len() == 6 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) { Ok(code) } else { Err(invalid("A bundle link needs a 6-character code.")) }
+}
+
 pub fn parse(raw: &str) -> Res<DeepLink> {
     if raw.contains("..") {
         return Err(invalid("That link is not valid."));
@@ -43,7 +49,7 @@ pub fn parse(raw: &str) -> Res<DeepLink> {
             Ok(DeepLink::Install { ident: ident()?, rev })
         }
         Some("bundle") => match segments.as_slice() {
-            [code] if code.len() == 6 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) => Ok(DeepLink::Bundle { code: (*code).to_owned() }),
+            [code] => Ok(DeepLink::Bundle { code: share_code(code)? }),
             _ => Err(invalid("A bundle link needs a 6-character code.")),
         },
         Some("workshop") => Ok(DeepLink::Workshop),
@@ -68,6 +74,7 @@ mod tests {
         }
         assert_eq!(parse("horizon://mod/Marlow/Low-Tide").unwrap(), DeepLink::Mod { ident: "marlow/low-tide".into() });
         assert_eq!(parse("horizon://bundle/AB12CD").unwrap(), DeepLink::Bundle { code: "AB12CD".into() });
+        assert_eq!(parse("horizon://bundle/ab12cd").unwrap(), DeepLink::Bundle { code: "AB12CD".into() });
         assert_eq!(parse("horizon://workshop").unwrap(), DeepLink::Workshop);
         assert_eq!(parse("horizon://auth?code=abc.def&state=xyz").unwrap(), DeepLink::Auth { code: "abc.def".into(), state: "xyz".into() });
     }
@@ -81,6 +88,8 @@ mod tests {
             "horizon://mod/Marlow/Low Tide",
             "horizon://install/marlow/low-tide?rev=latest",
             "horizon://bundle/abc",
+            "horizon://bundle/AB12CD/x",
+            "horizon://bundle/AB%2F2C",
             "horizon://auth?code=a b&state=x",
             "horizon://run/calc",
             "horizon:///",

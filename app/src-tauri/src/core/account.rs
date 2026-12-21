@@ -136,6 +136,14 @@ impl Backend {
         self.account_sign_out()
     }
 
+    /// Deletes the account for good, then signs out here. `handle` is what the person typed to confirm; the server compares it. Installed
+    /// mods, loadouts and saves on this PC stay.
+    pub fn account_delete(&self, handle: &str) -> Res<Account> {
+        let (token, _) = self.require_member()?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "handle": handle.trim() })).with_token(Some(token)), "me/delete")?;
+        self.account_sign_out()
+    }
+
     /// Security of the account as the server has it: level, passkeys, recovery codes left and where it is signed in. Passkeys themselves
     /// can only be managed on the website (a passkey belongs to the site's address).
     pub fn account_security(&self) -> Res<serde_json::Value> {

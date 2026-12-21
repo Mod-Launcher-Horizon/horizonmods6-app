@@ -61,8 +61,9 @@ commands! {
     hz_catalog_notes() -> Value = |b| b.catalog_notes();
     hz_catalog_creator(handle: String) -> Value = |b| b.catalog_creator(&handle);
     hz_catalog_following() -> Value = |b| b.catalog_following();
-    hz_catalog_follow(handle: String) -> () = |b| b.catalog_follow(&handle);
-    hz_catalog_unfollow(handle: String) -> () = |b| b.catalog_unfollow(&handle);
+    hz_catalog_follow(target: String) -> () = |b| b.catalog_follow(&target);
+    hz_catalog_unfollow(target: String) -> () = |b| b.catalog_unfollow(&target);
+    hz_catalog_bundle(code: String) -> Value = |b| b.catalog_bundle(&code);
     hz_account_bio(bio: String) -> String = |b| b.account_bio(&bio);
     hz_account_look() -> Value = |b| b.account_look();
     hz_account_image(kind: String, data: String) -> Value = |b| b.account_image(&kind, &data);
@@ -112,6 +113,7 @@ commands! {
     hz_account_sign_in() -> Account = |b| b.account_sign_in();
     hz_account_sign_out() -> Account = |b| b.account_sign_out();
     hz_account_sign_out_everywhere() -> Account = |b| b.account_sign_out_everywhere();
+    hz_account_delete(handle: String) -> Account = |b| b.account_delete(&handle);
     hz_account_security() -> Value = |b| b.account_security();
     hz_account_end_session(id: String) -> () = |b| b.account_end_session(&id);
     hz_account_confirm_code() -> String = |b| b.account_confirm_code();

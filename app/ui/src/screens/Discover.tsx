@@ -1,23 +1,18 @@
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { WhatItDoes } from "../components/WhatItDoes";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, modLook as look } from "../components/ModView";
 import { Feedback } from "../components/Feedback";
+import { useInstallState } from "../lib/installState";
+import { bundleCode } from "../lib/share";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 
 
 type Sort = "trending" | "new" | "updated" | "rating";
-
-function useInstallState() {
-  const mods = useApp((s) => s.mods);
-  const transfers = useApp((s) => s.transfers);
-  return (ident: string): "installed" | "queued" | "available" =>
-    mods.some((m) => m.ident === ident) ? "installed" : transfers.some((t) => t.ident === ident && ["queued", "active", "paused", "verifying"].includes(t.state)) ? "queued" : "available";
-}
 
 function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; onOpen(): void }) {
   const install = useApp((s) => s.installFromCatalog);
@@ -51,6 +46,27 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
   );
 }
 
+/** Following one mod: its new versions show up in the notifications. Signed-in people only, and not on their own mods. */
+function FollowMod({ ident, owner }: { ident: string; owner: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const account = useApp((s) => s.account);
+  const me = account.kind === "member" ? account.handle : null;
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    setOn(null);
+    if (me) backend.catalog.following().then((f) => { if (live) setOn(f.mods.includes(ident)); }, () => undefined);
+    return () => { live = false; };
+  }, [backend, ident, me]);
+  if (!me || me === owner) return null;
+  const toggle = async () => {
+    const next = !on;
+    if (await act(async () => { await (next ? backend.catalog.follow(ident) : backend.catalog.unfollow(ident)); return true; }, next ? "Following: new versions show up under the bell" : "No longer following this mod")) setOn(next);
+  };
+  return <button type="button" className="btn btn-ghost" disabled={on === null} aria-pressed={on ?? false} title={on ? "Stop following this mod" : "Hear about new versions of this mod"} onClick={() => void toggle()}>{on ? "Following" : "Follow"}</button>;
+}
+
 function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const backend = useBackend();
   const install = useApp((s) => s.installFromCatalog);
@@ -73,6 +89,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
           <div className="mv-action">
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">
+            <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             <button type="button" className="btn btn-primary" disabled={state !== "available"} onClick={() => void install(d.ident)}>
               {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : "Get"}
@@ -107,6 +124,8 @@ export function Discover() {
   const linked = params.get("mod");
   useEffect(() => { if (linked) setOpen(linked); }, [linked]);
   const [retry, setRetry] = useState(0);
+  const navigate = useNavigate();
+  const shared = bundleCode(q);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 150); return () => clearTimeout(t); }, [q]);
   /** One page of what is asked for. Code is two types of mod, and the server filters by one type at a time. */
@@ -170,6 +189,7 @@ export function Discover() {
         {error && (
           <div role="alert" className="note note-warn">{error} <button type="button" className="btn btn-s" onClick={() => setRetry((n) => n + 1)}>Try again</button></div>
         )}
+        {shared && <p className="note">Is <span className="mono">{shared}</span> a bundle code somebody gave you? <button type="button" className="btn btn-s" onClick={() => navigate(`/bundle/${shared}`)}>Open the bundle</button></p>}
         {!data && !error && <div className="grid" aria-busy="true" aria-label="Loading mods">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skeleton" />)}</div>}
         {browsing && !error && data?.sections[0]?.items[0] && <Spotlight mod={data.sections[0].items[0]} onOpen={() => setOpen(data.sections[0]!.items[0]!.ident)} />}
         {browsing && !error && data?.sections.map((s, si) => (

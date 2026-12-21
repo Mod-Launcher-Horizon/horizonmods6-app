@@ -53,8 +53,9 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_notes` | none |
 | catalog | `hz_catalog_creator` | `{ handle }` |
 | catalog | `hz_catalog_following` | none |
-| catalog | `hz_catalog_follow` | `{ handle }` |
-| catalog | `hz_catalog_unfollow` | `{ handle }` |
+| catalog | `hz_catalog_follow` | `{ target }` (a creator's handle, or one mod as `owner/name`) |
+| catalog | `hz_catalog_unfollow` | `{ target }` |
+| catalog | `hz_catalog_bundle` | `{ code }` → `Bundle` (a shared set of mods by its 6-character code; `idents` holds only what this person can open) |
 | account | `hz_account_bio` | `{ bio }` |
 | account | `hz_account_look` | none |
 | account | `hz_account_image` | `{ kind, data }` |
@@ -99,6 +100,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_sign_in` | |
 | account | `hz_account_sign_out` | |
 | account | `hz_account_sign_out_everywhere` | (ends every session of the account on the server, then signs out here) |
+| account | `hz_account_delete` | `{ handle }` → `Account` (deletes the account for good and signs out; `handle` is what the person typed to confirm) |
 | account | `hz_account_security` | (the account's security level, passkeys, recovery codes left and sign-ins, as the server has them) |
 | account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
 | account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |

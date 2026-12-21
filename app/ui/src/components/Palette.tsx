@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useApp } from "../state/store";
+import { bundleCode } from "../lib/share";
 import { Modal } from "./ui";
 
 type Item = { id: string; label: string; hint: string; run(): void };
@@ -30,7 +31,11 @@ export function Palette() {
     ];
   }, [mods, navigate, launchGame, resetToStock, autoSort, select]);
 
-  const shown = items.filter((i) => i.label.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 12);
+  const code = bundleCode(q);
+  const shown = [
+    ...items.filter((i) => i.label.toLowerCase().includes(q.trim().toLowerCase())),
+    ...(code ? [{ id: "bundle", label: `Open the bundle ${code}`, hint: "Bundle", run: () => navigate(`/bundle/${code}`) }] : []),
+  ].slice(0, 12);
   const run = (i?: Item) => { if (i) { close(); i.run(); } };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, shown.length - 1)); }

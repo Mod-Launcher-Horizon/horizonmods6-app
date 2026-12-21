@@ -91,7 +91,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
     void backend.catalog.creator(handle).then((p) => live && setMe(p), () => undefined);
     void backend.account.look().then((l) => live && setLook(l), () => undefined);
-    void backend.catalog.following().then((f) => live && setFollowing(f.creators), () => live && setFollowing([]));
+    void backend.catalog.following().then((f) => live && setFollowing([...f.creators, ...f.mods]), () => live && setFollowing([]));
     return () => { live = false; };
   }, [backend, handle]);
   const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
@@ -163,7 +163,8 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         ) : (
           <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
         ))}
-        {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")} />}
+        {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")}
+          handle={handle} onDelete={(typed) => void run(async () => { await backend.account.deleteAccount(typed); onSignOutEverywhere(); }, "Your account was deleted")} />}
         {tab === "about" && (
           <dl className="profile-about">
             <dt>Role</dt><dd>{LABEL[role]}</dd>
@@ -171,12 +172,12 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           </dl>
         )}
         {tab === "following" && (following === null ? <p className="small muted">Loading…</p> : following.length === 0 ? (
-          <p className="small muted">You follow no one yet. Open a creator's page from a mod and press Follow on the website.</p>
+          <p className="small muted">You follow no one yet. Press Follow on a creator's page or on a mod.</p>
         ) : (
           <ul className="profile-follow">
             {following.map((h) => (
               <li key={h}>
-                <button type="button" className="linkish" onClick={() => open(`/creators/${h}`)}>@{h}</button>
+                {h.includes("/") ? <button type="button" className="linkish mono" onClick={() => navigate(`/discover?mod=${h}`)}>{h}</button> : <button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>@{h}</button>}
                 <button type="button" className="btn btn-ghost" onClick={() => unfollow(h)}>Unfollow</button>
               </li>
             ))}

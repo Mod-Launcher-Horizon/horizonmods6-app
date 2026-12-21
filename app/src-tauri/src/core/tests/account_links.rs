@@ -45,3 +45,25 @@ fn an_adult_refusal_gives_no_sign_in_advice_to_someone_who_gave_their_birth_date
     e.b.account_age().unwrap();
     assert_eq!(said(), "This mod is for people aged 18 and over.");
 }
+
+#[test]
+fn deleting_the_account_needs_the_server_to_agree_and_then_signs_out_here() {
+    let e = Env::new();
+    assert!(e.b.account_delete("ann").is_err(), "a guest has none");
+    sign_in(&e, "ann");
+    e.api.on("me/delete", Err(crate::error::invalid("Type your own name to delete the account.")));
+    assert!(e.b.account_delete("bob").is_err());
+    assert!(matches!(e.b.account_get(), super::super::dto::Account::Member { .. }), "refused: still signed in");
+    e.api.on("me/delete", Ok("{\"ok\":true}".into()));
+    assert!(matches!(e.b.account_delete(" ann ").unwrap(), super::super::dto::Account::Guest));
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("POST ") && s.ends_with("/me/delete")));
+}
+
+#[test]
+fn a_bundle_is_asked_for_by_its_code_and_18_plus_mods_only_when_shown() {
+    let e = Env::new();
+    assert!(e.b.catalog_bundle("../me").is_err() && e.b.catalog_bundle("DUSK2").is_err());
+    e.api.on("bundles/DUSK23", Ok(json!({"code": "DUSK23", "title": "Night Drive", "blurb": "", "curator": "ann", "idents": ["ann/one"]}).to_string()));
+    assert_eq!(e.b.catalog_bundle("dusk23").unwrap()["title"], "Night Drive");
+    assert!(lock(&e.api.seen).iter().any(|s| s.ends_with("/bundles/DUSK23")), "without nsfw for someone who does not show 18+ mods");
+}

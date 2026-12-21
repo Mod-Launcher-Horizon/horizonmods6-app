@@ -23,6 +23,25 @@ export function CommentBody({ text }: { text: string }) {
   );
 }
 
+/** Tells the moderators about a mod, a comment or a bundle: why, and anything to add. */
+export function ReportModal({ kind, id, title, about, onClose }: { kind: "comment" | "mod" | "bundle"; id: string; title: string; about: string; onClose(): void }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [reason, setReason] = useState<ReportReason>("spam");
+  const [detail, setDetail] = useState("");
+  const report = async () => {
+    if (await act(async () => { await backend.catalog.report(kind, id, reason, detail); return true; }, "Thanks, a moderator will look at it")) onClose();
+  };
+  return (
+    <Modal title={title} onClose={onClose}>
+      <p className="muted small">{about}</p>
+      <label className="field">Reason<select className="input" value={reason} onChange={(e) => setReason(e.target.value as ReportReason)}>{REASONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label className="field">Details (optional)<textarea className="input" rows={3} maxLength={1000} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
+      <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void report()}>Send report</button></div>
+    </Modal>
+  );
+}
+
 /** Stars and comments of a mod, at the end of its page. Rating needs play time; the server decides. */
 export function Feedback({ ident }: { ident: string }) {
   const backend = useBackend();
@@ -36,8 +55,6 @@ export function Feedback({ ident }: { ident: string }) {
   const [text, setText] = useState("");
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [reason, setReason] = useState<ReportReason>("spam");
-  const [detail, setDetail] = useState("");
   const load = () => {
     backend.catalog.rating(ident).then(setRating, () => setRating(null));
     backend.catalog.comments(ident).then((r) => { setComments(r.items); setNext(r.next); }, () => { setComments([]); setNext(null); });
@@ -67,10 +84,6 @@ export function Feedback({ ident }: { ident: string }) {
     if (!editing) return;
     const r = await act(() => backend.catalog.editComment(editing.id, editing.text), "Comment changed");
     if (r) { setComments((l) => (l ?? []).map((c) => (c.id === r.id ? { ...c, body: r.body, editedAt: r.editedAt } : c))); setEditing(null); }
-  };
-  const report = async () => {
-    if (!reporting) return;
-    if (await act(async () => { await backend.catalog.report(reporting.kind, reporting.id, reason, detail); return true; }, "Thanks, a moderator will look at it")) { setReporting(null); setDetail(""); }
   };
 
   return (
@@ -126,14 +139,7 @@ export function Feedback({ ident }: { ident: string }) {
         </ul>
       )}
       {comments !== null && next !== null && <p><button type="button" className="btn btn-s" onClick={() => void older()}>Older comments</button></p>}
-      {reporting && (
-        <Modal title={reporting.title} onClose={() => setReporting(null)}>
-          <p className="muted small">{reporting.about}</p>
-          <label className="field">Reason<select className="input" value={reason} onChange={(e) => setReason(e.target.value as ReportReason)}>{REASONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-          <label className="field">Details (optional)<textarea className="input" rows={3} maxLength={1000} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
-          <div className="row-end"><button type="button" className="btn btn-ghost" onClick={() => setReporting(null)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void report()}>Send report</button></div>
-        </Modal>
-      )}
+      {reporting && <ReportModal kind={reporting.kind} id={reporting.id} title={reporting.title} about={reporting.about} onClose={() => setReporting(null)} />}
     </section>
   );
 }

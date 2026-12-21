@@ -161,10 +161,11 @@ export function Shell() {
   const navigate = useNavigate();
   // A horizon:// link opened the app (for example the end of a repository proof in the browser).
   useEffect(() => {
-    const go = (l: { kind: string; ident?: string }) => {
+    const go = (l: { kind: string; ident?: string; code?: string }) => {
       if (l.kind === "workshop") navigate("/workshop");
       // an install link only opens the mod page: installing is the person's own click there
       else if ((l.kind === "mod" || l.kind === "install") && l.ident) navigate(`/discover?mod=${l.ident}`);
+      else if (l.kind === "bundle" && l.code) navigate(`/bundle/${l.code}`); // the same: it only opens the page
     };
     const off = backend.on("deeplink", go);
     // the link that started the app arrived before this page was listening

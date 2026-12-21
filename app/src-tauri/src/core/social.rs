@@ -45,6 +45,16 @@ fn creator_handle(handle: &str) -> Res<()> {
     Ok(())
 }
 
+/// Where a follow is set: a mod is named owner/name, a creator by the handle alone.
+fn follow_path(target: &str) -> Res<String> {
+    if target.contains('/') {
+        require_ident(target)?;
+        return Ok(format!("mods/{target}/follow"));
+    }
+    creator_handle(target)?;
+    Ok(format!("creators/{target}/follow"))
+}
+
 fn comment_id(id: &str) -> Res<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err(invalid("That is not a comment id."));
@@ -125,6 +135,13 @@ impl Backend {
         self.gateway_get_json(&format!("creators/{handle}"))
     }
 
+    /// A shared set of mods, by its code. 18+ mods are in it only for an adult who shows them; the server decides.
+    pub fn catalog_bundle(&self, code: &str) -> Res<Value> {
+        let code = super::deeplink::share_code(code)?;
+        let adult = if self.stored_settings().nsfw { "?nsfw=1" } else { "" };
+        self.gateway_get_json(&format!("bundles/{code}{adult}"))
+    }
+
     /// Sets the one line under the person's name on their public profile (up to 160 characters).
     pub fn account_bio(&self, bio: &str) -> Res<String> {
         let bio = bio.trim();
@@ -184,19 +201,19 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
-    /// Follows a creator: their new mods and updates then show up in the alerts.
-    pub fn catalog_follow(&self, handle: &str) -> Res<()> {
-        creator_handle(handle)?;
+    /// Follows a creator ("tidewater") or one mod ("tidewater/harbor-radio"): new releases then show up in the alerts.
+    pub fn catalog_follow(&self, target: &str) -> Res<()> {
+        let path = follow_path(target)?;
         let token = self.signed_in()?;
-        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creators/{handle}/follow"))?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &path)?;
         Ok(())
     }
 
-    /// Stops following a creator.
-    pub fn catalog_unfollow(&self, handle: &str) -> Res<()> {
-        creator_handle(handle)?;
+    /// Stops following a creator or a mod.
+    pub fn catalog_unfollow(&self, target: &str) -> Res<()> {
+        let path = follow_path(target)?;
         let token = self.signed_in()?;
-        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creators/{handle}/follow"))?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &path)?;
         Ok(())
     }
 
@@ -264,7 +281,7 @@ impl Backend {
         Ok(())
     }
 
-    /// `kind` is mod, comment or user; the server checks the target exists.
+    /// `kind` is mod, comment, user or bundle; the server checks the target exists.
     pub fn catalog_report(&self, kind: &str, target: &str, reason: &str, detail: &str) -> Res<()> {
         let token = self.signed_in()?;
         let body = json!({ "kind": kind, "target": target, "reason": reason, "detail": detail.trim() });
@@ -276,6 +293,15 @@ impl Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_follow_goes_to_the_creator_or_to_the_mod() {
+        assert_eq!(follow_path("tidewater").unwrap(), "creators/tidewater/follow");
+        assert_eq!(follow_path("tidewater/harbor-radio").unwrap(), "mods/tidewater/harbor-radio/follow");
+        for bad in ["", "/", "tidewater/", "tidewater/harbor/radio", "../me", "tidewater/../me", "a?b"] {
+            assert!(follow_path(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn only_applied_mods_gain_time_and_it_adds_up() {
