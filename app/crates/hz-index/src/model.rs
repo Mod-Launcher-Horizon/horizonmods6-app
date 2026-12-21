@@ -21,6 +21,9 @@ pub struct IndexMod {
     /// Mod-level: disables every release.
     #[serde(default)]
     pub revoked: Option<Revocation>,
+    /// For people aged 18 and over. Optional: an index without the mark says nothing about it.
+    #[serde(default, alias = "nsfw")]
+    pub adult: bool,
     #[serde(default)]
     pub releases: Vec<Release>,
 }

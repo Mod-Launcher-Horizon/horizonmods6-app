@@ -4,6 +4,7 @@
 //! The index is in use once a verified copy is cached. Before that (no keys in this build, or never fetched) everything
 //! works as before. An expired index (no refresh for its lifetime) pauses new installs and updates, never launches.
 use super::dto::IndexStatus;
+use super::revoked::revoked_text;
 use super::time::iso_utc;
 use super::{Backend, Res};
 use crate::error::invalid;
@@ -12,6 +13,7 @@ use hz_index::{Index, IndexState, Release};
 use hz_kernel::{AppError, ErrorCode};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /// How often the index is fetched again while the app runs.
 pub const REFRESH_EVERY_SECS: i64 = 60 * 60;
@@ -72,7 +74,7 @@ impl Backend {
         if !self.deps.index_verifier.enabled() {
             return None;
         }
-        hz_index::load(&self.dirs.index, &self.deps.index_verifier, self.deps.clock.as_ref()).ok().flatten()
+        self.index.load(&self.dirs.index, &self.deps.index_verifier, self.deps.clock.as_ref()).ok().flatten()
     }
 
     pub fn index_status(&self) -> IndexStatus {
@@ -128,9 +130,11 @@ impl Backend {
                 other?;
             }
         }
+        self.index.forget();
         let off = self.apply_revocations()?;
+        self.tell_library_changed();
         if !off.is_empty() {
-            self.notice("revoked", &format!("Switched off because HorizonMods moderators revoked {}: {}.", if off.len() == 1 { "it" } else { "them" }, off.join(", ")));
+            self.notice("revoked", &self.switched_off_text(&off));
         }
         let back = self.lifted_revocations()?;
         if !back.is_empty() {
@@ -171,7 +175,7 @@ impl Backend {
     }
 
     /// The index for installs and updates: None when it is not in use yet, an error when it expired.
-    pub(crate) fn index_for_install(&self) -> Res<Option<Index>> {
+    pub(crate) fn index_for_install(&self) -> Res<Option<Arc<Index>>> {
         match self.index_cached() {
             // The reviewed list is required once the app can verify it: with no copy yet, nothing is installed.
             None if self.deps.index_verifier.enabled() => {
@@ -183,6 +187,10 @@ impl Backend {
                 }
             }
             None => Ok(None),
+            // Fetched lately and still too old: the list itself was not renewed, which nobody can mend from this side.
+            Some(c) if c.state == IndexState::Expired && self.deps.clock.now_unix() - c.fetched_at < 24 * 60 * 60 => Err(invalid(
+                "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection. Installed mods keep working.",
+            )),
             Some(c) if c.state == IndexState::Expired => Err(invalid(
                 "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Connect to the internet and open the app again; installed mods keep working.",
             )),
@@ -201,7 +209,7 @@ impl Backend {
             }
         }
         if index.is_revoked(ident, rev) {
-            return Err(invalid(format!("{ident} {rev} was revoked by HorizonMods moderators and cannot be installed.")));
+            return Err(invalid(format!("{ident} {rev} {} and cannot be installed.", revoked_text(&self.revocation_reason(ident, rev).unwrap_or_default()))));
         }
         let r = index.find(ident, rev).ok_or_else(|| invalid(format!("{ident} {rev} is not in the list of reviewed releases yet. Try again in a few minutes.")))?;
         if r.withdrawn {
@@ -342,7 +350,7 @@ impl Backend {
     pub(crate) fn verify_before_launch(&self, mods: &[PlanMod]) -> Res<()> {
         for m in mods {
             if let Some(reason) = self.revocation_reason(&m.ident, &m.rev) {
-                return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}). Switch it off in the Garage.", m.ident, m.rev)));
+                return Err(invalid(format!("{} {} {}. Switch it off in the Garage.", m.ident, m.rev, revoked_text(&reason))));
             }
             if let Some(path) = self.changed_reviewed_files(&m.ident, &m.rev, false) {
                 let _ = self.set_kv(&code_changed_key(&m.ident, &m.rev), "1");

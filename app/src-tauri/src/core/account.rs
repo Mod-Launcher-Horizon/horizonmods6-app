@@ -194,7 +194,9 @@ impl Backend {
         let Ok((token, _)) = self.require_member() else { return Ok(json!({ "adult": false, "birthSet": true })) };
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me")?;
         let me: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
-        Ok(json!({ "adult": me["adult"].as_bool().unwrap_or(false), "birthSet": me["birthSet"].as_bool().unwrap_or(false) }))
+        let (adult, birth_set) = (me["adult"].as_bool().unwrap_or(false), me["birthSet"].as_bool().unwrap_or(false));
+        self.note_age(birth_set, adult);
+        Ok(json!({ "adult": adult, "birthSet": birth_set }))
     }
 
     /// Given once, right after signing in: only the year and month leave this computer's form, the server keeps nothing more.

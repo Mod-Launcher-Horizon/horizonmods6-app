@@ -137,6 +137,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     s.setState({ projects });
   });
   backend.on("online", (online) => s.setState({ online }));
+  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }), () => undefined));
   backend.on("account", (account) => {
     const was = s.getState().account;
     s.setState({ account });

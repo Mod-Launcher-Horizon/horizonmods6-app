@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
-import { modStatus } from "../lib/status";
+import { modStatus, revokedReason } from "../lib/status";
 import { useGameHero } from "../lib/hero";
 
 /** The panel lives in the app frame (right edge, full height), so it is rendered into the shell's slot. */
@@ -66,7 +66,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       {mine.map((c) => <div key={c.explanation} className="note note-warn"><strong>{c.kind === "cycle" ? "Order problem" : "Clash"}</strong> {c.explanation}</div>)}
       <p className="small">{mod.blurb}</p>
       {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
-      {mod.revoked && <div className="note note-bad" role="alert"><strong>Revoked by HorizonMods moderators</strong> ({mod.revoked}). It stays switched off. Remove it, or install another version.</div>}
+      {mod.revoked && <div className="note note-bad" role="alert"><strong>{mod.revoked === "withdrawn" ? "Withdrawn by its creator" : "Revoked by HorizonMods moderators"}</strong>{mod.revoked !== "withdrawn" && revokedReason(mod.revoked) ? ` (${revokedReason(mod.revoked)})` : ""}. It stays switched off. Remove it, or install another version.</div>}
       {mod.withdrawn && !mod.revoked && (
         <div className="note note-warn" role="note">
           <strong>Withdrawn by its creator</strong> Version {mod.rev} is no longer offered. It still works, but it won't get fixes.
@@ -90,7 +90,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
           <label className="field">Version
             <select value={mod.pinnedRev ?? ""} onChange={(e) => void pin(mod.ident, e.target.value || null)}>
               <option value="">Latest installed ({mod.rev})</option>
-              {revs.map((r) => <option key={r} value={r}>Pin {r}</option>)}
+              {revs.map((r) => { const out = mod.revokedRevs?.includes(r) ?? false; return <option key={r} value={r} disabled={out}>Pin {r}{out ? " (revoked)" : ""}</option>; })}
             </select>
           </label>
           {mod.tunables.length > 0 && (
