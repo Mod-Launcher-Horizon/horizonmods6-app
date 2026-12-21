@@ -541,7 +541,7 @@ export class MockBackend implements Backend {
     deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
     withdrawVersion: async (ident, rev, reason) => {
       if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
-      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, status: "rejected" as const, note: "Withdrawn by you." } : v)) }));
+      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, status: "withdrawn" as const, note: "It crashes on load." } : v)) }));
     },
     setHidden: async (ident, hidden) => { this.projects = this.projects.map((x) => (x.ident === ident ? { ...x, hidden } : x)); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },

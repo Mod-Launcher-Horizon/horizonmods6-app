@@ -50,15 +50,14 @@ fn yes() -> bool {
 /// Packs made from a folder and uploaded to the server (not read from a repository) are switched off until the server has storage for them.
 const FOLDER_UPLOAD: bool = false;
 
-fn status_of(s: &str) -> (WorkshopStatus, Option<&'static str>) {
+fn status_of(s: &str) -> WorkshopStatus {
     match s {
-        "in_review" => (WorkshopStatus::InReview, None),
-        "published" => (WorkshopStatus::Published, None),
-        "changes_requested" => (WorkshopStatus::ChangesRequested, None),
-        "rejected" => (WorkshopStatus::Rejected, None),
-        // The UI has no "yanked" state; it is the closest honest one.
-        "yanked" => (WorkshopStatus::Rejected, Some("Withdrawn by you.")),
-        _ => (WorkshopStatus::Processing, None),
+        "in_review" => WorkshopStatus::InReview,
+        "published" => WorkshopStatus::Published,
+        "changes_requested" => WorkshopStatus::ChangesRequested,
+        "rejected" => WorkshopStatus::Rejected,
+        "yanked" => WorkshopStatus::Withdrawn,
+        _ => WorkshopStatus::Processing,
     }
 }
 
@@ -74,8 +73,8 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                 .into_iter()
                 .flatten()
                 .filter_map(|v| {
-                    let (status, forced_note) = status_of(v.get("status")?.as_str()?);
-                    let note = forced_note.map(str::to_owned).or_else(|| v.get("statusMessage").and_then(Value::as_str).map(str::to_owned));
+                    let status = status_of(v.get("status")?.as_str()?);
+                    let note = v.get("statusMessage").and_then(Value::as_str).filter(|m| !m.trim().is_empty()).map(str::to_owned);
                     let at = v.get("createdAt").or_else(|| v.get("publishedAt")).and_then(Value::as_str).unwrap_or_default().to_owned();
                     Some(WorkshopVersion {
                         rev: v.get("rev")?.as_str()?.to_owned(),
@@ -847,9 +846,11 @@ mod tests {
 
     #[test]
     fn statuses_map_to_the_ui_set() {
-        assert_eq!(status_of("in_review").0, WorkshopStatus::InReview);
-        assert_eq!(status_of("yanked").1, Some("Withdrawn by you."));
-        assert_eq!(status_of("whatever").0, WorkshopStatus::Processing);
+        assert_eq!(status_of("in_review"), WorkshopStatus::InReview);
+        assert_eq!(status_of("yanked"), WorkshopStatus::Withdrawn);
+        let pulled = parse_remote(&json!({"items": [{"ident": "ann/tide", "versions": [{"rev": "1.0.0", "channel": "release", "status": "yanked", "statusMessage": "Revoked by moderators (malware).", "revoked": true}]}]}));
+        assert_eq!((pulled[0].versions[0].status.clone(), pulled[0].versions[0].note.as_deref()), (WorkshopStatus::Withdrawn, Some("Revoked by moderators (malware).")));
+        assert_eq!(status_of("whatever"), WorkshopStatus::Processing);
     }
 
     #[test]

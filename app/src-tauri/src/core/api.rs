@@ -103,6 +103,8 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
         Some("storage_off") => return invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost."),
         Some("repo_unreachable") => return invalid(msg),
+        // a page text over the server's limit in bytes: letters outside English take two to four each
+        Some("too_large") if msg.split(' ').find_map(|w| w.parse::<u64>().ok()).is_some_and(|limit| limit < 1_000_000) => return invalid("That text is too long for the server. Shorten it and save again."),
         // No signed index yet (the index repository is not set up): the launcher works as before without one. The
         // index is fetched at every start, so treating this as offline put the whole app in offline mode.
         Some("index_off") => return invalid(msg),
@@ -128,6 +130,14 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_the_server_finds_too_long_is_said_in_words() {
+        let s = |n: u16| reqwest::StatusCode::from_u16(n).unwrap();
+        let too_long = |limit: u64| crate::error::user_message(&server_error(s(413), &format!(r#"{{"error":{{"code":"too_large","message":"body exceeds {limit} bytes"}}}}"#)));
+        assert_eq!(too_long(16384), "That text is too long for the server. Shorten it and save again.");
+        assert_eq!(too_long(134_217_728), "Body exceeds 134217728 bytes.", "a pack, not a text");
+    }
 
     #[test]
     fn extracts_gateway_error_message() {

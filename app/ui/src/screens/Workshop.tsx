@@ -5,15 +5,15 @@ import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
-import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend, useAppStore } from "../state/store";
 import { SignInPanel } from "./SignIn";
 
 export const STATUS_LABEL: Record<WorkshopStatus, string> = {
-  uploading: "Uploading", processing: "Processing", in_review: "In review", published: "Published", changes_requested: "Changes requested", rejected: "Rejected",
+  uploading: "Uploading", processing: "Processing", in_review: "In review", published: "Published", changes_requested: "Changes requested", rejected: "Rejected", withdrawn: "Withdrawn",
 };
-const TONE: Record<WorkshopStatus, string> = { uploading: "off", processing: "off", in_review: "warn", published: "ok", changes_requested: "warn", rejected: "bad" };
+const TONE: Record<WorkshopStatus, string> = { uploading: "off", processing: "off", in_review: "warn", published: "ok", changes_requested: "warn", rejected: "bad", withdrawn: "off" };
 const STATUS_HINT: Record<WorkshopStatus, string> = {
   uploading: "Your pack is on its way to HorizonMods.",
   processing: "We are checking the pack's structure.",
@@ -21,7 +21,12 @@ const STATUS_HINT: Record<WorkshopStatus, string> = {
   published: "Live in Discover. Everyone can get it.",
   changes_requested: "The reviewer asked for changes. Read the note, fix it and publish a new version.",
   rejected: "This version was not accepted. The note says why.",
+  withdrawn: "No longer offered. Copies people already have keep working.",
 };
+/** What to say under a version: a revoked one is switched off everywhere, and a hidden mod is not in Discover. */
+const hint = (v: WorkshopVersion, hidden: boolean) =>
+  v.revoked ? "Moderators revoked this version: it is switched off on every PC that has it."
+    : hidden && v.status === "published" ? "Not in Discover while the mod is hidden." : STATUS_HINT[v.status];
 
 const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "published"];
 const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
@@ -446,6 +451,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                 </fieldset>
               </div>
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+              <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
               <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>
               <details className="ws-adv">
                 <summary>Advanced: edit pack.json by hand</summary>
@@ -786,7 +792,7 @@ export function Workshop() {
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
                       {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
-                      <p className="small muted">{STATUS_HINT[v.status]}</p>
+                      <p className="small muted">{hint(v, project.hidden)}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
                       {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
                         <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>

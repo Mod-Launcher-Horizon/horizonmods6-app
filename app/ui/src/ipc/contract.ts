@@ -177,7 +177,7 @@ export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }
 export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
 
 // ---- workshop ----
-export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
+export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected" | "withdrawn";
 export type WorkshopVersion = {
   rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
