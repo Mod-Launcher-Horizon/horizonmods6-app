@@ -2357,3 +2357,54 @@ fn a_name_the_creator_deleted_is_refused_when_starting_a_project_not_at_publish(
     assert!(err.message.contains("held until 2027-02-14"), "{err}");
     e.b.workshop_create_project("New", "ann/new", false).unwrap();
 }
+
+#[test]
+fn a_pack_with_a_private_key_is_refused_unless_the_key_is_left_out() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("keyproj");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::create_dir_all(folder.join("notes")).unwrap();
+    std::fs::write(folder.join("assets/fog.bin"), b"fog").unwrap();
+    std::fs::write(folder.join("id_ed25519"), b"not even a real key").unwrap();
+    std::fs::write(folder.join("notes/deploy.txt"), b"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n").unwrap();
+    let manifest = PackFolder::new("ann/keyproj", "0.1.0").file("assets/fog.bin", b"").place("assets/fog.bin", Some("game:/horizon/assets/fog.bin")).manifest();
+    let build = |exclude: &[&str]| e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &exclude.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let err = build(&[]).unwrap_err();
+    assert!(err.message.starts_with("id_ed25519 looks like a private key"), "by its name: {err}");
+    let err = build(&["id_ed25519"]).unwrap_err();
+    assert!(err.message.starts_with("notes/deploy.txt looks like a private key"), "by its contents: {err}");
+    let built = build(&["id_ed25519", "notes/"]).unwrap();
+    assert_eq!(built.file_count, 2, "fog.bin and pack.json");
+    assert!(!e.b.dirs.builds.join("keyproj-0.1.0.hzpack").exists() || built.path.ends_with("keyproj-0.1.0.hzpack"));
+}
+
+#[test]
+fn every_pack_json_problem_is_named_with_its_field() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("badproj");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("f.bin"), b"x").unwrap();
+    let mut manifest = PackFolder::new("ann/badproj", "0.1.0").file("f.bin", b"").place("f.bin", Some("game:/horizon/f.bin")).manifest();
+    manifest["place"][0]["dest"] = json!("C:/Windows/f.bin");
+    manifest["rev"] = json!("one");
+    let err = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap_err();
+    assert!(err.message.starts_with("pack.json has 2 problems."), "{err}");
+    assert!(err.message.contains("place[0].dest: must be null or start with game:/horizon/"), "{err}");
+    assert!(err.message.contains("rev: "), "{err}");
+
+    let one = vec![hz_pack::PackIssue { code: "x", path: "credits.1.who".into(), message: "is required".into(), review: false }];
+    assert_eq!(super::workshop::describe_issues(&one), "pack.json has a problem. credits[1].who: is required");
+}
+
+#[test]
+fn a_version_in_review_or_sent_back_can_be_deleted_by_its_creator() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": []}]}).to_string()));
+    e.b.workshop_delete_version("ann/proj", "0.1.0").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/creator/projects/proj/versions/0.1.0")), "{:?}", lock(&e.api.seen));
+    assert!(e.b.workshop_delete_version("bob/proj", "0.1.0").is_err(), "only your own");
+    assert!(e.b.workshop_delete_version("ann/proj", "../x").is_err());
+}

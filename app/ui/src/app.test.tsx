@@ -782,6 +782,17 @@ describe("Withdrawing a version", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw 1.4.2…" })).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Withdraw 1.4.1…" })).toBeInTheDocument();
   });
+  it("deletes a version still in review, after saying what that does (issue 77)", async () => {
+    const { backend, user } = setup("/workshop");
+    const del = vi.spyOn(backend.workshop, "deleteVersion");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(screen.queryByRole("button", { name: "Delete 1.4.2…" })).toBeNull(); // published: withdrawn, not deleted
+    await user.click(await screen.findByRole("button", { name: "Delete 1.5.0-beta.1…" }));
+    expect(screen.getByText(/the pack you uploaded for it from the server/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete version" }));
+    expect(del).toHaveBeenCalledWith("marlow/low-tide-traffic", "1.5.0-beta.1");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete 1.5.0-beta.1…" })).not.toBeInTheDocument());
+  });
 });
 
 describe("18+", () => {

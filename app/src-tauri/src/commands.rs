@@ -120,6 +120,7 @@ commands! {
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
     hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
     hz_workshop_withdraw_version(ident: String, rev: String, reason: String) -> () = |b| b.workshop_withdraw_version(&ident, &rev, &reason);
+    hz_workshop_delete_version(ident: String, rev: String) -> () = |b| b.workshop_delete_version(&ident, &rev);
     hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
