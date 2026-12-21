@@ -368,6 +368,8 @@ export class MockBackend implements Backend {
       app: { current: "0.1.0", available: "0.2.0", forced: false },
     }),
     applyMod: async (ident) => this.catalog.install(ident),
+    held: async () => [],
+    applyHeld: async (ident) => this.catalog.install(ident),
     applyApp: async () => undefined,
     setPolicy: async (ident, policy) => { this.policies.set(ident, policy); },
   };

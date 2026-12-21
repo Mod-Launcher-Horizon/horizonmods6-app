@@ -76,6 +76,8 @@ export const tauriBackend: Backend = {
     refreshIndex: () => call("hz_index_refresh"),
     check: () => call("hz_updates_check"),
     applyMod: (ident) => call("hz_updates_apply_mod", { ident }),
+    held: () => call("hz_updates_held"),
+    applyHeld: (ident) => call("hz_updates_apply_held", { ident }),
     applyApp: () => call("hz_updates_apply_app"),
     setPolicy: (ident, policy) => call("hz_updates_set_policy", { ident, policy }),
   },

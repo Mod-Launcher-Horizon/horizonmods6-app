@@ -53,6 +53,8 @@ export type LibraryMod = {
   hostNote: string | null;
   /** A mod loader: the pack says how to start the game. */
   startsGame: boolean;
+  /** The file of the pack that is started instead of the game, for a mod loader. */
+  startsWith?: string | null;
   /** The kept files are gone or unreadable; `library.repair` downloads them again. */
   damaged: boolean;
   /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one; "unknown": the index is not in use. */
@@ -123,6 +125,8 @@ export type Transfer = {
 // ---- updates ----
 export type UpdatePolicy = "auto" | "notify" | "never";
 export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
+/** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
+export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
 export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean } };
 
 // ---- settings / account ----
@@ -315,7 +319,11 @@ export interface Backend {
     indexStatus(): Promise<IndexStatus>;
     refreshIndex(): Promise<IndexStatus>;
     check(): Promise<UpdateReport>;
+    /** Refused for a held update, so "Update all" never takes one. */
     applyMod(ident: string): Promise<Transfer>;
+    held(): Promise<HeldUpdate[]>;
+    /** After the person said yes. Unpins the mod, so the new version is used. */
+    applyHeld(ident: string): Promise<Transfer>;
     applyApp(): Promise<void>;
     setPolicy(ident: string, policy: UpdatePolicy): Promise<void>;
   };

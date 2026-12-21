@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Empty } from "../components/ui";
+import { Confirm, Empty } from "../components/ui";
 import { Icon } from "../components/icons";
-import type { UpdatePolicy, UpdateReport } from "../ipc/contract";
+import type { HeldUpdate, UpdatePolicy, UpdateReport } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
 /** Falls back to the mod's name when it is not in the Garage (its title is not known here). */
@@ -11,6 +11,10 @@ export function Updates() {
   const backend = useBackend();
   const { act, setPolicy, toast } = { act: useApp((s) => s.act), setPolicy: useApp((s) => s.setUpdatePolicy), toast: useApp((s) => s.toast) };
   const [report, setReport] = useState<UpdateReport | null>(null);
+  /** Updates that are only done after a yes. "Update all" leaves them out; the backend refuses them there. */
+  const [held, setHeld] = useState<HeldUpdate[]>([]);
+  const [asking, setAsking] = useState<HeldUpdate | null>(null);
+  useEffect(() => { backend.updates.held().then(setHeld, () => undefined); }, [backend, report]);
   const mods = useApp((s) => s.mods);
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const check = () => void act(() => backend.updates.check()).then((r) => r && setReport(r));
@@ -54,16 +58,29 @@ export function Updates() {
           <li key={m.ident} className="row-card">
             <div className="grow"><strong>{title(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
               {!m.compatible && <span className="status-warn small">Not compatible with your game build, so it will not update on its own.</span>}
+              {held.filter((h) => h.ident === m.ident).map((h) => (
+                <span key={h.to} className="small">
+                  {h.addsCode && <span className="status-warn">This version contains code for the first time. </span>}
+                  {h.pinnedRev && <>Pinned to {h.pinnedRev}. </>}
+                  It is left out of Update all and automatic updates.
+                </span>
+              ))}
             </div>
             <label className="small muted">Policy{" "}
               <select value={m.policy} onChange={(e) => { void setPolicy(m.ident, e.target.value as UpdatePolicy); setReport({ ...report, mods: report.mods.map((x) => x.ident === m.ident ? { ...x, policy: e.target.value as UpdatePolicy } : x) }); }}>
                 <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
               </select>
             </label>
-            <button type="button" className="btn btn-s btn-primary" disabled={!m.compatible} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => void act(() => backend.updates.applyMod(m.ident), "Added to Transfers")}>Update</button>
+            <button type="button" className="btn btn-s btn-primary" disabled={!m.compatible} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void act(() => backend.updates.applyMod(m.ident), "Added to Transfers"); }}>Update</button>
           </li>
         ))}
       </ul>
+      {asking && (
+        <Confirm title={`Update ${title(asking.ident)} to ${asking.to}?`} confirmLabel={asking.pinnedRev ? "Unpin and update" : "Update"} danger={asking.addsCode} onClose={() => setAsking(null)} onConfirm={() => { const { ident } = asking; setAsking(null); void act(() => backend.updates.applyHeld(ident), "Added to Transfers"); }}>
+          {asking.addsCode && <p><strong>This version contains a DLL or program, and the one you have does not.</strong> Code runs with the game and can do more than textures or data. Update only if you expected that from this mod; its page says what changed.</p>}
+          {asking.pinnedRev && <p>You pinned version {asking.pinnedRev}. Updating removes the pin, so the game uses {asking.to} from the next launch. You can pin a version again in the Garage.</p>}
+        </Confirm>
+      )}
     </div>
   );
 }

@@ -133,6 +133,8 @@ pub fn run() {
             commands::hz_system_pending_link,
             commands::hz_updates_check,
             commands::hz_updates_apply_mod,
+            commands::hz_updates_apply_held,
+            commands::hz_updates_held,
             commands::hz_index_status,
             commands::hz_index_refresh,
             commands::hz_updates_apply_app,
