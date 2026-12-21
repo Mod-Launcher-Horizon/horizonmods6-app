@@ -118,7 +118,8 @@ commands! {
     hz_workshop_projects() -> Vec<WorkshopProject> = |b| b.workshop_projects();
     hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
-    hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
+    hz_workshop_delete_project(ident: String, reason: String) -> bool = |b| b.workshop_delete_project(&ident, &reason);
+    hz_workshop_keep_project(ident: String) -> () = |b| b.workshop_keep_project(&ident);
     hz_workshop_withdraw_version(ident: String, rev: String, reason: String) -> () = |b| b.workshop_withdraw_version(&ident, &rev, &reason);
     hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);

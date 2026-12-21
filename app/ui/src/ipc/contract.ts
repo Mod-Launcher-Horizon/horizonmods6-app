@@ -156,12 +156,14 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, PengVIn). `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean; supported: boolean };
-export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload" };
+export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
-export type Notes = { items: Note[]; unread: number };
+/** What the team tells this one person: something about their account, or that a report they sent was handled. */
+export type Notice = { id: string; kind: string; title: string; body: string; createdAt: string; read: boolean };
+export type Notes = { items: Note[]; unread: number; /** Absent from older servers. */ notices?: Notice[] };
 
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
 export type FollowedPort = { name: string; url: string; seen: string };
@@ -185,7 +187,7 @@ export type WorkshopVersion = {
 };
 /** A pushed commit of the creator's local repository, to publish a pack from. */
 export type PushedCommit = { sha: string; subject: string; at: string };
-export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean };
+export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean; /** Published at some point, even if withdrawn since: deleting it goes through a moderator. */ released?: boolean; /** Set while a request to delete the mod waits for a moderator, or after it was turned down (`message` says why). */ deletion?: { status: "requested" | "rejected"; at: string; message: string } | null };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
@@ -329,8 +331,10 @@ export interface Backend {
     createProject(title: string, ident: string, adult?: boolean): Promise<WorkshopProject>;
     /** Marks one of your mods 18+. Only a moderator can take the mark off. */
     markAdult(ident: string): Promise<void>;
-    /** Takes one of your mods off the site. The team can bring it back; copies people already installed keep working. */
-    deleteProject(ident: string): Promise<void>;
+    /** Deletes one of your mods. Once players could get it, this asks a moderator instead: true while that waits. Copies people already installed keep working. */
+    deleteProject(ident: string, reason?: string): Promise<boolean>;
+    /** Takes back a request to delete a mod that no moderator has decided. */
+    keepProject(ident: string): Promise<void>;
     /** Withdraws one of your versions (published or in review): it stops downloading at once, and players see the reason. */
     withdrawVersion(ident: string, rev: string, reason: string): Promise<void>;
     /** Hides your mod from the site, search and downloads, or shows it again. Copies people installed are not affected. */

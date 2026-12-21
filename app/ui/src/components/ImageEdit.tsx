@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { MyLook } from "../ipc/contract";
-import { useBackend } from "../state/store";
+import { useApp, useBackend } from "../state/store";
 import { Cover } from "./ui";
 
 type Kind = "avatar" | "banner";
@@ -10,6 +10,9 @@ const SPEC = {
   banner: { out: [1200, 300], max: 430_000, frame: [400, 100], round: false, noun: "banner" },
 } as const;
 const VIEW = [440, 240] as const;
+
+/** The server's own words when a moderator locked the profile while this was open; the other failures keep our plain sentence. */
+const said = (e: unknown) => (e instanceof Error && /locked your picture/i.test(e.message) ? e.message : null);
 
 function Camera() {
   return (
@@ -25,12 +28,13 @@ export function EditableImage({ kind, handle, mayUpload, look, onLook, children 
   const backend = useBackend();
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState(false);
+  const toast = useApp((s) => s.toast);
   const spec = SPEC[kind];
   const uploaded = kind === "avatar" ? look?.avatarMode === "upload" : look?.bannerMode === "upload";
   const remove = () => {
     setMenu(false);
     const job = uploaded ? backend.account.removeImage(kind) : kind === "avatar" ? backend.account.setLook({ avatar: "none" }) : backend.account.setLook({ banner: "theme", theme: "" });
-    void job.then(onLook, () => undefined);
+    void job.then(onLook, (e: unknown) => toast("error", said(e) ?? "Could not save that. Try again."));
   };
   useEffect(() => {
     if (!menu) return;
@@ -41,7 +45,7 @@ export function EditableImage({ kind, handle, mayUpload, look, onLook, children 
   return (
     <div className={`ie-wrap ie-${kind}`}>
       {children}
-      <button type="button" className="ie-cam" aria-label={`Change ${spec.noun}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><Camera /></button>
+      {!look?.locked && <button type="button" className="ie-cam" aria-label={`Change ${spec.noun}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><Camera /></button>}
       {menu && (
         <>
           <div className="ie-back" onClick={() => setMenu(false)} />
@@ -66,8 +70,8 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
   }, [onClose]);
-  const choose = (change: Parameters<typeof backend.account.setLook>[0]) => void backend.account.setLook(change).then((l) => { onLook(l); onClose(); }, () => setErr("Could not save that. Try again."));
-  const send = (data: string) => void backend.account.setImage(kind, data).then((l) => { onLook(l); onClose(); }, () => { setErr("That image could not be used. Try a PNG, JPEG or WebP."); setFile(null); });
+  const choose = (change: Parameters<typeof backend.account.setLook>[0]) => void backend.account.setLook(change).then((l) => { onLook(l); onClose(); }, (e: unknown) => setErr(said(e) ?? "Could not save that. Try again."));
+  const send = (data: string) => void backend.account.setImage(kind, data).then((l) => { onLook(l); onClose(); }, (e: unknown) => { setErr(said(e) ?? "That image could not be used. Try a PNG, JPEG or WebP."); setFile(null); });
   return (
     <div className="scrim" onClick={onClose}>
       <div className="dialog ie-dialog" role="dialog" aria-modal="true" aria-label={file ? "Edit image" : "Choose image"} onClick={(e) => e.stopPropagation()}>

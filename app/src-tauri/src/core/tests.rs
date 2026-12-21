@@ -1161,9 +1161,31 @@ fn deleting_a_mod_asks_the_server_and_only_works_on_your_own() {
         e.b.set_kv(k, v).unwrap();
     }
     e.api.on("creator/projects/tide", Ok(json!({"ident": "ann/tide", "deleted": true}).to_string()));
-    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(!e.b.workshop_delete_project("ann/tide", "").unwrap(), "deleted, nothing is waiting");
     assert!(lock(&e.api.seen).iter().any(|s| s.contains("creator/projects/tide")));
-    assert!(e.b.workshop_delete_project("bob/tide").is_err(), "only your own mods");
+    assert!(e.b.workshop_delete_project("bob/tide", "").is_err(), "only your own mods");
+}
+
+#[test]
+fn a_released_mod_waits_for_a_moderator_and_the_request_can_be_taken_back() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide?reason=I+am+leaving+%26+done", Ok(json!({"ident": "ann/tide", "deleted": false, "pending": true}).to_string()));
+    assert!(e.b.workshop_delete_project("ann/tide", " I am leaving & done ").unwrap());
+    assert!(e.b.workshop_delete_project("ann/tide", &"x".repeat(501)).is_err());
+    let version = json!({"rev": "1.0.0", "channel": "stable", "status": "yanked", "createdAt": "2026-12-01T00:00:00Z", "publishedAt": "2026-12-02T00:00:00Z"});
+    let list = |deletion: serde_json::Value| Ok(json!({"items": [{"ident": "ann/tide", "title": "Tide", "deletion": deletion, "versions": [version.clone()]}]}).to_string());
+    e.api.on("creator/projects", list(json!({"status": "requested", "at": "2026-12-21T00:00:00Z", "message": ""})));
+    let p = e.b.workshop_projects().unwrap().remove(0);
+    assert!(p.released, "a withdrawn release still counts");
+    assert_eq!(p.deletion.unwrap().status, "requested");
+    e.api.on("creator/projects/tide/deletion", Ok("{}".into()));
+    e.b.workshop_keep_project("ann/tide").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("creator/projects/tide/deletion")));
+    e.api.on("creator/projects", list(serde_json::Value::Null));
+    assert_eq!(e.b.workshop_projects().unwrap()[0].deletion, None);
 }
 
 #[test]
@@ -1347,7 +1369,7 @@ fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() 
     }
     e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
     e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
-    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(!e.b.workshop_delete_project("ann/tide", "").unwrap());
     assert!(e.b.workshop_projects().unwrap().is_empty());
     assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("DELETE ")));
 }

@@ -75,6 +75,16 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
       return false;
     }
   };
+  /** A lock set while this page was open answers the save; ask again so the page shows it. */
+  const saveBio = async (text: string) => {
+    try {
+      setBio(await backend.account.setBio(text));
+      setDraft(null);
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : String(e));
+      void backend.account.look().then(setLook, () => undefined);
+    }
+  };
   const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -89,6 +99,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
   const unfollow = (h: string) => void backend.catalog.unfollow(h).then(() => setFollowing((l) => (l ?? []).filter((x) => x !== h)), () => undefined);
   const mods = me?.mods ?? [];
+  const locked = look?.locked;
   return (
     <div className="signin-card profile">
       <EditableImage kind="banner" handle={handle} mayUpload={can} look={look} onLook={setLook}>
@@ -110,13 +121,14 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={() => { setTab("security"); void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere"); }}>Sign out everywhere</button>
         </div>
       </div>
-      {draft === null ? (
+      {locked && <p className="note note-warn" role="note"><strong>A moderator locked your picture, banner and bio</strong>{locked.reason && <span>Reason: {locked.reason}</span>}<span>You can't change them until a moderator unlocks them. Everything else in your account works as before.</span></p>}
+      {draft === null || locked ? (
         <p className="profile-bio">
-          {(bio ?? me?.bio) || <span className="muted">Add a line about yourself.</span>}
-          <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>
+          {(bio ?? me?.bio) || (!locked && <span className="muted">Add a line about yourself.</span>)}
+          {!locked && <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>}
         </p>
       ) : (
-        <form className="profile-bio-edit" onSubmit={(e) => { e.preventDefault(); void backend.account.setBio(draft).then((saved) => { setBio(saved); setDraft(null); }, () => undefined); }}>
+        <form className="profile-bio-edit" onSubmit={(e) => { e.preventDefault(); void saveBio(draft); }}>
           <label htmlFor="bio-line">Your line</label>
           <input id="bio-line" value={draft} maxLength={160} autoFocus onChange={(e) => setDraft(e.target.value)} />
           <span className="muted small">{draft.length}/160</span>
