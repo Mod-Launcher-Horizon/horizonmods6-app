@@ -347,3 +347,60 @@ fn a_moved_second_game_takes_its_ledger_over_too() {
     assert_eq!(std::fs::read_dir(&moved).unwrap().count(), 0);
     assert!(matches!(deployer(&f, None).state().unwrap(), LedgerState::Applied { .. }), "the first game is untouched");
 }
+
+/// A folder link at `link` to `target`: a junction on Windows (no special rights needed), a symlink elsewhere. False when this
+/// system can't make one, and the test has nothing to check.
+fn link_dir(link: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().is_ok_and(|o| o.status.success());
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link).is_ok();
+    made
+}
+
+fn unlink_dir(link: &std::path::Path) {
+    std::fs::remove_dir(link).or_else(|_| std::fs::remove_file(link)).unwrap();
+}
+
+/// A junction swapped in for the folder that changed files are kept in is not followed: nothing leaves the game folder, and
+/// the record stays so the reset can finish once it is gone.
+#[test]
+fn a_junction_as_the_kept_folder_is_not_followed() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    std::fs::remove_file(f.t.root.join("horizon/new/deep/y.dat")).unwrap();
+    f.t.write("horizon/new/deep/y.dat", b"another tool's data");
+    let outside = f.t.root.with_file_name("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    if !link_dir(&f.t.root.join(".hz-kept"), &outside) {
+        return;
+    }
+    let err = d.reset_to_stock().unwrap_err();
+    assert!(matches!(err, ApplyError::UnsafeContent(_)), "{err}");
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was moved out of the game folder");
+    assert_eq!(d.state().unwrap(), LedgerState::ResetInProgress);
+
+    unlink_dir(&f.t.root.join(".hz-kept"));
+    let undone = d.reset_to_stock().unwrap();
+    assert_eq!(std::fs::read(undone.kept[0].moved_to.as_ref().unwrap()).unwrap(), b"another tool's data");
+    assert_eq!(f.t.read("horizon/lib/a.dll").unwrap(), b"ORIGINAL-A");
+}
+
+/// The same for the folder the originals wait in: an original is never brought back through a junction.
+#[test]
+fn a_junction_as_the_backup_folder_is_not_followed() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    let outside = f.t.root.with_file_name("outside");
+    std::fs::rename(f.t.root.join(".hz-backup"), &outside).unwrap();
+    if !link_dir(&f.t.root.join(".hz-backup"), &outside) {
+        return;
+    }
+    let err = d.reset_to_stock().unwrap_err();
+    assert!(matches!(err, ApplyError::UnsafeContent(_)), "{err}");
+    let held: Vec<_> = std::fs::read_dir(&outside).unwrap().map(|e| std::fs::read(e.unwrap().path()).unwrap()).collect();
+    assert_eq!(held, [b"ORIGINAL-A".to_vec()], "the original stays where it is");
+    assert_eq!(f.t.read("horizon/lib/a.dll"), None);
+}
