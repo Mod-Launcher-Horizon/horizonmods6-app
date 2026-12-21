@@ -95,7 +95,11 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
         .collect()
 }
 
+/// Only when the server sends "deletion" at all: an older one deletes a published mod at once, and the app must not promise a review.
 fn published_once(p: &Value) -> bool {
+    if p.get("deletion").is_none() {
+        return false;
+    }
     let at = |v: &Value| v.get("publishedAt").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
     p.get("versions").and_then(Value::as_array).is_some_and(|all| all.iter().any(at))
 }

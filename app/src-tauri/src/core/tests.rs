@@ -1185,7 +1185,11 @@ fn a_released_mod_waits_for_a_moderator_and_the_request_can_be_taken_back() {
     e.b.workshop_keep_project("ann/tide").unwrap();
     assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("creator/projects/tide/deletion")));
     e.api.on("creator/projects", list(serde_json::Value::Null));
-    assert_eq!(e.b.workshop_projects().unwrap()[0].deletion, None);
+    let p = e.b.workshop_projects().unwrap().remove(0);
+    assert!(p.released && p.deletion.is_none());
+    let old = json!({"items": [{"ident": "ann/tide", "title": "Tide", "versions": [version.clone()]}]});
+    e.api.on("creator/projects", Ok(old.to_string()));
+    assert!(!e.b.workshop_projects().unwrap()[0].released, "a server without reviewed deletions deletes at once: the app says so");
 }
 
 #[test]
