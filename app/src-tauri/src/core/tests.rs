@@ -1352,6 +1352,8 @@ fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() 
     assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("DELETE ")));
 }
 
+mod account_links;
+
 #[test]
 fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
     for msg in ["this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {

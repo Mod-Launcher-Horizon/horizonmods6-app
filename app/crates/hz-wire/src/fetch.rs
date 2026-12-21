@@ -187,7 +187,8 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
                 }
             }
             Err(e) => {
-                if matches!(e, WireError::SizeMismatch { .. }) {
+                // a withdrawn file never comes back (404, 410); after an expired link (403) the next try goes on from here
+                if matches!(e, WireError::SizeMismatch { .. } | WireError::Status(404 | 410)) {
                     let _ = fs::remove_file(&part);
                 }
                 return Err(e);

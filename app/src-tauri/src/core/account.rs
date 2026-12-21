@@ -144,7 +144,9 @@ impl Backend {
     fn note_new_sign_ins(&self, security: &serde_json::Value) {
         let Some(list) = security["sessions"].as_array() else { return };
         let ids: Vec<&str> = list.iter().filter_map(|s| s["id"].as_str()).collect();
-        let known = self.kv("security.sessions");
+        // per account: on a shared PC the other person's sign-ins are not news
+        let key = format!("security.sessions.{}", self.handle().unwrap_or_default());
+        let known = self.kv(&key);
         if let Some(known) = known {
             let known: Vec<&str> = known.split(',').collect();
             for s in list.iter().filter(|s| s["current"] != true && s["id"].as_str().is_some_and(|id| !known.contains(&id))) {
@@ -152,7 +154,7 @@ impl Backend {
                 self.notice("security", &format!("New sign-in to your account: {label}. If it was not you, end it under Security and sign out everywhere."));
             }
         }
-        let _ = self.set_kv("security.sessions", &ids.join(","));
+        let _ = self.set_kv(&key, &ids.join(","));
     }
 
     /// Ends one of this account's sign-ins (not this one: that is "Sign out").
@@ -183,11 +185,21 @@ impl Backend {
         Ok(Account::Guest)
     }
 
+    fn birth_key(&self) -> String {
+        format!("account.birth.{}", self.handle().unwrap_or_default())
+    }
+
+    /// Whether the server said lately that the signed-in account has given a date of birth.
+    pub(crate) fn birth_is_set(&self) -> bool {
+        self.kv(&self.birth_key()).as_deref() == Some("1")
+    }
+
     /// Whether the signed-in account has given a date of birth and is 18 or older, as the server sees it. Guests are not asked.
     pub fn account_age(&self) -> Res<serde_json::Value> {
         let Ok((token, _)) = self.require_member() else { return Ok(json!({ "adult": false, "birthSet": true })) };
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me")?;
         let me: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        let _ = self.set_kv(&self.birth_key(), if me["birthSet"] == true { "1" } else { "" });
         Ok(json!({ "adult": me["adult"].as_bool().unwrap_or(false), "birthSet": me["birthSet"].as_bool().unwrap_or(false) }))
     }
 
