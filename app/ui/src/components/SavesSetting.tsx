@@ -41,9 +41,10 @@ export function SavesSetting() {
             <span className="muted small">{saves.bytes === null ? "The folder cannot be read right now." : `The folder holds ${formatBytes(saves.bytes)}.`}</span>
             <label className="muted small">Keep the last <select aria-label="Copies to keep" value={saves.keep} onChange={(e) => void run(() => backend.saves.set(saves.dir, Number(e.target.value)), "Saved")}>
               {[3, 5, 10, 20].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select> copies</label>
+            </select> automatic copies</label>
             <button type="button" className="btn" onClick={() => void run(() => backend.saves.snapshot(), "Copy made")}>Copy now</button>
           </div>
+          <p className="muted small">Older automatic copies are deleted when a new one is made. Copies you make yourself stay until you delete them.</p>
           {saves.snapshots.length === 0 ? <p className="muted small">No copies yet. The first one is made at your next launch with mods.</p> : (
             <ul className="sv-list" aria-label="Copies of your saves">
               {saves.snapshots.map((c) => (

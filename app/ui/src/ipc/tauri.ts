@@ -138,7 +138,7 @@ export const tauriBackend: Backend = {
     useExisting: (name, url, path) => call("hz_ports_use_existing", { name, url, path }),
     installed: () => call("hz_ports_installed"),
     activate: (id) => call("hz_ports_activate", { id }),
-    uninstall: (id, removeShaders) => call("hz_ports_uninstall", { id, removeShaders }),
+    uninstall: (id, removeShaders, ownSaves) => call("hz_ports_uninstall", { id, removeShaders, ownSaves: ownSaves ?? false }),
     check: () => call("hz_ports_check"),
   },
   launcher: {

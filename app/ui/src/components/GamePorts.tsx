@@ -27,6 +27,11 @@ export function GamePorts() {
   /** Copies of installable ports the person already has on the PC, found without starting anything. */
   const [found, setFound] = useState<Record<string, string>>({});
   const bump = () => setVersion((v) => v + 1);
+  /** The launcher the person set themselves, when no port is in use: adding a port takes its place. */
+  const [ownLauncher, setOwnLauncher] = useState("");
+  useEffect(() => {
+    void Promise.all([backend.launcher.get(), backend.ports.installed()]).then(([l, list]) => setOwnLauncher(list.some((p) => p.active) ? "" : l.exe), () => undefined);
+  }, [backend, version]);
   useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
   useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
   useEffect(() => {
@@ -42,6 +47,7 @@ export function GamePorts() {
   return (
     <div className="stack">
       <InstalledPorts version={version} onList={(l) => setInstalledNames(l.map((p) => p.name))} />
+      {ownLauncher && <p className="note note-info" role="note"><span>You have set your own launcher (<code>{ownLauncher.split(/[\\/]/).pop()}</code>). A port you add here takes its place, and your own comes back when you remove the port.</span></p>}
       {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); if (!path) return null; setInstalling({ name: p.name, what: "unpack" }); try { return await backend.ports.useFolder(p.name, path); } finally { setInstalling(null); } }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {

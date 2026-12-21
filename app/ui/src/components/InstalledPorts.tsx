@@ -33,6 +33,7 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
   const [list, setList] = useState<InstalledPort[] | null>(null);
   const [asking, setAsking] = useState<InstalledPort | null>(null);
   const [shaders, setShaders] = useState(false);
+  const [ownSaves, setOwnSaves] = useState(false);
   const show = (l: InstalledPort[]) => { setList(l); onList?.(l); };
   useEffect(() => {
     backend.ports.installed().then((l) => { setList(l); onList?.(l); }, () => setList([]));
@@ -43,8 +44,8 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
   const use = async (p: InstalledPort) => {
     if (await act(() => backend.ports.activate(p.id), `${p.name} is now the port in use`)) show(await backend.ports.installed());
   };
-  const remove = async (p: InstalledPort, withShaders: boolean) => {
-    const next = await act(() => backend.ports.uninstall(p.id, withShaders), `${p.name} removed`);
+  const remove = async (p: InstalledPort, withShaders: boolean, putBack: boolean) => {
+    const next = await act(() => backend.ports.uninstall(p.id, withShaders, putBack), `${p.name} removed`);
     if (next) show(next);
   };
 
@@ -63,7 +64,7 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
                   <span><strong>{p.name}</strong> {p.active && <span className="pill">In use</span>} <span className="muted small">{p.sharesSaves ? "Shared saves" : "Keeps its own saves"}{p.cacheBytes !== null && ` · shaders ${size(p.cacheBytes)}`}</span></span>
                   <span className="fb-actions">
                     {!p.active && <button type="button" className="btn btn-s btn-primary" aria-label={`Use ${p.name}`} onClick={() => void use(p)}>Use this one</button>}
-                    <button type="button" className="btn btn-s btn-ghost" aria-label={`Uninstall ${p.name}`} onClick={() => { setShaders(false); setAsking(p); }}>Uninstall</button>
+                    <button type="button" className="btn btn-s btn-ghost" aria-label={`Uninstall ${p.name}`} onClick={() => { setShaders(false); setOwnSaves(false); setAsking(p); }}>Uninstall</button>
                   </span>
                 </div>
               </li>
@@ -73,8 +74,11 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
       )}
       {gamePath && list.some((p) => p.name === "PengVIn") && <PengvinMods folder={`${gamePath.replace(/[\\/]+$/, "")}/horizon/plugins`} />}
       {asking && (
-        <Confirm title={`Uninstall ${asking.name}?`} confirmLabel="Uninstall" onClose={() => setAsking(null)} onConfirm={() => void remove(asking, shaders && asking.cacheBytes !== null)}>
+        <Confirm title={`Uninstall ${asking.name}?`} confirmLabel="Uninstall" onClose={() => setAsking(null)} onConfirm={() => void remove(asking, shaders && asking.cacheBytes !== null, ownSaves && !!asking.ownSaves && asking.keepsFiles)}>
           <p>{asking.keepsFiles ? `The folder of ${asking.name} is yours, so nothing in it is deleted; HorizonMods just stops using it.` : `${asking.name} will be deleted from this PC.`} Your saves are kept{asking.sharesSaves ? " and stay available to your other ports" : ""}.</p>
+          {asking.ownSaves && asking.keepsFiles && (
+            <label className="check"><input type="checkbox" checked={ownSaves} onChange={(e) => setOwnSaves(e.target.checked)} /> <span>Put back the saves this folder had before you added it here (now in <code>{asking.ownSaves.split(/[\\/]/).pop()}</code> inside it). The shared saves are then copied beside them. Leave this off to keep playing from the shared ones.</span></label>
+          )}
           {asking.cacheBytes !== null && (
             <label className="check"><input type="checkbox" checked={shaders} onChange={(e) => setShaders(e.target.checked)} /> Also delete its shaders ({size(asking.cacheBytes)}). Leave this off to keep them: they take a long time to build again if you install it later.</label>
           )}
