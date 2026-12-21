@@ -59,12 +59,11 @@ export function Bundle() {
       <div className="signin-card profile">
         <div className="profile-top">
           <div className="grow">
-            <p className="eyebrow">BUNDLE <span className="mono">{b.code}</span></p>
             <h1>{b.title}</h1>
-            <p className="muted small">by <button type="button" className="linkish" onClick={() => navigate(`/creator/${b.curator}`)}>{b.curator}</button></p>
+            <p className="muted small">by <button type="button" className="linkish" onClick={() => navigate(`/creator/${b.curator}`)}>{b.curator}</button> · bundle <span className="mono">{b.code}</span></p>
           </div>
           <div className="profile-actions">
-            <button type="button" className="btn btn-primary" disabled={busy || left.length === 0} onClick={() => void all()}>{busy ? "Adding" : left.length > 0 ? `Get ${left.length === 1 ? "1 mod" : `all ${left.length} mods`}` : here ? "All installed" : "Nothing to add"}</button>
+            <button type="button" className="btn btn-primary" disabled={busy || left.length === 0} onClick={() => void all()}>{busy ? "Adding" : left.length > 0 ? `Get ${left.length === 1 ? "1 mod" : `all ${left.length} mods`}` : here ? "All installed" : (mods ?? []).some((m) => stateOf(m.ident) === "queued") ? "In Transfers" : "Nothing to add"}</button>
             {account.kind === "member" && account.handle !== b.curator && <button type="button" className="btn btn-ghost" onClick={() => setReporting(true)}>Report</button>}
           </div>
         </div>

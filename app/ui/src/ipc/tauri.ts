@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, Events, Unsubscribe } from "./contract";
 
-const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+/** Tauri rejects with the message as plain text; screens read `error.message`. */
+const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args).catch((e: unknown): T => { throw e instanceof Error ? e : new Error(String(e)); });
 
 export const tauriBackend: Backend = {
   game: {

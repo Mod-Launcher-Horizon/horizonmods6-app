@@ -39,6 +39,7 @@ describe("a shared bundle", () => {
     await user.click(all);
     await waitFor(() => expect(install.mock.calls).toEqual([["delta/wave-riders"]])); // the two already here are left alone
     expect(await screen.findByText("Added 1 mod to Transfers")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "In Transfers" })).toBeDisabled();
   });
 
   it("opens from a code typed into the search of Discover", async () => {

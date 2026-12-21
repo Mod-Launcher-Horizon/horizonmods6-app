@@ -74,5 +74,7 @@ describe("Tauri command map", () => {
     const { tauriBackend } = await import("./ipc/tauri");
     await tauriBackend.library.setEnabled("a/b", true);
     expect(invoke).toHaveBeenCalledWith("hz_library_set_enabled", { ident: "a/b", enabled: true });
+    invoke.mockRejectedValueOnce("No such mod."); // how Tauri hands over an error
+    await expect(tauriBackend.catalog.detail("a/b")).rejects.toEqual(new Error("No such mod."));
   });
 });
