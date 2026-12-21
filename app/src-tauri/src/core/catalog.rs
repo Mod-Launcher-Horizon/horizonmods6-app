@@ -175,11 +175,14 @@ impl Backend {
             .collect()
     }
 
-    /// Network answer, or the last good one when the network is down.
-    fn cached_get(&self, path: &str, cache_key: &str) -> Res<Value> {
+    /// Network answer, or the last good one when the network is down. `adult`: 18+ mods were asked for, and the key says so; an
+    /// 18+ page fetched without that is not kept. Every `cache.` entry goes when the account signs out or its session ends.
+    fn cached_get(&self, path: &str, cache_key: &str, adult: bool) -> Res<Value> {
         match self.gateway_get_json(path) {
             Ok(v) => {
-                self.set_kv(cache_key, &v.to_string())?;
+                if adult || v["nsfw"] != true {
+                    self.set_kv(cache_key, &v.to_string())?;
+                }
                 Ok(v)
             }
             Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline("You are offline and nothing is cached yet.")),
@@ -197,7 +200,7 @@ impl Backend {
         if nsfw {
             q.append_pair("nsfw", "1");
         }
-        self.cached_get(&format!("discover?{}", q.finish()), "cache.discover")
+        self.cached_get(&format!("discover?{}", q.finish()), if nsfw { "cache.discover.18" } else { "cache.discover" }, nsfw)
     }
 
     pub fn catalog_search(&self, query: Value) -> Res<Value> {
@@ -208,7 +211,9 @@ impl Backend {
 
     pub fn catalog_detail(&self, ident: &str) -> Res<Value> {
         require_ident(ident)?;
-        self.cached_get(&format!("mods/{ident}"), &format!("cache.detail.{ident}"))
+        let nsfw = self.stored_settings().nsfw;
+        // an ident has no ".", so "18." can't be read as part of one
+        self.cached_get(&format!("mods/{ident}"), &format!("cache.detail.{}{ident}", if nsfw { "18." } else { "" }), nsfw)
     }
 
     /// Queues a download. The ticket must point back at our own gateway, and the file is verified

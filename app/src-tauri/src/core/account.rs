@@ -41,12 +41,14 @@ impl Backend {
     }
 
     /// Forgets the session here, every part even when one fails. The token is overwritten in vault.db and its WAL file too, not
-    /// only marked deleted.
+    /// only marked deleted. What the server showed this account (catalog pages, 18+ ones too, and the Workshop list) is cached
+    /// under `cache.`, and goes with it.
     fn forget_session(&self) -> Res<()> {
         let mut done: Res<()> = self.vault().set_secret(TOKEN_KEY, "").map_err(Into::into);
         for k in ["account.handle", "account.verified", SUSPENDED_KEY] {
             done = done.and(self.set_kv(k, ""));
         }
+        done = done.and(self.vault().clear_settings_prefix("cache.").map(|_| ()).map_err(Into::into));
         self.forget_age();
         done
     }

@@ -955,6 +955,36 @@ fn offline_catalog_serves_the_cache_and_says_so() {
 }
 
 #[test]
+fn cached_catalog_pages_go_with_the_account_and_18_plus_ones_are_kept_apart() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let nsfw = |on: bool| e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(on), ..Default::default() }).unwrap();
+    nsfw(true);
+    e.api.on("discover", Ok(json!({"sections": ["adult"]}).to_string()));
+    e.api.on("mods/ann/spicy", Ok(json!({"ident": "ann/spicy", "nsfw": true}).to_string()));
+    e.b.catalog_discover().unwrap();
+    e.b.catalog_detail("ann/spicy").unwrap();
+    e.api.on("discover", Err(offline("down")));
+    e.api.on("mods/ann/spicy", Err(offline("down")));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": ["adult"]}));
+    // with 18+ off, the offline copies are not the 18+ ones
+    nsfw(false);
+    assert!(e.b.catalog_discover().is_err() && e.b.catalog_detail("ann/spicy").is_err());
+    // an 18+ page that comes while 18+ is off is shown, but not kept
+    e.api.on("mods/ann/spicy", Ok(json!({"ident": "ann/spicy", "nsfw": true}).to_string()));
+    e.b.catalog_detail("ann/spicy").unwrap();
+    e.api.on("mods/ann/spicy", Err(offline("down")));
+    assert!(e.b.catalog_detail("ann/spicy").is_err());
+    // signing out takes every cached page with it, so the next person on this PC sees none of them offline
+    e.b.account_sign_out().unwrap();
+    nsfw(true);
+    assert!(e.b.catalog_discover().is_err() && e.b.catalog_detail("ann/spicy").is_err());
+    assert!(e.b.kv("cache.discover.18").is_none() && e.b.kv("cache.detail.18.ann/spicy").is_none());
+}
+
+#[test]
 fn atlas_is_verified_cached_and_survives_offline() {
     use base64::Engine;
     use ed25519_dalek::{Signer, SigningKey};
