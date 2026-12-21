@@ -65,6 +65,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       </div>
       {mine.map((c) => <div key={c.explanation} className="note note-warn"><strong>{c.kind === "cycle" ? "Order problem" : "Clash"}</strong> {c.explanation}</div>)}
       <p className="small">{mod.blurb}</p>
+      {mod.startsGame && <p className="small" role="note">Mod loader: HorizonMods starts the game through <code>{mod.startsWith ?? "a program in this mod"}</code>.</p>}
       {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
       {mod.revoked && <div className="note note-bad" role="alert"><strong>Revoked by HorizonMods moderators</strong> ({mod.revoked}). It stays switched off. Remove it, or install another version.</div>}
       {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Code changed on this PC</strong> A DLL or program of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
@@ -74,6 +75,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
         <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>
         {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, or changed)"}</li>}
+        {mod.nativeCode && <li>Contains code: a DLL or program that runs with the game</li>}
         {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
         {streamer ? null : <li className="mono">{mod.files.length} file{mod.files.length === 1 ? "" : "s"} written</li>}
       </ul>

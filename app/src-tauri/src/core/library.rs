@@ -12,17 +12,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-/// Whether a staged pack holds native code (a DLL, ASI plugin or program).
-fn files_native(dir: &std::path::Path) -> bool {
-    fn walk(dir: &std::path::Path) -> bool {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
-            let p = e.path();
-            if p.is_dir() { walk(&p) } else { super::index::is_native_code(&p.to_string_lossy()) }
-        })
-    }
-    walk(dir)
-}
-
 pub(crate) fn newest_first(revs: &mut [String]) {
     revs.sort_by_cached_key(|r| std::cmp::Reverse(Version::parse(r).ok()));
 }
@@ -149,6 +138,7 @@ impl Backend {
             tunables: vec![],
             host_note: None,
             starts_game: false,
+            starts_with: None,
             damaged: false,
             review: self.review_state(&e.ident, &rev),
             revoked: self.revocation_reason(&e.ident, &rev),
@@ -188,7 +178,8 @@ impl Backend {
             files,
             tunables,
             starts_game: m.launch.is_some(),
-            native_code: files_native(&self.staged_dir(&e.ident, &rev)),
+            starts_with: m.launch.map(|l| l.exe),
+            native_code: super::index::holds_code(&self.staged_dir(&e.ident, &rev)),
             licence: m.licence.clone(),
             permissions: m.permissions.clone().unwrap_or_default(),
             features: m

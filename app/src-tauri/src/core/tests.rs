@@ -1385,6 +1385,8 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
     assert!(e.b.account_confirm_code().is_err());
 }
 
+mod code_updates;
+
 #[test]
 fn updates_only_offer_compatible_newer_versions() {
     let e = Env::new();

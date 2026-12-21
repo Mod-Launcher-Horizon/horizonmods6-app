@@ -85,7 +85,9 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_resume` | `{ id }` |
 | transfers | `hz_transfers_cancel` | `{ id }` |
 | updates | `hz_updates_check` | |
-| updates | `hz_updates_apply_mod` | `{ ident }` |
+| updates | `hz_updates_apply_mod` | `{ ident }` (refused for an update `hz_updates_held` lists) |
+| updates | `hz_updates_held` | → `HeldUpdate[]` (updates that wait for the person's word: the first one with code, or a pinned mod) |
+| updates | `hz_updates_apply_held` | `{ ident }` (after they said yes; unpins the mod) |
 | updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
 | updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
 | updates | `hz_updates_apply_app` | |

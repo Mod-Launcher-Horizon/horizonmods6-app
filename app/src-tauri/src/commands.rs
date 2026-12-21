@@ -98,6 +98,8 @@ commands! {
     hz_transfers_cancel(id: String) -> () = |b| b.transfer_cancel(&id);
 
     hz_updates_apply_mod(ident: String) -> Transfer = |b| b.updates_apply_mod(&ident);
+    hz_updates_apply_held(ident: String) -> Transfer = |b| b.updates_apply_held(&ident);
+    hz_updates_held() -> Vec<crate::core::dto::HeldUpdate> = |b| b.updates_held();
     hz_index_status() -> crate::core::dto::IndexStatus = |b| Ok(b.index_status());
     hz_index_refresh() -> crate::core::dto::IndexStatus = |b| b.index_refresh();
     hz_updates_set_policy(ident: String, policy: UpdatePolicy) -> () = |b| b.updates_set_policy(&ident, policy);

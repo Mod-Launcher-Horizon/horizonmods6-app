@@ -29,6 +29,33 @@ pub(crate) fn is_native_code(path: &str) -> bool {
     [".dll", ".asi", ".exe"].iter().any(|ext| p.ends_with(ext))
 }
 
+/// Whether a file on disk is code: by its name, or because it starts like a Windows or Linux program whatever it is called
+/// (a pack can place `data.bin` as `loader.exe`).
+fn is_code_file(path: &Path) -> bool {
+    if is_native_code(&path.to_string_lossy()) {
+        return true;
+    }
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 4), &mut head));
+    read.is_ok() && (head.starts_with(b"MZ") || head.starts_with(b"\x7fELF"))
+}
+
+/// Whether an unpacked pack holds code. Remembered per copy, because every look at the Garage asks: a pack unpacked again has
+/// a new `pack.json` time.
+pub(crate) fn holds_code(dir: &Path) -> bool {
+    type Known = std::collections::HashMap<(std::path::PathBuf, Option<std::time::SystemTime>), bool>;
+    static KNOWN: std::sync::LazyLock<std::sync::Mutex<Known>> = std::sync::LazyLock::new(Default::default);
+    let key = (dir.to_path_buf(), std::fs::metadata(dir.join("pack.json")).and_then(|m| m.modified()).ok());
+    if let Some(known) = crate::core::lock(&KNOWN).get(&key) {
+        return *known;
+    }
+    let mut files = Vec::new();
+    walk_files(dir, dir, &mut files);
+    let code = files.iter().any(|f| is_code_file(&dir.join(f)));
+    crate::core::lock(&KNOWN).insert(key, code);
+    code
+}
+
 /// Set when a launch was refused because a reviewed release's code changed: the Garage then offers Repair.
 pub(crate) fn code_changed_key(ident: &str, rev: &str) -> String {
     format!("repair.code.{ident}@{rev}")
@@ -310,11 +337,7 @@ impl Backend {
         }
         mods.iter()
             .filter(|m| self.review_state(&m.ident, &m.rev) != "reviewed")
-            .filter(|m| {
-                let mut files = Vec::new();
-                walk_files(&m.staged, &m.staged, &mut files);
-                files.iter().any(|f| is_native_code(f))
-            })
+            .filter(|m| holds_code(&m.staged))
             .map(|m| format!("{} contains a DLL or program that HorizonMods moderators did not review. Only use it if you trust where it came from.", m.ident))
             .collect()
     }

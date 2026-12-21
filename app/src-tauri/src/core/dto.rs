@@ -106,6 +106,8 @@ pub struct LibraryMod {
     pub host_note: Option<String>,
     /// A mod loader: the pack says how to start the game.
     pub starts_game: bool,
+    /// The file of the pack that is started instead of the game, for a mod loader.
+    pub starts_with: Option<String>,
     /// The files kept for this mod are gone or unreadable: Repair downloads them again.
     pub damaged: bool,
     /// "reviewed": exactly a release moderators approved (in the signed index); "unreviewed": not one (a file from
@@ -258,6 +260,18 @@ pub struct ModUpdate {
     pub to: String,
     pub policy: UpdatePolicy,
     pub compatible: bool,
+}
+
+/// An update that waits for the person's word: neither "Update all" nor "Update automatically" takes it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldUpdate {
+    pub ident: String,
+    pub to: String,
+    /// The new version contains a DLL or program and no installed version does.
+    pub adds_code: bool,
+    /// The version the person pinned, which the game keeps using.
+    pub pinned_rev: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
