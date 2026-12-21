@@ -169,8 +169,8 @@ export type FollowedPort = { name: string; url: string; seen: string };
 export type PortPlan = { asset: string; size: number; tag: string; verified: boolean; source: boolean };
 /** `launcher` is the installed program, now the launcher. */
 export type PortInstalled = { folder: string; tag: string; launcher: Launcher; note: string };
-/** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. */
-export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean };
+/** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. `ownSaves`: where the saves that folder had before are set aside. */
+export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean; ownSaves?: string | null };
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[]; supportedNames: string[] };
 
@@ -394,8 +394,8 @@ export interface Backend {
     installed(): Promise<InstalledPort[]>;
     /** Makes another installed port the one that starts the game. Its saves are the same as the others', so the story carries over. Needs the game closed. */
     activate(id: string): Promise<Launcher>;
-    /** Takes a port off. Saves always stay. `removeShaders` also deletes the shader cache kept for it; otherwise it waits for a reinstall. */
-    uninstall(id: string, removeShaders: boolean): Promise<InstalledPort[]>;
+    /** Takes a port off. Saves always stay. `removeShaders` also deletes the shader cache kept for it; otherwise it waits for a reinstall. `ownSaves` puts back the saves that were set aside when it was added. */
+    uninstall(id: string, removeShaders: boolean, ownSaves?: boolean): Promise<InstalledPort[]>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
     check(): Promise<PortUpdate[]>;
   };

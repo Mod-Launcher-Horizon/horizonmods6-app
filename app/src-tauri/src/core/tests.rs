@@ -566,6 +566,8 @@ fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
     assert!(e.b.ports_plan("https://radicle.network/nodes/x/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b").unwrap().source);
 }
 
+mod saves_ports;
+
 #[test]
 fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_off_only_when_asked() {
     use super::port_store::InstalledPort;
@@ -1723,8 +1725,9 @@ fn the_save_folder_and_copy_names_are_checked_and_old_copies_are_pruned_but_neve
     assert!(e.b.snapshot_restore("1700000000-1").is_err(), "valid shape, but no such copy");
 
     let ids: Vec<String> = (0..4).map(|i| {
-        std::fs::write(dir.join("profile.cfg"), format!("v{i}")).unwrap();
-        e.b.snapshot_now().unwrap().snapshots[0].id.clone()
+        std::fs::write(dir.join("profile.cfg"), format!("version {}", "x".repeat(i))).unwrap();
+        e.b.snapshot_before_launch();
+        e.b.saves_get().unwrap().snapshots[0].id.clone()
     }).collect();
     let kept: Vec<String> = e.b.saves_get().unwrap().snapshots.into_iter().map(|s| s.id).collect();
     assert_eq!(kept, [ids[3].clone(), ids[2].clone()], "only the newest two stay, newest first");
