@@ -63,6 +63,8 @@ pub struct Tunable {
     pub label: String,
     pub kind: &'static str,
     pub value: Value,
+    /// What a "choice" can be set to; empty for the other kinds.
+    pub choices: Vec<String>,
 }
 
 /// What Windows Defender said about one file.

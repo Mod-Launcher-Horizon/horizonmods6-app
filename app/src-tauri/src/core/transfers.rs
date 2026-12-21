@@ -212,7 +212,7 @@ impl Backend {
         let row = self.vault().transfer(vault_id)?;
         let path = std::path::PathBuf::from(&row.dest);
         let result = (|| {
-            let manifest = read_pack_manifest(&path)?;
+            let manifest = read_accepted_manifest(&path)?;
             if manifest.ident != ident || manifest.rev != rev {
                 return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
             }
@@ -245,6 +245,23 @@ impl Backend {
 
     pub fn transfer_cancel(&self, id: &str) -> Res<()> {
         self.with_transfer(id, |q, w| q.cancel(w))
+    }
+}
+
+/// For a pack that was accepted before: installed here, or handed out by the server. The name packs give the game has changed
+/// once, and a published pack never changes, so another name does not make it damaged. New packs have to use the current one.
+pub(crate) fn validate_accepted(mut pack: serde_json::Value) -> Result<hz_pack::PackManifest, Vec<hz_pack::PackIssue>> {
+    if let Some(game) = pack.pointer_mut("/target/game").filter(|g| g.is_string()) {
+        *game = "horizon".into();
+    }
+    hz_pack::validate(&pack)
+}
+
+/// Like `read_pack_manifest`, for a download from the server.
+fn read_accepted_manifest(path: &std::path::Path) -> Result<hz_pack::PackManifest, AppError> {
+    match hz_pack::read_manifest_json(File::open(path)?).ok().and_then(|v| validate_accepted(v).ok()) {
+        Some(m) => Ok(m),
+        None => read_pack_manifest(path), // says what is wrong
     }
 }
 

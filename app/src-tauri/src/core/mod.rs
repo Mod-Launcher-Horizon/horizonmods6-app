@@ -14,6 +14,7 @@ pub mod index;
 pub mod launcher;
 pub mod library;
 pub mod loadouts;
+pub mod options;
 pub mod paths;
 pub mod plugin_loader;
 pub mod port_install;

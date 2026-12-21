@@ -80,7 +80,13 @@ impl Backend {
 
     pub fn sequence_auto_sort(&self) -> Res<SequenceState> {
         let (lo, entries) = self.active_entries()?;
-        let items = self.seq_items(&entries)?;
+        let mut items = self.seq_items(&entries)?;
+        if sequence(&items).is_err() {
+            // mods that are off may need each other in a loop; that must not keep the others from being sorted
+            for (item, _) in items.iter_mut().zip(&entries).filter(|(_, e)| !e.enabled) {
+                item.after.clear();
+            }
+        }
         let locked: BTreeSet<String> = self.kv_json::<Vec<String>>(&Self::locked_key(lo.id)).unwrap_or_default().into_iter().collect();
         let order = auto_order(&items, &locked).map_err(|e| match e {
             GraphError::Cycle { path } => cycle_error(&path),
@@ -90,12 +96,13 @@ impl Backend {
     }
 
     /// Cycles, declared incompatibilities and files that several mods write.
-    fn clashes(&self, entries: &[Entry]) -> Vec<Clash> {
+    pub(crate) fn clashes(&self, entries: &[Entry]) -> Vec<Clash> {
         let mut out = Vec::new();
         let enabled: Vec<&Entry> = entries.iter().filter(|e| e.enabled).collect();
         let on: BTreeSet<&str> = enabled.iter().map(|e| e.ident.as_str()).collect();
 
-        if let Ok(items) = self.seq_items(entries)
+        let on_entries: Vec<Entry> = enabled.iter().map(|e| (*e).clone()).collect();
+        if let Ok(items) = self.seq_items(&on_entries)
             && let Err(GraphError::Cycle { path }) = sequence(&items)
         {
             out.push(Clash { kind: "cycle", explanation: format!("These mods need each other in a loop: {}.", path.join(" -> ")), idents: path, files: vec![], winner: None });

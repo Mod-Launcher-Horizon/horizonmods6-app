@@ -69,7 +69,14 @@ impl Backend {
 
     pub(crate) fn manifest_of(&self, ident: &str, rev: &str) -> Option<PackManifest> {
         let bytes = std::fs::read(self.staged_dir(ident, rev).join("pack.json")).ok()?;
-        hz_pack::validate(&serde_json::from_slice(&bytes).ok()?).ok()
+        super::transfers::validate_accepted(serde_json::from_slice(&bytes).ok()?).ok()
+    }
+
+    /// Turning on a mod next to one it says it cannot work with (or that says so about it) is refused, with both names.
+    fn refuse_if_clashing(&self, m: &LibraryMod, all: &[LibraryMod]) -> Res<()> {
+        let Some(other) = all.iter().find(|o| o.enabled && o.ident != m.ident && (m.clashes.contains(&o.ident) || o.clashes.contains(&m.ident))) else { return Ok(()) };
+        let who = if m.clashes.contains(&other.ident) { &m.title } else { &other.title };
+        Err(invalid(format!("{} and {} do not work together, says {who}. {} is on: switch it off first.", m.title, other.title, other.title)))
     }
 
     pub(crate) fn register_installed(&self, staged: &StagedPack, source: Source, size: u64) -> Res<()> {
@@ -172,7 +179,8 @@ impl Backend {
                     TunableKind::Number { default, .. } => ("number", json!(default)),
                     TunableKind::Choice { default, .. } => ("choice", json!(default)),
                 };
-                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default) }
+                let choices = if let TunableKind::Choice { choices, .. } = &t.kind { choices.clone() } else { vec![] };
+                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default), choices }
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();
@@ -234,9 +242,20 @@ impl Backend {
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))
     }
 
-    /// The switched-on mods that need `ident`: taking it away would make the next launch fail.
+    /// The switched-on mods that need `ident`: taking it away would make the next launch fail. Mods that `ident` itself needs
+    /// are left out: they need each other in a loop, which cannot be launched anyway, and one of them has to go first.
     fn dependents_of(&self, ident: &str) -> Res<Vec<String>> {
-        Ok(self.enabled_plan_mods()?.into_iter().filter(|m| m.ident != ident && m.needs.iter().any(|n| n == ident)).map(|m| m.ident).collect())
+        let on = self.enabled_plan_mods()?;
+        let mut needed = BTreeSet::new();
+        let mut todo = vec![ident];
+        while let Some(i) = todo.pop() {
+            for n in on.iter().filter(|m| m.ident == i).flat_map(|m| &m.needs) {
+                if needed.insert(n.as_str()) {
+                    todo.push(n);
+                }
+            }
+        }
+        Ok(on.iter().filter(|m| m.ident != ident && !needed.contains(m.ident.as_str()) && m.needs.iter().any(|n| n == ident)).map(|m| m.ident.clone()).collect())
     }
 
     fn refuse_if_needed(&self, ident: &str, what: &str) -> Res<()> {
@@ -244,7 +263,7 @@ impl Backend {
         if who.is_empty() {
             return Ok(());
         }
-        Err(invalid(format!("{} needs {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "it" } else { "them" })))
+        Err(invalid(format!("{} {} {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "needs" } else { "need" }, if who.len() == 1 { "that mod" } else { "those mods" })))
     }
 
     /// Downloads a mod's files again when the copy HorizonMods keeps is gone or damaged. Only for mods that came from the
@@ -271,7 +290,7 @@ impl Backend {
     pub fn library_uninstall(&self, ident: &str) -> Res<()> {
         require_ident(ident)?;
         self.require_game_stopped()?;
-        self.refuse_if_needed(ident, "remove it")?;
+        self.refuse_if_needed(ident, &format!("uninstall {ident}"))?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let game_id = self.game_row_id()?;
         let v = self.vault();
@@ -298,8 +317,14 @@ impl Backend {
         {
             return Err(invalid(format!("{ident} {} was revoked by HorizonMods moderators ({reason}) and stays off. Remove it, or install another version.", m.rev)));
         }
+        if enabled {
+            let all = self.library_list()?;
+            if let Some(m) = all.iter().find(|m| m.ident == ident) {
+                self.refuse_if_clashing(m, &all)?;
+            }
+        }
         if !enabled {
-            self.refuse_if_needed(ident, "switch it off")?;
+            self.refuse_if_needed(ident, &format!("switch off {ident}"))?;
         }
         self.edit_entries(|entries, _| {
             let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
