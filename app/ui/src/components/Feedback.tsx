@@ -7,6 +7,22 @@ import { Modal } from "./ui";
 const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or harassment"], ["nsfw", "Adult content"], ["malware", "Malware"], ["copyright", "Copyright"], ["other", "Something else"]];
 const MAX = 2000;
 
+/** Characters that turn the reading direction around, which can make a file name look like another one. */
+const TURNING = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** A comment as people read it: no long runs of blank lines, and a long one opens with "Show more". */
+export function CommentBody({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const shown = text.replace(TURNING, "").replace(/\s*\n\s*\n\s*/g, "\n\n");
+  const long = shown.length > 600 || shown.split("\n").length > 8;
+  return (
+    <>
+      <p className={long && !open ? "fb-body fb-short" : "fb-body"}>{shown}</p>
+      {long && <button type="button" className="linkish small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
+    </>
+  );
+}
+
 /** Stars and comments of a mod, at the end of its page. Rating needs play time; the server decides. */
 export function Feedback({ ident }: { ident: string }) {
   const backend = useBackend();
@@ -15,6 +31,8 @@ export function Feedback({ ident }: { ident: string }) {
   const me = account.kind === "member" ? account.handle : null;
   const [rating, setRating] = useState<RatingState | null>(null);
   const [comments, setComments] = useState<ModComment[] | null>(null);
+  /** The page with older comments, if there are any. */
+  const [next, setNext] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -22,7 +40,7 @@ export function Feedback({ ident }: { ident: string }) {
   const [detail, setDetail] = useState("");
   const load = () => {
     backend.catalog.rating(ident).then(setRating, () => setRating(null));
-    backend.catalog.comments(ident).then(setComments, () => setComments([]));
+    backend.catalog.comments(ident).then((r) => { setComments(r.items); setNext(r.next); }, () => { setComments([]); setNext(null); });
   };
   useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -32,6 +50,11 @@ export function Feedback({ ident }: { ident: string }) {
   const rate = async (stars: number) => {
     const r = await act(() => backend.catalog.rate(ident, stars), "Thanks for rating");
     if (r) backend.catalog.rating(ident).then(setRating, () => undefined);
+  };
+  const older = async () => {
+    const r = next !== null && await act(() => backend.catalog.comments(ident, next));
+    // a comment posted meanwhile moves one to the next page, so it can come twice
+    if (r) { setComments((l) => [...(l ?? []), ...r.items.filter((c) => !l?.some((x) => x.id === c.id))]); setNext(r.next); }
   };
   const post = async () => {
     const c = await act(() => backend.catalog.addComment(ident, text), "Comment posted");
@@ -72,7 +95,7 @@ export function Feedback({ ident }: { ident: string }) {
       </p>
 
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
-      <h4>Comments{comments ? ` (${comments.length})` : ""}</h4>
+      <h4>Comments{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
       {me !== null && (
         <div className="fb-form">
           <label className="field">Write a comment<textarea className="input" rows={3} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="What worked, what did not. Be kind." /></label>
@@ -97,11 +120,12 @@ export function Feedback({ ident }: { ident: string }) {
                   <label className="field">Edit your comment<textarea className="input" rows={3} maxLength={MAX} value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} /></label>
                   <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
                 </div>
-              ) : <p className="fb-body">{c.body}</p>}
+              ) : <CommentBody text={c.body} />}
             </li>
           ))}
         </ul>
       )}
+      {comments !== null && next !== null && <p><button type="button" className="btn btn-s" onClick={() => void older()}>Older comments</button></p>}
       {reporting && (
         <Modal title={reporting.title} onClose={() => setReporting(null)}>
           <p className="muted small">{reporting.about}</p>

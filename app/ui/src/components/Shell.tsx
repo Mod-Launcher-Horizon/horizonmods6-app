@@ -303,7 +303,7 @@ export function Shell() {
         )}
         <div className="content">
           {account.kind === "member" && account.suspended && <div role="alert" className="banner banner-warn">This account is suspended. You can still play and use your installed mods, but uploads, ratings, comments and follows are refused. Ask the HorizonMods team if you think this is a mistake.</div>}
-          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached or sample mods.</div>}
+          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows what it loaded earlier.</div>}
           <main id="main" tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
         </div>
         <div id="panel-slot" className="panel-slot" />

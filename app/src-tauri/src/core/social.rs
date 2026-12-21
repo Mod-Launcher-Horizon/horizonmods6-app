@@ -225,9 +225,19 @@ impl Backend {
         Ok(())
     }
 
-    pub fn catalog_comments(&self, ident: &str) -> Res<Value> {
+    /// A page of comments, newest first, as `{ items, next }`; `next` is the page with older ones, or null.
+    pub fn catalog_comments(&self, ident: &str, page: u32) -> Res<Value> {
         require_ident(ident)?;
-        Ok(self.gateway_get_json(&format!("mods/{ident}/comments"))?.get("items").cloned().unwrap_or_else(|| json!([])))
+        if !(1..=1000).contains(&page) {
+            return Err(invalid("Page out of range."));
+        }
+        let query = if page > 1 { format!("?page={page}") } else { String::new() };
+        let got = self.gateway_get_json(&format!("mods/{ident}/comments{query}"))?;
+        let items = got.get("items").cloned().unwrap_or_else(|| json!([]));
+        // a server that does not say if there is more sends full pages of 50 until the last one
+        let full = items.as_array().is_some_and(|i| i.len() >= 50);
+        let next = got.get("next").cloned().unwrap_or_else(|| if full { json!(page + 1) } else { Value::Null });
+        Ok(json!({ "items": items, "next": next }))
     }
 
     pub fn catalog_comment_add(&self, ident: &str, body: &str) -> Res<Value> {

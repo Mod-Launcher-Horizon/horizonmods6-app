@@ -1802,6 +1802,8 @@ fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
     assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
 }
 
+mod discover;
+
 #[test]
 fn notices_are_returned_once_oldest_first() {
     let e = Env::new();
