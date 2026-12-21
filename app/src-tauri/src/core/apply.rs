@@ -116,6 +116,8 @@ impl Backend {
                 warnings.push(format!("{} is {note}, so it may not work well.", m.title));
             }
         }
+        let entries = self.active_entries()?.1;
+        warnings.extend(self.clashes(&entries).into_iter().filter(|c| c.kind == "declared").map(|c| c.explanation));
         let overwrites = plan
             .conflicts
             .iter()
@@ -226,9 +228,10 @@ impl Backend {
                     lock(&self.launch).bisect = None;
                 }
                 // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
-                if let Some(l) = self.loader_for(&install.raw.root, &mods)? {
-                    mods.push(l);
-                    plugins = true;
+                let loader_files = self.loader_for(&install.raw.root, &mods)?;
+                plugins = loader_files.is_some();
+                if let Some(own) = self.with_options(loader_files, &mods)? {
+                    mods.push(own);
                 }
                 let plan = hz_apply::plan(&mods)?;
                 self.apply_plan(&deployer, &plan, mode)?;

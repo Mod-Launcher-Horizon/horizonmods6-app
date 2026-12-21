@@ -1,0 +1,94 @@
+//! Mods that need or exclude each other, options, and packs with the game's older name.
+use super::*;
+
+fn pack(ident: &str, rev: &str) -> PackFolder {
+    let name = format!("{}.cfg", ident.replace('/', "_"));
+    PackFolder::new(ident, rev).file(&name, ident.as_bytes()).place(&name, Some(&format!("game:/horizon/{name}")))
+}
+
+fn add(e: &Env, p: PackFolder, name: &str) {
+    e.b.library_install_from_file(e.pack(p, name).to_str().unwrap()).unwrap();
+}
+
+#[test]
+fn mods_that_need_each_other_can_be_switched_off_and_removed() {
+    let e = Env::new();
+    add(&e, pack("ann/one", "1.0.0").needs("bob/two", "*"), "one.hzpack");
+    add(&e, pack("bob/two", "1.0.0").needs("ann/one", "*"), "two.hzpack");
+    add(&e, pack("cat/three", "1.0.0").needs("bob/two", "*"), "three.hzpack");
+    for i in ["ann/one", "bob/two", "cat/three"] {
+        e.b.library_set_enabled(i, true).unwrap();
+    }
+    assert!(e.b.sequence_auto_sort().is_err() && e.b.sequence_get().unwrap().clashes.iter().any(|c| c.kind == "cycle"));
+    let err = e.b.library_set_enabled("bob/two", false).unwrap_err().message;
+    assert_eq!(err, "cat/three needs bob/two. Switch that mod off first, then switch off bob/two.", "outside the loop it still counts");
+    e.b.library_set_enabled("cat/three", false).unwrap();
+    e.b.library_set_enabled("bob/two", false).unwrap();
+    e.b.library_set_enabled("ann/one", false).unwrap();
+
+    // off, they are in nobody's way
+    e.mod_on("dan/lib", "1.0.0", "lib.cfg");
+    assert!(e.b.sequence_get().unwrap().clashes.is_empty());
+    e.b.sequence_auto_sort().unwrap();
+    e.b.library_uninstall("ann/one").unwrap();
+}
+
+#[test]
+fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
+    let e = Env::new();
+    add(&e, pack("ann/one", "1.0.0").field("clashes", json!(["bob/two"])).field("title", json!("One")), "one.hzpack");
+    add(&e, pack("bob/two", "1.0.0").field("title", json!("Two")), "two.hzpack");
+    for (first, second) in [("ann/one", "bob/two"), ("bob/two", "ann/one")] {
+        e.b.library_set_enabled(first, true).unwrap();
+        let err = e.b.library_set_enabled(second, true).unwrap_err().message;
+        assert!(err.contains("do not work together, says One"), "{err}");
+        e.b.library_set_enabled(first, false).unwrap();
+    }
+    // a loadout from before can still hold both
+    e.b.edit_entries(|entries, _| { entries.iter_mut().for_each(|x| x.enabled = true); Ok(()) }).unwrap();
+    assert!(e.b.apply_preview(LaunchMode::Modded).unwrap().warnings.iter().any(|w| w.contains("does not work together with bob/two")));
+}
+
+#[test]
+fn options_reach_the_game_folder_and_leave_it_again() {
+    let e = Env::new();
+    let options = json!([
+        {"key": "haze", "label": "Haze", "kind": "number", "min": 0, "max": 1, "default": 0.5},
+        {"key": "rain", "label": "Rain", "kind": "toggle", "default": false},
+        {"key": "tone", "label": "Tone", "kind": "choice", "choices": ["warm", "cold"], "default": "warm"}]);
+    add(&e, pack("ann/sky", "1.0.0").field("tunables", options), "sky.hzpack");
+    e.b.library_set_enabled("ann/sky", true).unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].tunables[2].choices, ["warm", "cold"]);
+    let file = e.game.join("horizon/options/ann__sky.json");
+    let launched = || {
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap()
+    };
+    assert_eq!(launched(), json!({"schema": 1, "mod": "ann/sky", "rev": "1.0.0", "options": {"haze": 0.5, "rain": false, "tone": "warm"}}));
+    e.b.library_set_tunable("ann/sky", "haze", json!(0.87)).unwrap();
+    e.b.library_set_tunable("ann/sky", "tone", json!("cold")).unwrap();
+    assert_eq!(launched()["options"], json!({"haze": 0.87, "rain": false, "tone": "cold"}));
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert!(!file.exists());
+}
+
+#[test]
+fn an_installed_pack_with_another_game_name_still_works_but_a_new_file_needs_the_current_one() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let json_file = e.b.staged_dir("ann/one", "1.0.0").join("pack.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&json_file).unwrap()).unwrap();
+    old["target"]["game"] = json!("former-name");
+    std::fs::write(&json_file, old.to_string()).unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert!(!m.damaged && m.title == "Test pack");
+
+    let file = e.pack(pack("ann/two", "1.0.0").field("target", json!({"game": "former-name", "builds": ["1.0"]})), "two.hzpack");
+    let err = e.b.library_install_from_file(file.to_str().unwrap()).unwrap_err().message;
+    assert!(err.contains("target.game: game must be horizon"), "{err}");
+    let file = e.pack(pack("ann/two", "1.0.0").field("requires", json!({"gpu": ["intel"]})), "gpu.hzpack");
+    let err = e.b.library_install_from_file(file.to_str().unwrap()).unwrap_err().message;
+    assert!(err.contains("requires.gpu") && err.contains("nvidia"), "{err}");
+}

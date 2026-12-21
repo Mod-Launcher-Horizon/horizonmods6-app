@@ -28,6 +28,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   const [confirm, setConfirm] = useState(false);
   const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const [, bump] = useState(0);
+  const refresh = useApp((s) => s.refresh);
 
   if (!mod) {
     const g = game?.installs.find((i) => i.id === game.activeId);
@@ -98,6 +99,12 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
               {mod.tunables.map((t) => t.kind === "toggle" ? (
                 <label key={t.key} className="row-between">{t.label}
                   <Switch label={t.label} checked={t.value === true} onChange={(v) => void act(() => backend.library.setTunable(mod.ident, t.key, v)).then(() => bump((n) => n + 1))} />
+                </label>
+              ) : t.kind === "choice" ? (
+                <label key={t.key} className="row-between">{t.label}
+                  <select value={String(t.value)} onChange={(e) => void act(() => backend.library.setTunable(mod.ident, t.key, e.target.value)).then(() => refresh())}>
+                    {(t.choices ?? [String(t.value)]).map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
                 </label>
               ) : (
                 <label key={t.key} className="row-between">{t.label}

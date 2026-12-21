@@ -2,9 +2,20 @@ import { useState } from "react";
 import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
-import type { Compat } from "../ipc/contract";
+import type { Compat, LibraryMod } from "../ipc/contract";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
+
+/** Mods that need another one go first, so a group can be switched off or removed in one go. */
+export function dependentsFirst(ids: string[], mods: LibraryMod[]): string[] {
+  const left = [...ids];
+  const out: string[] = [];
+  while (left.length > 0) {
+    const free = left.findIndex((id) => !mods.some((m) => m.enabled && m.ident !== id && left.includes(m.ident) && m.needs.includes(id)));
+    out.push(...left.splice(Math.max(free, 0), 1)); // mods that need each other in a loop: any of them can go first
+  }
+  return out;
+}
 
 type SortKey = "title" | "owner" | "topic";
 
@@ -26,7 +37,7 @@ export function Garage() {
     .filter((m) => (compat === "all" || m.compat === compat) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => a[sort].localeCompare(b[sort]));
   const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
-  const bulk = async (on: boolean) => { for (const id of checked) await setEnabled(id, on); };
+  const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
   const installFile = async () => {
     const path = await backend.system.pickFile(["hzpack"]);
     if (path && (await act(() => backend.library.installFromFile(path), "Installed from file"))) await refresh();
@@ -78,7 +89,7 @@ export function Garage() {
       <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
       {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
-        <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of checked) await uninstall(id); setChecked([]); })()}>
+        <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of dependentsFirst(checked, mods)) await uninstall(id); setChecked([]); })()}>
           <p>They are removed from the game on the next launch.</p>
         </Confirm>
       )}

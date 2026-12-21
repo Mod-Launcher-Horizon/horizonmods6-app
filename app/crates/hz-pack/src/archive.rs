@@ -41,21 +41,31 @@ fn bad(e: impl ToString) -> AppError {
     AppError::new(ErrorCode::Invalid, e.to_string())
 }
 
+/// `pack.json` as it is written, not checked.
+pub fn read_manifest_json<R: Read + Seek>(reader: R) -> Result<serde_json::Value, AppError> {
+    json_of(&mut ZipArchive::new(reader).map_err(bad)?)
+}
+
 pub fn read_manifest<R: Read + Seek>(reader: R) -> Result<PackManifest, AppError> {
     manifest_of(&mut ZipArchive::new(reader).map_err(bad)?)
 }
 
-fn manifest_of<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<PackManifest, AppError> {
+fn json_of<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<serde_json::Value, AppError> {
     let entry = zip.by_name(MANIFEST_NAME).map_err(|_| AppError::new(ErrorCode::Invalid, "pack.json missing"))?;
     if entry.size() > MANIFEST_MAX {
         return Err(limit("pack.json too large"));
     }
     let mut text = String::new();
     entry.take(MANIFEST_MAX).read_to_string(&mut text).map_err(bad)?;
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(bad)?;
-    validate(&value).map_err(|issues| {
-        let codes: Vec<&str> = issues.iter().map(|i| i.code).collect();
-        AppError::new(ErrorCode::Invalid, "pack.json failed validation").with("issues", codes.join(","))
+    serde_json::from_str(&text).map_err(bad)
+}
+
+fn manifest_of<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<PackManifest, AppError> {
+    validate(&json_of(zip)?).map_err(|issues| {
+        // the first problem in words, with the field it is in
+        let first = issues.first().map(|i| if i.path.is_empty() { i.message.clone() } else { format!("{}: {}", i.path, i.message) }).unwrap_or_default();
+        let more = if issues.len() > 1 { format!("; {} more", issues.len() - 1) } else { String::new() };
+        AppError::new(ErrorCode::Invalid, "pack.json failed validation").with("issues", format!("{first}{more}"))
     })
 }
 

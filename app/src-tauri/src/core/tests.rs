@@ -911,6 +911,8 @@ fn loadouts_lifecycle_and_files() {
     assert!(e.b.loadouts_remove("nonsense").is_err());
 }
 
+mod library_rules;
+
 #[test]
 fn sequence_validation_auto_sort_and_clashes() {
     let e = Env::new();
@@ -1568,7 +1570,7 @@ fn a_mod_that_another_switched_on_mod_needs_cannot_be_switched_off_or_removed() 
     e.b.library_set_enabled("ann/app", true).unwrap();
 
     let off = crate::error::user_message(&e.b.library_set_enabled("ann/lib", false).unwrap_err());
-    assert!(off.contains("ann/app needs ann/lib") && off.contains("Switch it off first"), "{off}");
+    assert!(off.contains("ann/app needs ann/lib") && off.contains("Switch that mod off first"), "{off}");
     assert!(crate::error::user_message(&e.b.library_uninstall("ann/lib").unwrap_err()).contains("ann/app needs ann/lib"));
 
     // once the one that needs it is off, both can go

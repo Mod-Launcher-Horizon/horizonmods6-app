@@ -24,7 +24,7 @@ export type GameStatus = {
 // ---- library ----
 export type Compat = "compatible" | "needs-update" | "incompatible" | "unknown";
 export type ScanState = "clean" | "pending" | "flagged";
-export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string };
+export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[] };
 export type LibraryMod = {
   ident: string;
   title: string;
