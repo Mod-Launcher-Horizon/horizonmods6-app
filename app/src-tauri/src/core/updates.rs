@@ -8,7 +8,33 @@ use hz_vault::Source;
 use semver::Version;
 use serde_json::Value;
 
+/// How often mods set to "Update automatically" are brought up to date, in seconds. The first background tick after the
+/// app starts runs it too, when the last run is older than this.
+const AUTO_EVERY_SECS: i64 = 3600;
+const AUTO_KEY: &str = "update.auto.last";
+
+/// The updates "Update automatically" installs: only mods set to it, and only to a version the game build supports.
+pub(crate) fn auto_targets(report: &UpdateReport) -> Vec<(String, String)> {
+    report.mods.iter().filter(|m| m.policy == UpdatePolicy::Auto && m.compatible).map(|m| (m.ident.clone(), m.to.clone())).collect()
+}
+
 impl Backend {
+    /// Called on every background tick: about once an hour, queues the newest compatible reviewed release of each mod set
+    /// to "Update automatically". Not while the game runs or offline; a failure waits for the next run. Installing only
+    /// adds the version to the library; the next modded launch uses it.
+    pub(crate) fn auto_update_if_due(&self) {
+        let now = self.deps.clock.now_unix();
+        let last: i64 = self.kv_json(AUTO_KEY).unwrap_or(0);
+        if now - last < AUTO_EVERY_SECS || !self.is_online() || self.is_game_running() {
+            return;
+        }
+        let _ = self.set_kv_json(AUTO_KEY, &now);
+        let Ok(report) = self.updates_check() else { return };
+        for (ident, to) in auto_targets(&report) {
+            let _ = self.catalog_install(&ident, Some(&to));
+        }
+    }
+
     fn policy_for(&self, ident: &str) -> UpdatePolicy {
         self.kv_json(&format!("update.policy.{ident}")).unwrap_or(self.stored_settings().update_policy)
     }
@@ -103,6 +129,20 @@ impl Backend {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn report(mods: &[(&str, UpdatePolicy, bool)]) -> UpdateReport {
+        UpdateReport {
+            checked_at: String::new(),
+            mods: mods.iter().map(|(i, p, c)| ModUpdate { ident: (*i).into(), from: "1.0.0".into(), to: "2.0.0".into(), policy: *p, compatible: *c }).collect(),
+            app: AppUpdate { current: "0".into(), available: None, forced: false },
+        }
+    }
+
+    #[test]
+    fn automatic_updates_take_only_mods_set_to_it_and_compatible() {
+        let r = report(&[("a/auto", UpdatePolicy::Auto, true), ("b/auto-old-build", UpdatePolicy::Auto, false), ("c/tell", UpdatePolicy::Notify, true), ("d/never", UpdatePolicy::Never, true)]);
+        assert_eq!(auto_targets(&r), vec![("a/auto".into(), "2.0.0".into())]);
+    }
 
     #[test]
     fn only_newer_published_and_compatible_versions_count() {

@@ -22,24 +22,33 @@ export function Updates() {
   useEffect(() => { if (was.current && !working) check(); was.current = working; }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = report?.mods.filter((m) => m.compatible) ?? [];
+  // "Update all" leaves mods set to Never alone; the row's own Update button still works for them.
+  const all = ready.filter((m) => m.policy !== "never");
+  const updateAll = async () => {
+    const done = await Promise.all(all.map((m) => act(() => backend.updates.applyMod(m.ident))));
+    const ok = done.filter(Boolean).length;
+    if (ok === all.length) toast("ok", ok === 1 ? "1 update added to Transfers" : `${ok} updates added to Transfers`);
+    else if (ok > 0) toast("error", `${ok} of ${all.length} updates added to Transfers; the others could not be updated (see above)`);
+    check();
+  };
   return (
     <div className="page wide">
       <div className="row-between">
         <h1>Updates</h1>
         <div className="toolbar">
           <button type="button" className="btn" onClick={check}>Check now</button>
-          <button type="button" className="btn btn-primary" disabled={ready.length === 0} onClick={() => void Promise.all(ready.map((m) => act(() => backend.updates.applyMod(m.ident)))).then(() => toast("ok", "Updates added to Transfers"))}>Update all compatible</button>
+          <button type="button" className="btn btn-primary" disabled={all.length === 0} title={all.length < ready.length ? "Mods set to Never are left out" : undefined} onClick={() => void updateAll()}>Update all compatible</button>
         </div>
       </div>
       {report === null && <p className="muted small" role="status">Checking for updates…</p>}
-      {report && <p className="page-sub mono small">{report.mods.length === 0 ? "All mods are current" : `${report.mods.length} mod ${report.mods.length === 1 ? "update" : "updates"} · ${ready.length} ready to install`}</p>}
+      {report && <p className="page-sub mono small">{report.mods.length === 0 ? "All mods are current" : `${report.mods.length} mod ${report.mods.length === 1 ? "update" : "updates"} · ${ready.length} ready to install${ready.length > all.length ? ` · ${ready.length - all.length} set to Never` : ""}`}</p>}
       {report?.app.available && (
         <div className="row-card is-active">
           <div className="grow"><strong>HorizonMods {report.app.available}</strong><br /><span className="muted small">You have {report.app.current}.{report.app.forced ? " This update is required." : ""}</span></div>
           <button type="button" className="btn btn-primary btn-s" onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
         </div>
       )}
-      {report && report.mods.length === 0 && !report.app.available && <Empty title="Everything is up to date">Mods marked to update automatically do it by themselves.</Empty>}
+      {report && report.mods.length === 0 && !report.app.available && <Empty title="Everything is up to date">Mods set to update automatically are checked about once an hour while HorizonMods is open.</Empty>}
       <ul className="rows">
         {report?.mods.map((m) => (
           <li key={m.ident} className="row-card">
