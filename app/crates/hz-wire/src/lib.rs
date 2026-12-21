@@ -7,12 +7,21 @@ pub use client::{HttpClient, HttpResponse, ReqwestClient};
 pub use fetch::{Config, Control, Outcome, Spec, backoff_delay, fetch};
 pub use queue::{Event, Queue, TransferId, TransferState, TransferStatus};
 
+/// What a refused download means to the person waiting for it.
+fn status_text(status: u16) -> String {
+    match status {
+        403 => "The download link has run out. Install it again: it goes on where it stopped.".into(),
+        404 | 410 => "This version is no longer offered: its creator or HorizonMods withdrew it.".into(),
+        s => format!("server answered {s}"),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WireError {
     /// Connection or body-read failure: worth retrying.
     #[error("network: {0}")]
     Network(String),
-    #[error("server answered {0}")]
+    #[error("{}", status_text(*.0))]
     Status(u16),
     #[error("local io: {0}")]
     Io(#[from] std::io::Error),

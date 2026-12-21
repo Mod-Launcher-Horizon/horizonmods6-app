@@ -94,11 +94,14 @@ impl Api for ReqwestApi {
     }
 }
 
+/// All there is to say to someone who is signed in and gave their date of birth.
+pub(crate) const ADULT_ONLY: &str = "This mod is for people aged 18 and over.";
+
 /// What the app shows, and whether it counts as offline, when the gateway answers an error.
 fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     let msg = server_message(text).map(|m| sentence(&m)).unwrap_or_else(|| format!("The server answered {status}."));
     match error_code(text).as_deref() {
-        Some("adult_only") => return invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it."),
+        Some("adult_only") => return invalid(format!("{ADULT_ONLY} Sign in and give your date of birth to open it.")),
         Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake."),
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
         Some("storage_off") => return invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost."),
@@ -119,6 +122,8 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     }
     match status.as_u16() {
         404 => not_found(msg),
+        // "this session was ended, sign in again" needs no second "sign in"
+        401 | 403 if msg.to_lowercase().contains("sign in") || msg.to_lowercase().contains("sign-in") => invalid(msg),
         401 | 403 => AppError::new(ErrorCode::Invalid, format!("{msg} Sign in and try again.")),
         500..=599 => offline(msg),
         _ => invalid(msg),
@@ -145,6 +150,8 @@ mod tests {
         let answered = server_error(s(503), r#"{"error":{"code":"index_off","message":"no signed index is published yet"}}"#);
         assert!(!crate::error::is_offline(&answered));
         assert_eq!(crate::error::user_message(&answered), "No signed index is published yet.");
+        let ended = server_error(s(401), r#"{"error":{"code":"unauthorized","message":"this session was ended, sign in again"}}"#);
+        assert_eq!(crate::error::user_message(&ended), "This session was ended, sign in again.");
         assert!(crate::error::is_offline(&server_error(s(502), "<html>Bad gateway</html>")));
     }
 

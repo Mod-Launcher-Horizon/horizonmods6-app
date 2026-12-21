@@ -23,7 +23,8 @@ pub fn parse(raw: &str) -> Res<DeepLink> {
     if raw.contains("..") {
         return Err(invalid("That link is not valid."));
     }
-    let url = Url::parse(raw).map_err(|_| invalid("That link is not a valid horizon:// link."))?;
+    // "+" stands for itself in a version (1.6.1+b1); read as a form, a link would turn it into a space
+    let url = Url::parse(&raw.replace('+', "%2B")).map_err(|_| invalid("That link is not a valid horizon:// link."))?;
     if url.scheme() != "horizon" {
         return Err(invalid("That link is not a horizon:// link."));
     }
@@ -31,7 +32,7 @@ pub fn parse(raw: &str) -> Res<DeepLink> {
     let query = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
     let ident = || -> Res<String> {
         let [owner, slug] = segments.as_slice() else { return Err(invalid("The link must name a mod as owner/name.")) };
-        let ident = format!("{owner}/{slug}");
+        let ident = format!("{owner}/{slug}").to_ascii_lowercase(); // names are lower case; people and chat apps add capitals
         require_ident(&ident)?;
         Ok(ident)
     };
@@ -62,6 +63,10 @@ mod tests {
     fn valid_links() {
         assert_eq!(parse("horizon://mod/marlow/low-tide").unwrap(), DeepLink::Mod { ident: "marlow/low-tide".into() });
         assert_eq!(parse("horizon://install/marlow/low-tide?rev=1.2.0").unwrap(), DeepLink::Install { ident: "marlow/low-tide".into(), rev: Some("1.2.0".into()) });
+        for rev in ["1.6.1+b1", "1.6.1%2Bb1"] {
+            assert_eq!(parse(&format!("horizon://install/marlow/low-tide?rev={rev}")).unwrap(), DeepLink::Install { ident: "marlow/low-tide".into(), rev: Some("1.6.1+b1".into()) });
+        }
+        assert_eq!(parse("horizon://mod/Marlow/Low-Tide").unwrap(), DeepLink::Mod { ident: "marlow/low-tide".into() });
         assert_eq!(parse("horizon://bundle/AB12CD").unwrap(), DeepLink::Bundle { code: "AB12CD".into() });
         assert_eq!(parse("horizon://workshop").unwrap(), DeepLink::Workshop);
         assert_eq!(parse("horizon://auth?code=abc.def&state=xyz").unwrap(), DeepLink::Auth { code: "abc.def".into(), state: "xyz".into() });
