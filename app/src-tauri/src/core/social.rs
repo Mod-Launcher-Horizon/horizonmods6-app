@@ -9,12 +9,32 @@ use std::sync::Arc;
 
 /// How often `count_playtime` runs (the background tick), in seconds.
 pub(crate) const PLAY_STEP: u64 = 30;
-const KEY: &str = "playtime";
+/// When the last tick that saw the game running ran (unix seconds; 0 when the game was not running).
+const LAST_TICK: &str = "playtime.tick";
+/// When play time was last sent to the server (unix seconds).
+const LAST_SENT: &str = "playtime.sent";
+/// How often play time is sent while the game runs. The server credits at most the minutes since its last credit, so a
+/// player who plays 15 minutes can rate after about 15 minutes, not only after opening the rating panel later.
+const SEND_EVERY: i64 = 300;
 
-/// Adds one step to every mod that is applied.
-fn add_step(times: &mut BTreeMap<String, u64>, applied: &[(String, String)]) {
+/// Play time belongs to the account that played, not to the PC: each account has its own count, and a guest's play is
+/// not counted (there is no one to credit it to).
+fn key_for(handle: &str) -> String {
+    format!("playtime.{}", handle.to_ascii_lowercase())
+}
+
+/// Seconds to add for this tick: the time since the last tick that saw the game running (ticks can come late when the
+/// index refresh or the Workshop poll is slow), or one step when this is the first. A gap longer than a few steps (the
+/// PC slept) counts as one step.
+fn step_seconds(last: i64, now: i64) -> u64 {
+    let gap = now - last;
+    if last > 0 && gap > 0 && gap <= 4 * PLAY_STEP as i64 { gap as u64 } else { PLAY_STEP }
+}
+
+/// Adds `secs` to every mod that is applied.
+fn add_step(times: &mut BTreeMap<String, u64>, applied: &[(String, String)], secs: u64) {
     for (ident, _) in applied.iter().filter(|(i, _)| i != super::plugin_loader::LOADER_IDENT) {
-        *times.entry(ident.clone()).or_default() += PLAY_STEP;
+        *times.entry(ident.clone()).or_default() += secs;
     }
 }
 
@@ -33,21 +53,41 @@ fn comment_id(id: &str) -> Res<()> {
 }
 
 impl Backend {
-    /// Called on every background tick: while the game runs with mods applied, each applied mod gets one more step.
+    /// Called on every background tick: while the game runs with mods applied, each applied mod gains the time since the
+    /// last tick, for the signed-in account. Every few minutes the counts are sent to the server.
     pub(crate) fn count_playtime(&self) {
+        let now = self.deps.clock.now_unix();
         if !self.is_game_running() {
+            let _ = self.set_kv_json(LAST_TICK, &0i64);
             return;
         }
+        let last: i64 = self.kv_json(LAST_TICK).unwrap_or(0);
+        let _ = self.set_kv_json(LAST_TICK, &now);
+        let Some(handle) = self.handle() else { return };
         let Ok(i) = self.active_install() else { return };
         let d = Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
         let Ok(LedgerState::Applied { mods, .. }) = d.state() else { return };
-        let mut times: BTreeMap<String, u64> = self.kv_json(KEY).unwrap_or_default();
-        add_step(&mut times, &mods);
-        let _ = self.set_kv_json(KEY, &times);
+        let mut times: BTreeMap<String, u64> = self.kv_json(&key_for(&handle)).unwrap_or_default();
+        add_step(&mut times, &mods, step_seconds(last, now));
+        let _ = self.set_kv_json(&key_for(&handle), &times);
+        // The wait starts once something was sent, so the first minute goes out at once.
+        let sent: i64 = self.kv_json(LAST_SENT).unwrap_or(0);
+        if now - sent >= SEND_EVERY && mods.iter().any(|(ident, _)| times.get(ident).is_some_and(|s| *s >= 60)) {
+            let _ = self.set_kv_json(LAST_SENT, &now);
+            self.send_playtime_for(&mods);
+        }
+    }
+
+    /// Sends the play time of these mods (after a session ends, or every few minutes while it runs).
+    pub(crate) fn send_playtime_for(&self, mods: &[(String, String)]) {
+        for (ident, _) in mods.iter().filter(|(i, _)| i != super::plugin_loader::LOADER_IDENT) {
+            self.send_playtime(ident);
+        }
     }
 
     pub(crate) fn played_minutes(&self, ident: &str) -> u64 {
-        self.kv_json::<BTreeMap<String, u64>>(KEY).and_then(|t| t.get(ident).copied()).unwrap_or(0) / 60
+        let Some(handle) = self.handle() else { return 0 };
+        self.kv_json::<BTreeMap<String, u64>>(&key_for(&handle)).and_then(|t| t.get(ident).copied()).unwrap_or(0) / 60
     }
 
     fn signed_in(&self) -> Res<String> {
@@ -230,10 +270,33 @@ mod tests {
     #[test]
     fn only_applied_mods_gain_time_and_it_adds_up() {
         let mut t = BTreeMap::new();
-        add_step(&mut t, &[("a/x".into(), "1.0.0".into()), ("b/y".into(), "2.0.0".into())]);
-        add_step(&mut t, &[("a/x".into(), "1.0.0".into())]);
+        add_step(&mut t, &[("a/x".into(), "1.0.0".into()), ("b/y".into(), "2.0.0".into())], PLAY_STEP);
+        add_step(&mut t, &[("a/x".into(), "1.0.0".into())], PLAY_STEP);
         assert_eq!(t.get("a/x"), Some(&(2 * PLAY_STEP)));
         assert_eq!(t.get("b/y"), Some(&PLAY_STEP));
         assert_eq!(t.get("c/z"), None);
+    }
+
+    #[test]
+    fn a_late_tick_counts_the_time_that_went_by_and_a_long_gap_counts_one_step() {
+        assert_eq!(step_seconds(0, 1_000), PLAY_STEP, "the first tick of a session");
+        assert_eq!(step_seconds(1_000, 1_030), 30);
+        assert_eq!(step_seconds(1_000, 1_075), 75, "a slow index refresh delayed this tick");
+        assert_eq!(step_seconds(1_000, 1_000 + 4 * PLAY_STEP as i64 + 1), PLAY_STEP, "the PC slept");
+        assert_eq!(step_seconds(1_000, 990), PLAY_STEP, "the clock went back");
+        // a 125-second session with ticks 45 s apart (issue 74): about the time played, not 60 s
+        let mut total = 0;
+        let mut last = 0;
+        for t in [10, 55, 100, 125] {
+            total += step_seconds(last, t);
+            last = t;
+        }
+        assert_eq!(total, 30 + 45 + 45 + 25);
+    }
+
+    #[test]
+    fn play_time_is_kept_per_account() {
+        assert_eq!(key_for("Ann"), "playtime.ann");
+        assert_ne!(key_for("ann"), key_for("bob"));
     }
 }

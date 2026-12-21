@@ -143,7 +143,7 @@ export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null };
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
-export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number };
+export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number; /** The signed-in person made this mod. */ own?: boolean };
 export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
 
 /** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
