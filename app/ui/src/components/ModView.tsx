@@ -54,10 +54,11 @@ export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => 
     <article className="card">
       {open ? <button type="button" className="card-open" onClick={open} aria-label={`Open ${mod.title}`}>{art}</button> : <div className="card-open">{art}</div>}
       <div className="card-body">
-        <div className="row-between"><strong className="card-title">{mod.title || "Untitled mod"}</strong>{mod.rating ? <span className="stars" title={`${mod.rating.toFixed(1)} out of 5`}>★ {mod.rating.toFixed(1)}</span> : <span className="muted small">New</span>}</div>
+        <div className="row-between"><strong className="card-title" title={mod.title}>{mod.title || "Untitled mod"}</strong>{mod.rating ? <span className="stars" title={`${mod.rating.toFixed(1)} out of 5`}>★ {mod.rating.toFixed(1)}</span> : <span className="muted small">New</span>}</div>
+        {mod.owner && <span className="muted small card-owner" title={mod.owner}>by {mod.owner}</span>}
         <p className="card-blurb">{mod.blurb}</p>
         <div className="row-between card-foot">
-          <span className="muted small">{mod.installs === undefined ? mod.owner : `${compact(mod.installs)} installs`}</span>
+          <span className="muted small">{mod.installs === undefined ? "" : `${compact(mod.installs)} installs`}</span>
           {foot}
         </div>
       </div>
@@ -65,11 +66,16 @@ export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => 
   );
 }
 
+/** How many versions a mod page lists before "Show all": the text and the comments come after them. */
+const NEWEST = 5;
+
 /** The mod page: pictures, who made it, the facts players check before installing, then the text. */
 export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode }) {
   const backend = useBackend();
   const navigate = useNavigate();
-  const paras = (mod.description ?? "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const paras = (mod.description ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const [everyVersion, setEveryVersion] = useState(false);
+  const versions = mod.versions ?? [];
   const facts: [string, ReactNode][] = [
     ["Version", <span className="mono">{mod.rev || "not set"}</span>],
     ["Game builds", mod.builds.length ? <span className="mono">{mod.builds.join(", ")}</span> : "not set"],
@@ -99,12 +105,13 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
       )}
       </div>
       <div className="mv-main">
-      {paras.length > 0 ? <section><h4>About</h4>{paras.map((p, n) => <p key={n}>{p}</p>)}</section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
-      {mod.versions && mod.versions.length > 0 && (
+      {paras.length > 0 ? <section><h4>About</h4>{paras.map((p, n) => <p key={n} className="mv-para">{p}</p>)}</section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
+      {versions.length > 0 && (
         <section><h4>Versions</h4>
-          <ol className="mv-versions">{mod.versions.map((v) => (
+          <ol className="mv-versions">{(everyVersion ? versions : versions.slice(0, NEWEST)).map((v) => (
             <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)}</span></div>{v.changelog && <p className="small">{v.changelog}</p>}</li>
           ))}</ol>
+          {!everyVersion && versions.length > NEWEST && <button type="button" className="btn btn-s" onClick={() => setEveryVersion(true)}>Show all {versions.length} versions</button>}
         </section>
       )}
       </div>

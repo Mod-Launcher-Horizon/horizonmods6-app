@@ -237,7 +237,7 @@ export class MockBackend implements Backend {
       this.stars.set(ident, stars);
       return { stars, average: stars, count: 13 };
     },
-    comments: async (ident) => this.talk.get(ident) ?? [],
+    comments: async (ident) => ({ items: this.talk.get(ident) ?? [], next: null }),
     addComment: async (ident, body) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null };

@@ -60,7 +60,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_image_remove` | `{ kind }` |
 | account | `hz_account_set_look` | `{ avatar?, banner?, theme? }` |
 | catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
-| catalog | `hz_catalog_comments` | `{ ident }` |
+| catalog | `hz_catalog_comments` | `{ ident, page }` → `{ items, next }` (newest first; `next` is the page with older ones, or null) |
 | catalog | `hz_catalog_comment_add` | `{ ident, body }` |
 | catalog | `hz_catalog_comment_edit` | `{ id, body }` |
 | catalog | `hz_catalog_comment_delete` | `{ id }` |

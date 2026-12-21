@@ -68,7 +68,7 @@ commands! {
     hz_account_image_remove(kind: String) -> Value = |b| b.account_image_remove(&kind);
     hz_account_set_look(avatar: Option<String>, banner: Option<String>, theme: Option<String>) -> Value = |b| b.account_set_look(avatar.as_deref(), banner.as_deref(), theme.as_deref());
     hz_catalog_notes_read(ids: Vec<String>) -> () = |b| b.catalog_notes_read(&ids);
-    hz_catalog_comments(ident: String) -> Value = |b| b.catalog_comments(&ident);
+    hz_catalog_comments(ident: String, page: Option<u32>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1));
     hz_catalog_comment_add(ident: String, body: String) -> Value = |b| b.catalog_comment_add(&ident, &body);
     hz_catalog_comment_edit(id: String, body: String) -> Value = |b| b.catalog_comment_edit(&id, &body);
     hz_catalog_comment_delete(id: String) -> () = |b| b.catalog_comment_delete(&id);

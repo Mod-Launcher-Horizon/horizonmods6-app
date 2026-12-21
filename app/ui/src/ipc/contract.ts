@@ -247,7 +247,8 @@ export interface Backend {
     rating(ident: string): Promise<RatingState>;
     /** Refused until the player has had the mod applied in a running game for `needed` minutes. */
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
-    comments(ident: string): Promise<ModComment[]>;
+    /** Newest first, a page at a time; `next` is the page with older ones, or null. */
+    comments(ident: string, page?: number): Promise<{ items: ModComment[]; next: number | null }>;
     addComment(ident: string, body: string): Promise<ModComment>;
     /** Your own comment. */
     editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
