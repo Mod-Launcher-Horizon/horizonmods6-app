@@ -110,7 +110,7 @@ export type ModUpdate = { ident: string; from: string; to: string; policy: Updat
 export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean } };
 
 // ---- settings / account ----
-export type DeployMethod = "hardlink" | "copy" | "symlink";
+export type DeployMethod = "hardlink" | "copy";
 export type AppChannel = "stable" | "beta";
 export type Settings = {
   dataDir: string;

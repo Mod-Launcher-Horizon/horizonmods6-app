@@ -62,6 +62,16 @@ impl Vault {
         Ok(())
     }
 
+    /// The same game in another folder: its loadouts stay with it.
+    pub fn move_game(&self, id: i64, root: &str, store: &str) -> Result<()> {
+        match self.conn.execute("UPDATE games SET root=?, store=? WHERE id=?", params![root, store, id]) {
+            Ok(0) => Err(VaultError::NotFound(format!("game {id}"))),
+            Ok(_) => Ok(()),
+            Err(e) if is_unique_violation(&e) => Err(VaultError::Conflict(format!("game at {root}"))),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     // ---- installed mods
     pub fn upsert_installed(&self, m: &InstalledMod) -> Result<()> {
         if bad_ident(&m.ident) {

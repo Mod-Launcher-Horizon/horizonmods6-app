@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 use std::path::PathBuf;
 
+mod placed;
+
 #[derive(Default)]
 struct Rec(Mutex<Vec<(String, Value)>>);
 

@@ -7,7 +7,9 @@ mod plan;
 mod safe;
 mod stage;
 
-pub use deploy::{ApplyReport, Deployer, Drift, DriftKind, LedgerState, Recovery, RunningProbe, reset_to_stock};
+use std::path::PathBuf;
+
+pub use deploy::{ApplyReport, Deployer, Drift, DriftKind, Kept, LedgerState, Recovery, RunningProbe, Undone, adopt_moved, ledgers, reset_to_stock};
 pub use fsops::{Fs, RealFs};
 pub use ledger::{LEDGER_FILE, Record};
 pub use plan::{Conflict, PlanMod, Plan, PlannedFile, plan};
@@ -26,6 +28,9 @@ pub enum ApplyError {
         #[source]
         source: std::io::Error,
     },
+    /// The game folder in the Ledger is not there; its record is kept for when it is back.
+    #[error("the game folder {} is not there", .0.display())]
+    GameMissing(PathBuf),
     #[error("the game is running")]
     GameRunning,
     #[error("another apply is in progress")]
@@ -56,7 +61,7 @@ impl From<ApplyError> for hz_kernel::AppError {
         let code = match &e {
             ApplyError::Unsafe(_) => C::Unsafe,
             ApplyError::Invalid(_) | ApplyError::LedgerCorrupt(_) => C::Invalid,
-            ApplyError::Io { .. } => C::Io,
+            ApplyError::Io { .. } | ApplyError::GameMissing(_) => C::Io,
             ApplyError::Cancelled => C::Cancelled,
             ApplyError::Dependency(_) => C::Cycle,
             ApplyError::GameRunning | ApplyError::Busy => C::Internal,

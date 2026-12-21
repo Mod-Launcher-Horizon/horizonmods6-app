@@ -1,10 +1,10 @@
 //! Preview, Launch (modded / stock / safe), Reset to stock and the launch state machine.
 use super::bisect::{Bisect, Outcome};
-use super::dto::{ApplyPreview, Compat, LaunchMode, LaunchPhase, LaunchState, Overwrite};
+use super::dto::{ApplyPreview, Compat, DeployMethod, LaunchMode, LaunchPhase, LaunchState, Overwrite};
 use super::game::Install;
 use super::{Backend, GameProcess, Res, lock};
 use crate::error::{invalid, user_message};
-use hz_apply::{Deployer, Launch, LedgerState, Plan, PlanMod, RealFs, StagedPack};
+use hz_apply::{Deployer, Launch, LedgerState, Plan, PlanMod, StagedPack};
 use hz_kernel::{AppError, CancelToken, EventSink, Progress};
 use hz_locate::LaunchPlan;
 use std::sync::Arc;
@@ -53,18 +53,26 @@ impl Backend {
         lock(&self.launch).state.clone()
     }
 
+    /// A launch is being prepared or the game is running.
+    pub(crate) fn launch_busy(&self) -> bool {
+        lock(&self.launch).busy()
+    }
+
     fn set_launch(&self, state: LaunchState) {
         lock(&self.launch).state = state.clone();
         self.emit("launch", &state);
     }
 
     fn deployer(&self, install: &Install) -> Deployer {
-        Deployer::new(&install.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock))
+        self.deployer_at(&install.raw.root)
     }
 
-    fn ledger_files(&self) -> usize {
-        let d = Deployer::new(&self.dirs.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
-        match d.state() {
+    pub(crate) fn deployer_at(&self, root: &std::path::Path) -> Deployer {
+        Deployer::new(root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock)).copy_only(self.stored_settings().deploy == DeployMethod::Copy)
+    }
+
+    fn ledger_files(&self, install: &Install) -> usize {
+        match self.deployer(install).state() {
             Ok(LedgerState::Applied { files, .. }) => files,
             _ => 0,
         }
@@ -80,7 +88,7 @@ impl Backend {
         if status.drift {
             warnings.push("Game files changed since the last apply. Launching will put things back in order.".to_owned());
         }
-        let files_to_restore = self.ledger_files();
+        let files_to_restore = self.ledger_files(&install);
         if mode == LaunchMode::Stock {
             return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
         }
@@ -112,10 +120,18 @@ impl Backend {
 
     /// Emergency reset: uses only the Ledger, so it works without sign-in and with a broken database.
     pub fn reset_to_stock(&self) -> Res<()> {
-        let restored = hz_apply::reset_to_stock(&self.dirs.state, &self.running_probe(), &RealFs, self.deps.clock.as_ref()).map_err(|e| match e {
+        if self.is_game_running() {
+            return Err(invalid("Close the game first, then reset to stock."));
+        }
+        let (undone, missing) = self.undo_everywhere().map_err(|e| match e {
             hz_apply::ApplyError::GameRunning => invalid("Close the game first, then reset to stock."),
             other => AppError::from(other),
         })?;
+        let restored = undone.files;
+        self.tell_kept(&undone.kept);
+        for root in missing {
+            self.notice("files", &format!("Mod files are still in {}, which is not there now (an unplugged drive, or a moved game). Reset to stock again when it is back, or add the game's new folder in Settings.", root.display()));
+        }
         self.runner_proxy_remove();
         lock(&self.launch).bisect = None;
         self.set_launch(LaunchState::idle(format!("Back to stock ({restored} file(s) restored).")));
@@ -169,12 +185,13 @@ impl Backend {
         let mut plugins = false;
         match mode {
             LaunchMode::Stock => {
-                deployer.reset_to_stock()?;
+                self.tell_kept(&deployer.reset_to_stock()?.kept);
                 self.runner_proxy_remove();
             }
             LaunchMode::Modded | LaunchMode::Safe => {
                 // Revocations reach this launch, not one six hours later: an emergency revocation must not wait.
                 self.index_refresh_before_launch();
+                self.take_out_revoked(); // also when this launch then stops, for example with no mods left
                 let mut mods = self.enabled_plan_mods()?;
                 if mods.is_empty() {
                     let revoked: Vec<String> = self.library_list()?.into_iter().filter(|m| m.revoked.is_some()).map(|m| m.ident).collect();
@@ -239,7 +256,7 @@ impl Backend {
     }
 
     fn apply_plan(&self, deployer: &Deployer, plan: &Plan, mode: LaunchMode) -> Res<()> {
-        deployer.apply(plan, &ApplySink(self, mode), &CancelToken::new())?;
+        self.tell_kept(&deployer.apply(plan, &ApplySink(self, mode), &CancelToken::new())?.kept);
         self.set_launch(LaunchState { phase: LaunchPhase::Verifying, mode: Some(mode), message: "Checking the files".into(), suspect: None });
         if !deployer.verify(false)?.is_empty() {
             return Err(invalid("Some files changed while they were being applied. Try again; if it keeps happening, check for another program touching the game folder."));

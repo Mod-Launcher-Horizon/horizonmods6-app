@@ -11,6 +11,13 @@ use std::time::{Duration, Instant};
 
 const EMIT_EVERY: Duration = Duration::from_millis(150);
 
+/// Prefix of a stored copy set aside while its replacement is unpacked.
+const REPLACED: &str = ".old-";
+
+fn replaced_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.with_file_name(format!("{REPLACED}{}", dir.file_name().unwrap_or_default().to_string_lossy()))
+}
+
 pub struct Xfer {
     vault_id: i64,
     wire: Option<TransferId>,
@@ -188,7 +195,7 @@ impl Backend {
     }
 
     fn finish_download(&self, vault_id: i64) {
-        let outcome = self.unpack_download(vault_id);
+        let outcome = self.unpack_replacing(vault_id);
         let mut book = lock(&self.book);
         let Some(x) = book.items.iter_mut().find(|x| x.vault_id == vault_id) else { return };
         match outcome {
@@ -200,6 +207,46 @@ impl Backend {
         }
         let _ = self.vault().update_transfer(vault_id, db_state(x.state), x.done, Some(x.total), x.error.as_deref());
         self.emit_transfers(&mut book, true);
+    }
+
+    /// Unpacks a finished download. A stored copy of the same version (a Repair) is set aside first, and put back when the
+    /// new one is refused for any reason.
+    fn unpack_replacing(&self, vault_id: i64) -> Res<()> {
+        let dir = {
+            let book = lock(&self.book);
+            let x = book.items.iter().find(|x| x.vault_id == vault_id).ok_or_else(|| not_found("transfer"))?;
+            self.staged_dir(&x.ident, &x.rev)
+        };
+        let aside = replaced_path(&dir);
+        if dir.is_dir() {
+            let _ = std::fs::remove_dir_all(&aside);
+            std::fs::rename(&dir, &aside).map_err(|_| invalid("The files HorizonMods keeps for this mod are in use, so they were not replaced. Close the game and anything that uses them, then try again."))?;
+        }
+        let result = self.unpack_download(vault_id);
+        if aside.is_dir() {
+            if result.is_ok() {
+                let _ = std::fs::remove_dir_all(&aside);
+            } else {
+                let _ = std::fs::remove_dir_all(&dir);
+                let _ = std::fs::rename(&aside, &dir);
+            }
+        }
+        result
+    }
+
+    /// At start: a copy that was set aside when the app stopped in the middle of `unpack_replacing` goes back, unless the new
+    /// one had already taken its place.
+    pub(crate) fn recover_replaced(&self) {
+        for e in std::fs::read_dir(&self.dirs.staging).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(original) = name.strip_prefix(REPLACED) else { continue };
+            let dir = self.dirs.staging.join(original);
+            if dir.is_dir() {
+                let _ = std::fs::remove_dir_all(e.path());
+            } else {
+                let _ = std::fs::rename(e.path(), dir);
+            }
+        }
     }
 
     /// The pack must be exactly the mod and version we asked for, and pass the full manifest check.

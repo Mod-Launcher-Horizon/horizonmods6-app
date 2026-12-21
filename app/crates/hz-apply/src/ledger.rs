@@ -41,6 +41,23 @@ pub fn append(fs: &dyn Fs, path: &Path, rec: &Record, durable: bool) -> Result<(
     fs.append_line(path, &line, durable).ctx(|| format!("append to ledger {}", path.display()))
 }
 
+/// Replaces the whole ledger at once (the old one stays until the new one is on disk).
+pub fn rewrite(path: &Path, records: &[Record]) -> Result<()> {
+    let mut text = String::new();
+    for r in records {
+        text.push_str(&serde_json::to_string(r).map_err(|e| ApplyError::Invalid(e.to_string()))?);
+        text.push('\n');
+    }
+    let tmp = path.with_extension("jsonl.tmp");
+    let write = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, text.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    write().ctx(|| format!("rewrite ledger {}", path.display()))
+}
+
 /// Reads all records. A torn final line (crash mid-write) is ignored: its change never started.
 /// Garbage anywhere else is an error, because dropping a `Backup` record could lose a user's file.
 pub fn read(path: &Path) -> Result<Vec<Record>> {
