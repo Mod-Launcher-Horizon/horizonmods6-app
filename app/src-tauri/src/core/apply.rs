@@ -16,6 +16,9 @@ type Started = (Box<dyn GameProcess>, Option<(u32, usize)>, bool);
 /// How long a launcher that has exited is given to show the game it started, and how often the game is looked for.
 const HANDOFF_WAIT: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(400) } else { std::time::Duration::from_secs(25) };
 const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(10) } else { std::time::Duration::from_secs(2) };
+/// A launcher that ran for less than this without the game showing up most likely never started it. A port that runs the game
+/// inside itself looks the same, but stays open while the player plays.
+const LAUNCHER_QUICK: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub struct LaunchCtl {
     state: LaunchState,
@@ -152,6 +155,7 @@ impl Backend {
         match result {
             Ok((proc, round, handoff)) => {
                 let msg = match round {
+                    Some((r, 0)) => format!("Safe launch, round {r}: starting without mods, to see if a mod is the cause at all."),
                     Some((r, n)) => format!("Safe launch, round {r}: testing {n} mod(s)."),
                     None => "Game is running.".to_owned(),
                 };
@@ -285,7 +289,7 @@ impl Backend {
         let order = hz_apply::plan(enabled)?.order;
         let mut lc = lock(&self.launch);
         if !lc.bisect.as_ref().is_some_and(|b| b.is_for(&order)) {
-            lc.bisect = Some(Bisect::new(order));
+            lc.bisect = Some(Bisect::new(order, enabled.iter().map(|m| (m.ident.clone(), m.needs.clone())).collect()));
         }
         let b = lc.bisect.as_mut().ok_or_else(|| invalid("Safe launch could not start."))?;
         let keep = b.start_trial();
@@ -295,9 +299,12 @@ impl Backend {
 
     /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
     fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
+        let began = std::time::Instant::now();
         let ok = proc.wait_success();
-        if handoff {
-            self.follow_handoff();
+        let quick = began.elapsed() < LAUNCHER_QUICK;
+        // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
+        if handoff && !self.follow_handoff() && quick && (ok || mode != LaunchMode::Safe) {
+            return self.launcher_did_nothing(mode);
         }
         let state = if mode == LaunchMode::Safe {
             self.safe_verdict(!ok)
@@ -329,18 +336,40 @@ impl Backend {
 
     /// A launcher or loader often starts the game and exits at once. The launch is over when the game is, not the launcher:
     /// wait a while for the game to show up, then for it to end. Without it the app would say "closed" while the game plays
-    /// and count no play time.
-    fn follow_handoff(&self) {
+    /// and count no play time. Tells whether the game showed up.
+    fn follow_handoff(&self) -> bool {
+        let before = self.launch_state();
+        if !self.is_game_running() {
+            self.set_launch(LaunchState { message: "The launcher has closed. Waiting for the game to show up.".into(), ..before.clone() });
+        }
         let started = std::time::Instant::now();
         while !self.is_game_running() {
             if started.elapsed() > HANDOFF_WAIT {
-                return;
+                return false;
             }
             std::thread::sleep(HANDOFF_POLL);
         }
+        self.set_launch(before);
         while self.is_game_running() {
             std::thread::sleep(HANDOFF_POLL);
         }
+        true
+    }
+
+    /// The launcher (or mod loader) came and went and no game followed: say that, not that the game was closed.
+    fn launcher_did_nothing(&self, mode: LaunchMode) {
+        if let Some(b) = lock(&self.launch).bisect.as_mut().filter(|_| mode == LaunchMode::Safe) {
+            b.undo_trial();
+        }
+        let own = std::path::PathBuf::from(self.launcher_get().exe);
+        let message = match own.file_name() {
+            Some(n) => format!("Your launcher ({}) closed and the game did not show up. If the game never started, check the launcher and its arguments in Settings.", n.to_string_lossy()),
+            None => "The mod loader closed and the game did not show up. If the game never started, check the mod loader in the Garage for an update, or switch it off.".to_owned(),
+        };
+        self.notice("launch", &message);
+        self.set_launch(LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message, suspect: None });
+        let status = self.game_status();
+        self.emit("game", &status);
     }
 
     fn safe_verdict(&self, crashed: bool) -> LaunchState {
@@ -349,9 +378,13 @@ impl Backend {
         let how = if crashed { "crashed" } else { "ran and closed normally" };
         let trial = b.trial_len();
         let outcome = b.report(crashed);
-        let done = !matches!(outcome, Outcome::Narrowed { .. });
+        let done = !matches!(outcome, Outcome::ModsNext { .. } | Outcome::Narrowed { .. } | Outcome::ConfirmNext(_));
         let (message, suspect) = match outcome {
             Outcome::Narrowed { suspects } => (format!("The game {how} with {trial} mod(s) in the test group. {suspects} suspect(s) left: launch Safe again to test the next group."), None),
+            Outcome::ModsNext { suspects } => (format!("The game ran and closed normally without mods, so a mod may be the cause. Launch Safe again to test the first group of {suspects} mod(s)."), None),
+            Outcome::ConfirmNext(id) => (format!("The game {how} when {id} joined the test group. Launch Safe again to try it without the other mods, to be sure it is the cause."), None),
+            Outcome::NotAMod => ("The game crashes without any mods too, so a mod is not the cause. Check the game's own files, or the launcher if you set one in Settings.".to_owned(), None),
+            Outcome::OnlyTogether(id) => (format!("{id} runs fine by itself but makes the game crash together with another mod that is on. Turning {id} off should stop the crash, but the other mod may be the one at fault."), None),
             Outcome::Found(id) => (format!("Found it: {id} makes the game crash. Turn it off, or check whether an update is available."), Some(id)),
             Outcome::Inconclusive => ("The game ran fine with every group, so no single mod explains the problem. It may need a specific combination.".to_owned(), None),
         };

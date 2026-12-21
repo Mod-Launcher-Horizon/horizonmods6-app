@@ -689,6 +689,8 @@ fn nothing_changes_while_the_game_runs() {
     assert_eq!(e.b.launch_state().phase, LaunchPhase::Failed);
 }
 
+mod safe_launch;
+
 #[test]
 fn a_game_that_stops_with_an_error_after_a_modded_launch_says_so_and_points_to_safe_launch() {
     let e = Env::new();
@@ -716,7 +718,7 @@ fn safe_launch_isolates_the_crashing_mod() {
     }
     *lock(&e.spawner.crash_when_exists) = Some("horizon/d.cfg".into());
     let mut suspect = None;
-    for _ in 0..6 {
+    for _ in 0..7 {
         e.b.launch(LaunchMode::Safe).unwrap();
         wait_until("the verdict", || e.b.launch_state().phase == LaunchPhase::Bisecting);
         suspect = e.b.launch_state().suspect;
