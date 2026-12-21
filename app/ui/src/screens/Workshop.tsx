@@ -261,6 +261,8 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   useEffect(() => { backend.catalog.detail(projectId).then((d) => setDescription((cur) => cur || d.description), () => undefined); }, [backend, projectId]);
   const v = useMemo(() => validateManifest(text), [text]);
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  // 2.0.1-rc.1: the server refuses it on Release, where every player would get it as an update
+  const testVersion = /^\d+\.\d+\.\d+-/.test(String(v.json?.rev ?? ""));
   const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
   /** The game ports the creator can say the mod works with: the ones HorizonMods lists, plus any the manifest already names. */
   const [portNames, setPortNames] = useState<{ id: string; label: string }[]>([]);
@@ -331,6 +333,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   };
   const build = async () => {
     const b = await act(() => backend.workshop.buildPack(folder as string, v.json, collapse(files, out)));
+    if (b && testVersion && channel === "release") setChannel("beta");
     if (b) { setBuilt(b); setRepoPath(b.repoPath ?? ""); }
   };
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
@@ -506,7 +509,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               <h3>Publish</h3>
               <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
               <div className="form-grid">
-                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
+                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release" disabled={testVersion}>Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">{testVersion ? `${String(v.json?.rev)} is a test version, so it goes to Beta or Alpha. For everyone, use a version without "-".` : "Release is for everyone. Beta and Alpha are for testers."}</span></div>
                 <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span>
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>

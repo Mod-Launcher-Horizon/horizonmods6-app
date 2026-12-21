@@ -115,6 +115,8 @@ commands! {
     hz_account_sign_out_everywhere() -> Account = |b| b.account_sign_out_everywhere();
     hz_account_delete(handle: String) -> Account = |b| b.account_delete(&handle);
     hz_account_security() -> Value = |b| b.account_security();
+    hz_account_decisions() -> Value = |b| b.account_decisions();
+    hz_account_appeal(kind: String, reference: String, text: String) -> () = |b| b.account_appeal(&kind, &reference, &text);
     hz_account_end_session(id: String) -> () = |b| b.account_end_session(&id);
     hz_account_confirm_code() -> String = |b| b.account_confirm_code();
     hz_account_age() -> Value = |b| b.account_age();

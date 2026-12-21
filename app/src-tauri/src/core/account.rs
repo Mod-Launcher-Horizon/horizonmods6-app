@@ -68,6 +68,7 @@ impl Backend {
         self.set_kv("account.handle", &s.user.handle)?;
         self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
+        self.forget_age();
         Ok(self.account_get())
     }
 
@@ -122,6 +123,7 @@ impl Backend {
         self.set_kv("account.handle", &s.user.handle)?;
         self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
+        self.forget_age();
         self.set_kv("auth.state", "")?;
         let account = self.account_get();
         self.emit("account", &account);
@@ -152,6 +154,24 @@ impl Backend {
         let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
         self.note_new_sign_ins(&v);
         Ok(v)
+    }
+
+    /// What the team decided about this account and its mods, with what the person asked about each.
+    pub fn account_decisions(&self) -> Res<serde_json::Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me/decisions")?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        Ok(v["items"].as_array().cloned().unwrap_or_default().into())
+    }
+
+    /// Asks the team to look at one of those decisions again. Admins read it; the answer comes as a notification.
+    pub fn account_appeal(&self, kind: &str, reference: &str, text: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        if text.trim().chars().count() < 10 {
+            return Err(invalid("Say in a few words why the team should look again (at least 10 characters)."));
+        }
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "kind": kind, "ref": reference, "text": text.trim() })).with_token(Some(token)), "me/appeals")?;
+        Ok(())
     }
 
     /// Tells the person when a sign-in appeared that this app has not seen before (not this one). The first look only records what exists.
@@ -194,6 +214,7 @@ impl Backend {
         for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
             self.set_kv(k, "")?;
         }
+        self.forget_age();
         // The adult-content choice belongs to the account: the next person on this PC starts with it off.
         self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;
         Ok(Account::Guest)
@@ -240,6 +261,7 @@ impl Backend {
         for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
             let _ = self.set_kv(k, "");
         }
+        self.forget_age();
         if was_in {
             self.notice("account", "You've been logged out");
         }
@@ -254,7 +276,7 @@ impl Backend {
         }
         let _ = self.set_kv(SUSPENDED_KEY, if suspended { "1" } else { "" });
         if suspended {
-            self.notice("account", "This account is suspended. You can still play and use your installed mods, but the server refuses uploads, ratings, comments and follows. Ask the HorizonMods team if you think this is a mistake.");
+            self.notice("account", "This account is suspended. You can still play and use your installed mods, but the server refuses uploads, ratings, comments and follows. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.");
         }
         self.emit("account", &self.account_get());
     }
@@ -263,7 +285,7 @@ impl Backend {
     pub(crate) fn require_active_member(&self) -> Res<(String, String)> {
         let who = self.require_member()?;
         if self.kv(SUSPENDED_KEY).as_deref() == Some("1") {
-            return Err(invalid("This account is suspended, so it can't start or upload projects. Ask the HorizonMods team if you think this is a mistake."));
+            return Err(invalid("This account is suspended, so it can't start or upload projects. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look."));
         }
         Ok(who)
     }

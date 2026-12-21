@@ -1,7 +1,7 @@
 // In-memory Backend with the demo data from the mockups. Used by `vite dev`, tests and any non-Tauri run.
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
-import type {
+import type { TeamDecision,
   Note, Notice, MyLook, LocalNotice,
   ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, OwnershipProof, Events, StaffLevel, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
@@ -527,6 +527,13 @@ export class MockBackend implements Backend {
       passkeys: this.secLevel === "maximum" ? [{ id: "k1", name: "Laptop", synced: false, createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null }, { id: "k2", name: "Phone", synced: true, createdAt: "2026-12-02T10:00:00Z", lastUsedAt: "2026-12-10T10:00:00Z" }] : [],
       sessions: this.sessions.map((s) => ({ ...s })),
     }),
+    decisions: async () => structuredClone(this.decided),
+    appeal: async (kind, ref, text) => {
+      const d = this.decided.find((x) => x.kind === kind && x.ref === ref);
+      if (!d) throw new Error("There is no such decision about you, or it was already taken back.");
+      if (d.appeal) throw new Error("You already asked for another look at this decision.");
+      d.appeal = { text, at: new Date().toISOString(), status: "open", answer: "", answeredAt: null };
+    },
     endSession: async (id) => {
       if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
       this.sessions = this.sessions.filter((s) => s.id !== id || s.current);
@@ -542,6 +549,9 @@ export class MockBackend implements Backend {
       return { ...this.born };
     },
   };
+
+  /** What the team decided about the signed-in account. */
+  decided: TeamDecision[] = [];
 
   readonly workshop: Backend["workshop"] = {
     projects: () => tick(structuredClone(this.projects)),

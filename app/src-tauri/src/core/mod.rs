@@ -268,6 +268,7 @@ impl Backend {
                 let _ = b.index_refresh();
                 let _ = b.rescan();
                 b.take_out_revoked();
+                b.hold_adult_mods();
             }
             loop {
                 std::thread::sleep(Duration::from_secs(30));
@@ -283,6 +284,7 @@ impl Backend {
         }
         if !self.launch_busy() {
             self.take_out_revoked();
+            self.hold_adult_mods(); // also once the game is closed
         }
         self.poll_workshop();
         self.count_playtime();

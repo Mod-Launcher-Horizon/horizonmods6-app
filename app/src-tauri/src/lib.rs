@@ -147,6 +147,8 @@ pub fn run() {
             commands::hz_account_sign_out_everywhere,
             commands::hz_account_delete,
             commands::hz_account_security,
+            commands::hz_account_decisions,
+            commands::hz_account_appeal,
             commands::hz_account_end_session,
             commands::hz_account_confirm_code,
             commands::hz_workshop_projects,

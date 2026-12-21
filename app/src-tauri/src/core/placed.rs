@@ -93,7 +93,7 @@ impl Backend {
 
     /// Takes the files of the placed mods for which `gone` is true out of the game folders now, not at the next launch.
     /// The folder goes back to stock and the other mods are placed again. Returns the mods taken out.
-    fn take_out(&self, gone: &dyn Fn(&str, &str) -> bool) -> Result<Vec<String>, ApplyError> {
+    pub(crate) fn take_out(&self, gone: &dyn Fn(&str, &str) -> bool) -> Result<Vec<String>, ApplyError> {
         let mut out = Vec::new();
         for (root, d) in self.placed_in() {
             let Ok(LedgerState::Applied { mods, .. }) = d.state() else { continue };

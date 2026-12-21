@@ -95,8 +95,111 @@ fn a_mod_marked_18_plus_later_goes_off_for_a_player_under_18() {
     assert_eq!(bodies(&e, "adult").len(), 1);
     assert!(e.b.library_set_enabled("ann/one", true).unwrap_err().message.contains("18 and over"));
 
-    // an adult on the same PC can use it
+    // an adult on the same PC gets it back
     e.api.on("/v1/me", Ok(json!({"adult": true, "birthSet": true}).to_string()));
     e.b.account_age().unwrap();
-    e.b.library_set_enabled("ann/one", true).unwrap();
+    assert!(e.b.library_list().unwrap()[0].enabled);
+}
+
+fn sign_in(e: &Env, handle: &str, me: Value) {
+    e.b.account_sign_out().unwrap();
+    for (k, v) in [("account.token", "tok"), ("account.handle", handle), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("/v1/me", Ok(me.to_string()));
+    e.b.account_age().unwrap();
+}
+
+/// ann/one is 18+ and on, bob/two is 18+ and off, cid/three is for everyone and on; an adult is signed in.
+fn shared_pc() -> Env {
+    let e = Env::new();
+    let rels: Vec<Value> = ["ann/one", "bob/two", "cid/three"].iter().map(|i| installed(&e, i, "1.0.0")).collect();
+    let adult = json!({"adult": true, "birthSet": true});
+    sign_in(&e, "ann", adult);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "nsfw": true, "releases": [rels[0]]}, {"ident": "bob/two", "nsfw": true, "releases": [rels[1]]}, {"ident": "cid/three", "releases": [rels[2]]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    for i in ["ann/one", "cid/three"] {
+        e.b.library_set_enabled(i, true).unwrap();
+    }
+    e
+}
+
+fn on(e: &Env) -> Vec<String> {
+    let mut on: Vec<String> = e.b.library_list().unwrap().into_iter().filter(|m| m.enabled).map(|m| m.ident).collect();
+    on.sort();
+    on
+}
+
+#[test]
+fn mods_for_adults_go_off_with_the_adult_who_signs_out_and_come_back_with_them() {
+    let e = shared_pc();
+    assert_eq!(on(&e), ["ann/one", "cid/three"]);
+    e.b.account_sign_out().unwrap();
+    assert_eq!(on(&e), ["cid/three"]);
+    assert_eq!(bodies(&e, "adult").len(), 1);
+    let err = e.b.library_set_enabled("ann/one", true).unwrap_err();
+    assert!(err.message.contains("Sign in to switch it on"), "{}", err.message);
+
+    // someone under 18, and someone who gave no date of birth
+    sign_in(&e, "young", json!({"adult": false, "birthSet": true}));
+    assert_eq!(on(&e), ["cid/three"]);
+    sign_in(&e, "nodate", json!({"adult": false, "birthSet": false}));
+    assert_eq!(on(&e), ["cid/three"]);
+    let err = e.b.library_set_enabled("ann/one", true).unwrap_err();
+    assert!(err.message.contains("Add your date of birth"), "{}", err.message);
+
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    assert_eq!(on(&e), ["ann/one", "cid/three"], "and what was off already stays off");
+    let told = bodies(&e, "adult").len();
+    e.b.hold_adult_mods();
+    assert_eq!(bodies(&e, "adult").len(), told, "said once");
+}
+
+#[test]
+fn an_adult_who_is_offline_keeps_their_mods_until_the_sign_in_runs_out() {
+    let e = shared_pc();
+    e.api.on("/v1/me", Err(crate::error::invalid("offline")));
+    assert!(e.b.account_age().is_err());
+    e.b.hold_adult_mods();
+    assert_eq!(on(&e), ["ann/one", "cid/three"]);
+    e.b.set_kv("account.verified", &(e.b.now() - 15 * 24 * 3600).to_string()).unwrap();
+    e.b.hold_adult_mods();
+    assert_eq!(on(&e), ["cid/three"]);
+}
+
+#[test]
+fn right_after_the_update_a_signed_in_player_keeps_everything_until_the_server_answered() {
+    let e = shared_pc();
+    e.b.set_kv("account.adult", "").unwrap();
+    e.b.hold_adult_mods();
+    assert_eq!(on(&e), ["ann/one", "cid/three"]);
+    e.b.expire_session();
+    assert_eq!(on(&e), ["cid/three"]);
+}
+
+#[test]
+fn a_mod_revoked_while_it_was_held_does_not_come_back() {
+    let e = shared_pc();
+    e.b.account_sign_out().unwrap();
+    let mut rel = json!(null);
+    for m in e.b.index_cached().unwrap().index.find_mod("ann/one").unwrap().releases.iter() {
+        rel = serde_json::to_value(m).unwrap();
+    }
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "nsfw": true, "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    assert_eq!(on(&e), ["cid/three"]);
+}
+
+#[test]
+fn a_guest_never_launches_one_that_was_on_before() {
+    let e = shared_pc();
+    // as an older version left it: signed out, and the mod still on
+    for k in ["account.token", "account.handle", "account.verified", "account.adult"] {
+        e.b.set_kv(k, "").unwrap();
+    }
+    assert_eq!(on(&e), ["ann/one", "cid/three"]);
+    let _ = e.b.launch(LaunchMode::Modded);
+    assert_eq!(on(&e), ["cid/three"]);
 }

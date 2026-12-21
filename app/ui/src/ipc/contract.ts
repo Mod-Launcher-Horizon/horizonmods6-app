@@ -155,6 +155,11 @@ export type SecurityInfo = {
   passkeys: { id: string; name: string; synced: boolean; createdAt: string; lastUsedAt: string | null }[];
   sessions: { id: string; label: string; createdAt: string; lastSeen: string; current: boolean }[];
 };
+/** Something the HorizonMods team decided about this account or its mods, and what the person asked about it. */
+export type TeamDecision = {
+  kind: "action" | "release" | "revocation"; ref: string; what: string; reason: string; at: string;
+  appeal: { text: string; at: string; status: "open" | "changed" | "kept"; answer: string; answeredAt: string | null } | null;
+};
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null };
@@ -350,6 +355,10 @@ export interface Backend {
     deleteAccount(handle: string): Promise<Account>;
     /** The account's security as the server has it. Passkeys are managed on the website only. */
     security(): Promise<SecurityInfo>;
+    /** What the team decided about this account and its mods, newest first. */
+    decisions(): Promise<TeamDecision[]>;
+    /** Asks the team to look at one of them again: once per decision, 10 to 2000 characters, read by admins only. */
+    appeal(kind: TeamDecision["kind"], ref: string, text: string): Promise<void>;
     /** Ends one of the other sign-ins of this account. */
     endSession(id: string): Promise<void>;
     /** A one-time code for the website's confirm page: the passkey is checked there and this app's sign-in then counts as confirmed for 5 minutes. */

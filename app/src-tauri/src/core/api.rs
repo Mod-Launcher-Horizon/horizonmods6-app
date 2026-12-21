@@ -102,7 +102,7 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     let msg = server_message(text).map(|m| sentence(&m)).unwrap_or_else(|| format!("The server answered {status}."));
     match error_code(text).as_deref() {
         Some("adult_only") => return invalid(format!("{ADULT_ONLY} Sign in and give your date of birth to open it.")),
-        Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake."),
+        Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look."),
         // Signing in again changes nothing about a lock; the message holds the moderator's reason.
         Some("profile_locked") => return invalid(msg),
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.

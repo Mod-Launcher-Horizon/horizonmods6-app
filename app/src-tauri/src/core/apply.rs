@@ -200,6 +200,7 @@ impl Backend {
             LaunchMode::Modded | LaunchMode::Safe => {
                 // Revocations reach this launch, not one six hours later: an emergency revocation must not wait.
                 self.index_refresh_before_launch();
+                self.hold_adult_mods();
                 self.take_out_revoked(); // also when this launch then stops, for example with no mods left
                 let mut mods = self.enabled_plan_mods()?;
                 if mods.is_empty() {

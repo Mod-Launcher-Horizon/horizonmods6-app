@@ -102,6 +102,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_sign_out_everywhere` | (ends every session of the account on the server, then signs out here) |
 | account | `hz_account_delete` | `{ handle }` → `Account` (deletes the account for good and signs out; `handle` is what the person typed to confirm) |
 | account | `hz_account_security` | (the account's security level, passkeys, recovery codes left and sign-ins, as the server has them) |
+| account | `hz_account_decisions` | → `TeamDecision[]` (what the team decided about the account and its mods, with what the person asked about each) |
+| account | `hz_account_appeal` | `{ kind, reference, text }` (asks the team to look at one of them again, once) |
 | account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
 | account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
 | account | `hz_account_age` | |

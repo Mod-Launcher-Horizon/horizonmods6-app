@@ -2446,7 +2446,7 @@ fn sign_in_as(e: &Env, handle: &str) {
 fn a_suspended_account_is_told_and_cannot_start_a_project_until_the_server_lets_it_back() {
     let e = Env::new();
     sign_in_as(&e, "ann");
-    let suspended = "This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake.";
+    let suspended = "This account is suspended, so the server refuses its requests. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.";
     e.api.on("me/security", Err(crate::error::invalid(suspended)));
     assert!(e.b.account_security().is_err());
     assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: true, .. }), "still signed in (installed mods keep working), but suspended");
@@ -2583,4 +2583,18 @@ fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
     e.b.workshop_set_description("ann/plain", "Hello.").unwrap();
     assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PATCH ") && s.ends_with("/creator/projects/plain")), "{:?}", lock(&e.api.seen));
     assert!(e.events("workshop").len() > before, "the Workshop hears about it");
+}
+
+#[test]
+fn decisions_of_the_team_can_be_read_and_asked_about() {
+    let e = Env::new();
+    assert!(e.b.account_decisions().is_err(), "needs an account");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/decisions", Ok(json!({"items": [{"kind": "action", "ref": "a1", "what": "Your bio was removed", "reason": "Rude", "at": "2026-12-20T10:00:00Z", "appeal": null}]}).to_string()));
+    assert_eq!(e.b.account_decisions().unwrap()[0]["ref"], "a1");
+    assert!(e.b.account_appeal("action", "a1", " too short ").is_err());
+    e.api.on("me/appeals", Ok("{}".into()));
+    e.b.account_appeal("action", "a1", "Please look at it again").unwrap();
 }

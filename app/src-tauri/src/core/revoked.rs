@@ -1,13 +1,17 @@
 //! What a new signed index means for the mods on this PC, in words: why a release was revoked, that its creator withdrew
 //! it, that a mod is now for adults only. The UI is told whenever any of it may have changed.
+use super::dto::Account;
 use super::{Backend, Res};
 use crate::error::invalid;
 use hz_index::IndexState;
 use std::collections::BTreeSet;
 
-/// "1" once the server said the last signed-in player is under 18. It stays after signing out: only another account's
-/// answer changes it.
+/// "1" once the server said the signed-in player is under 18.
 const MINOR: &str = "account.minor";
+/// "1" once the server said the signed-in player is 18 or older, "0" when it did not (or not yet, for a new sign-in).
+const ADULT: &str = "account.adult";
+/// The 18+ mods switched off because nobody 18 or older was signed in: (loadout, ident).
+const HELD: &str = "adult.held";
 /// The index the UI was last told about: its seq, and whether it had expired.
 const TOLD_INDEX: &str = "index.told";
 /// Withdrawn releases the player was told about (ident@rev, comma-separated).
@@ -29,6 +33,14 @@ pub(crate) fn revoked_text(code: &str) -> String {
 
 fn listed(names: &[String]) -> String {
     names.join(", ")
+}
+
+/// Why 18+ mods are off for the person at this PC.
+enum Block {
+    Guest,
+    Minor,
+    /// Signed in, but the server has no date of birth, or has not answered yet.
+    Unknown,
 }
 
 impl Backend {
@@ -89,52 +101,121 @@ impl Backend {
     /// The server's answer about the signed-in account's age.
     pub(crate) fn note_age(&self, birth_set: bool, adult: bool) {
         let _ = self.set_kv(MINOR, if birth_set && !adult { "1" } else { "" });
+        let _ = self.set_kv(ADULT, if adult { "1" } else { "0" });
         self.hold_adult_mods();
+    }
+
+    /// Nobody is signed in any more, or somebody else is: what the server said about the last person counts for nobody.
+    pub(crate) fn forget_age(&self) {
+        let _ = self.set_kv(MINOR, "");
+        let _ = self.set_kv(ADULT, "0");
+        self.hold_adult_mods();
+    }
+
+    /// Why the person at this PC can't use 18+ mods, or None: a signed-in player the server knows to be 18 or older can.
+    /// The server's answer is kept, so an adult who is offline keeps their mods. `ADULT` is empty only after an update
+    /// from a version that did not ask yet: then nothing changes until the server answers.
+    fn adult_block(&self) -> Option<Block> {
+        if matches!(self.account_get(), Account::Guest) {
+            return Some(Block::Guest);
+        }
+        match (self.kv(MINOR).as_deref(), self.kv(ADULT).as_deref()) {
+            (Some("1"), _) => Some(Block::Minor),
+            (_, Some("0")) => Some(Block::Unknown),
+            _ => None,
+        }
     }
 
     fn for_adults_only(&self, ident: &str) -> bool {
         self.index_cached().is_some_and(|c| c.index.find_mod(ident).is_some_and(|m| m.adult))
     }
 
-    /// Refuses a mod marked 18+ for a player the server knows to be under 18.
+    /// Refuses to switch on a mod marked 18+ for anyone but a signed-in player who is 18 or older.
     pub(crate) fn refuse_adult_mod(&self, ident: &str) -> Res<()> {
-        if self.kv(MINOR).as_deref() == Some("1") && self.for_adults_only(ident) {
-            return Err(invalid(format!("{ident} is for people aged 18 and over, so it stays off.")));
-        }
-        Ok(())
+        let Some(why) = self.adult_block().filter(|_| self.for_adults_only(ident)) else { return Ok(()) };
+        Err(invalid(match why {
+            Block::Minor => format!("{ident} is for people aged 18 and over, so it stays off."),
+            Block::Guest => format!("{ident} is for people aged 18 and over. Sign in to switch it on."),
+            Block::Unknown => format!("{ident} is for people aged 18 and over. Add your date of birth in your account to switch it on."),
+        }))
     }
 
-    /// Switches off, in every loadout, the mods that are marked 18+ now, for a player who is under 18.
-    fn hold_adult_mods(&self) {
-        if self.kv(MINOR).as_deref() != Some("1") {
-            return;
+    /// Keeps 18+ mods off, in every loadout and out of the game folder, while nobody known to be 18 or older is signed in,
+    /// and switches the ones it switched off on again for the next adult. Runs when any of that may have changed, and
+    /// before every launch.
+    pub(crate) fn hold_adult_mods(&self) {
+        let block = self.adult_block();
+        let (off, on) = self.sync_adult_mods(block.is_some()).unwrap_or_default();
+        if let Some(why) = block {
+            // a failure (the game runs, or its drive is unplugged) is tried again before the next launch
+            let _ = self.take_out(&|ident, _| self.for_adults_only(ident));
+            if !off.is_empty() {
+                let (are, them) = if off.len() == 1 { ("it is", "it") } else { ("they are", "them") };
+                let why = match why {
+                    Block::Minor => format!("Switched off because {are} for people aged 18 and over"),
+                    Block::Guest => format!("Switched off because {are} for people aged 18 and over and nobody is signed in. Sign in to get {them} back"),
+                    Block::Unknown => format!("Switched off because {are} for people aged 18 and over. Add your date of birth in your account to get {them} back"),
+                };
+                self.notice("adult", &format!("{why}: {}.", listed(&off)));
+            }
         }
-        let off = (|| -> Res<BTreeSet<String>> {
-            let mut off = BTreeSet::new();
-            let games = self.vault().games()?;
-            for g in games {
-                let loadouts = self.vault().loadouts(g.id)?;
-                for l in loadouts {
-                    let mut entries = self.vault().entries(l.id)?;
-                    let mut changed = false;
-                    for e in entries.iter_mut().filter(|e| e.enabled && self.for_adults_only(&e.ident)) {
-                        e.enabled = false;
+        if !on.is_empty() {
+            self.notice("adult", &format!("Switched on again: {}.", listed(&on)));
+        }
+        if !off.is_empty() || !on.is_empty() {
+            self.emit("library", &serde_json::Value::Null);
+        }
+    }
+
+    /// The mods this switched off and on. What it switched off is remembered by loadout, so a mod the player had off
+    /// already stays off for them.
+    fn sync_adult_mods(&self, blocked: bool) -> Res<(Vec<String>, Vec<String>)> {
+        let held: BTreeSet<(i64, String)> = self.kv_json(HELD).unwrap_or_default();
+        let installed = self.installed_revs()?;
+        let clashes: Vec<(String, Vec<String>)> = if held.is_empty() { vec![] } else { self.library_list().unwrap_or_default().into_iter().map(|m| (m.ident, m.clashes)).collect() };
+        let clash = |a: &str, b: &str| clashes.iter().any(|(i, c)| (i == a && c.iter().any(|x| x == b)) || (i == b && c.iter().any(|x| x == a)));
+        let (mut off, mut on, mut keep) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let loadouts: Vec<i64> = {
+            let v = self.vault();
+            let mut ids = Vec::new();
+            for g in v.games()? {
+                ids.extend(v.loadouts(g.id)?.into_iter().map(|l| l.id));
+            }
+            ids
+        };
+        for id in loadouts {
+            let mut entries = self.vault().entries(id)?;
+            let mut changed = false;
+            for i in 0..entries.len() {
+                let ident = entries[i].ident.clone();
+                let hold = blocked && self.for_adults_only(&ident);
+                let was = held.contains(&(id, ident.clone()));
+                if hold && (entries[i].enabled || was) {
+                    keep.insert((id, ident.clone()));
+                }
+                if hold && entries[i].enabled {
+                    entries[i].enabled = false;
+                    changed = true;
+                    off.insert(ident);
+                } else if !hold && was && !entries[i].enabled {
+                    // revoked in the meantime, or something it does not work with is on now: it stays off
+                    let revoked = installed.get(&ident).and_then(|r| Self::effective_rev(&entries[i], r)).is_none_or(|rev| self.revocation_reason(&ident, &rev).is_some());
+                    if !revoked && !entries.iter().any(|o| o.enabled && clash(&o.ident, &ident)) {
+                        entries[i].enabled = true;
                         changed = true;
-                        off.insert(e.ident.clone());
-                    }
-                    if changed {
-                        self.vault().set_entries(l.id, &entries)?;
-                        self.touch_loadout(l.id)?;
+                        on.insert(ident);
                     }
                 }
             }
-            Ok(off)
-        })()
-        .unwrap_or_default();
-        if !off.is_empty() {
-            self.notice("adult", &format!("Switched off because {} now for people aged 18 and over: {}.", if off.len() == 1 { "it is" } else { "they are" }, listed(&off.into_iter().collect::<Vec<_>>())));
-            self.emit("library", &serde_json::Value::Null);
+            if changed {
+                self.vault().set_entries(id, &entries)?;
+                self.touch_loadout(id)?;
+            }
         }
+        if keep != held {
+            self.set_kv_json(HELD, &keep)?;
+        }
+        Ok((off.into_iter().collect(), on.into_iter().collect()))
     }
 }
 

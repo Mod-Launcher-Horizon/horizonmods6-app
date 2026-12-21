@@ -4,6 +4,7 @@ import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
 import { ProfileMods, compact } from "../components/ModView";
 import { EditableImage } from "../components/ImageEdit";
+import { DecisionsPanel } from "../components/DecisionsPanel";
 import { ConfirmBanner, SecurityPanel } from "../components/SecurityPanel";
 import { useApp, useBackend } from "../state/store";
 
@@ -41,11 +42,11 @@ export function SignInPanel({ reason }: { reason?: string }) {
   );
 }
 
-type Tab = "mods" | "about" | "following" | "security";
+type Tab = "mods" | "about" | "following" | "decisions" | "security";
 const NEEDS_PASSKEY = /confirm with your passkey/i;
 const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
-const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"], ["security", "Security"]] as const;
+const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"], ["decisions", "Decisions"], ["security", "Security"]] as const;
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
@@ -60,6 +61,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const [draft, setDraft] = useState<string | null>(null);
   const [look, setLook] = useState<MyLook | null>(null);
   const toast = useApp((s) => s.toast);
+  const suspended = useApp((s) => s.account.kind === "member" && !!s.account.suspended);
   /** An action that may need the passkey: when the server says so, the confirm banner offers to check it in the browser and try again. */
   const [pending, setPending] = useState<{ fn: () => Promise<unknown>; done: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, done: string) => {
@@ -163,6 +165,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         ) : (
           <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
         ))}
+        {tab === "decisions" && <DecisionsPanel suspended={suspended} />}
         {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")}
           handle={handle} onDelete={(typed) => void run(async () => { await backend.account.deleteAccount(typed); onSignOutEverywhere(); }, "Your account was deleted")} />}
         {tab === "about" && (
