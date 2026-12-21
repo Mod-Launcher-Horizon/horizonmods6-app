@@ -199,7 +199,13 @@ export type WorkshopVersion = {
 };
 /** A pushed commit of the creator's local repository, to publish a pack from. */
 export type PushedCommit = { sha: string; subject: string; at: string };
-export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean };
+export type WorkshopProject = {
+  id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean;
+  /** A new mod page text waiting for a moderator; players still read the approved one. */
+  pendingDescription: string | null;
+  /** Why a moderator turned down the last text sent, until a new one is sent. */
+  descriptionRejected: string | null;
+};
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };

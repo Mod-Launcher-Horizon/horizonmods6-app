@@ -466,6 +466,32 @@ describe("Workshop freshness", () => {
   });
 });
 
+describe("Workshop mod page text", () => {
+  it("is sent for review, shows as waiting until a moderator decides, can be withdrawn, and a turned-down text says why", async () => {
+    const { backend, user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    const card = within(await screen.findByRole("region", { name: "Mod page text" }));
+    expect(card.getByText(/a moderator reads each change before players see it/)).toBeInTheDocument();
+    const box = card.getByRole("textbox", { name: "Text of the mod page" });
+    await user.clear(box);
+    await user.type(box, "A brand new text.");
+    await user.click(card.getByRole("button", { name: "Send for review" }));
+    expect(await card.findByText(/Your new text is waiting for a moderator/)).toBeInTheDocument();
+    expect((await backend.workshop.projects())[0]!.pendingDescription).toBe("A brand new text.");
+
+    await user.click(card.getByRole("button", { name: "Withdraw change" }));
+    await waitFor(() => expect(card.queryByText(/Your new text is waiting for a moderator/)).toBeNull());
+    expect((await backend.workshop.projects())[0]!.pendingDescription).toBeNull();
+
+    // a moderator turned the last text down while the app was open
+    const now = await backend.workshop.projects();
+    vi.spyOn(backend.workshop, "projects").mockResolvedValue(now.map((p, i) => (i === 0 ? { ...p, descriptionRejected: "Keep it friendly." } : p)));
+    await user.click(screen.getByRole("link", { name: "Garage" }));
+    await user.click(await screen.findByRole("link", { name: "Workshop" }));
+    expect(await screen.findByText("A moderator turned down your last text: Keep it friendly.")).toBeInTheDocument();
+  });
+});
+
 describe("Workshop publish from a repository", () => {
   it("publishes from a chosen pushed commit and shows the automatic checks while it waits", async () => {
     const { backend, user } = setup("/workshop");

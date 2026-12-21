@@ -90,9 +90,14 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
         })
         .collect()
+}
+
+/// A non-empty string field of a server object.
+fn text(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
 fn in_flight(projects: &[WorkshopProject]) -> bool {
@@ -469,7 +474,8 @@ impl Backend {
             .map(|l| {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
-                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden) }
+                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden),
+                    pending_description: theirs.and_then(|r| r.pending_description.clone()), description_rejected: theirs.and_then(|r| r.description_rejected.clone()) }
             })
             .collect();
         out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
@@ -513,7 +519,7 @@ impl Backend {
         all.retain(|l| l.ident != ident);
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, pending_description: None, description_rejected: None };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -715,7 +721,7 @@ impl Backend {
         Ok(json!({ "mime": mime, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) }))
     }
 
-    /// Sets the long description shown on the mod's page.
+    /// Sends a new long description for the mod's page. Players read it once a moderator approved it; until then the project shows it as waiting.
     pub fn workshop_set_description(&self, ident: &str, text: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         if self.unsent(ident).is_some() {
@@ -723,6 +729,9 @@ impl Backend {
             return self.set_local(ident, |l| l.description = text.trim().to_owned());
         }
         self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "description": text })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        // the project now shows the text as waiting for review (or the change as withdrawn)
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
         Ok(())
     }
 

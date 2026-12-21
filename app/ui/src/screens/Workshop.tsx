@@ -44,20 +44,30 @@ function Track({ status }: { status: WorkshopStatus }) {
   );
 }
 
-/** The long text of the mod page, editable at any time without publishing a version. */
-function PageText({ ident }: { ident: string }) {
+/** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
+function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
-  const [saved, setSaved] = useState("");
-  const [text, setText] = useState("");
-  useEffect(() => { backend.catalog.detail(ident).then((d) => { setSaved(d.description); setText(d.description); }, () => undefined); }, [backend, ident]);
+  const { ident, pendingDescription: pending, descriptionRejected: rejected } = project;
+  const [approved, setApproved] = useState("");
+  const [text, setText] = useState(pending ?? "");
+  // the last text saved from here: a project not sent yet keeps it locally, with nothing waiting on the server
+  const [last, setLast] = useState<string | null>(null);
+  useEffect(() => { backend.catalog.detail(ident).then((d) => { setApproved(d.description); setText((t) => t || pending || d.description); }, () => undefined); }, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what the server holds for this project: the waiting text, or else the approved one
+  const current = (pending ?? last ?? approved).trim();
   return (
     <section className="ws-card ws-pagetext" aria-label="Mod page text">
       <h3>Mod page text</h3>
-      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time; it does not need a new version.</p>
+      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time without a new version; a moderator reads each change before players see it.</p>
+      {pending && <p className="ws-note" role="status">Your new text is waiting for a moderator. Players still read the approved text until then.</p>}
+      {!pending && rejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down your last text: {rejected}</p>}
       <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
-      <div className="row-end"><button type="button" className="btn btn-s" disabled={text.trim() === saved.trim()}
-        onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setSaved(text.trim()); return true; }, "Page text saved")}>Save text</button></div>
+      <div className="row-end">
+        {pending && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
+        <button type="button" className="btn btn-s" disabled={text.trim() === current}
+          onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setLast(text.trim()); return true; }, text.trim() && text.trim() !== approved.trim() ? "Sent for review" : "Page text saved")}>{text.trim() && text.trim() !== approved.trim() ? "Send for review" : "Save text"}</button>
+      </div>
     </section>
   );
 }
@@ -821,7 +831,7 @@ export function Workshop() {
                   ))}</ul>
                 )}
               </section>
-              <PageText key={`text-${project.id}`} ident={project.ident} />
+              <PageText key={`text-${project.id}`} project={project} />
               <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} />
             </div>
           )}

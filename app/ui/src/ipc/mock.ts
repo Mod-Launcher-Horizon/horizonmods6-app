@@ -96,7 +96,7 @@ export class MockBackend implements Backend {
     { id: "s1", label: "HorizonMods (Tauri)", createdAt: "2026-12-15T09:00:00Z", lastSeen: "2026-12-17T20:00:00Z", current: true },
     { id: "s2", label: "Mozilla/5.0 Chrome/131", createdAt: "2026-12-10T18:00:00Z", lastSeen: "2026-12-16T12:00:00Z", current: false },
   ];
-  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, pendingDescription: null, descriptionRejected: null, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0, checks: "running" },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
@@ -530,7 +530,7 @@ export class MockBackend implements Backend {
   readonly workshop: Backend["workshop"] = {
     projects: () => tick(structuredClone(this.projects)),
     createProject: async (title, ident, adult = false) => {
-      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult, hidden: false };
+      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult, hidden: false, pendingDescription: null, descriptionRejected: null };
       this.projects.push(p);
       return structuredClone(p);
     },
@@ -560,7 +560,17 @@ export class MockBackend implements Backend {
       { sha: "9a0c".repeat(10), subject: "Fix flicker on the coast road", at: "2026-12-15T12:00:00+01:00" },
     ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
-    setDescription: async (ident, text) => { this.descriptions.set(ident, text); },
+    // like the server: the text waits for a moderator, and sending the approved text again withdraws the change
+    setDescription: async (ident, text) => {
+      this.descriptions.set(ident, text);
+      const p = this.projects.find((x) => x.ident === ident);
+      if (p) {
+        const approved = (await this.catalog.detail(ident).catch(() => null))?.description ?? "";
+        p.pendingDescription = text.trim() && text.trim() !== approved.trim() ? text.trim() : null;
+        p.descriptionRejected = null;
+        this.emit("workshop", structuredClone(this.projects));
+      }
+    },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     creatorStatus: () => tick(structuredClone(this.creator)),
     applyCreator: async (_about, link) => {

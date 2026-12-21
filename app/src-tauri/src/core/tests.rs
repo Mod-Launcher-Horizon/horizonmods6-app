@@ -2465,3 +2465,30 @@ fn a_version_in_review_or_sent_back_can_be_deleted_by_its_creator() {
     assert!(e.b.workshop_delete_version("bob/proj", "0.1.0").is_err(), "only your own");
     assert!(e.b.workshop_delete_version("ann/proj", "../x").is_err());
 }
+
+#[test]
+fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": [
+        {"ident": "ann/waiting", "title": "Waiting", "versions": [], "description": "Old.", "pendingDescription": "New text.", "descriptionRejected": null},
+        {"ident": "ann/refused", "title": "Refused", "versions": [], "description": "Old.", "pendingDescription": null, "descriptionRejected": "Keep it friendly."},
+        {"ident": "ann/plain", "title": "Plain", "versions": []}
+    ]}).to_string()));
+    let all = e.b.workshop_projects().unwrap();
+    let get = |id: &str| all.iter().find(|p| p.ident == id).unwrap().clone();
+    assert_eq!(get("ann/waiting").pending_description.as_deref(), Some("New text."));
+    assert_eq!(get("ann/refused").description_rejected.as_deref(), Some("Keep it friendly."));
+    assert_eq!((get("ann/plain").pending_description, get("ann/plain").description_rejected), (None, None), "an older server sends neither");
+    // the UI reads them as camelCase
+    let v = serde_json::to_value(get("ann/waiting")).unwrap();
+    assert_eq!(v["pendingDescription"], json!("New text."));
+
+    // sending a text refreshes the projects, so the Workshop shows it as waiting at once
+    let before = e.events("workshop").len();
+    e.b.workshop_set_description("ann/plain", "Hello.").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PATCH ") && s.ends_with("/creator/projects/plain")), "{:?}", lock(&e.api.seen));
+    assert!(e.events("workshop").len() > before, "the Workshop hears about it");
+}

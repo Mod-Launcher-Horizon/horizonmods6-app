@@ -403,6 +403,7 @@ pub struct PushedCommit {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkshopProject {
     pub id: String,
     pub ident: String,
@@ -413,6 +414,10 @@ pub struct WorkshopProject {
     pub adult: bool,
     /// Hidden from the site by its creator; installed copies are not affected.
     pub hidden: bool,
+    /// A new mod page text sent to the server and waiting for a moderator; players still read the approved one.
+    pub pending_description: Option<String>,
+    /// Why a moderator turned down the last text sent, until a new one is sent.
+    pub description_rejected: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
