@@ -475,6 +475,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .gallery-thumb { flex: none; width: 88px; aspect-ratio: 16 / 10; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #0c0818; cursor: pointer; opacity: .6; transition: opacity .12s, border-color .12s; }
 .gallery-thumb:hover { opacity: .9; } .gallery-thumb.on { opacity: 1; border-color: var(--hz-accent, #a78bfa); }
 .gallery-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gallery-missing { display: grid; place-items: center; width: 100%; height: 100%; min-height: 120px; padding: 16px; text-align: center; color: var(--hz-muted); font-size: 13px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .03) 0 12px, transparent 12px 24px); }
+.lightbox .gallery-missing { width: min(80vw, 960px); aspect-ratio: 16 / 9; height: auto; border-radius: 10px; border: 1px solid var(--hz-line); }
+.gallery-thumb-missing { display: block; width: 100%; height: 100%; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .06) 0 6px, transparent 6px 12px); }
 .ws-shots { display: flex; flex-direction: column; gap: 8px; }
 .ws-shots textarea { width: 100%; resize: vertical; }
 .crash { white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow: auto; padding: 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); user-select: text; }

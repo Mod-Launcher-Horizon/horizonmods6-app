@@ -17,6 +17,47 @@ describe("screenshots", () => {
   });
 });
 
+describe("a screenshot that can't be loaded (issue 44)", () => {
+  it("shows a plain panel instead of a black frame, in the strip and the large view too", async () => {
+    const { container } = render(<Carousel sources={["https://x.invalid/one.png", "data:image/png;base64,BB"]} />);
+    fireEvent.error(screen.getByRole("img", { name: "Screenshots, 1 of 2" }));
+    expect(screen.getByRole("img", { name: "Screenshots, 1 of 2: couldn't be loaded" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "View larger" })).toBeNull(); // nothing to open larger on the slide shown
+    // its small one in the strip too (the same picture), not the other
+    expect(container.querySelectorAll(".gallery-thumb-missing")).toHaveLength(1);
+    expect(container.querySelectorAll(".gallery-thumb img")).toHaveLength(1);
+    // the other one still works, and the large view steps back to the panel
+    await userEvent.click(screen.getByRole("button", { name: "Next screenshot" }));
+    expect(screen.getByRole("img", { name: "Screenshots, 2 of 2" }).getAttribute("src")).toContain("BB");
+    await userEvent.click(screen.getByRole("button", { name: "View larger" }));
+    const large = screen.getByRole("dialog", { name: "Screenshots, large" });
+    fireEvent.keyDown(large, { key: "ArrowLeft" });
+    expect(within(large).getByRole("img", { name: "Screenshots, 1 of 2: couldn't be loaded" })).toBeTruthy();
+  });
+  it("notices a picture that failed before it was on the page (no error event reaches React then)", () => {
+    const blocked = (el: HTMLImageElement) => (el.getAttribute("src") ?? "").includes("blocked");
+    const props = { complete: (el: HTMLImageElement) => blocked(el), naturalWidth: (el: HTMLImageElement) => (blocked(el) ? 0 : 640), currentSrc: (el: HTMLImageElement) => (blocked(el) ? el.getAttribute("src") : "") };
+    const saved = Object.keys(props).map((k) => [k, Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, k)] as const);
+    for (const [k, get] of Object.entries(props)) Object.defineProperty(HTMLImageElement.prototype, k, { configurable: true, get() { return get(this); } });
+    try {
+      const { container } = render(<Carousel sources={["http://localhost:8787/blocked.png", "data:image/png;base64,BB"]} />);
+      expect(screen.getByRole("img", { name: "Screenshots, 1 of 2: couldn't be loaded" })).toBeTruthy();
+      expect(container.querySelectorAll(".gallery-thumb-missing")).toHaveLength(1);
+      expect(container.querySelectorAll(".gallery-missing")).toHaveLength(1); // the working one is not touched
+    } finally {
+      for (const [k, d] of saved) { if (d) Object.defineProperty(HTMLImageElement.prototype, k, d); else delete (HTMLImageElement.prototype as unknown as Record<string, unknown>)[k]; }
+    }
+  });
+  it("keeps the panel when the page hands over the same pictures again, and forgets it for new ones", () => {
+    const { rerender } = render(<Carousel sources={["https://x.invalid/one.png"]} />);
+    fireEvent.error(screen.getByRole("img", { name: "Screenshots, 1 of 1" }));
+    rerender(<Carousel sources={["https://x.invalid/one.png"]} />); // a new array, the same picture
+    expect(screen.getByRole("img", { name: "Screenshots, 1 of 1: couldn't be loaded" })).toBeTruthy();
+    rerender(<Carousel sources={["data:image/png;base64,CC"]} />);
+    expect(screen.getByRole("img", { name: "Screenshots, 1 of 1" }).getAttribute("src")).toContain("CC");
+  });
+});
+
 describe("carousel", () => {
   const two = ["data:image/png;base64,AA", "data:image/png;base64,BB"];
   it("jumps to a picture from the strip of small ones", async () => {
