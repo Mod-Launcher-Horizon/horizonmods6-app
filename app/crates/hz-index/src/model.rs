@@ -51,7 +51,15 @@ pub struct FileHash {
     pub size: u64,
 }
 
+/// A release's whole file list as one hash: sha256 of the canonical JSON of all its files (path, sha256, size; sorted by path).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileList {
+    pub count: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Release {
     pub rev: String,
     #[serde(default = "release")]
@@ -59,8 +67,11 @@ pub struct Release {
     #[serde(default)]
     pub builds: Vec<String>,
     pub archive: Archive,
-    /// Every file in the archive, sorted by path; the launcher checks them after extraction.
+    /// Every file in the archive, sorted by path; the launcher checks them after extraction. With `all_files`, only its code.
     pub files: Vec<FileHash>,
+    /// For a release with many files: all of them as one hash, so the index every launcher downloads stays small.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_files: Option<FileList>,
     #[serde(default)]
     pub revoked: Option<Revocation>,
     /// Withdrawn by its creator or by staff (yanked, or the mod deleted): no longer offered for install or update, but copies

@@ -269,7 +269,7 @@ impl Backend {
             let old = self.staged_dir(&ident, &rev);
             if let Some(r) = &release
                 && old.is_dir()
-                && !matches!(hz_index::check_files(&old, &r.files), Ok(Ok(())))
+                && !matches!(hz_index::check_release(&old, r), Ok(Ok(())))
             {
                 std::fs::remove_dir_all(&old)?;
             }

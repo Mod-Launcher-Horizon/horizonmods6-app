@@ -2335,6 +2335,47 @@ fn a_changed_data_file_of_a_reviewed_release_blocks_the_launch_and_repair_downlo
 }
 
 #[test]
+fn a_release_the_index_lists_by_one_hash_installs_and_its_changes_are_noticed() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/tex", "1.0.0").file("files/data.bin", b"reviewed data").place("files/data.bin", Some("game:/horizon/assets/data.bin"));
+    let pack = e.pack(p, "tex-dl.hzpack");
+    let short = |sha: Option<String>| {
+        let mut r = release(&e, "1.0.0", &pack);
+        let all: Vec<hz_index::FileHash> = serde_json::from_value(r["files"].take()).unwrap();
+        r["files"] = json!([]); // it holds no code
+        r["allFiles"] = json!({"count": all.len(), "sha256": sha.unwrap_or_else(|| hz_index::list_sha256(&all))});
+        json!([{"ident": "ann/tex", "releases": [r]}])
+    };
+    let done = || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count();
+
+    // the hash of another list: the download is not what moderators reviewed
+    serve_index(&e, 1, short(Some("a".repeat(64))), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/tex", "1.0.0", &pack);
+    e.b.catalog_install("ann/tex", Some("1.0.0")).unwrap();
+    wait_until("the refusal", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Failed));
+    assert!(e.b.library_list().unwrap().is_empty());
+
+    serve_index(&e, 2, short(None), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.catalog_install("ann/tex", Some("1.0.0")).unwrap();
+    wait_until("the install", || done() == 1);
+    e.b.library_set_enabled("ann/tex", true).unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+
+    let data = e.b.staged_dir("ann/tex", "1.0.0").join("files/data.bin");
+    std::fs::write(&data, b"corrupted").unwrap();
+    assert!(e.b.verify_before_launch(&mods).is_err());
+    e.b.library_repair("ann/tex").unwrap();
+    wait_until("the repair", || done() == 2);
+    e.b.verify_before_launch(&mods).unwrap();
+    std::fs::write(e.b.staged_dir("ann/tex", "1.0.0").join("files/extra.dll"), b"MZ").unwrap();
+    assert!(e.b.verify_before_launch(&mods).is_err(), "a file added next to the reviewed ones");
+}
+
+#[test]
 fn a_swapped_dll_is_caught_even_with_its_old_size_and_time() {
     let e = Env::new();
     let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));

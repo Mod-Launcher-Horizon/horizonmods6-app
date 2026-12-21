@@ -263,7 +263,7 @@ impl Backend {
 
     /// After staging a download: every file must be exactly the reviewed release's (no extra, none missing or changed).
     pub(crate) fn check_staged_against_index(&self, dir: &Path, release: &Release) -> Res<()> {
-        match hz_index::check_files(dir, &release.files)? {
+        match hz_index::check_release(dir, release)? {
             Ok(()) => Ok(()),
             Err(diff) => {
                 let _ = std::fs::remove_dir_all(dir);
@@ -406,13 +406,14 @@ impl Backend {
                 !listed.is_some_and(|f| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == f.sha256))
             }).cloned();
         }
-        match hz_index::check_files(&dir, &release.files) {
+        match hz_index::check_release(&dir, release) {
             Ok(Ok(())) => {
                 let _ = self.set_kv_json(&key, &now);
                 None
             }
             Ok(Err(diff)) => diff.first().map(|m| match m {
                 hz_index::FileMismatch::Missing(p) | hz_index::FileMismatch::Extra(p) | hz_index::FileMismatch::Changed(p) => p.clone(),
+                hz_index::FileMismatch::Unknown => "a file".to_owned(),
             }),
             Err(_) => Some("a file".to_owned()),
         }
