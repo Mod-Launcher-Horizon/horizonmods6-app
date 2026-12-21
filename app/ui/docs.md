@@ -107,7 +107,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_projects` | |
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
-| workshop | `hz_workshop_delete_project` | `{ ident }` (deletes your mod: the team can restore it for 30 days, then it is erased) |
+| workshop | `hz_workshop_delete_project` | `{ ident, reason }` → `true` while a moderator still has to decide (a mod that was published once; anything else is deleted at once). Deleted mods can be restored by the team for 30 days, then they are erased |
+| workshop | `hz_workshop_keep_project` | `{ ident }` (takes back a request to delete a mod) |
 | workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
 | workshop | `hz_workshop_delete_version` | `{ ident, rev }` (deletes one of your versions that is in review or was sent back for changes: the server removes it and its stored pack, and the version number is free again) |
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |

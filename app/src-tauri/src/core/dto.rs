@@ -412,6 +412,18 @@ pub struct WorkshopProject {
     pub pending_description: Option<String>,
     /// Why a moderator turned down the last text sent, until a new one is sent.
     pub description_rejected: Option<String>,
+    /// A version of it was published at some point (it may be withdrawn since), so deleting it goes through a moderator.
+    pub released: bool,
+    /// The creator's last request to delete the mod, while it waits or after it was turned down.
+    pub deletion: Option<Deletion>,
+}
+
+/// Players could get the mod, so a moderator decides about deleting it. `status` is requested or rejected; `message` is the moderator's reason.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Deletion {
+    pub status: String,
+    pub at: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

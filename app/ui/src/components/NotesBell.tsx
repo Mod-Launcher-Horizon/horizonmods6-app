@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import type { Note } from "../ipc/contract";
+import type { Note, Notice } from "../ipc/contract";
 import { useBackend } from "../state/store";
 
 function ago(iso: string) {
@@ -11,15 +11,18 @@ function ago(iso: string) {
   return `${Math.round(m / 1440)} d ago`;
 }
 
-/** Releases from creators the person follows. Checked a few seconds after start and each time the menu opens. */
+type Row = Note | Notice;
+const isNotice = (n: Row): n is Notice => "body" in n;
+
+/** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start and each time the menu opens. */
 export function NotesBell() {
   const backend = useBackend();
   const navigate = useNavigate();
-  const [items, setItems] = useState<Note[]>([]);
+  const [items, setItems] = useState<Row[]>([]);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const unread = items.filter((n) => !n.read).length;
-  const load = useCallback(() => void backend.catalog.notes().then((r) => setItems(r.items), () => undefined), [backend]);
+  const load = useCallback(() => void backend.catalog.notes().then((r) => setItems([...(r.notices ?? []), ...r.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), () => undefined), [backend]);
   useEffect(() => {
     const t = setTimeout(load, 5000);
     return () => clearTimeout(t);
@@ -39,7 +42,7 @@ export function NotesBell() {
   };
   return (
     <div className="notes" ref={box}>
-      <button type="button" className="icon-btn notes-btn" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} aria-expanded={open} title="Releases from creators you follow" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="icon-btn notes-btn" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} aria-expanded={open} title="Releases from creators you follow, and messages from the team" onClick={() => setOpen((o) => !o)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" /></svg>
         {unread > 0 && <span className="notes-count" aria-hidden="true">{unread > 9 ? "9+" : unread}</span>}
       </button>
@@ -50,7 +53,15 @@ export function NotesBell() {
             <p className="notes-empty muted">Nothing yet. Follow a creator on the website and their releases show up here.</p>
           ) : (
             <ul className="notes-list">
-              {items.map((n) => (
+              {items.map((n) => isNotice(n) ? (
+                <li key={n.id} className={n.read ? "" : "unread"}>
+                  <button type="button" onClick={() => read([n.id])}>
+                    <b>{n.title}</b>
+                    {n.body && <span className="notes-body">{n.body}</span>}
+                    <small className="muted">{ago(n.createdAt)}</small>
+                  </button>
+                </li>
+              ) : (
                 <li key={n.id} className={n.read ? "" : "unread"}>
                   <button type="button" onClick={() => { read([n.id]); setOpen(false); navigate(`/discover?mod=${n.ident}`); }}>
                     <span><b>{n.creator}</b> {n.kind === "new" ? "published" : "released an update to"} <b>{n.title}</b>{n.kind === "update" && <span className="mono"> {n.rev}</span>}</span>

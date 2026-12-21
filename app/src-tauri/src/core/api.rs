@@ -103,6 +103,8 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     match error_code(text).as_deref() {
         Some("adult_only") => return invalid(format!("{ADULT_ONLY} Sign in and give your date of birth to open it.")),
         Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake."),
+        // Signing in again changes nothing about a lock; the message holds the moderator's reason.
+        Some("profile_locked") => return invalid(msg),
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
         Some("storage_off") => return invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost."),
         Some("repo_unreachable") => return invalid(msg),
@@ -175,6 +177,12 @@ mod tests {
         }
         let down = server_error(unavailable, r#"{"error":{"code":"internal","message":"broken"}}"#);
         assert_eq!(down.code, ErrorCode::Io, "any other 5xx still means the server is unreachable");
+    }
+
+    #[test]
+    fn a_locked_profile_shows_the_reason_and_does_not_ask_to_sign_in_again() {
+        let e = server_error(reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"profile_locked","message":"a moderator locked your picture, banner and bio: advertising"}}"#);
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::Invalid, "A moderator locked your picture, banner and bio: advertising."));
     }
 
     #[test]

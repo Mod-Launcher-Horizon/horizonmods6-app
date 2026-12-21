@@ -789,3 +789,4 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .sec-confirm p { margin: 2px 0 0; }
 .sec-confirm-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ws-note-bad { border-left-color: var(--hz-red, #f87171); }
+.notes-body { white-space: pre-line; overflow-wrap: anywhere; }

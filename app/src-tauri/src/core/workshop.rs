@@ -1,6 +1,6 @@
 //! Workshop (creators): local project list merged with the server's view, pack building and publishing.
 use super::api::ApiRequest;
-use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
+use super::dto::{BuiltPack, Deletion, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
@@ -89,7 +89,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false), released: published_once(p), deletion: deletion_of(p) })
         })
         .collect()
 }
@@ -99,8 +99,19 @@ fn text(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
+fn published_once(p: &Value) -> bool {
+    let at = |v: &Value| v.get("publishedAt").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
+    p.get("versions").and_then(Value::as_array).is_some_and(|all| all.iter().any(at))
+}
+
+fn deletion_of(p: &Value) -> Option<Deletion> {
+    let d = p.get("deletion")?;
+    let text = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    Some(Deletion { status: text("status"), at: text("at"), message: text("message") }).filter(|d| d.status == "requested" || d.status == "rejected")
+}
+
 fn in_flight(projects: &[WorkshopProject]) -> bool {
-    projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
+    projects.iter().any(|p| p.deletion.as_ref().is_some_and(|d| d.status == "requested")) || projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
 }
 
 /// Every problem of a pack.json, each with the field it is about ("place[0].dest"), as one message.
@@ -474,7 +485,8 @@ impl Backend {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
                 WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden),
-                    pending_description: theirs.and_then(|r| r.pending_description.clone()), description_rejected: theirs.and_then(|r| r.description_rejected.clone()) }
+                    pending_description: theirs.and_then(|r| r.pending_description.clone()), description_rejected: theirs.and_then(|r| r.description_rejected.clone()),
+                    released: theirs.is_some_and(|r| r.released), deletion: theirs.and_then(|r| r.deletion.clone()) }
             })
             .collect();
         out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
@@ -518,7 +530,7 @@ impl Backend {
         all.retain(|l| l.ident != ident);
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, pending_description: None, description_rejected: None };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, pending_description: None, description_rejected: None, released: false, deletion: None };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -582,8 +594,9 @@ impl Backend {
         Ok(())
     }
 
-    /// Deletes one of your mods. For 30 days the team can bring it back; after that it is erased for good. Copies people installed keep working.
-    pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
+    /// Deletes one of your mods, or asks for it: once players could get a mod, a moderator decides. Answers true while that is waiting.
+    /// After a deletion the team can bring the mod back for 30 days; then it is erased for good. Copies people installed keep working.
+    pub fn workshop_delete_project(&self, ident: &str, reason: &str) -> Res<bool> {
         let (token, slug) = self.own_slug(ident)?;
         if self.unsent(ident).is_some() {
             // only ever on this computer: it goes now, there is no 30 days
@@ -591,9 +604,22 @@ impl Backend {
             all.retain(|l| l.ident != ident);
             self.set_kv_json(PROJECTS_KEY, &all)?;
             self.emit("workshop", &self.workshop_projects()?);
-            return Ok(());
+            return Ok(false);
         }
-        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        let reason = reason.trim();
+        if reason.chars().count() > 500 {
+            return Err(invalid("Keep the reason under 500 characters."));
+        }
+        let query = if reason.is_empty() { String::new() } else { format!("?{}", url::form_urlencoded::Serializer::new(String::new()).append_pair("reason", reason).finish()) };
+        let text = self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}{query}"))?;
+        // an older server deletes at once and does not say "pending"
+        Ok(serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("pending").and_then(Value::as_bool)).unwrap_or(false))
+    }
+
+    /// Takes back a request to delete one of your mods while no moderator has decided.
+    pub fn workshop_keep_project(&self, ident: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/deletion"))?;
         Ok(())
     }
 
