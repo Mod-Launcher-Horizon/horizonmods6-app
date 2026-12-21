@@ -90,7 +90,9 @@ impl Backend {
         let plan_mods = self.enabled_plan_mods()?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
         let plan = hz_apply::plan(&plan_mods)?;
-        let existing = plan.files.iter().filter(|f| std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
+        // Files the last apply placed are the launcher's own: they are swapped, not backed up as the game's originals.
+        let ours = self.deployer(&install).placed_files().unwrap_or_default();
+        let existing = plan.files.iter().filter(|f| !ours.contains(&f.dest) && std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
         if existing > 0 {
             warnings.push(format!("{existing} original game file(s) will be backed up and put back when you reset or launch stock."));
         }

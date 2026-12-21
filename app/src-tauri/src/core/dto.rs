@@ -113,6 +113,10 @@ pub struct LibraryMod {
     pub review: &'static str,
     /// Why moderators revoked this release; a revoked mod stays switched off.
     pub revoked: Option<String>,
+    /// Its creator (or staff) withdrew this release: it keeps working but is no longer offered.
+    pub withdrawn: bool,
+    /// For a withdrawn release: the newest version still offered, if any (it may be older).
+    pub offered_rev: Option<String>,
     /// The pack holds native code (a DLL, ASI plugin or program).
     pub native_code: bool,
     /// A launch was refused because this reviewed release's code changed on disk: Repair downloads it again.

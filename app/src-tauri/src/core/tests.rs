@@ -2011,7 +2011,7 @@ fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_
 
     std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
     let err = e.b.verify_before_launch(&mods).unwrap_err();
-    assert!(err.message.contains("changed since it was installed"), "{err}");
+    assert!(err.message.contains("native/plug.dll") && err.message.contains("no longer the reviewed file"), "{err}");
 }
 
 #[test]
@@ -2193,4 +2193,96 @@ fn an_account_the_server_no_longer_knows_is_logged_out_with_one_notice() {
     assert_eq!(count(&e), 1);
     let _ = e.b.account_age();
     assert_eq!(count(&e), 1, "a guest is not told again");
+}
+
+#[test]
+fn a_changed_data_file_of_a_reviewed_release_blocks_the_launch_and_repair_downloads_it_again() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/tex", "1.0.0").file("files/data.bin", b"reviewed data").place("files/data.bin", Some("game:/horizon/assets/data.bin"));
+    let pack = e.pack(p, "tex-dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/tex", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/tex", "1.0.0", &pack);
+    e.b.catalog_install("ann/tex", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    e.b.library_set_enabled("ann/tex", true).unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    e.b.verify_before_launch(&mods).unwrap(); // the second check uses the recorded sizes and times
+    assert!(e.b.library_repair("ann/tex").unwrap_err().message.contains("look fine"));
+
+    let data = e.b.staged_dir("ann/tex", "1.0.0").join("files/data.bin");
+    std::fs::write(&data, b"corrupted").unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("files/data.bin") && err.message.contains("no longer the reviewed file"), "{err}");
+    assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage offers Repair");
+    e.b.library_repair("ann/tex").unwrap();
+    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    assert_eq!(std::fs::read(&data).unwrap(), b"reviewed data");
+    e.b.verify_before_launch(&mods).unwrap();
+
+    // A file added next to the reviewed ones counts too.
+    std::fs::write(e.b.staged_dir("ann/tex", "1.0.0").join("files/extra.dll"), b"MZ").unwrap();
+    assert!(e.b.verify_before_launch(&mods).unwrap_err().message.contains("files/extra.dll"));
+}
+
+#[test]
+fn a_swapped_dll_is_caught_even_with_its_old_size_and_time() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "ann_plug-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll");
+    let when = std::fs::metadata(&dll).unwrap().modified().unwrap();
+    std::fs::write(&dll, b"MZ swappedX").unwrap(); // same length
+    std::fs::File::options().write(true).open(&dll).unwrap().set_modified(when).unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("native/plug.dll"), "{err}");
+}
+
+#[test]
+fn an_older_offered_version_runs_instead_of_a_withdrawn_or_revoked_newer_one() {
+    let e = Env::new();
+    let mk = |rev: &str, body: &[u8]| e.pack(PackFolder::new("ann/one", rev).file("f.bin", body).place("f.bin", Some("game:/horizon/a.cfg")), &format!("one-{rev}.hzpack"));
+    let (p12, p14) = (mk("1.2.0", b"12"), mk("1.4.0", b"14"));
+    let r12 = release(&e, "1.2.0", &p12);
+    let mut r14 = release(&e, "1.4.0", &p14);
+    r14["withdrawn"] = json!(true);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [r12.clone(), r14.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.library_install_from_file(p14.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.rev.as_str(), m.withdrawn, m.offered_rev.as_deref()), ("1.4.0", true, Some("1.2.0")), "the withdrawn copy keeps working, and the offered version is named");
+
+    // Getting the offered version switches to it (issue 64), without a pin.
+    e.b.library_install_from_file(p12.to_str().unwrap()).unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.rev.as_str(), m.withdrawn, m.enabled, m.pinned_rev.clone()), ("1.2.0", false, true, None));
+
+    // Revoked instead (issue 50): the safe version still runs and the mod stays on.
+    r14["withdrawn"] = json!(false);
+    r14["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [r12, r14]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.rev.as_str(), m.revoked.clone(), m.enabled), ("1.2.0", None, true));
+    assert_eq!(m.other_revs, vec!["1.4.0".to_owned()]);
+}
+
+#[test]
+fn the_preview_after_a_modded_launch_does_not_call_the_launchers_own_files_originals() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(e.game.join("horizon/a.cfg").exists());
+    let p = e.b.apply_preview(LaunchMode::Modded).unwrap();
+    assert!(!p.warnings.iter().any(|w| w.contains("backed up")), "{:?}", p.warnings);
 }

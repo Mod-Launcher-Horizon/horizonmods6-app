@@ -61,6 +61,10 @@ export type LibraryMod = {
   nativeCode?: boolean;
   /** A launch was refused because this reviewed release's code changed on disk; `library.repair` downloads it again. */
   codeChanged?: boolean;
+  /** Its creator (or staff) withdrew this release: it keeps working but is no longer offered. */
+  withdrawn?: boolean;
+  /** For a withdrawn release: the newest version still offered, if any (it may be older). */
+  offeredRev?: string | null;
   /** SPDX licence of the installed release. */
   licence?: string;
   /** What the code may do (pack.json schema 2): hook, memory.read, memory.write, frame, menu. */

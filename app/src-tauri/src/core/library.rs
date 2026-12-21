@@ -77,13 +77,18 @@ impl Backend {
         Ok(self.vault().upsert_installed(&InstalledMod { ident: m.ident.clone(), rev: m.rev.to_string(), source, size, installed_at: self.now() })?)
     }
 
-    /// Installed revisions per mod, newest first.
+    /// Installed revisions per mod, newest first, then withdrawn ones, then revoked ones: with an unpinned mod the first is
+    /// the one that runs, so getting an older offered version while a withdrawn or revoked one is installed switches to it.
     pub(crate) fn installed_revs(&self) -> Res<BTreeMap<String, Vec<String>>> {
         let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for m in self.vault().installed()? {
             by.entry(m.ident).or_default().push(m.rev);
         }
-        by.values_mut().for_each(|v| newest_first(v));
+        for (ident, v) in by.iter_mut() {
+            newest_first(v);
+            // stable: newest first within each group
+            v.sort_by_key(|r| (self.revocation_reason(ident, r).is_some(), self.withdrawn_state(ident, r).is_some()));
+        }
         Ok(by)
     }
 
@@ -128,6 +133,7 @@ impl Backend {
         let rev = Self::effective_rev(e, revs).unwrap_or_default();
         let owner = e.ident.split('/').next().unwrap_or_default().to_owned();
         let other_revs = revs.iter().filter(|r| **r != rev).cloned().collect();
+        let withdrawn = self.withdrawn_state(&e.ident, &rev);
         let base = LibraryMod {
             ident: e.ident.clone(),
             title: e.ident.clone(),
@@ -152,6 +158,8 @@ impl Backend {
             damaged: false,
             review: self.review_state(&e.ident, &rev),
             revoked: self.revocation_reason(&e.ident, &rev),
+            withdrawn: withdrawn.is_some(),
+            offered_rev: withdrawn.flatten(),
             native_code: false,
             code_changed: self.kv(&super::index::code_changed_key(&e.ident, &rev)).as_deref() == Some("1"),
             licence: String::new(),
@@ -256,8 +264,8 @@ impl Backend {
         let installed = self.installed_revs()?;
         let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
-        // Missing files, or a reviewed release's code that changed on disk (the launch refuses it): both download again.
-        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_code(ident, &rev).is_none() {
+        // Missing files, or a reviewed release's files that changed on disk (the launch refuses it): both download again.
+        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_files(ident, &rev, true).is_none() {
             return Err(invalid(format!("The files of {ident} look fine.")));
         }
         let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);
