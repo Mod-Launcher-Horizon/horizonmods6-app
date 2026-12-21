@@ -19,7 +19,7 @@ fn normal_apply_places_files_backs_up_originals_and_resets_exactly() {
     assert!(matches!(d.state().unwrap(), LedgerState::Applied { files: 3, .. }));
     assert!(d.verify(true).unwrap().is_empty());
 
-    assert_eq!(d.reset_to_stock().unwrap(), 4);
+    assert_eq!(d.reset_to_stock().unwrap(), Undone { files: 4, kept: vec![] });
     assert_eq!(f.t.snapshot(), f.stock);
     assert_eq!(d.state().unwrap(), LedgerState::Stock);
     assert_eq!(d.recover().unwrap(), Recovery::Clean);
@@ -69,7 +69,7 @@ fn reset_works_from_the_ledger_alone() {
     apply(&d, &f).unwrap();
     std::fs::remove_dir_all(&f.t.staging).unwrap();
     let n = reset_to_stock(&f.t.state, &Probe(false), &RealFs, &FakeClock::new(5)).unwrap();
-    assert_eq!(n, 4);
+    assert_eq!(n.files, 4);
     assert_eq!(f.t.snapshot(), f.stock);
 }
 
@@ -234,4 +234,116 @@ fn tampered_ledger_with_unsafe_path_is_refused() {
     let text = std::fs::read_to_string(&lp).unwrap().replace("horizon/lib/a.dll", "../outside.dll");
     std::fs::write(&lp, text).unwrap();
     assert!(deployer(&f, None).reset_to_stock().is_err());
+}
+
+/// Another tool put its own file where a mod's file was: it is never deleted.
+#[test]
+fn a_file_that_is_no_longer_the_placed_one_is_kept() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    let replace = |rel: &str, bytes: &[u8]| {
+        std::fs::remove_file(f.t.root.join(rel)).unwrap(); // a new file, not an edit of the linked one
+        f.t.write(rel, bytes);
+    };
+    replace("horizon/new/deep/y.dat", b"another tool's data");
+    replace("horizon/lib/a.dll", b"another tool's dll");
+    let undone = d.reset_to_stock().unwrap();
+    assert_eq!(f.t.read("horizon/lib/a.dll").unwrap(), b"ORIGINAL-A", "the original still goes back");
+    let mut kept: Vec<_> = undone.kept.iter().map(|k| (k.dest.as_str().to_owned(), std::fs::read(k.moved_to.as_ref().unwrap()).unwrap())).collect();
+    kept.sort();
+    assert_eq!(kept, [("horizon/lib/a.dll".to_owned(), b"another tool's dll".to_vec()), ("horizon/new/deep/y.dat".to_owned(), b"another tool's data".to_vec())]);
+    assert_eq!(d.state().unwrap(), LedgerState::Stock);
+}
+
+/// Outside the mods' own folder a foreign file stays exactly where the other tool put it.
+#[test]
+fn a_foreign_file_in_the_games_own_folder_is_left_in_place() {
+    let f = fixture();
+    let staged = f.t.staging.join("loader");
+    std::fs::create_dir_all(&staged).unwrap();
+    std::fs::write(staged.join("proxy.dll"), b"OURS").unwrap();
+    let rule = PlaceRule { src: SafePath::parse("proxy.dll").unwrap(), dest: Some(SafePath::parse("proxy.dll").unwrap()), dest_dir: false };
+    let p = plan(&[PlanMod { ident: "loader".into(), rev: "1.0.0".into(), staged, place: vec![rule], needs: vec![] }]).unwrap();
+    let d = deployer(&f, None);
+    d.apply(&p, &Quiet, &CancelToken::new()).unwrap();
+    std::fs::remove_file(f.t.root.join("proxy.dll")).unwrap();
+    f.t.write("proxy.dll", b"THEIRS, and longer");
+    let undone = d.reset_to_stock().unwrap();
+    assert_eq!(undone.kept, [Kept { dest: SafePath::parse("proxy.dll").unwrap(), moved_to: None }]);
+    assert_eq!(f.t.read("proxy.dll").unwrap(), b"THEIRS, and longer");
+
+    // our own file, only touched (another time, the same bytes), still goes
+    std::fs::remove_file(f.t.root.join("proxy.dll")).unwrap();
+    d.apply(&p, &Quiet, &CancelToken::new()).unwrap();
+    std::fs::OpenOptions::new().write(true).open(f.t.root.join("proxy.dll")).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(9)).unwrap();
+    assert!(d.reset_to_stock().unwrap().kept.is_empty());
+    assert_eq!(f.t.snapshot(), f.stock);
+}
+
+#[test]
+fn copies_share_nothing_with_the_stored_files() {
+    let f = fixture();
+    let d = deployer(&f, None).copy_only(true);
+    assert_eq!(apply(&d, &f).unwrap().linked, 0);
+    let src = f.plan.files.iter().find(|p| p.dest.as_str() == "horizon/new/deep/y.dat").unwrap().src.clone();
+    std::fs::write(f.t.root.join("horizon/new/deep/y.dat"), b"changed in the game folder").unwrap();
+    assert_eq!(std::fs::read(src).unwrap(), b"DEEP");
+}
+
+#[test]
+fn each_game_folder_has_its_own_ledger() {
+    let f = fixture();
+    let other = f.t.root.with_file_name("other-game");
+    std::fs::create_dir_all(&other).unwrap();
+    let second = || Deployer::new(&other, &f.t.state, Box::new(Probe(false)), Arc::new(FakeClock::new(2)));
+    apply(&deployer(&f, None), &f).unwrap();
+    second().apply(&f.plan, &Quiet, &CancelToken::new()).unwrap();
+    assert!(f.t.root.join("horizon/new/deep/y.dat").exists(), "the first game keeps its mods");
+    assert_eq!(ledgers(&f.t.state).len(), 2);
+
+    deployer(&f, None).reset_to_stock().unwrap();
+    assert_eq!(f.t.snapshot(), f.stock);
+    assert!(matches!(second().state().unwrap(), LedgerState::Applied { .. }), "and the second one is still known");
+    second().reset_to_stock().unwrap();
+    assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0);
+}
+
+#[test]
+fn a_missing_game_folder_keeps_its_ledger_and_a_moved_game_takes_it_over() {
+    let f = fixture();
+    apply(&deployer(&f, None), &f).unwrap();
+    let moved = f.t.root.with_file_name("moved-game");
+    std::fs::rename(&f.t.root, &moved).unwrap();
+    assert!(matches!(deployer(&f, None).reset_to_stock(), Err(ApplyError::GameMissing(_))));
+    assert_eq!(ledgers(&f.t.state).len(), 1, "nothing is forgotten");
+
+    let elsewhere = f.t.root.with_file_name("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    assert_eq!(adopt_moved(&f.t.state, &elsewhere).unwrap(), None, "a folder without the placed files is another game");
+
+    assert_eq!(adopt_moved(&f.t.state, &moved).unwrap(), Some(f.t.root.clone()));
+    assert_eq!(adopt_moved(&f.t.state, &moved).unwrap(), None);
+    let d = Deployer::new(&moved, &f.t.state, Box::new(Probe(false)), Arc::new(FakeClock::new(3)));
+    assert!(d.verify(false).unwrap().is_empty());
+    d.reset_to_stock().unwrap();
+    std::fs::rename(&moved, &f.t.root).unwrap();
+    assert_eq!(f.t.snapshot(), f.stock);
+}
+
+/// The Ledger of a second game folder is stored under that folder's name, so it has to move with the game.
+#[test]
+fn a_moved_second_game_takes_its_ledger_over_too() {
+    let f = fixture();
+    let (other, moved) = (f.t.root.with_file_name("other-game"), f.t.root.with_file_name("other-moved"));
+    std::fs::create_dir_all(&other).unwrap();
+    let at = |root: &std::path::Path| Deployer::new(root, &f.t.state, Box::new(Probe(false)), Arc::new(FakeClock::new(2)));
+    apply(&deployer(&f, None), &f).unwrap();
+    at(&other).apply(&f.plan, &Quiet, &CancelToken::new()).unwrap();
+    std::fs::rename(&other, &moved).unwrap();
+    assert_eq!(adopt_moved(&f.t.state, &moved).unwrap(), Some(other.clone()));
+    assert_eq!(ledgers(&f.t.state).len(), 2);
+    at(&moved).reset_to_stock().unwrap();
+    assert_eq!(std::fs::read_dir(&moved).unwrap().count(), 0);
+    assert!(matches!(deployer(&f, None).state().unwrap(), LedgerState::Applied { .. }), "the first game is untouched");
 }

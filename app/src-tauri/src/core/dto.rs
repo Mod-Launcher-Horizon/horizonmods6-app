@@ -290,10 +290,11 @@ pub struct UpdateReport {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DeployMethod {
+    /// "symlink" was offered once and never did anything else than this.
     #[default]
+    #[serde(alias = "symlink")]
     Hardlink,
     Copy,
-    Symlink,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

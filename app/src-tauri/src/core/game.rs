@@ -44,7 +44,7 @@ fn identified<'a>(a: &'a Atlas, active: Option<&Install>) -> Option<&'a AtlasBui
     hz_atlas::identify(a, &id.version, &id.sha256)
 }
 
-fn install_id(store: &str, root: &str) -> String {
+pub(crate) fn install_id(store: &str, root: &str) -> String {
     let h = Sha256::digest(root.as_bytes());
     format!("{store}-{}", hex::encode(&h[..4]))
 }
@@ -117,6 +117,9 @@ impl Backend {
             }
         }
 
+        for g in &found {
+            let _ = self.follow_moved_game(&g.root, &format!("{:?}", g.store).to_lowercase());
+        }
         let mut installs = Vec::new();
         for g in found {
             let identity = hz_locate::identify_exe(&g.exe).ok();
@@ -151,9 +154,29 @@ impl Backend {
                 .map(|i| i.dto.id.clone());
             gc.installs = installs;
         }
+        self.tell_switched_game();
         let s = self.game_status();
         self.emit("game", &s);
         Ok(s)
+    }
+
+    /// The game in use is gone (an unplugged drive, say) and another one took its place: say so, once.
+    fn tell_switched_game(&self) {
+        const TOLD: &str = "game.missing_told";
+        let wanted = self.kv("game.active").unwrap_or_default();
+        let now = self.active_install().ok().filter(|i| i.dto.id != wanted);
+        let told = self.kv(TOLD).unwrap_or_default();
+        let (Some(now), false) = (now, wanted.is_empty()) else {
+            if !told.is_empty() {
+                let _ = self.set_kv(TOLD, "");
+            }
+            return;
+        };
+        if told != wanted {
+            let _ = self.set_kv(TOLD, &wanted);
+            let was = self.vault().games().unwrap_or_default().into_iter().find(|g| install_id(&g.store, &g.root) == wanted).map_or_else(|| "The game folder you chose".to_owned(), |g| g.root);
+            self.notice("game", &format!("{was} is not there now, so HorizonMods uses the game in {}. The mods and loadouts of the other folder are kept for when it is back.", now.dto.path));
+        }
     }
 
     fn manual_exe(&self, root: &str) -> String {
@@ -193,6 +216,7 @@ impl Backend {
         let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.insert(folder.clone(), exe_name);
         self.set_kv_json("game.manual_exes", &map)?;
+        self.follow_moved_game(root, "manual")?; // before the folder is listed as a new game
         let already = self.vault().games()?.iter().any(|g| &g.root == folder);
         if !already && !hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec).iter().any(|f| f.root == root) {
             self.vault().add_game(folder, "manual", None)?;

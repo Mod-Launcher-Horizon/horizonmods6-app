@@ -55,8 +55,8 @@ export function Onboarding() {
         {step === 2 && settings && (
           <div className="stack">
             <p>How mod files get into the game folder.</p>
-            <Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
-            <p className="muted small">Hardlink is fast and uses no extra space. Copy works across drives.</p>
+            <Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }]} />
+            <p className="muted small">Hardlink is fast and uses no extra space; on another drive it copies by itself. Copy always takes more space, but keeps the files HorizonMods stores separate from the ones in the game folder.</p>
           </div>
         )}
         {step === 3 && (

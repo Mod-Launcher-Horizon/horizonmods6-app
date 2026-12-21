@@ -31,8 +31,8 @@ export function Settings() {
           <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
         </div>
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
-        <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
-          <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fastest. Use Copy if your game is on another drive.</span></div>
+        <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }]} />
+          <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fast and uses no extra space. Copy takes more space, but nothing that changes a file in the game folder can then change the copy HorizonMods keeps. It applies from the next launch.</span></div>
       </section>
       <section className="stack card-section"><h2>Game ports</h2>
         <p className="muted small">A port lets the game run on this PC and starts it with your mods in place. Install one or several, and pick the one in use.</p>

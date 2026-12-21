@@ -272,7 +272,7 @@ impl Backend {
         if source != Some(Source::Platform) {
             return Err(invalid("This mod was installed from a file on this PC, so there is nothing to download again. Uninstall it and install the file again."));
         }
-        let _ = std::fs::remove_dir_all(self.staged_dir(ident, &rev));
+        // The files stay until the new copy is downloaded and checked (`unpack_replacing`): a failed Repair loses nothing.
         self.catalog_install(ident, Some(&rev))
     }
 
@@ -282,6 +282,7 @@ impl Backend {
         self.refuse_if_needed(ident, "remove it")?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let game_id = self.game_row_id()?;
+        self.take_out_uninstalled(ident);
         let v = self.vault();
         for rev in &revs {
             v.remove_installed(ident, rev)?;

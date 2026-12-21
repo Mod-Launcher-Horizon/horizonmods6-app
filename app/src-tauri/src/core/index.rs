@@ -68,7 +68,7 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
 }
 
 impl Backend {
-    fn index_cached(&self) -> Option<hz_index::CachedIndex> {
+    pub(crate) fn index_cached(&self) -> Option<hz_index::CachedIndex> {
         if !self.deps.index_verifier.enabled() {
             return None;
         }
