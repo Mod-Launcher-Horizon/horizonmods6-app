@@ -396,6 +396,8 @@ pub enum WorkshopStatus {
     Published,
     ChangesRequested,
     Rejected,
+    /// Was out or waiting and is no longer offered: its creator or moderators took it back.
+    Withdrawn,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
