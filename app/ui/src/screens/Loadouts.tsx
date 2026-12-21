@@ -5,7 +5,7 @@ import { useApp, useBackend } from "../state/store";
 
 export function Loadouts() {
   const backend = useBackend();
-  const { loadouts, act, refresh, activate } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout) };
+  const { loadouts, act, refresh, activate, toast } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout), toast: useApp((s) => s.toast) };
   const [name, setName] = useState("");
   const [del, setDel] = useState<Loadout | null>(null);
   const run = async (fn: () => Promise<unknown>, ok?: string) => { if ((await act(fn, ok)) !== undefined) await refresh(); };
@@ -15,7 +15,12 @@ export function Loadouts() {
   };
   const importOne = async () => {
     const path = await backend.system.pickFile(["hzloadout"]);
-    if (path) await run(() => backend.loadouts.importFrom(path), "Loadout imported");
+    if (!path) return;
+    const l = await act(() => backend.loadouts.importFrom(path));
+    if (l === undefined) return;
+    await refresh();
+    const notes = importNotes(l);
+    toast(notes.length ? "error" : "ok", notes.length ? `Loadout imported. ${notes.join(" ")}` : "Loadout imported", notes.length > 0);
   };
 
   return (
@@ -30,7 +35,10 @@ export function Loadouts() {
         <ul className="rows">
           {loadouts.map((l) => (
             <li key={l.id} className={`row-card${l.active ? " is-active" : ""}`}>
-              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on{l.active ? " · what you play with now" : ""}</span></div>
+              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on{l.active ? " · what you play with now" : ""}</span>
+                {(l.missing?.length ?? 0) > 0 && <><br /><span className="small text-warn">Not installed, so left out: {l.missing!.join(", ")}. Install {l.missing!.length === 1 ? "it" : "them"} from Discover.</span></>}
+                {(l.revokedPins?.length ?? 0) > 0 && <><br /><span className="small text-warn">Pins a revoked version ({l.revokedPins!.join(", ")}): the newest safe version runs instead.</span></>}
+              </div>
               <button type="button" className="btn btn-s btn-primary" disabled={l.active} aria-label={`Activate ${l.name}`} onClick={() => void activate(l.id)}>Activate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
@@ -42,4 +50,14 @@ export function Loadouts() {
       {del && <Confirm title={`Delete “${del.name}”?`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={() => void run(() => backend.loadouts.remove(del.id), "Loadout deleted")}><p>Your installed mods are not touched.</p></Confirm>}
     </div>
   );
+}
+
+/** What the player should know about a loadout they just imported. */
+export function importNotes(l: Loadout): string[] {
+  const notes: string[] = [];
+  const missing = l.missing ?? [];
+  if (missing.length) notes.push(`${missing.length === 1 ? "1 mod isn't" : `${missing.length} mods aren't`} installed and will be left out until you install ${missing.length === 1 ? "it" : "them"} from Discover: ${missing.join(", ")}.`);
+  const dropped = l.droppedPins ?? [];
+  if (dropped.length) notes.push(`Pinned ${dropped.length === 1 ? "version was" : "versions were"} revoked by HorizonMods moderators, so the newest safe version will be used: ${dropped.join(", ")}.`);
+  return notes;
 }

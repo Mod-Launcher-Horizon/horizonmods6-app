@@ -8,6 +8,15 @@ use hz_vault::VaultError;
 use serde_json::Value;
 
 const MAX_LOADOUT_FILE: u64 = 1024 * 1024;
+/// The longest loadout name, in characters, however it was made (created, duplicated or imported).
+const NAME_MAX: usize = 60;
+
+/// `base` followed by `suffix`, shortened so the whole name fits in NAME_MAX characters.
+fn fit_name(base: &str, suffix: &str) -> String {
+    let room = NAME_MAX.saturating_sub(suffix.chars().count());
+    let cut: String = base.trim().chars().take(room).collect();
+    format!("{}{suffix}", cut.trim_end())
+}
 const PLACEHOLDER_GAME: &str = "(no game)";
 
 fn name_taken(e: VaultError) -> hz_kernel::AppError {
@@ -52,8 +61,23 @@ impl Backend {
 
     fn loadout_dto(&self, l: &hz_vault::Loadout, active: i64) -> Res<Loadout> {
         let updated = self.kv(&format!("loadout.updated.{}", l.id)).and_then(|s| s.parse().ok()).unwrap_or_else(|| self.now());
-        let enabled_count = self.vault().entries(l.id)?.iter().filter(|e| e.enabled).count();
-        Ok(Loadout { id: l.id.to_string(), name: l.name.clone(), active: l.id == active, enabled_count, updated_at: iso_utc(updated) })
+        let entries = self.vault().entries(l.id)?;
+        let installed = self.installed_revs()?;
+        let (on, missing): (Vec<_>, Vec<_>) = entries.iter().filter(|e| e.enabled).partition(|e| installed.contains_key(&e.ident));
+        let revoked_pins = entries
+            .iter()
+            .filter_map(|e| e.pinned_rev.as_ref().filter(|r| self.revocation_reason(&e.ident, r).is_some()).map(|r| format!("{} {r}", e.ident)))
+            .collect();
+        Ok(Loadout {
+            id: l.id.to_string(),
+            name: l.name.clone(),
+            active: l.id == active,
+            enabled_count: on.len(),
+            updated_at: iso_utc(updated),
+            missing: missing.into_iter().map(|e| e.ident.clone()).collect(),
+            revoked_pins,
+            dropped_pins: Vec::new(),
+        })
     }
 
     fn loadout_by_id(&self, id: &str) -> Res<hz_vault::Loadout> {
@@ -66,6 +90,24 @@ impl Backend {
         Ok(l)
     }
 
+    /// A shared loadout may pin a version that was revoked since (or was never safe): the pin would never be used, so
+    /// it is dropped and the newest safe version runs. Returns what was dropped, for the player.
+    fn drop_revoked_pins(&self, id: i64) -> Res<Vec<String>> {
+        let mut entries = self.vault().entries(id)?;
+        let mut dropped = Vec::new();
+        for e in entries.iter_mut() {
+            let Some(rev) = e.pinned_rev.clone() else { continue };
+            if let Some(reason) = self.revocation_reason(&e.ident, &rev) {
+                dropped.push(format!("{} {rev} ({reason})", e.ident));
+                e.pinned_rev = None;
+            }
+        }
+        if !dropped.is_empty() {
+            self.vault().set_entries(id, &entries)?;
+        }
+        Ok(dropped)
+    }
+
     pub fn loadouts_list(&self) -> Res<Vec<Loadout>> {
         let active = self.active_loadout()?.id;
         self.active_entries()?;
@@ -76,7 +118,7 @@ impl Backend {
 
     pub fn loadouts_create(&self, name: &str) -> Res<Loadout> {
         let name = name.trim();
-        if name.is_empty() || name.chars().count() > 60 {
+        if name.is_empty() || name.chars().count() > NAME_MAX {
             return Err(invalid("Give the loadout a name (up to 60 characters)."));
         }
         let gid = self.game_row_id()?;
@@ -89,7 +131,7 @@ impl Backend {
         let src = self.loadout_by_id(id)?;
         let copy = (1..50)
             .find_map(|n| {
-                let name = if n == 1 { format!("{} copy", src.name) } else { format!("{} copy {n}", src.name) };
+                let name = if n == 1 { fit_name(&src.name, " copy") } else { fit_name(&src.name, &format!(" copy {n}")) };
                 match self.vault().duplicate_loadout(src.id, &name) {
                     Err(VaultError::Conflict(_)) => None,
                     other => Some(other),
@@ -128,21 +170,40 @@ impl Backend {
         }
         let text = std::fs::read_to_string(&file).map_err(|_| invalid("That loadout file is not readable text."))?;
         let mut doc: Value = serde_json::from_str(&text).map_err(|_| invalid("That is not a loadout file."))?;
-        let base = doc.get("name").and_then(Value::as_str).unwrap_or("Imported loadout").to_owned();
+        // The same name rules as creating one: trimmed, not empty, at most NAME_MAX characters.
+        let base = doc.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Imported loadout").to_owned();
         let gid = self.game_row_id()?;
         // The file's own name wins unless it is taken; then number it instead of failing.
         for n in 1..20 {
-            doc["name"] = Value::from(if n == 1 { base.clone() } else { format!("{base} ({n})") });
+            doc["name"] = Value::from(if n == 1 { fit_name(&base, "") } else { fit_name(&base, &format!(" ({n})")) });
             let imported = self.vault().import_loadout(gid, &doc.to_string());
             match imported {
                 Ok(l) => {
+                    let dropped = self.drop_revoked_pins(l.id)?;
                     self.touch_loadout(l.id)?;
-                    return self.loadout_dto(&l, self.active_loadout()?.id);
+                    let mut dto = self.loadout_dto(&l, self.active_loadout()?.id)?;
+                    dto.dropped_pins = dropped;
+                    return Ok(dto);
                 }
                 Err(VaultError::Conflict(_)) => {}
                 Err(e) => return Err(e.into()),
             }
         }
         Err(invalid("A loadout with that name already exists."))
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn names_fit_in_sixty_characters_whatever_the_suffix() {
+        let long = "x".repeat(500);
+        assert_eq!(fit_name(&long, "").chars().count(), NAME_MAX);
+        assert_eq!(fit_name(&long, " (2)").chars().count(), NAME_MAX);
+        assert!(fit_name(&long, " (2)").ends_with("x (2)"));
+        assert_eq!(fit_name("  Weekend  ", " copy"), "Weekend copy");
+        assert_eq!(fit_name("ñ".repeat(70).as_str(), "").chars().count(), NAME_MAX, "counts characters, not bytes");
     }
 }
