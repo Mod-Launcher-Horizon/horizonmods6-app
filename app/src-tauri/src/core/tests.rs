@@ -1942,6 +1942,63 @@ fn an_imported_loadout_keeps_the_name_limit_names_missing_mods_and_drops_revoked
 }
 
 #[test]
+fn a_lifted_revocation_is_announced_once_and_the_mod_can_be_switched_on_again() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    // Switched off by the player, never revoked: never announced.
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    e.b.library_set_enabled("bob/other", false).unwrap();
+    let rel = release(&e, "1.0.0", &pack);
+    let mut revoked = rel.clone();
+    revoked["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [revoked.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(!e.b.library_list().unwrap().iter().find(|m| m.ident == "ann/one").unwrap().enabled);
+
+    // Still revoked in the next index: nothing new.
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [revoked.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let lifted = |e: &Env| e.b.vault().notices(false).unwrap().into_iter().filter(|n| n.kind == "unrevoked").collect::<Vec<_>>();
+    assert!(lifted(&e).is_empty());
+
+    // Two admins overturned it: the index signs it as not revoked. The player is told, the mod stays off until they switch it on.
+    serve_index(&e, 3, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let notes = lifted(&e);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].body.contains("ann/one") && !notes[0].body.contains("bob/other") && notes[0].body.contains("switch it on again"), "{}", notes[0].body);
+    let m = e.b.library_list().unwrap().into_iter().find(|m| m.ident == "ann/one").unwrap();
+    assert_eq!((m.enabled, m.revoked), (false, None));
+    e.b.library_set_enabled("ann/one", true).unwrap();
+
+    // Said once.
+    serve_index(&e, 4, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert_eq!(lifted(&e).len(), 1);
+}
+
+#[test]
+fn a_lifted_revocation_of_a_mod_removed_since_is_not_announced() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let rel = release(&e, "1.0.0", &pack);
+    let mut revoked = rel.clone();
+    revoked["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [revoked.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.library_uninstall("ann/one").unwrap();
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(e.b.vault().notices(false).unwrap().iter().all(|n| n.kind != "unrevoked"));
+}
+
+#[test]
 fn a_launch_with_only_a_revoked_mod_names_it() {
     let e = Env::new();
     let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));

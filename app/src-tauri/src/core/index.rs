@@ -23,6 +23,8 @@ pub const LAUNCH_FRESH_SECS: i64 = 60;
 /// How often Sigstore's trusted root is refreshed through TUF (it also is when a signature fails to verify).
 pub const TRUST_REFRESH_SECS: i64 = 60 * 60;
 const TRUST_AT: &str = "sigstore.root.at";
+/// The mods a revocation switched off, with the release it covered (ident to rev), so the player hears when it is lifted.
+const REVOKED_OFF: &str = "index.revoked_off";
 
 /// Files the game or a loader can run: these are re-hashed before every launch.
 pub(crate) fn is_native_code(path: &str) -> bool {
@@ -129,6 +131,11 @@ impl Backend {
         let off = self.apply_revocations()?;
         if !off.is_empty() {
             self.notice("revoked", &format!("Switched off because HorizonMods moderators revoked {}: {}.", if off.len() == 1 { "it" } else { "them" }, off.join(", ")));
+        }
+        let back = self.lifted_revocations()?;
+        if !back.is_empty() {
+            let it = if back.len() == 1 { "it" } else { "them" };
+            self.notice("unrevoked", &format!("HorizonMods lifted the revocation of {}: you can switch {it} on again in the Garage.", back.join(", ")));
         }
         Ok(self.index_status())
     }
@@ -268,6 +275,7 @@ impl Backend {
             ids
         };
         let mut off = std::collections::BTreeSet::new();
+        let mut covered = std::collections::BTreeMap::new();
         for id in loadouts {
             let mut entries = self.vault().entries(id)?;
             let mut changed = false;
@@ -277,6 +285,7 @@ impl Backend {
                     e.enabled = false;
                     changed = true;
                     off.insert(e.ident.clone());
+                    covered.insert(e.ident.clone(), rev);
                 }
             }
             if changed {
@@ -284,7 +293,36 @@ impl Backend {
                 self.touch_loadout(id)?;
             }
         }
+        if !covered.is_empty() {
+            let mut known: std::collections::BTreeMap<String, String> = self.kv_json(REVOKED_OFF).unwrap_or_default();
+            known.extend(covered);
+            self.set_kv_json(REVOKED_OFF, &known)?;
+        }
         Ok(off.into_iter().collect())
+    }
+
+    /// Mods a revocation switched off whose revocation has since been lifted (two admins overturned it), each named once.
+    /// They stay off: the player decides whether to switch them on again. A mod removed since, or no longer holding the
+    /// release that was revoked, is forgotten without a word.
+    pub(crate) fn lifted_revocations(&self) -> Res<Vec<String>> {
+        let mut known: std::collections::BTreeMap<String, String> = self.kv_json(REVOKED_OFF).unwrap_or_default();
+        if known.is_empty() || self.index_cached().is_none() {
+            return Ok(Vec::new());
+        }
+        let installed = self.installed_revs()?;
+        let mut lifted = Vec::new();
+        known.retain(|ident, rev| {
+            if !installed.get(ident).is_some_and(|revs| revs.contains(rev)) {
+                return false;
+            }
+            if self.revocation_reason(ident, rev).is_some() {
+                return true;
+            }
+            lifted.push(ident.clone());
+            false
+        });
+        self.set_kv_json(REVOKED_OFF, &known)?;
+        Ok(lifted)
     }
 
     /// "reviewed", "unreviewed" or "unknown" (index not in use) for an installed release.
