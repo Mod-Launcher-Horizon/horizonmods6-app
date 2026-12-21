@@ -2,6 +2,7 @@
 mod migrations;
 mod model;
 mod repo;
+mod secret;
 
 pub use model::*;
 

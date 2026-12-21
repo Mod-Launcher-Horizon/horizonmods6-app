@@ -49,7 +49,10 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   the DEV key (see hz-atlas); a release build must replace it.
 - **Tauri**: CSP is `default-src 'self'` with no remote scripts; the capability grants the window only event listening and its
   own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
-- **Tokens** are stored in the vault as plain text (shortcut: move to Windows Credential Manager).
+- **Tokens**: the session token is sealed with Windows DPAPI for the signed-in Windows user (`hz_vault` `set_secret`, stored as
+  `dpapi:<base64>`), so a copy of vault.db is no use on another account or PC. A plain token left by an older version is sealed the
+  first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. Builds
+  for other systems have no DPAPI and keep it as `plain:<token>`.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
 - Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.

@@ -22,10 +22,33 @@ struct SessionUser {
 }
 
 const SUSPENDED_KEY: &str = "account.suspended";
+/// Sealed for the signed-in Windows user (hz_vault `set_secret`), never stored as it is.
+const TOKEN_KEY: &str = "account.token";
 
 impl Backend {
+    /// The session token. One an older version stored in plain text is sealed the first time it is read.
     pub(crate) fn token(&self) -> Option<String> {
-        self.kv("account.token").filter(|t| !t.is_empty())
+        self.vault().secret(TOKEN_KEY).ok().flatten()
+    }
+
+    fn keep_session(&self, s: &Session) -> Res<()> {
+        self.vault().set_secret(TOKEN_KEY, &s.token)?;
+        self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv(SUSPENDED_KEY, "")?;
+        self.set_kv("account.verified", &self.now().to_string())?;
+        self.forget_age();
+        Ok(())
+    }
+
+    /// Forgets the session here, every part even when one fails. The token is overwritten in vault.db and its WAL file too, not
+    /// only marked deleted.
+    fn forget_session(&self) -> Res<()> {
+        let mut done: Res<()> = self.vault().set_secret(TOKEN_KEY, "").map_err(Into::into);
+        for k in ["account.handle", "account.verified", SUSPENDED_KEY] {
+            done = done.and(self.set_kv(k, ""));
+        }
+        self.forget_age();
+        done
     }
 
     pub(crate) fn handle(&self) -> Option<String> {
@@ -64,11 +87,7 @@ impl Backend {
         let body = json!({ "handle": handle, "role": role });
         let text = self.gateway(ApiRequest::json("POST", String::new(), &body), "dev/session")?;
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
-        self.set_kv("account.token", &s.token)?;
-        self.set_kv("account.handle", &s.user.handle)?;
-        self.set_kv(SUSPENDED_KEY, "")?;
-        self.set_kv("account.verified", &self.now().to_string())?;
-        self.forget_age();
+        self.keep_session(&s)?;
         Ok(self.account_get())
     }
 
@@ -119,11 +138,7 @@ impl Backend {
         }
         let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "code": code, "state": state })), "auth/exchange")?;
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
-        self.set_kv("account.token", &s.token)?;
-        self.set_kv("account.handle", &s.user.handle)?;
-        self.set_kv(SUSPENDED_KEY, "")?;
-        self.set_kv("account.verified", &self.now().to_string())?;
-        self.forget_age();
+        self.keep_session(&s)?;
         self.set_kv("auth.state", "")?;
         let account = self.account_get();
         self.emit("account", &account);
@@ -211,10 +226,7 @@ impl Backend {
     }
 
     pub fn account_sign_out(&self) -> Res<Account> {
-        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
-            self.set_kv(k, "")?;
-        }
-        self.forget_age();
+        self.forget_session()?;
         // The adult-content choice belongs to the account: the next person on this PC starts with it off.
         self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;
         Ok(Account::Guest)
@@ -272,10 +284,7 @@ impl Backend {
     /// The server no longer accepts this session: forget it and tell the UI.
     pub(crate) fn expire_session(&self) {
         let was_in = self.token().is_some();
-        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
-            let _ = self.set_kv(k, "");
-        }
-        self.forget_age();
+        let _ = self.forget_session();
         if was_in {
             self.notice("account", "You've been logged out. Sign in again to use your account.");
         }

@@ -1695,6 +1695,11 @@ fn browser_sign_in_only_accepts_the_link_this_installation_started() {
     let account = e.b.account_complete_sign_in("code", &state).unwrap();
     assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
     assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
+    // the token is sealed in vault.db (DPAPI on Windows), never stored as it is, and signing out wipes it
+    assert_eq!(e.b.token().as_deref(), Some("tok"));
+    assert!(e.b.kv("account.token").is_some_and(|raw| raw != "tok" && raw.starts_with(if cfg!(windows) { "dpapi:" } else { "plain:" })));
+    e.b.account_sign_out().unwrap();
+    assert_eq!((e.b.token(), e.b.kv("account.token").as_deref()), (None, Some("")));
 }
 
 #[test]
