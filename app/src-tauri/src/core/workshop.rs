@@ -400,7 +400,10 @@ impl Backend {
 
     /// Server view when reachable (and remembered for offline), merged with projects only known locally.
     pub fn workshop_projects(&self) -> Res<Vec<WorkshopProject>> {
-        let local = self.local_projects();
+        // Projects not sent yet live on this PC, and so does the last list the server gave: on a shared PC each account
+        // sees only its own (ids start with the handle).
+        let mine = |ident: &str| self.handle().is_some_and(|h| ident.to_ascii_lowercase().starts_with(&format!("{}/", h.to_ascii_lowercase())));
+        let local: Vec<Local> = self.local_projects().into_iter().filter(|l| mine(&l.ident)).collect();
         let mut remote = Vec::new();
         let mut fresh = false; // the server answered just now, so it knows every project that exists
         if let Some(token) = self.token() {
@@ -411,7 +414,7 @@ impl Backend {
                     remote = parse_remote(&v);
                     self.set_kv(REMOTE_CACHE_KEY, &v.to_string())?;
                 }
-                None => remote = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| parse_remote(&v)).unwrap_or_default(),
+                None => remote = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| parse_remote(&v)).unwrap_or_default().into_iter().filter(|r| mine(&r.ident)).collect(),
             }
         }
         if fresh {
@@ -445,7 +448,7 @@ impl Backend {
     }
 
     pub fn workshop_create_project(&self, title: &str, ident: &str, adult: bool) -> Res<WorkshopProject> {
-        let (token, handle) = self.require_member()?;
+        let (token, handle) = self.require_active_member()?;
         require_ident(ident)?;
         let title = title.trim();
         if title.is_empty() || title.chars().count() > 60 {
@@ -459,6 +462,12 @@ impl Backend {
         // Nothing goes to the server now: the project is created there together with its first version sent to review.
         if self.workshop_projects()?.iter().any(|p| p.ident == ident) {
             return Err(invalid("You already have a project with that id."));
+        }
+        // workshop_projects just asked the server; its answer lists the names of mods this creator deleted that are still held
+        let held = self.kv_json::<Value>(REMOTE_CACHE_KEY).and_then(|v| v.get("deleted").and_then(Value::as_array).cloned()).unwrap_or_default();
+        if let Some(d) = held.iter().find(|d| d["ident"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(ident))) {
+            let until = d["freeAt"].as_str().and_then(|s| s.get(..10)).map_or_else(|| "30 days after you deleted it".to_owned(), |day| format!("{day} (30 days after you deleted it)"));
+            return Err(invalid(format!("You deleted a mod named {ident}, so the name is held until {until}. The HorizonMods team can bring that mod back before then. Pick another id for a new project.")));
         }
         let mut all = self.local_projects();
         all.retain(|l| l.ident != ident);

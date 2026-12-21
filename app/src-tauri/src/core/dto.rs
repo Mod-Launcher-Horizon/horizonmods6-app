@@ -359,7 +359,13 @@ pub struct SettingsPatch {
 pub enum Account {
     Guest,
     #[serde(rename_all = "camelCase")]
-    Member { handle: String, offline_until: Option<String> },
+    Member {
+        handle: String,
+        offline_until: Option<String>,
+        /// The server refuses this account's requests (a moderator suspended it). Playing and installed mods still work.
+        #[serde(default)]
+        suspended: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

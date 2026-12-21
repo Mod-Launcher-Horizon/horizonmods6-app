@@ -134,6 +134,7 @@ progress { display: block; width: 100%; height: 6px; margin: 6px 0; accent-color
 .note-info { border-color: var(--hz-accent); background: color-mix(in srgb, var(--hz-accent) 10%, transparent); } .note-info strong { color: var(--hz-accent); }
 .text-warn { color: var(--hz-amber); }
 .side-flag { margin-left: auto; font-size: 11px; color: var(--hz-amber); }
+.banner-warn { border-color: var(--hz-amber); color: var(--hz-amber); }
 .note-warn { border-color: var(--hz-amber); background: rgba(233,178,91,.09); } .note-warn strong { color: var(--hz-amber); }
 .note-bad { border-color: var(--hz-danger); background: color-mix(in srgb, var(--hz-danger) 9%, transparent); } .note-bad strong { color: var(--hz-danger); }
 .cover { position: relative; display: block; overflow: hidden; flex: none; background: var(--hz-panel-2); }
