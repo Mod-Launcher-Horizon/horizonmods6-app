@@ -6,6 +6,8 @@ use hz_kernel::{AppError, Clock, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 /// Older than this since the last successful refresh: shown, nothing is blocked.
 pub const STALE_AFTER_SECS: i64 = 24 * 60 * 60;
@@ -27,9 +29,9 @@ struct Record {
     raw: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CachedIndex {
-    pub index: Index,
+    pub index: Arc<Index>,
     pub state: IndexState,
     pub fetched_at: i64,
 }
@@ -80,7 +82,44 @@ pub fn load(path: &Path, verifier: &IndexVerifier, clock: &dyn Clock) -> Result<
     let Some(rec) = read_record(path)? else { return Ok(None) };
     let index = verifier.verify(&rec.raw)?;
     let state = state(&index, rec.fetched_at, clock.now_unix());
-    Ok(Some(CachedIndex { index, state, fetched_at: rec.fetched_at }))
+    Ok(Some(CachedIndex { index: Arc::new(index), state, fetched_at: rec.fetched_at }))
+}
+
+struct Held {
+    /// Time and size of the file it was read from.
+    stamp: (SystemTime, u64),
+    index: Arc<Index>,
+    fetched_at: i64,
+}
+
+/// `load`, but the verified index stays in memory and the file is only read (and verified) again after it changed. An index
+/// lists every file of every release, so reading it for each question about each mod takes seconds.
+#[derive(Default)]
+pub struct IndexCache(Mutex<Option<Held>>);
+
+impl IndexCache {
+    pub fn load(&self, path: &Path, verifier: &IndexVerifier, clock: &dyn Clock) -> Result<Option<CachedIndex>, AppError> {
+        // Held while reading, so that several callers at once do not each read the file.
+        let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(stamp) = fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len()))) else {
+            *held = None;
+            return load(path, verifier, clock);
+        };
+        if let Some(h) = held.as_ref().filter(|h| h.stamp == stamp) {
+            return Ok(Some(CachedIndex { index: Arc::clone(&h.index), state: state(&h.index, h.fetched_at, clock.now_unix()), fetched_at: h.fetched_at }));
+        }
+        *held = None;
+        let loaded = load(path, verifier, clock)?;
+        if let Some(c) = &loaded {
+            *held = Some(Held { stamp, index: Arc::clone(&c.index), fetched_at: c.fetched_at });
+        }
+        Ok(loaded)
+    }
+
+    /// The next `load` reads the file again. For after `store`: two writes within the file system's clock tick look the same.
+    pub fn forget(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 #[cfg(test)]
@@ -110,6 +149,34 @@ mod tests {
         assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().state, IndexState::Stale);
         clock.0.store(parse_utc("2026-12-31T10:00:00Z").unwrap(), Ordering::SeqCst);
         assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().state, IndexState::Expired);
+    }
+
+    #[test]
+    fn a_loaded_index_stays_in_memory_until_the_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let clock = Fake(AtomicI64::new(parse_utc("2026-12-18T00:00:00Z").unwrap()));
+        let cache = IndexCache::default();
+        assert!(cache.load(&path, &verifier(), &clock).unwrap().is_none());
+        store(&path, &sign(&index_json(5), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        let first = cache.load(&path, &verifier(), &clock).unwrap().unwrap();
+        let again = cache.load(&path, &verifier(), &clock).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&first.index, &again.index), "the same copy, not read again");
+
+        // the state still follows the clock
+        clock.0.store(parse_utc("2026-12-31T10:00:00Z").unwrap(), Ordering::SeqCst);
+        assert_eq!(cache.load(&path, &verifier(), &clock).unwrap().unwrap().state, IndexState::Expired);
+
+        store(&path, &sign(&index_json(1234), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        cache.forget();
+        assert_eq!(cache.load(&path, &verifier(), &clock).unwrap().unwrap().index.seq, 1234);
+
+        // a file changed by something else is verified again, and refused
+        let text = fs::read_to_string(&path).unwrap().replace("stolen work", "fine");
+        fs::write(&path, text).unwrap();
+        assert!(cache.load(&path, &verifier(), &clock).is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(cache.load(&path, &verifier(), &clock).unwrap().is_none());
     }
 
     #[test]

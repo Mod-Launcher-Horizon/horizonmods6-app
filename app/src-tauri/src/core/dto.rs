@@ -63,6 +63,8 @@ pub struct Tunable {
     pub label: String,
     pub kind: &'static str,
     pub value: Value,
+    /// What a "choice" can be set to; empty for the other kinds.
+    pub choices: Vec<String>,
 }
 
 /// What Windows Defender said about one file.
@@ -91,6 +93,8 @@ pub struct LibraryMod {
     pub class: String,
     pub rev: String,
     pub other_revs: Vec<String>,
+    /// Installed versions that were revoked, so they cannot be chosen.
+    pub revoked_revs: Vec<String>,
     pub pinned_rev: Option<String>,
     pub enabled: bool,
     pub compat: Compat,
@@ -106,6 +110,8 @@ pub struct LibraryMod {
     pub host_note: Option<String>,
     /// A mod loader: the pack says how to start the game.
     pub starts_game: bool,
+    /// The file of the pack that is started instead of the game, for a mod loader.
+    pub starts_with: Option<String>,
     /// The files kept for this mod are gone or unreadable: Repair downloads them again.
     pub damaged: bool,
     /// "reviewed": exactly a release moderators approved (in the signed index); "unreviewed": not one (a file from
@@ -113,6 +119,10 @@ pub struct LibraryMod {
     pub review: &'static str,
     /// Why moderators revoked this release; a revoked mod stays switched off.
     pub revoked: Option<String>,
+    /// Its creator (or staff) withdrew this release: it keeps working but is no longer offered.
+    pub withdrawn: bool,
+    /// For a withdrawn release: the newest version still offered, if any (it may be older).
+    pub offered_rev: Option<String>,
     /// The pack holds native code (a DLL, ASI plugin or program).
     pub native_code: bool,
     /// A launch was refused because this reviewed release's code changed on disk: Repair downloads it again.
@@ -143,8 +153,16 @@ pub struct Loadout {
     pub id: String,
     pub name: String,
     pub active: bool,
+    /// Mods it turns on that are installed (the ones a launch deploys).
     pub enabled_count: usize,
     pub updated_at: String,
+    /// Mods it turns on that aren't installed: a launch leaves them out until they are.
+    pub missing: Vec<String>,
+    /// Pinned versions that were revoked ("ident rev"): not used, the newest safe version runs instead.
+    pub revoked_pins: Vec<String>,
+    /// Only after an import: pins on revoked versions that were dropped ("ident rev (reason)").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped_pins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -260,6 +278,18 @@ pub struct ModUpdate {
     pub compatible: bool,
 }
 
+/// An update that waits for the person's word: neither "Update all" nor "Update automatically" takes it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldUpdate {
+    pub ident: String,
+    pub to: String,
+    /// The new version contains a DLL or program and no installed version does.
+    pub adds_code: bool,
+    /// The version the person pinned, which the game keeps using.
+    pub pinned_rev: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct AppUpdate {
     pub current: String,
@@ -278,47 +308,24 @@ pub struct UpdateReport {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DeployMethod {
+    /// "symlink" was offered once and never did anything else than this.
     #[default]
+    #[serde(alias = "symlink")]
     Hardlink,
     Copy,
-    Symlink,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum AppChannel {
-    #[default]
-    Stable,
-    Beta,
 }
 
 /// What is persisted; `dataDir` is derived and never stored.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Older versions also saved `channel`, `telemetry` and `crashReports`, which did nothing. A saved `crashReports: true` was
+/// the default and not the player's choice, so real reporting needs a new name.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StoredSettings {
     pub deploy: DeployMethod,
-    pub channel: AppChannel,
-    pub telemetry: bool,
-    pub crash_reports: bool,
     pub nsfw: bool,
     pub streamer_mode: bool,
     pub update_policy: UpdatePolicy,
     pub onboarded: bool,
-}
-
-impl Default for StoredSettings {
-    fn default() -> Self {
-        Self {
-            deploy: DeployMethod::default(),
-            channel: AppChannel::default(),
-            telemetry: false,
-            crash_reports: true,
-            nsfw: false,
-            streamer_mode: false,
-            update_policy: UpdatePolicy::default(),
-            onboarded: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -333,9 +340,6 @@ pub struct Settings {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub deploy: Option<DeployMethod>,
-    pub channel: Option<AppChannel>,
-    pub telemetry: Option<bool>,
-    pub crash_reports: Option<bool>,
     pub nsfw: Option<bool>,
     pub streamer_mode: Option<bool>,
     pub update_policy: Option<UpdatePolicy>,
@@ -347,7 +351,13 @@ pub struct SettingsPatch {
 pub enum Account {
     Guest,
     #[serde(rename_all = "camelCase")]
-    Member { handle: String, offline_until: Option<String> },
+    Member {
+        handle: String,
+        offline_until: Option<String>,
+        /// The server refuses this account's requests (a moderator suspended it). Playing and installed mods still work.
+        #[serde(default)]
+        suspended: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -359,6 +369,8 @@ pub enum WorkshopStatus {
     Published,
     ChangesRequested,
     Rejected,
+    /// Was out or waiting and is no longer offered: its creator or moderators took it back.
+    Withdrawn,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -385,6 +397,7 @@ pub struct PushedCommit {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkshopProject {
     pub id: String,
     pub ident: String,
@@ -395,6 +408,22 @@ pub struct WorkshopProject {
     pub adult: bool,
     /// Hidden from the site by its creator; installed copies are not affected.
     pub hidden: bool,
+    /// A new mod page text sent to the server and waiting for a moderator; players still read the approved one.
+    pub pending_description: Option<String>,
+    /// Why a moderator turned down the last text sent, until a new one is sent.
+    pub description_rejected: Option<String>,
+    /// A version of it was published at some point (it may be withdrawn since) and the server reviews deletions, so deleting it goes through a moderator.
+    pub released: bool,
+    /// The creator's last request to delete the mod, while it waits or after it was turned down.
+    pub deletion: Option<Deletion>,
+}
+
+/// Players could get the mod, so a moderator decides about deleting it. `status` is requested or rejected; `message` is the moderator's reason.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Deletion {
+    pub status: String,
+    pub at: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

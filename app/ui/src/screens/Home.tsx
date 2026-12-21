@@ -8,8 +8,9 @@ import { horizonSegments } from "../lib/sequence";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
-const BUSY = ["applying", "verifying", "starting", "bisecting"];
-const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, bisecting: 0.5, starting: 0.85, running: 1 };
+/** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
+const BUSY = ["applying", "verifying", "starting"];
+const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, starting: 0.85, running: 1 };
 
 /** Unread releases from creators the person follows: the newest two, with a way to open them. Members only; hidden when there is nothing new. */
 function FollowedReleases() {
@@ -118,6 +119,7 @@ export function Home() {
   const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
+  const code = mods.filter((m) => m.enabled && m.nativeCode).map((m) => m.title);
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
@@ -152,8 +154,13 @@ export function Home() {
           <span role="status" className="sr-only">{launch.message}</span>
         </section>
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
+        {install && game?.atlas === "unknown-build" && game.atlasIssuedAt && (
+          <div className="note note-warn" role="note"><strong>HorizonMods does not know your game build{install.build ? ` (${install.build})` : ""} yet.</strong>
+            <span>This is usual just after a game update. {code.length ? `These mods contain code made for another build and may crash the game until HorizonMods supports it: ${code.join(", ")}. Switch them off for now.` : "Mods that contain code may crash the game until it does."}</span></div>
+        )}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         <LoadHorizon />
+        {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}</div>}
         <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>
         <section aria-label="Library" className="table-wrap">
           <table className="list">

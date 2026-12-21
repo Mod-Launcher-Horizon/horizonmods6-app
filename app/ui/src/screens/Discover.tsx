@@ -1,23 +1,18 @@
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { WhatItDoes } from "../components/WhatItDoes";
-import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, modLook as look } from "../components/ModView";
 import { Feedback } from "../components/Feedback";
+import { useInstallState } from "../lib/installState";
+import { bundleCode } from "../lib/share";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 
 
 type Sort = "trending" | "new" | "updated" | "rating";
-
-function useInstallState() {
-  const mods = useApp((s) => s.mods);
-  const transfers = useApp((s) => s.transfers);
-  return (ident: string): "installed" | "queued" | "available" =>
-    mods.some((m) => m.ident === ident) ? "installed" : transfers.some((t) => t.ident === ident && ["queued", "active", "paused", "verifying"].includes(t.state)) ? "queued" : "available";
-}
 
 function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; onOpen(): void }) {
   const install = useApp((s) => s.installFromCatalog);
@@ -51,6 +46,27 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
   );
 }
 
+/** Following one mod: its new versions show up in the notifications. Signed-in people only, and not on their own mods. */
+function FollowMod({ ident, owner }: { ident: string; owner: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const account = useApp((s) => s.account);
+  const me = account.kind === "member" ? account.handle : null;
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    setOn(null);
+    if (me) backend.catalog.following().then((f) => { if (live) setOn(f.mods.includes(ident)); }, () => undefined);
+    return () => { live = false; };
+  }, [backend, ident, me]);
+  if (!me || me === owner) return null;
+  const toggle = async () => {
+    const next = !on;
+    if (await act(async () => { await (next ? backend.catalog.follow(ident) : backend.catalog.unfollow(ident)); return true; }, next ? "Following: new versions show up under the bell" : "No longer following this mod")) setOn(next);
+  };
+  return <button type="button" className="btn btn-ghost" disabled={on === null} aria-pressed={on ?? false} title={on ? "Stop following this mod" : "Hear about new versions of this mod"} onClick={() => void toggle()}>{on ? "Following" : "Follow"}</button>;
+}
+
 function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const backend = useBackend();
   const install = useApp((s) => s.installFromCatalog);
@@ -73,6 +89,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
           <div className="mv-action">
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">
+            <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             <button type="button" className="btn btn-primary" disabled={state !== "available"} onClick={() => void install(d.ident)}>
               {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : "Get"}
@@ -89,6 +106,7 @@ export function Discover() {
   const backend = useBackend();
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   const online = useApp((s) => s.online);
+  const act = useApp((s) => s.act);
   const [q, setQ] = useState("");
   const [topic, setTopic] = useState<string | null>(null);
   const [fits, setFits] = useState(false);
@@ -96,25 +114,50 @@ export function Discover() {
   const [sort, setSort] = useState<Sort>("trending");
   const [debounced, setDebounced] = useState("");
   const [data, setData] = useState<{ result: SearchResult; sections: DiscoverData["sections"] } | null>(null);
+  /** The last page shown, and whether the server has nothing after it. */
+  const [page, setPage] = useState<{ n: number; end: boolean }>({ n: 1, end: false });
+  const [loading, setLoading] = useState(false);
+  const query = useRef("");
   const [error, setError] = useState<string | null>(null);
   const [params] = useSearchParams();
   const [open, setOpen] = useState<string | null>(params.get("mod"));
   const linked = params.get("mod");
   useEffect(() => { if (linked) setOpen(linked); }, [linked]);
   const [retry, setRetry] = useState(0);
+  const navigate = useNavigate();
+  const shared = bundleCode(q);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 150); return () => clearTimeout(t); }, [q]);
+  /** One page of what is asked for. Code is two types of mod, and the server filters by one type at a time. */
+  const find = async (n: number): Promise<SearchResult> => {
+    const ask = { q: debounced || undefined, topic: topic ?? undefined, build: fits && build ? build : undefined, sort, page: n };
+    if (!code) return backend.catalog.search(ask);
+    const found = await Promise.all((["plugin", "hook"] as const).map((c) => backend.catalog.search({ ...ask, class: c })));
+    const topics = new Map<string, number>();
+    for (const f of found.flatMap((r) => r.facets.topic)) topics.set(f.value, (topics.get(f.value) ?? 0) + f.count);
+    return { items: found.flatMap((r) => r.items), total: found.reduce((t, r) => t + r.total, 0), facets: { class: found[0]!.facets.class, topic: [...topics].map(([value, count]) => ({ value, count })) } };
+  };
+  const key = JSON.stringify([debounced, topic, fits && build, code, sort, retry, online]);
   useEffect(() => {
     let alive = true;
-    Promise.all([backend.catalog.search({ q: debounced || undefined, topic: topic ?? undefined, build: fits && build ? build : undefined, sort }), backend.catalog.discover()])
-      .then(([result, d]) => { if (alive) { setData({ result, sections: d.sections }); setError(null); } })
+    query.current = key;
+    Promise.all([find(1), backend.catalog.discover()])
+      .then(([result, d]) => { if (alive) { setData({ result, sections: d.sections }); setPage({ n: 1, end: false }); setError(null); } })
       .catch((e: Error) => { if (alive) setError(e.message); });
     return () => { alive = false; };
-  }, [backend, debounced, topic, fits, build, sort, retry, online]);
+  }, [backend, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const more = async () => {
+    setLoading(true);
+    const next = await act(() => find(page.n + 1));
+    setLoading(false);
+    if (!next || query.current !== key) return; // something else was asked for in the meantime
+    setPage({ n: page.n + 1, end: next.items.length === 0 });
+    setData((d) => d && { ...d, result: { ...d.result, total: next.total, items: [...d.result.items, ...next.items.filter((m) => !d.result.items.some((x) => x.ident === m.ident))] } });
+  };
 
   const browsing = !debounced && !topic && !fits && !code;
-  const isCode = (m: ModSummary) => m.class === "plugin" || m.class === "hook";
-  const items = (data?.result.items ?? []).filter((m) => !code || isCode(m));
+  const items = data?.result.items ?? [];
+  const total = data?.result.total ?? 0;
 
   return (
     <div className="discover">
@@ -146,6 +189,7 @@ export function Discover() {
         {error && (
           <div role="alert" className="note note-warn">{error} <button type="button" className="btn btn-s" onClick={() => setRetry((n) => n + 1)}>Try again</button></div>
         )}
+        {shared && <p className="note">Is <span className="mono">{shared}</span> a bundle code somebody gave you? <button type="button" className="btn btn-s" onClick={() => navigate(`/bundle/${shared}`)}>Open the bundle</button></p>}
         {!data && !error && <div className="grid" aria-busy="true" aria-label="Loading mods">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skeleton" />)}</div>}
         {browsing && !error && data?.sections[0]?.items[0] && <Spotlight mod={data.sections[0].items[0]} onOpen={() => setOpen(data.sections[0]!.items[0]!.ident)} />}
         {browsing && !error && data?.sections.map((s, si) => (
@@ -154,7 +198,13 @@ export function Discover() {
             <div className="rail">{(si === 0 ? s.items.slice(1) : s.items).map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
           </section>
         ))}
-        {!browsing && !error && (items.length ? <div className="grid">{items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div> : <Empty title="Nothing matches">Try fewer filters or another spelling.</Empty>)}
+        {data && !error && (items.length ? (
+          <section aria-label={browsing ? "All mods" : "Matching mods"}>
+            <div className="sec-head"><h2>{browsing ? "All mods" : "Matches"}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}</span></div>
+            <div className="grid">{items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
+            {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
+          </section>
+        ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling.</Empty>)}
       </section>
       {open && <Detail ident={open} onClose={() => setOpen(null)} />}
     </div>

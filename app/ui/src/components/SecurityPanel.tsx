@@ -10,7 +10,7 @@ const device = (ua: string) => (/HorizonMods|Tauri/i.test(ua) ? "HorizonMods app
  * A passkey belongs to the website's address, so adding, removing and the Maximum switch are done there; risky actions started here are
  * confirmed there too (see `run`, which the profile provides).
  */
-export function SecurityPanel({ run, openSite, onEverywhere }: { run: (fn: () => Promise<unknown>, done: string) => Promise<boolean>; openSite: (path: string) => void; onEverywhere: () => void }) {
+export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }: { handle: string; /** `typed` is the name as the person typed it. */ onDelete: (typed: string) => void; run: (fn: () => Promise<unknown>, done: string) => Promise<boolean>; openSite: (path: string) => void; onEverywhere: () => void }) {
   const backend = useBackend();
   const [info, setInfo] = useState<SecurityInfo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -53,7 +53,30 @@ export function SecurityPanel({ run, openSite, onEverywhere }: { run: (fn: () =>
         {info.sessions.length === 0 && <li><p className="small muted">Nothing listed yet. Sign-ins made before this feature appear after the next sign-in.</p></li>}
       </ul>
       <p><button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={onEverywhere}>Sign out everywhere</button></p>
+      <DeleteAccount handle={handle} onDelete={onDelete} />
     </div>
+  );
+}
+
+/** Deleting the account for good: says what goes and what stays, and asks for the name typed. */
+function DeleteAccount({ handle, onDelete }: { handle: string; onDelete: (typed: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  return (
+    <>
+      <h3>Delete your account</h3>
+      <p className="small muted">Your profile, comments, ratings, bundles, follows, play time and sign-ins go at once, and can&apos;t be brought back. Mods installed on this PC stay.</p>
+      {!open ? <p><button type="button" className="btn btn-ghost" onClick={() => { setTyped(""); setOpen(true); }}>Delete account…</button></p> : (
+        <form className="stack" aria-label="Delete your account" onSubmit={(e) => { e.preventDefault(); onDelete(typed.trim()); }}>
+          <p className="small">If you made mods: the ones players can get now stay up under your name, and the HorizonMods team is told. They get no more updates, and you can&apos;t manage them any more. Want them gone? Ask to delete each one in the Workshop first.</p>
+          <label className="field"><span>Type <strong>{handle}</strong> to go on</span><input className="input" value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} /></label>
+          <div className="row-end">
+            <button type="button" className="btn" onClick={() => setOpen(false)}>Keep my account</button>
+            <button type="submit" className="btn btn-danger" disabled={typed.trim().toLowerCase() !== handle.toLowerCase()}>Delete my account</button>
+          </div>
+        </form>
+      )}
+    </>
   );
 }
 

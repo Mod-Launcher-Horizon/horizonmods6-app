@@ -4,6 +4,7 @@ import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
 import { ProfileMods, compact } from "../components/ModView";
 import { EditableImage } from "../components/ImageEdit";
+import { DecisionsPanel } from "../components/DecisionsPanel";
 import { ConfirmBanner, SecurityPanel } from "../components/SecurityPanel";
 import { useApp, useBackend } from "../state/store";
 
@@ -41,11 +42,11 @@ export function SignInPanel({ reason }: { reason?: string }) {
   );
 }
 
-type Tab = "mods" | "about" | "following" | "security";
+type Tab = "mods" | "about" | "following" | "decisions" | "security";
 const NEEDS_PASSKEY = /confirm with your passkey/i;
 const LEVEL: Record<string, CreatorProfile["role"]> = { modder: "moderator", admin: "admin", owner: "host" };
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
-const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"], ["security", "Security"]] as const;
+const TABS = [["mods", "Mods"], ["about", "About"], ["following", "Following"], ["decisions", "Decisions"], ["security", "Security"]] as const;
 const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The same profile the website shows: banner, avatar, role, numbers and tabs. Following (with Unfollow) is only here, for you. */
@@ -60,6 +61,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const [draft, setDraft] = useState<string | null>(null);
   const [look, setLook] = useState<MyLook | null>(null);
   const toast = useApp((s) => s.toast);
+  const suspended = useApp((s) => s.account.kind === "member" && !!s.account.suspended);
   /** An action that may need the passkey: when the server says so, the confirm banner offers to check it in the browser and try again. */
   const [pending, setPending] = useState<{ fn: () => Promise<unknown>; done: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, done: string) => {
@@ -75,13 +77,23 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
       return false;
     }
   };
+  /** A lock set while this page was open answers the save; ask again so the page shows it. */
+  const saveBio = async (text: string) => {
+    try {
+      setBio(await backend.account.setBio(text));
+      setDraft(null);
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : String(e));
+      void backend.account.look().then(setLook, () => undefined);
+    }
+  };
   const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
     void backend.catalog.creator(handle).then((p) => live && setMe(p), () => undefined);
     void backend.account.look().then((l) => live && setLook(l), () => undefined);
-    void backend.catalog.following().then((f) => live && setFollowing(f.creators), () => live && setFollowing([]));
+    void backend.catalog.following().then((f) => live && setFollowing([...f.creators, ...f.mods]), () => live && setFollowing([]));
     return () => { live = false; };
   }, [backend, handle]);
   const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
@@ -89,6 +101,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
   const unfollow = (h: string) => void backend.catalog.unfollow(h).then(() => setFollowing((l) => (l ?? []).filter((x) => x !== h)), () => undefined);
   const mods = me?.mods ?? [];
+  const locked = look?.locked;
   return (
     <div className="signin-card profile">
       <EditableImage kind="banner" handle={handle} mayUpload={can} look={look} onLook={setLook}>
@@ -110,13 +123,14 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={() => { setTab("security"); void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere"); }}>Sign out everywhere</button>
         </div>
       </div>
-      {draft === null ? (
+      {locked && <p className="note note-warn" role="note"><strong>A moderator locked your picture, banner and bio</strong>{locked.reason && <span>Reason: {locked.reason}</span>}<span>You can't change them until a moderator unlocks them. Everything else in your account works as before.</span></p>}
+      {draft === null || locked ? (
         <p className="profile-bio">
-          {(bio ?? me?.bio) || <span className="muted">Add a line about yourself.</span>}
-          <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>
+          {(bio ?? me?.bio) || (!locked && <span className="muted">Add a line about yourself.</span>)}
+          {!locked && <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>}
         </p>
       ) : (
-        <form className="profile-bio-edit" onSubmit={(e) => { e.preventDefault(); void backend.account.setBio(draft).then((saved) => { setBio(saved); setDraft(null); }, () => undefined); }}>
+        <form className="profile-bio-edit" onSubmit={(e) => { e.preventDefault(); void saveBio(draft); }}>
           <label htmlFor="bio-line">Your line</label>
           <input id="bio-line" value={draft} maxLength={160} autoFocus onChange={(e) => setDraft(e.target.value)} />
           <span className="muted small">{draft.length}/160</span>
@@ -151,7 +165,9 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         ) : (
           <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
         ))}
-        {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")} />}
+        {tab === "decisions" && <DecisionsPanel suspended={suspended} />}
+        {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")}
+          handle={handle} onDelete={(typed) => void run(async () => { await backend.account.deleteAccount(typed); onSignOutEverywhere(); }, "Your account was deleted")} />}
         {tab === "about" && (
           <dl className="profile-about">
             <dt>Role</dt><dd>{LABEL[role]}</dd>
@@ -159,12 +175,12 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           </dl>
         )}
         {tab === "following" && (following === null ? <p className="small muted">Loading…</p> : following.length === 0 ? (
-          <p className="small muted">You follow no one yet. Open a creator's page from a mod and press Follow on the website.</p>
+          <p className="small muted">You follow no one yet. Press Follow on a creator's page or on a mod.</p>
         ) : (
           <ul className="profile-follow">
             {following.map((h) => (
               <li key={h}>
-                <button type="button" className="linkish" onClick={() => open(`/creators/${h}`)}>@{h}</button>
+                {h.includes("/") ? <button type="button" className="linkish mono" onClick={() => navigate(`/discover?mod=${h}`)}>{h}</button> : <button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>@{h}</button>}
                 <button type="button" className="btn btn-ghost" onClick={() => unfollow(h)}>Unfollow</button>
               </li>
             ))}

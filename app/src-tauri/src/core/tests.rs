@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 use std::path::PathBuf;
 
+mod placed;
+
 #[derive(Default)]
 struct Rec(Mutex<Vec<(String, Value)>>);
 
@@ -566,6 +568,8 @@ fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
     assert!(e.b.ports_plan("https://radicle.network/nodes/x/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b").unwrap().source);
 }
 
+mod saves_ports;
+
 #[test]
 fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_off_only_when_asked() {
     use super::port_store::InstalledPort;
@@ -644,6 +648,8 @@ fn a_port_without_a_ready_to_run_exe_says_so_and_changes_nothing() {
     assert!(e.b.launcher_get().exe.is_empty());
 }
 
+mod game;
+
 #[test]
 fn the_console_build_is_recognised_by_its_exe_name() {
     assert!(Backend::console_build_for_test(std::path::Path::new("C:/g/game_scarlett_master.exe")));
@@ -683,6 +689,27 @@ fn nothing_changes_while_the_game_runs() {
     assert_eq!(e.b.launch_state().phase, LaunchPhase::Failed);
 }
 
+mod safe_launch;
+
+#[test]
+fn a_game_that_stops_with_an_error_after_a_modded_launch_says_so_and_points_to_safe_launch() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/a.cfg".into());
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let s = e.b.launch_state();
+    assert_eq!(s.phase, LaunchPhase::Failed);
+    assert!(s.message.contains("crashed") && s.message.contains("Safe launch"), "{}", s.message);
+    let notices = e.b.notices_unread().unwrap();
+    assert!(notices.iter().any(|n| n.body.contains("Safe launch")), "the message waits for a player who looked away: {notices:?}");
+    // a clean exit is just "closed"
+    *lock(&e.spawner.crash_when_exists) = None;
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert_eq!(e.b.launch_state().phase, LaunchPhase::Idle);
+}
+
 #[test]
 fn safe_launch_isolates_the_crashing_mod() {
     let e = Env::new();
@@ -691,7 +718,7 @@ fn safe_launch_isolates_the_crashing_mod() {
     }
     *lock(&e.spawner.crash_when_exists) = Some("horizon/d.cfg".into());
     let mut suspect = None;
-    for _ in 0..6 {
+    for _ in 0..7 {
         e.b.launch(LaunchMode::Safe).unwrap();
         wait_until("the verdict", || e.b.launch_state().phase == LaunchPhase::Bisecting);
         suspect = e.b.launch_state().suspect;
@@ -884,6 +911,8 @@ fn loadouts_lifecycle_and_files() {
     assert!(e.b.loadouts_remove("nonsense").is_err());
 }
 
+mod library_rules;
+
 #[test]
 fn sequence_validation_auto_sort_and_clashes() {
     let e = Env::new();
@@ -911,7 +940,9 @@ fn sequence_validation_auto_sort_and_clashes() {
 #[test]
 fn settings_persist_and_ignore_unknown_fields() {
     let e = Env::new();
-    assert!(!e.b.settings_get().stored.telemetry && e.b.settings_get().stored.crash_reports);
+    e.b.set_kv("settings", r#"{"crashReports":true,"telemetry":false,"channel":"beta","streamerMode":true}"#).unwrap();
+    assert!(e.b.settings_get().stored.streamer_mode, "settings saved by an older version still load");
+    e.b.set_kv("settings", "{}").unwrap();
     let patch: super::dto::SettingsPatch = serde_json::from_value(json!({"nsfw": true, "onboarded": true, "dataDir": "C:/evil"})).unwrap();
     let s = e.b.settings_update(patch).unwrap();
     assert!(s.stored.nsfw && s.stored.onboarded);
@@ -929,14 +960,27 @@ fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_serve
     e.b.count_playtime();
     assert_eq!(e.b.played_minutes("ann/one"), 0, "the game is not running");
     *lock(&e.procs.0) = vec!["Game.exe".into()];
-    for _ in 0..30 {
-        e.b.count_playtime();
-    }
-    assert_eq!((e.b.played_minutes("ann/one"), e.b.played_minutes("ann/other")), (15, 0));
+    e.b.count_playtime();
+    assert_eq!(e.b.played_minutes("ann/one"), 0, "a guest's play is not counted: there is no one to credit it to");
 
     assert!(e.b.catalog_rate("ann/one", 5).is_err(), "rating needs a sign-in");
     e.b.set_kv("account.token", "tok").unwrap();
+    e.b.set_kv("account.handle", "Bob").unwrap();
     e.api.on("playtime", Ok("{}".into()));
+    // ticks that come 45 s apart count 45 s each (issue 74), not one 30-second step
+    for _ in 0..20 {
+        e.clock.advance(45);
+        e.b.count_playtime();
+    }
+    assert_eq!((e.b.played_minutes("ann/one"), e.b.played_minutes("ann/other")), (15, 0));
+    let sent = lock(&e.api.seen).iter().filter(|s| s.starts_with("PUT ") && s.ends_with("/mods/ann/one/playtime")).count();
+    assert!(sent >= 3, "sent every 5 minutes while the game runs, not only when the rating panel opens: {sent}");
+    // another account on the same PC starts from zero (issue 68)
+    e.b.set_kv("account.handle", "carol").unwrap();
+    assert_eq!(e.b.played_minutes("ann/one"), 0);
+    e.b.set_kv("account.handle", "bob").unwrap();
+    assert_eq!(e.b.played_minutes("ann/one"), 15, "handles are matched case-insensitively");
+    lock(&e.api.seen).clear();
     e.api.on("ratings", Ok(json!({ "stars": 5, "average": 5.0, "count": 1 }).to_string()));
     assert_eq!(e.b.catalog_rate("ann/one", 5).unwrap()["stars"], 5);
     let seen = lock(&e.api.seen).clone();
@@ -1161,9 +1205,35 @@ fn deleting_a_mod_asks_the_server_and_only_works_on_your_own() {
         e.b.set_kv(k, v).unwrap();
     }
     e.api.on("creator/projects/tide", Ok(json!({"ident": "ann/tide", "deleted": true}).to_string()));
-    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(!e.b.workshop_delete_project("ann/tide", "").unwrap(), "deleted, nothing is waiting");
     assert!(lock(&e.api.seen).iter().any(|s| s.contains("creator/projects/tide")));
-    assert!(e.b.workshop_delete_project("bob/tide").is_err(), "only your own mods");
+    assert!(e.b.workshop_delete_project("bob/tide", "").is_err(), "only your own mods");
+}
+
+#[test]
+fn a_released_mod_waits_for_a_moderator_and_the_request_can_be_taken_back() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects/tide?reason=I+am+leaving+%26+done", Ok(json!({"ident": "ann/tide", "deleted": false, "pending": true}).to_string()));
+    assert!(e.b.workshop_delete_project("ann/tide", " I am leaving & done ").unwrap());
+    assert!(e.b.workshop_delete_project("ann/tide", &"x".repeat(501)).is_err());
+    let version = json!({"rev": "1.0.0", "channel": "stable", "status": "yanked", "createdAt": "2026-12-01T00:00:00Z", "publishedAt": "2026-12-02T00:00:00Z"});
+    let list = |deletion: serde_json::Value| Ok(json!({"items": [{"ident": "ann/tide", "title": "Tide", "deletion": deletion, "versions": [version.clone()]}]}).to_string());
+    e.api.on("creator/projects", list(json!({"status": "requested", "at": "2026-12-21T00:00:00Z", "message": ""})));
+    let p = e.b.workshop_projects().unwrap().remove(0);
+    assert!(p.released, "a withdrawn release still counts");
+    assert_eq!(p.deletion.unwrap().status, "requested");
+    e.api.on("creator/projects/tide/deletion", Ok("{}".into()));
+    e.b.workshop_keep_project("ann/tide").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("creator/projects/tide/deletion")));
+    e.api.on("creator/projects", list(serde_json::Value::Null));
+    let p = e.b.workshop_projects().unwrap().remove(0);
+    assert!(p.released && p.deletion.is_none());
+    let old = json!({"items": [{"ident": "ann/tide", "title": "Tide", "versions": [version.clone()]}]});
+    e.api.on("creator/projects", Ok(old.to_string()));
+    assert!(!e.b.workshop_projects().unwrap()[0].released, "a server without reviewed deletions deletes at once: the app says so");
 }
 
 #[test]
@@ -1347,10 +1417,12 @@ fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() 
     }
     e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
     e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
-    e.b.workshop_delete_project("ann/tide").unwrap();
+    assert!(!e.b.workshop_delete_project("ann/tide", "").unwrap());
     assert!(e.b.workshop_projects().unwrap().is_empty());
     assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("DELETE ")));
 }
+
+mod account_links;
 
 #[test]
 fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
@@ -1384,6 +1456,8 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
     e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
     assert!(e.b.account_confirm_code().is_err());
 }
+
+mod code_updates;
 
 #[test]
 fn updates_only_offer_compatible_newer_versions() {
@@ -1454,7 +1528,11 @@ fn the_game_exe_can_have_any_name() {
     let e = Env::new();
     let dir = e.scratch.path().join("odd");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("Game-Shipping.exe"), b"exe").unwrap();
+    // a renamed exe passes by its size and the publisher's name in it, like in a picked folder
+    let mut bytes = vec![0u8; 51 << 20];
+    bytes[..2].copy_from_slice(b"MZ");
+    bytes[1000..1008].copy_from_slice(&[0x52, 0x6f, 0x63, 0x6b, 0x73, 0x74, 0x61, 0x72]);
+    std::fs::write(dir.join("Game-Shipping.exe"), bytes).unwrap();
     std::fs::write(dir.join("notes.txt"), b"x").unwrap();
     assert!(e.b.add_game_folder(dir.join("notes.txt").to_str().unwrap()).is_err(), "only an .exe file is accepted");
     let s = e.b.add_game_folder(dir.join("Game-Shipping.exe").to_str().unwrap()).unwrap();
@@ -1524,7 +1602,7 @@ fn a_mod_that_another_switched_on_mod_needs_cannot_be_switched_off_or_removed() 
     e.b.library_set_enabled("ann/app", true).unwrap();
 
     let off = crate::error::user_message(&e.b.library_set_enabled("ann/lib", false).unwrap_err());
-    assert!(off.contains("ann/app needs ann/lib") && off.contains("Switch it off first"), "{off}");
+    assert!(off.contains("ann/app needs ann/lib") && off.contains("Switch that mod off first"), "{off}");
     assert!(crate::error::user_message(&e.b.library_uninstall("ann/lib").unwrap_err()).contains("ann/app needs ann/lib"));
 
     // once the one that needs it is off, both can go
@@ -1723,8 +1801,9 @@ fn the_save_folder_and_copy_names_are_checked_and_old_copies_are_pruned_but_neve
     assert!(e.b.snapshot_restore("1700000000-1").is_err(), "valid shape, but no such copy");
 
     let ids: Vec<String> = (0..4).map(|i| {
-        std::fs::write(dir.join("profile.cfg"), format!("v{i}")).unwrap();
-        e.b.snapshot_now().unwrap().snapshots[0].id.clone()
+        std::fs::write(dir.join("profile.cfg"), format!("version {}", "x".repeat(i))).unwrap();
+        e.b.snapshot_before_launch();
+        e.b.saves_get().unwrap().snapshots[0].id.clone()
     }).collect();
     let kept: Vec<String> = e.b.saves_get().unwrap().snapshots.into_iter().map(|s| s.id).collect();
     assert_eq!(kept, [ids[3].clone(), ids[2].clone()], "only the newest two stay, newest first");
@@ -1752,6 +1831,8 @@ fn a_missing_save_folder_or_a_failed_copy_never_stops_a_launch() {
     assert!(e.b.saves_get().unwrap().snapshots.is_empty());
     assert!(e.b.snapshot_now().is_err(), "a copy you ask for says what is wrong");
 }
+
+mod discover;
 
 #[test]
 fn notices_are_returned_once_oldest_first() {
@@ -1816,6 +1897,8 @@ fn reviewed(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
 
 const LIVE: &str = "2027-01-29T00:00:00Z";
 
+mod revoked;
+
 #[test]
 fn without_an_index_everything_works_as_before() {
     let e = Env::new();
@@ -1879,6 +1962,91 @@ fn revoked_releases_are_switched_off_and_stay_off() {
     serve_index(&e, 1, json!([]), LIVE);
     assert!(e.b.index_refresh().is_err());
     assert!(e.b.library_list().unwrap()[0].revoked.is_some());
+}
+
+#[test]
+fn an_imported_loadout_keeps_the_name_limit_names_missing_mods_and_drops_revoked_pins() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    let mut rel = release(&e, "1.0.0", &pack);
+    rel["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+
+    let file = json!({"format": "hz-loadout", "version": 1, "name": "N".repeat(500), "entries": [
+        {"ident": "ann/one", "enabled": true, "pinned_rev": "1.0.0", "tunables": {}},
+        {"ident": "ann/ghost", "enabled": true, "pinned_rev": null, "tunables": {}},
+    ]});
+    let path = e.scratch.path().join("shared.hzloadout");
+    std::fs::write(&path, file.to_string()).unwrap();
+    let l = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    assert_eq!(l.name.chars().count(), 60, "the same limit as creating one (issue 60)");
+    assert_eq!((l.enabled_count, l.missing.clone()), (1, vec!["ann/ghost".to_owned()]), "a mod that is not installed is named, not counted (issue 61)");
+    assert_eq!(l.dropped_pins, ["ann/one 1.0.0 (malware)"], "issue 62");
+    assert!(l.revoked_pins.is_empty(), "the pin is gone");
+    let again = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    assert!(again.name.ends_with(" (2)") && again.name.chars().count() == 60, "{}", again.name);
+    let listed = e.b.loadouts_list().unwrap().into_iter().find(|x| x.id == l.id).unwrap();
+    assert!(listed.dropped_pins.is_empty() && listed.missing == ["ann/ghost"], "the list keeps naming what is missing");
+}
+
+#[test]
+fn a_lifted_revocation_is_announced_once_and_the_mod_can_be_switched_on_again() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    // Switched off by the player, never revoked: never announced.
+    e.mod_on("bob/other", "1.0.0", "b.cfg");
+    e.b.library_set_enabled("bob/other", false).unwrap();
+    let rel = release(&e, "1.0.0", &pack);
+    let mut revoked = rel.clone();
+    revoked["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [revoked.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(!e.b.library_list().unwrap().iter().find(|m| m.ident == "ann/one").unwrap().enabled);
+
+    // Still revoked in the next index: nothing new.
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [revoked.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let lifted = |e: &Env| e.b.vault().notices(false).unwrap().into_iter().filter(|n| n.kind == "unrevoked").collect::<Vec<_>>();
+    assert!(lifted(&e).is_empty());
+
+    // Two admins overturned it: the index signs it as not revoked. The player is told, the mod stays off until they switch it on.
+    serve_index(&e, 3, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let notes = lifted(&e);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].body.contains("ann/one") && !notes[0].body.contains("bob/other") && notes[0].body.contains("switch it on again"), "{}", notes[0].body);
+    let m = e.b.library_list().unwrap().into_iter().find(|m| m.ident == "ann/one").unwrap();
+    assert_eq!((m.enabled, m.revoked), (false, None));
+    e.b.library_set_enabled("ann/one", true).unwrap();
+
+    // Said once.
+    serve_index(&e, 4, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert_eq!(lifted(&e).len(), 1);
+}
+
+#[test]
+fn a_lifted_revocation_of_a_mod_removed_since_is_not_announced() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    let pack = e.pack(p, "ann_one-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let rel = release(&e, "1.0.0", &pack);
+    let mut revoked = rel.clone();
+    revoked["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [revoked.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.library_uninstall("ann/one").unwrap();
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert!(e.b.vault().notices(false).unwrap().iter().all(|n| n.kind != "unrevoked"));
 }
 
 #[test]
@@ -1951,7 +2119,7 @@ fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_
 
     std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
     let err = e.b.verify_before_launch(&mods).unwrap_err();
-    assert!(err.message.contains("changed since it was installed"), "{err}");
+    assert!(err.message.contains("native/plug.dll") && err.message.contains("no longer the reviewed file"), "{err}");
 }
 
 #[test]
@@ -2133,4 +2301,300 @@ fn an_account_the_server_no_longer_knows_is_logged_out_with_one_notice() {
     assert_eq!(count(&e), 1);
     let _ = e.b.account_age();
     assert_eq!(count(&e), 1, "a guest is not told again");
+}
+
+#[test]
+fn a_changed_data_file_of_a_reviewed_release_blocks_the_launch_and_repair_downloads_it_again() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/tex", "1.0.0").file("files/data.bin", b"reviewed data").place("files/data.bin", Some("game:/horizon/assets/data.bin"));
+    let pack = e.pack(p, "tex-dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/tex", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/tex", "1.0.0", &pack);
+    e.b.catalog_install("ann/tex", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    e.b.library_set_enabled("ann/tex", true).unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    e.b.verify_before_launch(&mods).unwrap(); // the second check uses the recorded sizes and times
+    assert!(e.b.library_repair("ann/tex").unwrap_err().message.contains("look fine"));
+
+    let data = e.b.staged_dir("ann/tex", "1.0.0").join("files/data.bin");
+    std::fs::write(&data, b"corrupted").unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("files/data.bin") && err.message.contains("no longer the reviewed file"), "{err}");
+    assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage offers Repair");
+    e.b.library_repair("ann/tex").unwrap();
+    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    assert_eq!(std::fs::read(&data).unwrap(), b"reviewed data");
+    e.b.verify_before_launch(&mods).unwrap();
+
+    // A file added next to the reviewed ones counts too.
+    std::fs::write(e.b.staged_dir("ann/tex", "1.0.0").join("files/extra.dll"), b"MZ").unwrap();
+    assert!(e.b.verify_before_launch(&mods).unwrap_err().message.contains("files/extra.dll"));
+}
+
+#[test]
+fn a_release_the_index_lists_by_one_hash_installs_and_its_changes_are_noticed() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/tex", "1.0.0").file("files/data.bin", b"reviewed data").place("files/data.bin", Some("game:/horizon/assets/data.bin"));
+    let pack = e.pack(p, "tex-dl.hzpack");
+    let short = |sha: Option<String>| {
+        let mut r = release(&e, "1.0.0", &pack);
+        let all: Vec<hz_index::FileHash> = serde_json::from_value(r["files"].take()).unwrap();
+        r["files"] = json!([]); // it holds no code
+        r["allFiles"] = json!({"count": all.len(), "sha256": sha.unwrap_or_else(|| hz_index::list_sha256(&all))});
+        json!([{"ident": "ann/tex", "releases": [r]}])
+    };
+    let done = || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count();
+
+    // the hash of another list: the download is not what moderators reviewed
+    serve_index(&e, 1, short(Some("a".repeat(64))), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/tex", "1.0.0", &pack);
+    e.b.catalog_install("ann/tex", Some("1.0.0")).unwrap();
+    wait_until("the refusal", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Failed));
+    assert!(e.b.library_list().unwrap().is_empty());
+
+    serve_index(&e, 2, short(None), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.catalog_install("ann/tex", Some("1.0.0")).unwrap();
+    wait_until("the install", || done() == 1);
+    e.b.library_set_enabled("ann/tex", true).unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+
+    let data = e.b.staged_dir("ann/tex", "1.0.0").join("files/data.bin");
+    std::fs::write(&data, b"corrupted").unwrap();
+    assert!(e.b.verify_before_launch(&mods).is_err());
+    e.b.library_repair("ann/tex").unwrap();
+    wait_until("the repair", || done() == 2);
+    e.b.verify_before_launch(&mods).unwrap();
+    std::fs::write(e.b.staged_dir("ann/tex", "1.0.0").join("files/extra.dll"), b"MZ").unwrap();
+    assert!(e.b.verify_before_launch(&mods).is_err(), "a file added next to the reviewed ones");
+}
+
+#[test]
+fn a_swapped_dll_is_caught_even_with_its_old_size_and_time() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("native/plug.dll", b"MZ reviewed").place("native/plug.dll", Some("game:/horizon/plugins/plug.dll"));
+    let pack = e.pack(p, "ann_plug-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll");
+    let when = std::fs::metadata(&dll).unwrap().modified().unwrap();
+    std::fs::write(&dll, b"MZ swappedX").unwrap(); // same length
+    std::fs::File::options().write(true).open(&dll).unwrap().set_modified(when).unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("native/plug.dll"), "{err}");
+}
+
+#[test]
+fn an_older_offered_version_runs_instead_of_a_withdrawn_or_revoked_newer_one() {
+    let e = Env::new();
+    let mk = |rev: &str, body: &[u8]| e.pack(PackFolder::new("ann/one", rev).file("f.bin", body).place("f.bin", Some("game:/horizon/a.cfg")), &format!("one-{rev}.hzpack"));
+    let (p12, p14) = (mk("1.2.0", b"12"), mk("1.4.0", b"14"));
+    let r12 = release(&e, "1.2.0", &p12);
+    let mut r14 = release(&e, "1.4.0", &p14);
+    r14["withdrawn"] = json!(true);
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [r12.clone(), r14.clone()]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.library_install_from_file(p14.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.rev.as_str(), m.withdrawn, m.offered_rev.as_deref()), ("1.4.0", true, Some("1.2.0")), "the withdrawn copy keeps working, and the offered version is named");
+
+    // Getting the offered version switches to it (issue 64), without a pin.
+    e.b.library_install_from_file(p12.to_str().unwrap()).unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.rev.as_str(), m.withdrawn, m.enabled, m.pinned_rev.clone()), ("1.2.0", false, true, None));
+
+    // Revoked instead (issue 50): the safe version still runs and the mod stays on.
+    r14["withdrawn"] = json!(false);
+    r14["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "malware"});
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [r12, r14]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.rev.as_str(), m.revoked.clone(), m.enabled), ("1.2.0", None, true));
+    assert_eq!(m.other_revs, vec!["1.4.0".to_owned()]);
+}
+
+#[test]
+fn the_preview_after_a_modded_launch_does_not_call_the_launchers_own_files_originals() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(e.game.join("horizon/a.cfg").exists());
+    let p = e.b.apply_preview(LaunchMode::Modded).unwrap();
+    assert!(!p.warnings.iter().any(|w| w.contains("backed up")), "{:?}", p.warnings);
+}
+
+fn sign_in_as(e: &Env, handle: &str) {
+    for (k, v) in [("account.token", format!("tok-{handle}")), ("account.handle", handle.to_owned()), ("account.verified", e.b.now().to_string())] {
+        e.b.set_kv(k, &v).unwrap();
+    }
+}
+
+#[test]
+fn a_suspended_account_is_told_and_cannot_start_a_project_until_the_server_lets_it_back() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    let suspended = "This account is suspended, so the server refuses its requests. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.";
+    e.api.on("me/security", Err(crate::error::invalid(suspended)));
+    assert!(e.b.account_security().is_err());
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: true, .. }), "still signed in (installed mods keep working), but suspended");
+    assert!(!e.events("account").is_empty(), "the app is told at once");
+
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    let err = e.b.workshop_create_project("Tide", "ann/tide", false).unwrap_err();
+    assert!(err.message.contains("suspended"), "{err}");
+    assert!(e.b.workshop_projects().unwrap().iter().all(|p| p.ident != "ann/tide"), "nothing was created on this PC");
+
+    // The team lifts it: the next answer clears it.
+    e.api.on("me/security", Ok(json!({"level": "standard", "passkeys": [], "sessions": []}).to_string()));
+    e.b.account_security().unwrap();
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: false, .. }));
+    e.b.workshop_create_project("Tide", "ann/tide", false).unwrap();
+
+    // Signing out forgets it, so the next account on this PC doesn't inherit it.
+    e.api.on("me/security", Err(crate::error::invalid(suspended)));
+    let _ = e.b.account_security();
+    sign_in_as(&e, "bob");
+    e.b.account_sign_out().unwrap();
+    sign_in_as(&e, "bob");
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: false, .. }));
+}
+
+#[test]
+fn on_a_shared_pc_the_workshop_lists_only_the_signed_in_accounts_projects() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/live", "title": "Live", "versions": []}]}).to_string()));
+    e.b.workshop_create_project("Draft", "ann/draft", false).unwrap();
+    let ann: Vec<String> = e.b.workshop_projects().unwrap().into_iter().map(|p| p.ident).collect();
+    assert!(ann.contains(&"ann/draft".to_owned()) && ann.contains(&"ann/live".to_owned()), "{ann:?}");
+
+    sign_in_as(&e, "bob");
+    e.api.on("creator/projects", Ok(json!({"items": []}).to_string()));
+    e.b.workshop_create_project("Mine", "bob/mine", false).unwrap();
+    let bob: Vec<String> = e.b.workshop_projects().unwrap().into_iter().map(|p| p.ident).collect();
+    assert_eq!(bob, vec!["bob/mine".to_owned()], "not ann's draft");
+
+    // Offline, the last list the server gave (ann's, cached) isn't shown to bob either.
+    sign_in_as(&e, "ann");
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/live", "title": "Live", "versions": []}]}).to_string()));
+    e.b.workshop_projects().unwrap();
+    sign_in_as(&e, "bob");
+    e.api.on("creator/projects", Err(crate::error::offline("Can't reach the HorizonMods server")));
+    let bob: Vec<String> = e.b.workshop_projects().unwrap().into_iter().map(|p| p.ident).collect();
+    assert_eq!(bob, vec!["bob/mine".to_owned()]);
+}
+
+#[test]
+fn a_name_the_creator_deleted_is_refused_when_starting_a_project_not_at_publish() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    e.api.on("creator/projects", Ok(json!({"items": [], "deleted": [{"ident": "ann/old", "deletedAt": "2027-01-15T00:00:00Z", "freeAt": "2027-02-14T00:00:00Z"}]}).to_string()));
+    let err = e.b.workshop_create_project("Old", "ann/old", false).unwrap_err();
+    assert!(err.message.contains("held until 2027-02-14"), "{err}");
+    e.b.workshop_create_project("New", "ann/new", false).unwrap();
+}
+
+#[test]
+fn a_pack_with_a_private_key_is_refused_unless_the_key_is_left_out() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("keyproj");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::create_dir_all(folder.join("notes")).unwrap();
+    std::fs::write(folder.join("assets/fog.bin"), b"fog").unwrap();
+    std::fs::write(folder.join("id_ed25519"), b"not even a real key").unwrap();
+    std::fs::write(folder.join("notes/deploy.txt"), b"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n").unwrap();
+    let manifest = PackFolder::new("ann/keyproj", "0.1.0").file("assets/fog.bin", b"").place("assets/fog.bin", Some("game:/horizon/assets/fog.bin")).manifest();
+    let build = |exclude: &[&str]| e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &exclude.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let err = build(&[]).unwrap_err();
+    assert!(err.message.starts_with("id_ed25519 looks like a private key"), "by its name: {err}");
+    let err = build(&["id_ed25519"]).unwrap_err();
+    assert!(err.message.starts_with("notes/deploy.txt looks like a private key"), "by its contents: {err}");
+    let built = build(&["id_ed25519", "notes/"]).unwrap();
+    assert_eq!(built.file_count, 2, "fog.bin and pack.json");
+    assert!(!e.b.dirs.builds.join("keyproj-0.1.0.hzpack").exists() || built.path.ends_with("keyproj-0.1.0.hzpack"));
+}
+
+#[test]
+fn every_pack_json_problem_is_named_with_its_field() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("badproj");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("f.bin"), b"x").unwrap();
+    let mut manifest = PackFolder::new("ann/badproj", "0.1.0").file("f.bin", b"").place("f.bin", Some("game:/horizon/f.bin")).manifest();
+    manifest["place"][0]["dest"] = json!("C:/Windows/f.bin");
+    manifest["rev"] = json!("one");
+    let err = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap_err();
+    assert!(err.message.starts_with("pack.json has 2 problems."), "{err}");
+    assert!(err.message.contains("place[0].dest: must be null or start with game:/horizon/"), "{err}");
+    assert!(err.message.contains("rev: "), "{err}");
+
+    let one = vec![hz_pack::PackIssue { code: "x", path: "credits.1.who".into(), message: "is required".into(), review: false }];
+    assert_eq!(super::workshop::describe_issues(&one), "pack.json has a problem. credits[1].who: is required");
+}
+
+#[test]
+fn a_version_in_review_or_sent_back_can_be_deleted_by_its_creator() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": []}]}).to_string()));
+    e.b.workshop_delete_version("ann/proj", "0.1.0").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/creator/projects/proj/versions/0.1.0")), "{:?}", lock(&e.api.seen));
+    assert!(e.b.workshop_delete_version("bob/proj", "0.1.0").is_err(), "only your own");
+    assert!(e.b.workshop_delete_version("ann/proj", "../x").is_err());
+}
+
+#[test]
+fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("creator/projects", Ok(json!({"items": [
+        {"ident": "ann/waiting", "title": "Waiting", "versions": [], "description": "Old.", "pendingDescription": "New text.", "descriptionRejected": null},
+        {"ident": "ann/refused", "title": "Refused", "versions": [], "description": "Old.", "pendingDescription": null, "descriptionRejected": "Keep it friendly."},
+        {"ident": "ann/plain", "title": "Plain", "versions": []}
+    ]}).to_string()));
+    let all = e.b.workshop_projects().unwrap();
+    let get = |id: &str| all.iter().find(|p| p.ident == id).unwrap().clone();
+    assert_eq!(get("ann/waiting").pending_description.as_deref(), Some("New text."));
+    assert_eq!(get("ann/refused").description_rejected.as_deref(), Some("Keep it friendly."));
+    assert_eq!((get("ann/plain").pending_description, get("ann/plain").description_rejected), (None, None), "an older server sends neither");
+    // the UI reads them as camelCase
+    let v = serde_json::to_value(get("ann/waiting")).unwrap();
+    assert_eq!(v["pendingDescription"], json!("New text."));
+
+    // sending a text refreshes the projects, so the Workshop shows it as waiting at once
+    let before = e.events("workshop").len();
+    e.b.workshop_set_description("ann/plain", "Hello.").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("PATCH ") && s.ends_with("/creator/projects/plain")), "{:?}", lock(&e.api.seen));
+    assert!(e.events("workshop").len() > before, "the Workshop hears about it");
+}
+
+#[test]
+fn decisions_of_the_team_can_be_read_and_asked_about() {
+    let e = Env::new();
+    assert!(e.b.account_decisions().is_err(), "needs an account");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/decisions", Ok(json!({"items": [{"kind": "action", "ref": "a1", "what": "Your bio was removed", "reason": "Rude", "at": "2026-12-20T10:00:00Z", "appeal": null}]}).to_string()));
+    assert_eq!(e.b.account_decisions().unwrap()[0]["ref"], "a1");
+    assert!(e.b.account_appeal("action", "a1", " too short ").is_err());
+    e.api.on("me/appeals", Ok("{}".into()));
+    e.b.account_appeal("action", "a1", "Please look at it again").unwrap();
 }

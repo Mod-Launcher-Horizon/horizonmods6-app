@@ -24,7 +24,7 @@ export type GameStatus = {
 // ---- library ----
 export type Compat = "compatible" | "needs-update" | "incompatible" | "unknown";
 export type ScanState = "clean" | "pending" | "flagged";
-export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string };
+export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[] };
 export type LibraryMod = {
   ident: string;
   title: string;
@@ -35,6 +35,8 @@ export type LibraryMod = {
   rev: string;
   /** Other installed revisions, newest first, usable for rollback. */
   otherRevs: string[];
+  /** Installed versions that were revoked: they cannot be chosen. */
+  revokedRevs?: string[];
   pinnedRev: string | null;
   enabled: boolean;
   compat: Compat;
@@ -51,6 +53,8 @@ export type LibraryMod = {
   hostNote: string | null;
   /** A mod loader: the pack says how to start the game. */
   startsGame: boolean;
+  /** The file of the pack that is started instead of the game, for a mod loader. */
+  startsWith?: string | null;
   /** The kept files are gone or unreadable; `library.repair` downloads them again. */
   damaged: boolean;
   /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one; "unknown": the index is not in use. */
@@ -61,6 +65,10 @@ export type LibraryMod = {
   nativeCode?: boolean;
   /** A launch was refused because this reviewed release's code changed on disk; `library.repair` downloads it again. */
   codeChanged?: boolean;
+  /** Its creator (or staff) withdrew this release: it keeps working but is no longer offered. */
+  withdrawn?: boolean;
+  /** For a withdrawn release: the newest version still offered, if any (it may be older). */
+  offeredRev?: string | null;
   /** SPDX licence of the installed release. */
   licence?: string;
   /** What the code may do (pack.json schema 2): hook, memory.read, memory.write, frame, menu. */
@@ -72,7 +80,17 @@ export type LibraryMod = {
 export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };
 
 // ---- loadouts / sequence ----
-export type Loadout = { id: string; name: string; active: boolean; enabledCount: number; updatedAt: string };
+export type Loadout = {
+  id: string; name: string; active: boolean;
+  /** Mods it turns on that are installed. */
+  enabledCount: number; updatedAt: string;
+  /** Mods it turns on that aren't installed (left out of a launch). */
+  missing?: string[];
+  /** Pinned versions that were revoked ("ident rev"); the newest safe version runs instead. */
+  revokedPins?: string[];
+  /** Only right after an import: revoked pins that were dropped. */
+  droppedPins?: string[];
+};
 export type Clash = {
   kind: "file" | "declared" | "cycle";
   idents: string[];
@@ -107,17 +125,15 @@ export type Transfer = {
 // ---- updates ----
 export type UpdatePolicy = "auto" | "notify" | "never";
 export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
+/** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
+export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
 export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean } };
 
 // ---- settings / account ----
-export type DeployMethod = "hardlink" | "copy" | "symlink";
-export type AppChannel = "stable" | "beta";
+export type DeployMethod = "hardlink" | "copy";
 export type Settings = {
   dataDir: string;
   deploy: DeployMethod;
-  channel: AppChannel;
-  telemetry: boolean;
-  crashReports: boolean;
   nsfw: boolean;
   streamerMode: boolean;
   updatePolicy: UpdatePolicy;
@@ -139,11 +155,16 @@ export type SecurityInfo = {
   passkeys: { id: string; name: string; synced: boolean; createdAt: string; lastUsedAt: string | null }[];
   sessions: { id: string; label: string; createdAt: string; lastSeen: string; current: boolean }[];
 };
+/** Something the HorizonMods team decided about this account or its mods, and what the person asked about it. */
+export type TeamDecision = {
+  kind: "action" | "release" | "revocation"; ref: string; what: string; reason: string; at: string;
+  appeal: { text: string; at: string; status: "open" | "changed" | "kept"; answer: string; answeredAt: string | null } | null;
+};
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null };
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
-export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number };
+export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number; /** The signed-in person made this mod. */ own?: boolean };
 export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
 
 /** A program chosen by the person that starts the game for them; the game's .exe is passed to it last. Empty `exe` = none. */
@@ -156,12 +177,16 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, PengVIn). `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean; supported: boolean };
-export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload" };
+export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
+/** A set of mods somebody shared. `idents` holds only what this person can open. */
+export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
-export type Notes = { items: Note[]; unread: number };
+/** What the team tells this one person: something about their account, or that a report they sent was handled. */
+export type Notice = { id: string; kind: string; title: string; body: string; createdAt: string; read: boolean };
+export type Notes = { items: Note[]; unread: number; /** Absent from older servers. */ notices?: Notice[] };
 
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
 export type FollowedPort = { name: string; url: string; seen: string };
@@ -169,15 +194,15 @@ export type FollowedPort = { name: string; url: string; seen: string };
 export type PortPlan = { asset: string; size: number; tag: string; verified: boolean; source: boolean };
 /** `launcher` is the installed program, now the launcher. */
 export type PortInstalled = { folder: string; tag: string; launcher: Launcher; note: string };
-/** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. */
-export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean };
+/** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. `ownSaves`: where the saves that folder had before are set aside. */
+export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean; ownSaves?: string | null };
 export type PortUpdate = { name: string; url: string; installable: boolean };
 export type PortList = { gpu: { nvidia: boolean; amd: boolean; names: string[] }; items: Port[]; supportedNames: string[] };
 
-export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null };
+export type Account = { kind: "guest" } | { kind: "member"; handle: string; offlineUntil: string | null; /** The server refuses this account's requests. */ suspended?: boolean };
 
 // ---- workshop ----
-export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected";
+export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected" | "withdrawn";
 export type WorkshopVersion = {
   rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
@@ -185,7 +210,17 @@ export type WorkshopVersion = {
 };
 /** A pushed commit of the creator's local repository, to publish a pack from. */
 export type PushedCommit = { sha: string; subject: string; at: string };
-export type WorkshopProject = { id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean };
+export type WorkshopProject = {
+  id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean;
+  /** A new mod page text waiting for a moderator; players still read the approved one. */
+  pendingDescription: string | null;
+  /** Why a moderator turned down the last text sent, until a new one is sent. */
+  descriptionRejected: string | null;
+  /** Published at some point, even if withdrawn since: deleting it goes through a moderator. */
+  released?: boolean;
+  /** Set while a request to delete the mod waits for a moderator, or after it was turned down (`message` says why). */
+  deletion?: { status: "requested" | "rejected"; at: string; message: string } | null;
+};
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
@@ -196,6 +231,8 @@ export type PublishRequest = { projectId: string; packPath: string; channel: Rel
 
 // ---- events ----
 export type Events = {
+  /** What the Garage shows about installed mods may have changed (a new index of reviewed releases): read the library again. */
+  library: null;
   transfers: Transfer[];
   game: GameStatus;
   launch: LaunchState;
@@ -203,7 +240,7 @@ export type Events = {
   online: boolean;
   account: Account;
   /** A horizon:// link the app was opened with. Only what the screens act on is listed. */
-  deeplink: { kind: string; ident?: string };
+  deeplink: { kind: string; ident?: string; code?: string };
 };
 
 export interface Backend {
@@ -212,6 +249,8 @@ export interface Backend {
     rescan(): Promise<GameStatus>;
     selectInstall(id: string): Promise<GameStatus>;
     addFolder(path: string): Promise<GameStatus>;
+    /** Takes a folder that was added by hand off the list, with its loadouts. The mods in it are taken out first. */
+    removeInstall(id: string): Promise<GameStatus>;
     /** The game's banner image (data URL) found in the active install's folder, if any. */
     hero(): Promise<string | null>;
   };
@@ -233,8 +272,11 @@ export interface Backend {
     creator(handle: string): Promise<CreatorProfile>;
     /** The creators and mods the signed-in person follows. */
     following(): Promise<{ creators: string[]; mods: string[] }>;
-    follow(handle: string): Promise<void>;
-    unfollow(handle: string): Promise<void>;
+    /** A creator by handle, or one mod by "owner/name". */
+    follow(target: string): Promise<void>;
+    unfollow(target: string): Promise<void>;
+    /** A shared set of mods by its 6-character code; rejects when there is none (or it is not for this person). */
+    bundle(code: string): Promise<Bundle>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;
     /** Marks alerts read; no ids marks all. */
@@ -247,13 +289,14 @@ export interface Backend {
     rating(ident: string): Promise<RatingState>;
     /** Refused until the player has had the mod applied in a running game for `needed` minutes. */
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
-    comments(ident: string): Promise<ModComment[]>;
+    /** Newest first, a page at a time; `next` is the page with older ones, or null. */
+    comments(ident: string, page?: number): Promise<{ items: ModComment[]; next: number | null }>;
     addComment(ident: string, body: string): Promise<ModComment>;
     /** Your own comment. */
     editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
     /** Your own comment. */
     deleteComment(id: string): Promise<void>;
-    report(kind: "comment" | "mod", target: string, reason: ReportReason, detail: string): Promise<void>;
+    report(kind: "comment" | "mod" | "bundle", target: string, reason: ReportReason, detail: string): Promise<void>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };
@@ -289,7 +332,11 @@ export interface Backend {
     indexStatus(): Promise<IndexStatus>;
     refreshIndex(): Promise<IndexStatus>;
     check(): Promise<UpdateReport>;
+    /** Refused for a held update, so "Update all" never takes one. */
     applyMod(ident: string): Promise<Transfer>;
+    held(): Promise<HeldUpdate[]>;
+    /** After the person said yes. Unpins the mod, so the new version is used. */
+    applyHeld(ident: string): Promise<Transfer>;
     applyApp(): Promise<void>;
     setPolicy(ident: string, policy: UpdatePolicy): Promise<void>;
   };
@@ -304,8 +351,14 @@ export interface Backend {
     signOut(): Promise<Account>;
     /** Ends the account's sessions on every device, then signs out here. On a Maximum account this first needs a passkey check (see confirmCode). */
     signOutEverywhere(): Promise<Account>;
+    /** Deletes the account for good and signs out here. `handle` is what the person typed to confirm. May need a passkey check, like signOutEverywhere. */
+    deleteAccount(handle: string): Promise<Account>;
     /** The account's security as the server has it. Passkeys are managed on the website only. */
     security(): Promise<SecurityInfo>;
+    /** What the team decided about this account and its mods, newest first. */
+    decisions(): Promise<TeamDecision[]>;
+    /** Asks the team to look at one of them again: once per decision, 10 to 2000 characters, read by admins only. */
+    appeal(kind: TeamDecision["kind"], ref: string, text: string): Promise<void>;
     /** Ends one of the other sign-ins of this account. */
     endSession(id: string): Promise<void>;
     /** A one-time code for the website's confirm page: the passkey is checked there and this app's sign-in then counts as confirmed for 5 minutes. */
@@ -329,10 +382,14 @@ export interface Backend {
     createProject(title: string, ident: string, adult?: boolean): Promise<WorkshopProject>;
     /** Marks one of your mods 18+. Only a moderator can take the mark off. */
     markAdult(ident: string): Promise<void>;
-    /** Takes one of your mods off the site. The team can bring it back; copies people already installed keep working. */
-    deleteProject(ident: string): Promise<void>;
+    /** Deletes one of your mods. Once players could get it, this asks a moderator instead: true while that waits. Copies people already installed keep working. */
+    deleteProject(ident: string, reason?: string): Promise<boolean>;
+    /** Takes back a request to delete a mod that no moderator has decided. */
+    keepProject(ident: string): Promise<void>;
     /** Withdraws one of your versions (published or in review): it stops downloading at once, and players see the reason. */
     withdrawVersion(ident: string, rev: string, reason: string): Promise<void>;
+    /** A version still in review or sent back for changes: removed with its stored pack, and its number is free again. */
+    deleteVersion(ident: string, rev: string): Promise<void>;
     /** Hides your mod from the site, search and downloads, or shows it again. Copies people installed are not affected. */
     setHidden(ident: string, hidden: boolean): Promise<void>;
     /** The screenshots of one of your mods as the server has them. */
@@ -394,8 +451,8 @@ export interface Backend {
     installed(): Promise<InstalledPort[]>;
     /** Makes another installed port the one that starts the game. Its saves are the same as the others', so the story carries over. Needs the game closed. */
     activate(id: string): Promise<Launcher>;
-    /** Takes a port off. Saves always stay. `removeShaders` also deletes the shader cache kept for it; otherwise it waits for a reinstall. */
-    uninstall(id: string, removeShaders: boolean): Promise<InstalledPort[]>;
+    /** Takes a port off. Saves always stay. `removeShaders` also deletes the shader cache kept for it; otherwise it waits for a reinstall. `ownSaves` puts back the saves that were set aside when it was added. */
+    uninstall(id: string, removeShaders: boolean, ownSaves?: boolean): Promise<InstalledPort[]>;
     /** Followed ports whose repository has newer commits (checked at start). Nothing is downloaded. */
     check(): Promise<PortUpdate[]>;
   };

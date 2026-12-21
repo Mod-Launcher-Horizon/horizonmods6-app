@@ -242,3 +242,24 @@ fn queue_reports_failure() {
     assert_eq!(st.state, TransferState::Failed);
     assert!(st.error.unwrap().contains("503"));
 }
+
+struct Refuses(u16);
+
+impl hz_wire::HttpClient for Refuses {
+    fn get(&self, _: &str, _: u64) -> hz_wire::Result<hz_wire::HttpResponse> {
+        Ok(hz_wire::HttpResponse { status: self.0, body: Box::new(std::io::empty()) })
+    }
+}
+
+#[test]
+fn a_withdrawn_file_leaves_nothing_behind_and_an_expired_link_keeps_the_part() {
+    for (status, stays, words) in [(410, false, "no longer offered"), (404, false, "no longer offered"), (403, true, "link has run out")] {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Spec { url: "https://x.example/f".into(), dest: dir.path().join("f.hzpack"), size: 100, sha256: "0".repeat(64) };
+        let part = dir.path().join("f.hzpack.part");
+        std::fs::write(&part, b"half").unwrap();
+        let err = fetch(&Refuses(status), &s, &fast(), &Control::default(), &|_| {}).unwrap_err();
+        assert!(err.to_string().contains(words), "{err}");
+        assert_eq!(part.exists(), stays, "{status}");
+    }
+}

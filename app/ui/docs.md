@@ -12,10 +12,10 @@
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
-| `/settings` | Settings | Deploy method, channel, update policy, telemetry (off by default), crash reports, NSFW opt-in, streamer mode, shortcuts. |
+| `/settings` | Settings | Deploy method, update policy, NSFW opt-in, streamer mode, shortcuts. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
 
-Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 1120x720 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
+Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
 
 ## State
 `src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
@@ -34,6 +34,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | game | `hz_game_rescan` | |
 | game | `hz_game_select_install` | `{ id }` |
 | game | `hz_game_add_folder` | `{ path }` (the game's folder; the exe is found by its bytes, any file name; an .exe path also works; returns status with the new active install and its icon) |
+| game | `hz_game_remove_install` | `{ id }` (a folder added by hand: takes its mods out, forgets it and its loadouts; returns status) |
 | game | `hz_game_hero` | none; the game's banner (data URL) found by PNG header in the active install folder, or null |
 | library | `hz_library_list` | |
 | library | `hz_library_install_from_file` | `{ path }` |
@@ -52,15 +53,16 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_notes` | none |
 | catalog | `hz_catalog_creator` | `{ handle }` |
 | catalog | `hz_catalog_following` | none |
-| catalog | `hz_catalog_follow` | `{ handle }` |
-| catalog | `hz_catalog_unfollow` | `{ handle }` |
+| catalog | `hz_catalog_follow` | `{ target }` (a creator's handle, or one mod as `owner/name`) |
+| catalog | `hz_catalog_unfollow` | `{ target }` |
+| catalog | `hz_catalog_bundle` | `{ code }` → `Bundle` (a shared set of mods by its 6-character code; `idents` holds only what this person can open) |
 | account | `hz_account_bio` | `{ bio }` |
 | account | `hz_account_look` | none |
 | account | `hz_account_image` | `{ kind, data }` |
 | account | `hz_account_image_remove` | `{ kind }` |
 | account | `hz_account_set_look` | `{ avatar?, banner?, theme? }` |
 | catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
-| catalog | `hz_catalog_comments` | `{ ident }` |
+| catalog | `hz_catalog_comments` | `{ ident, page }` → `{ items, next }` (newest first; `next` is the page with older ones, or null) |
 | catalog | `hz_catalog_comment_add` | `{ ident, body }` |
 | catalog | `hz_catalog_comment_edit` | `{ id, body }` |
 | catalog | `hz_catalog_comment_delete` | `{ id }` |
@@ -85,7 +87,9 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_resume` | `{ id }` |
 | transfers | `hz_transfers_cancel` | `{ id }` |
 | updates | `hz_updates_check` | |
-| updates | `hz_updates_apply_mod` | `{ ident }` |
+| updates | `hz_updates_apply_mod` | `{ ident }` (refused for an update `hz_updates_held` lists) |
+| updates | `hz_updates_held` | → `HeldUpdate[]` (updates that wait for the person's word: the first one with code, or a pinned mod) |
+| updates | `hz_updates_apply_held` | `{ ident }` (after they said yes; unpins the mod) |
 | updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
 | updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
 | updates | `hz_updates_apply_app` | |
@@ -96,7 +100,10 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_sign_in` | |
 | account | `hz_account_sign_out` | |
 | account | `hz_account_sign_out_everywhere` | (ends every session of the account on the server, then signs out here) |
+| account | `hz_account_delete` | `{ handle }` → `Account` (deletes the account for good and signs out; `handle` is what the person typed to confirm) |
 | account | `hz_account_security` | (the account's security level, passkeys, recovery codes left and sign-ins, as the server has them) |
+| account | `hz_account_decisions` | → `TeamDecision[]` (what the team decided about the account and its mods, with what the person asked about each) |
+| account | `hz_account_appeal` | `{ kind, reference, text }` (asks the team to look at one of them again, once) |
 | account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
 | account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
 | account | `hz_account_age` | |
@@ -104,8 +111,10 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_projects` | |
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
-| workshop | `hz_workshop_delete_project` | `{ ident }` (deletes your mod: the team can restore it for 30 days, then it is erased) |
+| workshop | `hz_workshop_delete_project` | `{ ident, reason }` → `true` while a moderator still has to decide (a mod that was published once; anything else is deleted at once). Deleted mods can be restored by the team for 30 days, then they are erased |
+| workshop | `hz_workshop_keep_project` | `{ ident }` (takes back a request to delete a mod) |
 | workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
+| workshop | `hz_workshop_delete_version` | `{ ident, rev }` (deletes one of your versions that is in review or was sent back for changes: the server removes it and its stored pack, and the version number is free again) |
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
@@ -135,7 +144,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_list` | |
 | ports | `hz_ports_installed` | |
 | ports | `hz_ports_activate` | `{ id }` (switch the port in use; saves carry over, needs the game closed) |
-| ports | `hz_ports_uninstall` | `{ id, removeShaders }` (saves always stay; shaders only when asked) |
+| ports | `hz_ports_uninstall` | `{ id, removeShaders, ownSaves }` (saves always stay; shaders only when asked; `ownSaves` puts back the saves set aside when it was added) |
 | ports | `hz_ports_use_folder` | `{ name, folder }` (a port handed around as a folder, like larp: started in place through its `bin\launch.ps1`) |
 | ports | `hz_ports_followed` | |
 | ports | `hz_ports_follow` | `{ name, url }` |

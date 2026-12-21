@@ -21,6 +21,8 @@ struct SessionUser {
     handle: String,
 }
 
+const SUSPENDED_KEY: &str = "account.suspended";
+
 impl Backend {
     pub(crate) fn token(&self) -> Option<String> {
         self.kv("account.token").filter(|t| !t.is_empty())
@@ -33,7 +35,9 @@ impl Backend {
     pub fn account_get(&self) -> Account {
         let verified: i64 = self.kv("account.verified").and_then(|s| s.parse().ok()).unwrap_or(0);
         match (self.token(), self.handle()) {
-            (Some(_), Some(handle)) if self.now() <= verified + OFFLINE_GRACE_SECS => Account::Member { handle, offline_until: Some(iso_utc(verified + OFFLINE_GRACE_SECS)) },
+            (Some(_), Some(handle)) if self.now() <= verified + OFFLINE_GRACE_SECS => {
+                Account::Member { handle, offline_until: Some(iso_utc(verified + OFFLINE_GRACE_SECS)), suspended: self.kv(SUSPENDED_KEY).as_deref() == Some("1") }
+            }
             _ => Account::Guest,
         }
     }
@@ -62,7 +66,9 @@ impl Backend {
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
         self.set_kv("account.token", &s.token)?;
         self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
+        self.forget_age();
         Ok(self.account_get())
     }
 
@@ -115,7 +121,9 @@ impl Backend {
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
         self.set_kv("account.token", &s.token)?;
         self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
+        self.forget_age();
         self.set_kv("auth.state", "")?;
         let account = self.account_get();
         self.emit("account", &account);
@@ -130,6 +138,14 @@ impl Backend {
         self.account_sign_out()
     }
 
+    /// Deletes the account for good, then signs out here. `handle` is what the person typed to confirm; the server compares it. Installed
+    /// mods, loadouts and saves on this PC stay.
+    pub fn account_delete(&self, handle: &str) -> Res<Account> {
+        let (token, _) = self.require_member()?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "handle": handle.trim() })).with_token(Some(token)), "me/delete")?;
+        self.account_sign_out()
+    }
+
     /// Security of the account as the server has it: level, passkeys, recovery codes left and where it is signed in. Passkeys themselves
     /// can only be managed on the website (a passkey belongs to the site's address).
     pub fn account_security(&self) -> Res<serde_json::Value> {
@@ -140,11 +156,31 @@ impl Backend {
         Ok(v)
     }
 
+    /// What the team decided about this account and its mods, with what the person asked about each.
+    pub fn account_decisions(&self) -> Res<serde_json::Value> {
+        let (token, _) = self.require_member()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me/decisions")?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        Ok(v["items"].as_array().cloned().unwrap_or_default().into())
+    }
+
+    /// Asks the team to look at one of those decisions again. Admins read it; the answer comes as a notification.
+    pub fn account_appeal(&self, kind: &str, reference: &str, text: &str) -> Res<()> {
+        let (token, _) = self.require_member()?;
+        if text.trim().chars().count() < 10 {
+            return Err(invalid("Say in a few words why the team should look again (at least 10 characters)."));
+        }
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({ "kind": kind, "ref": reference, "text": text.trim() })).with_token(Some(token)), "me/appeals")?;
+        Ok(())
+    }
+
     /// Tells the person when a sign-in appeared that this app has not seen before (not this one). The first look only records what exists.
     fn note_new_sign_ins(&self, security: &serde_json::Value) {
         let Some(list) = security["sessions"].as_array() else { return };
         let ids: Vec<&str> = list.iter().filter_map(|s| s["id"].as_str()).collect();
-        let known = self.kv("security.sessions");
+        // per account: on a shared PC the other person's sign-ins are not news
+        let key = format!("security.sessions.{}", self.handle().unwrap_or_default());
+        let known = self.kv(&key);
         if let Some(known) = known {
             let known: Vec<&str> = known.split(',').collect();
             for s in list.iter().filter(|s| s["current"] != true && s["id"].as_str().is_some_and(|id| !known.contains(&id))) {
@@ -152,7 +188,7 @@ impl Backend {
                 self.notice("security", &format!("New sign-in to your account: {label}. If it was not you, end it under Security and sign out everywhere."));
             }
         }
-        let _ = self.set_kv("security.sessions", &ids.join(","));
+        let _ = self.set_kv(&key, &ids.join(","));
     }
 
     /// Ends one of this account's sign-ins (not this one: that is "Sign out").
@@ -175,20 +211,38 @@ impl Backend {
     }
 
     pub fn account_sign_out(&self) -> Res<Account> {
-        for k in ["account.token", "account.handle", "account.verified"] {
+        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
             self.set_kv(k, "")?;
         }
+        self.forget_age();
         // The adult-content choice belongs to the account: the next person on this PC starts with it off.
         self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;
         Ok(Account::Guest)
+    }
+
+    fn birth_key(&self) -> String {
+        format!("account.birth.{}", self.handle().unwrap_or_default())
+    }
+
+    fn note_birth(&self, me: &str) {
+        let set = serde_json::from_str::<serde_json::Value>(me).is_ok_and(|v| v["birthSet"] == true);
+        let _ = self.set_kv(&self.birth_key(), if set { "1" } else { "" });
+    }
+
+    /// Whether the server said lately that the signed-in account has given a date of birth.
+    pub(crate) fn birth_is_set(&self) -> bool {
+        self.kv(&self.birth_key()).as_deref() == Some("1")
     }
 
     /// Whether the signed-in account has given a date of birth and is 18 or older, as the server sees it. Guests are not asked.
     pub fn account_age(&self) -> Res<serde_json::Value> {
         let Ok((token, _)) = self.require_member() else { return Ok(json!({ "adult": false, "birthSet": true })) };
         let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me")?;
+        self.note_birth(&text);
         let me: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
-        Ok(json!({ "adult": me["adult"].as_bool().unwrap_or(false), "birthSet": me["birthSet"].as_bool().unwrap_or(false) }))
+        let (adult, birth_set) = (me["adult"].as_bool().unwrap_or(false), me["birthSet"].as_bool().unwrap_or(false));
+        self.note_age(birth_set, adult);
+        Ok(json!({ "adult": adult, "birthSet": birth_set }))
     }
 
     /// Given once, right after signing in: only the year and month leave this computer's form, the server keeps nothing more.
@@ -204,13 +258,36 @@ impl Backend {
     /// The server no longer accepts this session: forget it and tell the UI.
     pub(crate) fn expire_session(&self) {
         let was_in = self.token().is_some();
-        for k in ["account.token", "account.handle", "account.verified"] {
+        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
             let _ = self.set_kv(k, "");
         }
+        self.forget_age();
         if was_in {
             self.notice("account", "You've been logged out");
         }
         self.emit("account", &Account::Guest);
+    }
+
+    /// The server said this account is suspended ("1"), or nothing. Set and cleared by what the server answers.
+    pub(crate) fn note_suspended(&self, suspended: bool) {
+        let was = self.kv(SUSPENDED_KEY).as_deref() == Some("1");
+        if was == suspended || self.token().is_none() {
+            return;
+        }
+        let _ = self.set_kv(SUSPENDED_KEY, if suspended { "1" } else { "" });
+        if suspended {
+            self.notice("account", "This account is suspended. You can still play and use your installed mods, but the server refuses uploads, ratings, comments and follows. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.");
+        }
+        self.emit("account", &self.account_get());
+    }
+
+    /// For what a suspended account can't do, even when nothing reaches the server yet (a new Workshop project).
+    pub(crate) fn require_active_member(&self) -> Res<(String, String)> {
+        let who = self.require_member()?;
+        if self.kv(SUSPENDED_KEY).as_deref() == Some("1") {
+            return Err(invalid("This account is suspended, so it can't start or upload projects. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look."));
+        }
+        Ok(who)
     }
 
     pub(crate) fn require_member(&self) -> Res<(String, String)> {

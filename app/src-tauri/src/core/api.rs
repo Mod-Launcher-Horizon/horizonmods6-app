@@ -94,15 +94,22 @@ impl Api for ReqwestApi {
     }
 }
 
+/// All there is to say to someone who is signed in and gave their date of birth.
+pub(crate) const ADULT_ONLY: &str = "This mod is for people aged 18 and over.";
+
 /// What the app shows, and whether it counts as offline, when the gateway answers an error.
 fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     let msg = server_message(text).map(|m| sentence(&m)).unwrap_or_else(|| format!("The server answered {status}."));
     match error_code(text).as_deref() {
-        Some("adult_only") => return invalid("This mod is for people aged 18 and over. Sign in and give your date of birth to open it."),
-        Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Ask the HorizonMods team if you think this is a mistake."),
+        Some("adult_only") => return invalid(format!("{ADULT_ONLY} Sign in and give your date of birth to open it.")),
+        Some("suspended") => return invalid("This account is suspended, so the server refuses its requests. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look."),
+        // Signing in again changes nothing about a lock; the message holds the moderator's reason.
+        Some("profile_locked") => return invalid(msg),
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
         Some("storage_off") => return invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost."),
         Some("repo_unreachable") => return invalid(msg),
+        // a page text over the server's limit in bytes: letters outside English take two to four each
+        Some("too_large") if msg.split(' ').find_map(|w| w.parse::<u64>().ok()).is_some_and(|limit| limit < 1_000_000) => return invalid("That text is too long for the server. Shorten it and save again."),
         // No signed index yet (the index repository is not set up): the launcher works as before without one. The
         // index is fetched at every start, so treating this as offline put the whole app in offline mode.
         Some("index_off") => return invalid(msg),
@@ -119,6 +126,8 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     }
     match status.as_u16() {
         404 => not_found(msg),
+        // "this session was ended, sign in again" needs no second "sign in"
+        401 | 403 if msg.to_lowercase().contains("sign in") || msg.to_lowercase().contains("sign-in") => invalid(msg),
         401 | 403 => AppError::new(ErrorCode::Invalid, format!("{msg} Sign in and try again.")),
         500..=599 => offline(msg),
         _ => invalid(msg),
@@ -128,6 +137,14 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_the_server_finds_too_long_is_said_in_words() {
+        let s = |n: u16| reqwest::StatusCode::from_u16(n).unwrap();
+        let too_long = |limit: u64| crate::error::user_message(&server_error(s(413), &format!(r#"{{"error":{{"code":"too_large","message":"body exceeds {limit} bytes"}}}}"#)));
+        assert_eq!(too_long(16384), "That text is too long for the server. Shorten it and save again.");
+        assert_eq!(too_long(134_217_728), "Body exceeds 134217728 bytes.", "a pack, not a text");
+    }
 
     #[test]
     fn extracts_gateway_error_message() {
@@ -145,6 +162,8 @@ mod tests {
         let answered = server_error(s(503), r#"{"error":{"code":"index_off","message":"no signed index is published yet"}}"#);
         assert!(!crate::error::is_offline(&answered));
         assert_eq!(crate::error::user_message(&answered), "No signed index is published yet.");
+        let ended = server_error(s(401), r#"{"error":{"code":"unauthorized","message":"this session was ended, sign in again"}}"#);
+        assert_eq!(crate::error::user_message(&ended), "This session was ended, sign in again.");
         assert!(crate::error::is_offline(&server_error(s(502), "<html>Bad gateway</html>")));
     }
 
@@ -158,6 +177,12 @@ mod tests {
         }
         let down = server_error(unavailable, r#"{"error":{"code":"internal","message":"broken"}}"#);
         assert_eq!(down.code, ErrorCode::Io, "any other 5xx still means the server is unreachable");
+    }
+
+    #[test]
+    fn a_locked_profile_shows_the_reason_and_does_not_ask_to_sign_in_again() {
+        let e = server_error(reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"profile_locked","message":"a moderator locked your picture, banner and bio: advertising"}}"#);
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::Invalid, "A moderator locked your picture, banner and bio: advertising."));
     }
 
     #[test]

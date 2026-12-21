@@ -90,6 +90,7 @@ impl IndexVerifier {
             for r in &m.releases {
                 let bad = !is_hex64(&r.archive.sha256)
                     || r.files.iter().any(|f| !is_hex64(&f.sha256))
+                    || r.all_files.as_ref().is_some_and(|a| !is_hex64(&a.sha256) || a.count < r.files.len() as u64)
                     || r.files.windows(2).any(|w| w[0].path >= w[1].path);
                 if bad {
                     return Err(invalid("release hashes must be lowercase sha256 and files sorted by path without repeats").with("release", format!("{}@{}", m.ident, r.rev)));
@@ -176,6 +177,12 @@ pub(crate) mod tests {
         let mut v = index_json(1);
         v["mods"][0]["releases"][0]["files"] = json!([{"path":"b","sha256":"b".repeat(64),"size":1},{"path":"a","sha256":"b".repeat(64),"size":1}]);
         assert_eq!(verifier().verify(&sign(&v, [1; 32], "k1")).unwrap_err().code, ErrorCode::Invalid);
+        // a list given as one hash: the hash must be one, and it can't stand for fewer files than are named
+        for (all, ok) in [(json!({"count": 200, "sha256": "a".repeat(64)}), true), (json!({"count": 200, "sha256": "A"}), false), (json!({"count": 1, "sha256": "a".repeat(64)}), false)] {
+            let mut v = index_json(1);
+            v["mods"][0]["releases"][0]["allFiles"] = all.clone();
+            assert_eq!(verifier().verify(&sign(&v, [1; 32], "k1")).is_ok(), ok, "{all}");
+        }
     }
 
     #[test]

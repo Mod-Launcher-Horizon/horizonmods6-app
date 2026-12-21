@@ -5,15 +5,16 @@ import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
-import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, WorkshopProject, WorkshopStatus } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend, useAppStore } from "../state/store";
 import { SignInPanel } from "./SignIn";
+import { junkFiles } from "../lib/files";
 
 export const STATUS_LABEL: Record<WorkshopStatus, string> = {
-  uploading: "Uploading", processing: "Processing", in_review: "In review", published: "Published", changes_requested: "Changes requested", rejected: "Rejected",
+  uploading: "Uploading", processing: "Processing", in_review: "In review", published: "Published", changes_requested: "Changes requested", rejected: "Rejected", withdrawn: "Withdrawn",
 };
-const TONE: Record<WorkshopStatus, string> = { uploading: "off", processing: "off", in_review: "warn", published: "ok", changes_requested: "warn", rejected: "bad" };
+const TONE: Record<WorkshopStatus, string> = { uploading: "off", processing: "off", in_review: "warn", published: "ok", changes_requested: "warn", rejected: "bad", withdrawn: "off" };
 const STATUS_HINT: Record<WorkshopStatus, string> = {
   uploading: "Your pack is on its way to HorizonMods.",
   processing: "We are checking the pack's structure.",
@@ -21,10 +22,17 @@ const STATUS_HINT: Record<WorkshopStatus, string> = {
   published: "Live in Discover. Everyone can get it.",
   changes_requested: "The reviewer asked for changes. Read the note, fix it and publish a new version.",
   rejected: "This version was not accepted. The note says why.",
+  withdrawn: "No longer offered. Copies people already have keep working.",
 };
+/** What to say under a version: a revoked one is switched off everywhere, and a hidden mod is not in Discover. */
+const hint = (v: WorkshopVersion, hidden: boolean) =>
+  v.revoked ? "Moderators revoked this version: it is switched off on every PC that has it."
+    : hidden && v.status === "published" ? "Not in Discover while the mod is hidden." : STATUS_HINT[v.status];
 
 const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "published"];
 const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+/** Deleting a mod players could get needs a moderator. */
+const reviewed = (p: WorkshopProject) => p.released === true;
 const count = (n: number) => new Intl.NumberFormat().format(n);
 
 /** Where a version is on its way to Discover. Only shown while it is still moving. */
@@ -44,20 +52,30 @@ function Track({ status }: { status: WorkshopStatus }) {
   );
 }
 
-/** The long text of the mod page, editable at any time without publishing a version. */
-function PageText({ ident }: { ident: string }) {
+/** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
+function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
-  const [saved, setSaved] = useState("");
-  const [text, setText] = useState("");
-  useEffect(() => { backend.catalog.detail(ident).then((d) => { setSaved(d.description); setText(d.description); }, () => undefined); }, [backend, ident]);
+  const { ident, pendingDescription: pending, descriptionRejected: rejected } = project;
+  const [approved, setApproved] = useState("");
+  const [text, setText] = useState(pending ?? "");
+  // the last text saved from here: a project not sent yet keeps it locally, with nothing waiting on the server
+  const [last, setLast] = useState<string | null>(null);
+  useEffect(() => { backend.catalog.detail(ident).then((d) => { setApproved(d.description); setText((t) => t || pending || d.description); }, () => undefined); }, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what the server holds for this project: the waiting text, or else the approved one
+  const current = (pending ?? last ?? approved).trim();
   return (
     <section className="ws-card ws-pagetext" aria-label="Mod page text">
       <h3>Mod page text</h3>
-      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time; it does not need a new version.</p>
+      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time without a new version; a moderator reads each change before players see it.</p>
+      {pending && <p className="ws-note" role="status">Your new text is waiting for a moderator. Players still read the approved text until then.</p>}
+      {!pending && rejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down your last text: {rejected}</p>}
       <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
-      <div className="row-end"><button type="button" className="btn btn-s" disabled={text.trim() === saved.trim()}
-        onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setSaved(text.trim()); return true; }, "Page text saved")}>Save text</button></div>
+      <div className="row-end">
+        {pending && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
+        <button type="button" className="btn btn-s" disabled={text.trim() === current}
+          onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setLast(text.trim()); return true; }, text.trim() && text.trim() !== approved.trim() ? "Sent for review" : "Page text saved")}>{text.trim() && text.trim() !== approved.trim() ? "Send for review" : "Save text"}</button>
+      </div>
     </section>
   );
 }
@@ -243,6 +261,8 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   useEffect(() => { backend.catalog.detail(projectId).then((d) => setDescription((cur) => cur || d.description), () => undefined); }, [backend, projectId]);
   const v = useMemo(() => validateManifest(text), [text]);
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  // 2.0.1-rc.1: the server refuses it on Release, where every player would get it as an update
+  const testVersion = /^\d+\.\d+\.\d+-/.test(String(v.json?.rev ?? ""));
   const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
   /** The game ports the creator can say the mod works with: the ones HorizonMods lists, plus any the manifest already names. */
   const [portNames, setPortNames] = useState<{ id: string; label: string }[]>([]);
@@ -288,7 +308,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     const saved = readDraft(projectId, scan.folder);
     setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
     if (saved?.description) setDescription(saved.description);
-    setOut(new Set(saved?.out ?? defaultLeftOut(scan.files)));
+    setOut(new Set(saved?.out ?? [...defaultLeftOut(scan.files), ...junkFiles(scan.files)]));
     setBuilt(null);
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
@@ -313,6 +333,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   };
   const build = async () => {
     const b = await act(() => backend.workshop.buildPack(folder as string, v.json, collapse(files, out)));
+    if (b && testVersion && channel === "release") setChannel("beta");
     if (b) { setBuilt(b); setRepoPath(b.repoPath ?? ""); }
   };
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
@@ -446,6 +467,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
                 </fieldset>
               </div>
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+              <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
               <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>
               <details className="ws-adv">
                 <summary>Advanced: edit pack.json by hand</summary>
@@ -487,7 +509,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               <h3>Publish</h3>
               <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
               <div className="form-grid">
-                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release">Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">Release is for everyone. Beta and Alpha are for testers.</span></div>
+                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release" disabled={testVersion}>Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">{testVersion ? `${String(v.json?.rev)} is a test version, so it goes to Beta or Alpha. For everyone, use a version without "-".` : "Release is for everyone. Beta and Alpha are for testers."}</span></div>
                 <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span>
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
@@ -688,7 +710,10 @@ export function Workshop() {
   const [adding, setAdding] = useState(false);
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [whyDelete, setWhyDelete] = useState("");
+  const toast = useApp((s) => s.toast);
   const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  const [deletingRev, setDeletingRev] = useState<string | null>(null);
   const [why, setWhy] = useState("");
   const [hiding, setHiding] = useState(false);
   const act = useApp((s) => s.act);
@@ -715,7 +740,10 @@ export function Workshop() {
     return () => { clearTimeout(t); window.removeEventListener(WORKSHOP_TOUR_EVENT, open); };
   }, [guided]);
   if (account.kind === "guest") return <SignInPanel reason="Publishing needs an account so your mods carry your name. Everything else in HorizonMods works without one." />;
-  const project = projects.find((p) => p.id === (sel ?? projects[0]?.id));
+  /** Someone whose creator role was taken away while their mods are out: they can withdraw and delete those, nothing else. */
+  const former = creator?.role === "user" && projects.some((p) => p.versions.length > 0);
+  const listed = former ? projects.filter((p) => p.versions.length > 0) : projects;
+  const project = listed.find((p) => p.id === sel) ?? listed[0];
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
   const lastStatus = (p: WorkshopProject) => p.versions[0]?.status;
 
@@ -724,16 +752,15 @@ export function Workshop() {
       <header className="ws-head">
         <div>
           <h1>Workshop</h1>
-          <p>{creator?.role === "user" ? "Apply to publish your mods. Once a reviewer approves you, you can build packs from your files and share them with the community." : "Share your mods with the community. Create a project, build a pack from your files and publish it."}</p>
+          <p>{former ? "You can still withdraw and delete the mods you published. Publishing and changing them is for approved creators." : creator?.role === "user" ? "Apply to publish your mods. Once a reviewer approves you, you can build packs from your files and share them with the community." : "Share your mods with the community. Create a project, build a pack from your files and publish it."}</p>
         </div>
         <div className="row-end">
           {guided && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>}
         </div>
       </header>
 
-      {creator?.role === "user" ? (
-        <CreatorApply status={creator} onChange={(s) => { setCreator(s); if (s.role !== "user") void refresh(); }} />
-      ) : projects.length === 0 ? (
+      {creator?.role === "user" && <CreatorApply status={creator} onChange={(s) => { setCreator(s); if (s.role !== "user") void refresh(); }} />}
+      {creator?.role === "user" && !former ? null : projects.length === 0 ? (
         <section className="ws-first" aria-label="First project">
           <Cover ident="horizonmods/workshop" size="panel" />
           <div className="ws-first-body">
@@ -744,14 +771,14 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator && (creator.repos.length > 0
+        {creator && !former && (creator.repos.length > 0
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
           : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub, GitLab, Codeberg or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
-            <div className="sec-head"><h2>Projects</h2><button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button></div>
-            {adding && <div className="ws-card"><NewProject owner={owner} first={false} onDone={() => setAdding(false)} /></div>}
-            <ul className="ws-plist">{projects.map((p) => {
+            <div className="sec-head"><h2>{former ? "Your mods" : "Projects"}</h2>{!former && <button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button>}</div>
+            {adding && !former && <div className="ws-card"><NewProject owner={owner} first={false} onDone={() => setAdding(false)} /></div>}
+            <ul className="ws-plist">{listed.map((p) => {
               const st = lastStatus(p);
               return (
                 <li key={p.id}>
@@ -768,8 +795,26 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}<button type="button" className="btn btn-s btn-ghost" onClick={() => setDeleting(true)}>Delete</button></div>
-                {deleting && <Confirm title={`Delete ${project.title}?`} confirmLabel="Delete mod" onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident), "Mod deleted").then(() => refresh())} onClose={() => setDeleting(false)}>{project.versions.length === 0 ? <p>This project has not been sent to review, so it exists only on this computer. Deleting it is final here. Your files and your repository are not touched.</p> : <p>It disappears from the site and from search, and nobody can download it. Copies people already installed keep working. For 30 days the team can bring it back if you ask, and its name stays yours. After that it is erased for good and cannot be recovered; then the name is free again.</p>}</Confirm>}
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
+                {project.deletion?.status === "requested" && (
+                  <div className="note note-warn" role="note">
+                    <strong>Waiting for a moderator to delete this mod</strong>
+                    <span>You asked on {when(project.deletion.at)}. Until they decide it stays on the site, and you can still withdraw versions.</span>
+                    <button type="button" className="btn btn-s" onClick={() => void act(() => backend.workshop.keepProject(project.ident).then(() => true), "Request taken back").then(() => refresh())}>Keep the mod</button>
+                  </div>
+                )}
+                {project.deletion?.status === "rejected" && (
+                  <div className="note note-bad" role="note">
+                    <strong>Your request to delete this mod was turned down</strong>
+                    {project.deletion.message && <span>{project.deletion.message}</span>}
+                    <span className="muted">{when(project.deletion.at)}. You can ask again.</span>
+                  </div>
+                )}
+                {deleting && <Confirm title={reviewed(project) ? `Ask to delete ${project.title}?` : `Delete ${project.title}?`} confirmLabel={reviewed(project) ? "Send request" : "Delete mod"} onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident, whyDelete.trim())).then((waiting) => { if (waiting !== undefined) toast("ok", waiting ? "Sent to a moderator" : "Mod deleted"); refresh(); })} onClose={() => setDeleting(false)}>{project.versions.length === 0 ? <p>This project has not been sent to review, so it exists only on this computer. Deleting it is final here. Your files and your repository are not touched.</p> : reviewed(project) ? <>
+                  <p>Players could get this mod, so a moderator checks the request. Until then it stays on the site. To stop the downloads now, withdraw its versions.</p>
+                  <p>Once deleted, it is gone from the site and from search. Copies people already installed keep working. For 30 days the team can bring it back if you ask; after that it is erased for good.</p>
+                  <label className="field">Why delete it? Optional, only the team reads this.<input className="input" value={whyDelete} maxLength={500} onChange={(e) => setWhyDelete(e.target.value)} /></label>
+                </> : <p>It disappears from the site and from search, and nobody can download it. Copies people already installed keep working. For 30 days the team can bring it back if you ask, and its name stays yours. After that it is erased for good and cannot be recovered; then the name is free again.</p>}</Confirm>}
                 {hiding && <Confirm title={`Hide ${project.title}?`} confirmLabel="Hide mod" danger={false} onConfirm={() => void act(() => backend.workshop.setHidden(project.ident, true), "Mod hidden").then(() => refresh())} onClose={() => setHiding(false)}><p>It disappears from the site, search and bundles, and nobody can download it or get updates. Copies people already installed keep working and are not removed. You can show it again whenever you like.</p></Confirm>}
                 {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
                 <dl className="ws-stats">
@@ -786,10 +831,22 @@ export function Workshop() {
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
                       {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
-                      <p className="small muted">{STATUS_HINT[v.status]}</p>
+                      <p className="small muted">{hint(v, project.hidden)}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
                       {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
                         <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
+                      )}
+                      {(v.status === "in_review" || v.status === "changes_requested") && deletingRev !== v.rev && withdrawing !== v.rev && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(v.rev)}>Delete {v.rev}…</button></div>
+                      )}
+                      {deletingRev === v.rev && (
+                        <div className="ws-new" role="group" aria-label={`Delete ${v.rev}`}>
+                          <span className="ws-hint">Deletes {v.rev} and the pack you uploaded for it from the server, for example if a private file went in by mistake. The version number can be used again. This can't be undone.</span>
+                          <div className="toolbar">
+                            <button type="button" className="btn btn-s btn-danger" onClick={() => void act(() => backend.workshop.deleteVersion(project.ident, v.rev).then(() => true), `${v.rev} deleted`).then((ok) => { if (ok) { setDeletingRev(null); refresh(); } })}>Delete version</button>
+                            <button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(null)}>Cancel</button>
+                          </div>
+                        </div>
                       )}
                       {withdrawing === v.rev && (
                         <form className="ws-new" onSubmit={(e) => {
@@ -808,8 +865,8 @@ export function Workshop() {
                   ))}</ul>
                 )}
               </section>
-              <PageText key={`text-${project.id}`} ident={project.ident} />
-              <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} />
+              {!former && <PageText key={`text-${project.id}`} project={project} />}
+              {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} />}
             </div>
           )}
         </div>

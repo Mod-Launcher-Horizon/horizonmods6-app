@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import { junkFiles } from "../lib/files";
 
-/** What a repository holds that is not the mod: hidden folders and files (.github, .gitignore), and the readme and licence at the top. Left out until the creator says otherwise. */
+/** Key files, whatever folder they are in. */
+const KEY_FILE = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?(\.pub)?|.+\.(pem|key|p12|pfx|ppk|kdbx|keystore|jks)|credentials?(\.[a-z0-9]+)?)$/i;
+/** Notes and settings whose name says they are private. Only text-like files: a texture called "secret_cave.png" is the mod. */
+const PRIVATE_WORD = /(^|[^a-z])(secrets?|passwords?|passwd|tokens?|private)([^a-z]|$)/i;
+const TEXT_LIKE = /(\.(txt|md|json|env|ya?ml|ini|cfg|conf|toml|csv|log)|^[^.]+)$/i;
+
+/** What starts out left off: hidden files, the readme and licence, and anything that looks like a key, password or private
+ *  note, so nothing private is shipped by accident. */
 export function defaultLeftOut(files: string[]): string[] {
-  return files.filter((f) => f.split("/").some((s) => s.startsWith(".")) || /^(readme|licen[sc]e)(\.|$)/i.test(f));
+  return files.filter((f) => {
+    const parts = f.split("/");
+    const name = parts[parts.length - 1]!;
+    return parts.some((s) => s.startsWith(".")) || /^(readme|licen[sc]e)(\.|$)/i.test(f) || KEY_FILE.test(name) || (TEXT_LIKE.test(name) && PRIVATE_WORD.test(name));
+  });
 }
 
 /** The shortest list that names the same files: a folder when everything below it is out, else single files. */
@@ -85,10 +97,10 @@ export function FilePicker({ files, out, onChange }: { files: string[]; out: Set
   return (
     <details className="fp">
       <summary>Choose the files that go into the pack <span className="muted small">{kept} of {files.length}</span></summary>
-      <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files and the readme start out left off.</p>
+      <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files, the readme, and anything named like a key, password or private note start out left off. Everyone who installs the mod gets every ticked file.</p>
       <div className="toolbar">
         <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set())}>Include all</button>
-        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set(defaultLeftOut(files)))}>Back to the suggestion</button>
+        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set([...defaultLeftOut(files), ...junkFiles(files)]))}>Back to the suggestion</button>
       </div>
       <Items node={root} out={out} set={set} />
     </details>

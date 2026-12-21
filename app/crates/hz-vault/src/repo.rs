@@ -54,12 +54,30 @@ impl Vault {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Forgets a game folder, with its loadouts.
+    pub fn remove_game(&self, id: i64) -> Result<()> {
+        match self.conn.execute("DELETE FROM games WHERE id=?", params![id])? {
+            0 => Err(VaultError::NotFound(format!("game {id}"))),
+            _ => Ok(()),
+        }
+    }
+
     pub fn set_game_build(&self, id: i64, build: Option<&str>) -> Result<()> {
         let n = self.conn.execute("UPDATE games SET build=? WHERE id=?", params![build, id])?;
         if n == 0 {
             return Err(VaultError::NotFound(format!("game {id}")));
         }
         Ok(())
+    }
+
+    /// The same game in another folder: its loadouts stay with it.
+    pub fn move_game(&self, id: i64, root: &str, store: &str) -> Result<()> {
+        match self.conn.execute("UPDATE games SET root=?, store=? WHERE id=?", params![root, store, id]) {
+            Ok(0) => Err(VaultError::NotFound(format!("game {id}"))),
+            Ok(_) => Ok(()),
+            Err(e) if is_unique_violation(&e) => Err(VaultError::Conflict(format!("game at {root}"))),
+            Err(e) => Err(e.into()),
+        }
     }
 
     // ---- installed mods

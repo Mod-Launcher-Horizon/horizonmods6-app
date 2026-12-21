@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, Events, Unsubscribe } from "./contract";
 
-const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+/** Tauri rejects with the message as plain text; screens read `error.message`. */
+const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args).catch((e: unknown): T => { throw e instanceof Error ? e : new Error(String(e)); });
 
 export const tauriBackend: Backend = {
   game: {
@@ -12,6 +13,7 @@ export const tauriBackend: Backend = {
     rescan: () => call("hz_game_rescan"),
     selectInstall: (id) => call("hz_game_select_install", { id }),
     addFolder: (path) => call("hz_game_add_folder", { path }),
+    removeInstall: (id) => call("hz_game_remove_install", { id }),
     hero: () => call("hz_game_hero"),
   },
   library: {
@@ -34,10 +36,11 @@ export const tauriBackend: Backend = {
     notes: () => call("hz_catalog_notes"),
     creator: (handle) => call("hz_catalog_creator", { handle }),
     following: () => call("hz_catalog_following"),
-    follow: (handle) => call("hz_catalog_follow", { handle }),
-    unfollow: (handle) => call("hz_catalog_unfollow", { handle }),
+    follow: (target) => call("hz_catalog_follow", { target }),
+    unfollow: (target) => call("hz_catalog_unfollow", { target }),
+    bundle: (code) => call("hz_catalog_bundle", { code }),
     notesRead: (ids) => call("hz_catalog_notes_read", { ids: ids ?? [] }),
-    comments: (ident) => call("hz_catalog_comments", { ident }),
+    comments: (ident, page) => call("hz_catalog_comments", { ident, page: page ?? 1 }),
     addComment: (ident, body) => call("hz_catalog_comment_add", { ident, body }),
     editComment: (id, body) => call("hz_catalog_comment_edit", { id, body }),
     deleteComment: async (id) => { await call("hz_catalog_comment_delete", { id }); },
@@ -75,6 +78,8 @@ export const tauriBackend: Backend = {
     refreshIndex: () => call("hz_index_refresh"),
     check: () => call("hz_updates_check"),
     applyMod: (ident) => call("hz_updates_apply_mod", { ident }),
+    held: () => call("hz_updates_held"),
+    applyHeld: (ident) => call("hz_updates_apply_held", { ident }),
     applyApp: () => call("hz_updates_apply_app"),
     setPolicy: (ident, policy) => call("hz_updates_set_policy", { ident, policy }),
   },
@@ -92,7 +97,10 @@ export const tauriBackend: Backend = {
     setLook: (change) => call("hz_account_set_look", { avatar: change.avatar ?? null, banner: change.banner ?? null, theme: change.theme ?? null }),
     signOut: () => call("hz_account_sign_out"),
     signOutEverywhere: () => call("hz_account_sign_out_everywhere"),
+    deleteAccount: (handle) => call("hz_account_delete", { handle }),
     security: () => call("hz_account_security"),
+    decisions: () => call("hz_account_decisions"),
+    appeal: async (kind, reference, text) => { await call("hz_account_appeal", { kind, reference, text }); },
     endSession: async (id) => { await call("hz_account_end_session", { id }); },
     confirmCode: () => call("hz_account_confirm_code"),
     age: () => call("hz_account_age"),
@@ -102,8 +110,10 @@ export const tauriBackend: Backend = {
     projects: () => call("hz_workshop_projects"),
     createProject: (title, ident, adult = false) => call("hz_workshop_create_project", { title, ident, adult }),
     markAdult: (ident) => call("hz_workshop_mark_adult", { ident }),
-    deleteProject: async (ident) => { await call("hz_workshop_delete_project", { ident }); },
+    deleteProject: (ident, reason) => call("hz_workshop_delete_project", { ident, reason: reason ?? "" }),
+    keepProject: async (ident) => { await call("hz_workshop_keep_project", { ident }); },
     withdrawVersion: async (ident, rev, reason) => { await call("hz_workshop_withdraw_version", { ident, rev, reason }); },
+    deleteVersion: async (ident, rev) => { await call("hz_workshop_delete_version", { ident, rev }); },
     setHidden: async (ident, hidden) => { await call("hz_workshop_set_hidden", { ident, hidden }); },
     gallery: (ident) => call("hz_workshop_gallery", { ident }),
     setGallery: async (ident, paths, repo) => { await call("hz_workshop_set_gallery", { ident, paths, repo }); },
@@ -136,7 +146,7 @@ export const tauriBackend: Backend = {
     useExisting: (name, url, path) => call("hz_ports_use_existing", { name, url, path }),
     installed: () => call("hz_ports_installed"),
     activate: (id) => call("hz_ports_activate", { id }),
-    uninstall: (id, removeShaders) => call("hz_ports_uninstall", { id, removeShaders }),
+    uninstall: (id, removeShaders, ownSaves) => call("hz_ports_uninstall", { id, removeShaders, ownSaves: ownSaves ?? false }),
     check: () => call("hz_ports_check"),
   },
   launcher: {

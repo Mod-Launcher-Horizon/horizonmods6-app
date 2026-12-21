@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FilePicker, collapse, defaultLeftOut } from "./components/FilePicker";
+import { junkFiles } from "./lib/files";
 
 afterEach(cleanup);
 
@@ -14,6 +15,12 @@ describe("what is left out", () => {
     expect(defaultLeftOut(["docs/README.md", "LICENSE", "assets/license-notes.txt"])).toEqual(["LICENSE"]);
     expect(collapse(FILES, new Set(["src/main.rs", "src/lib.rs", ".github/ci.yml", "assets/a.cfg"])).sort()).toEqual([".github/", "assets/a.cfg", "src/"]);
     expect(collapse(FILES, new Set())).toEqual([]);
+  });
+
+  it("also starts with keys, passwords and private notes, but not assets that only sound secret (issue 76)", () => {
+    const files = ["id_ed25519", "keys/id_rsa.pub", "deploy/server.pem", "TODO private notes.txt", "config/api-token.json", "credentials", "my passwords.md",
+      "assets/fog/fog.pak", "assets/secret_cave.png", "secret-island/map.bin", "notes/changelog.txt", "tokenizer.dll"];
+    expect(defaultLeftOut(files).sort()).toEqual(["TODO private notes.txt", "config/api-token.json", "credentials", "deploy/server.pem", "id_ed25519", "keys/id_rsa.pub", "my passwords.md"]);
   });
 });
 
@@ -39,4 +46,9 @@ describe("the file picker", () => {
     await user.click(screen.getByRole("button", { name: "Back to the suggestion" }));
     expect([...now].sort()).toEqual([".github/ci.yml", "README.md"]);
   });
+});
+
+it("starts with system and tool files left off", () => {
+  const junk = ["Thumbs.db", "art/desktop.ini", "__MACOSX/a.bin", "tools/node_modules/x/index.js", "secret.env"];
+  expect(junkFiles([...junk, "assets/a.cfg", "environment/sky.dds"])).toEqual(junk);
 });

@@ -48,6 +48,35 @@ pub fn is_excluded(path: &str, exclude: &[String]) -> bool {
     })
 }
 
+/// Why a kept file looks like a private key or secret that must not be published, or `None`.
+/// Name checks are cheap and run first; then a peek at the head catches a renamed PEM private key
+/// (a public key or certificate is not flagged). A creator who means to ship such a file leaves it out of the build on purpose.
+fn secret_reason(rel: &str, path: &Path) -> Option<&'static str> {
+    let base = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    // SSH private keys are extension-less; the matching `.pub` is public and fine.
+    if matches!(base.as_str(), "id_rsa" | "id_ed25519" | "id_ecdsa" | "id_dsa") {
+        return Some("an SSH private key");
+    }
+    // `.env` holds secrets; the committed example/template files do not.
+    if base == ".env" || (base.starts_with(".env.") && !matches!(base.as_str(), ".env.example" | ".env.sample" | ".env.template" | ".env.dist")) {
+        return Some("an environment file that usually holds secrets");
+    }
+    // Binary key stores are almost never mod content.
+    if let Some((_, ext)) = base.rsplit_once('.')
+        && matches!(ext, "pfx" | "p12" | "jks" | "keystore")
+    {
+        return Some("a key store");
+    }
+    // A PEM private key under any name: read only the head so a large binary is not read in full.
+    use std::io::Read;
+    let mut head = [0u8; 1024];
+    let n = fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    if head[..n].windows(16).any(|w| w == b"PRIVATE KEY-----") {
+        return Some("a private key");
+    }
+    None
+}
+
 /// Like `build_pack`, but the files and folders named in `exclude` (paths inside the folder) stay out of the pack. `pack.json` cannot be left out,
 /// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` is kept.
 pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
@@ -78,6 +107,11 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         if left_out.iter().any(|(n, _)| *n == e.file) {
             return Err(AppError::new(ErrorCode::Invalid, format!("{} is the code this mod runs and cannot be left out", e.file)).with("path", e.file.clone()));
         }
+    }
+    // A repository folder can hold secrets that are not part of the mod. Rather than publish a private key or token
+    // by accident, refuse the build and name the file; the creator removes it or leaves it out of the build on purpose.
+    if let Some((name, why)) = files.iter().find_map(|(n, p)| secret_reason(n, p).map(|w| (n.clone(), w))) {
+        return Err(AppError::new(ErrorCode::Unsafe, format!("{name} looks like {why} and would be published in the pack; remove it from the folder or leave it out of the build")).with("path", name));
     }
 
     let opts = SimpleFileOptions::default()
@@ -139,6 +173,28 @@ mod tests {
         assert!(is_excluded("notes/todo.txt", &["notes".to_owned()]) && !is_excluded("notes2/x", &["notes".to_owned()]), "a folder name is not a prefix of its neighbours");
         assert!(build_pack_excluding(t.path(), &["pack.json".to_owned()]).is_err());
         assert!(build_pack_excluding(t.path(), &["../x".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn a_private_key_or_secret_is_refused_unless_it_is_left_out() {
+        let t = folder();
+        // An SSH private key sitting in the repo would be packed: refuse, but let the creator leave it out on purpose.
+        fs::write(t.path().join("id_ed25519"), "x").unwrap();
+        assert!(build_pack(t.path()).is_err());
+        assert!(build_pack_excluding(t.path(), &["id_ed25519".to_owned()]).is_ok());
+        fs::remove_file(t.path().join("id_ed25519")).unwrap();
+        // A PEM private key under any name is caught by its header; a certificate (public) is fine.
+        fs::write(t.path().join("creds"), "-----BEGIN OPENSSH PRIVATE KEY-----\nabcd\n").unwrap();
+        assert!(build_pack(t.path()).is_err());
+        fs::write(t.path().join("creds"), "-----BEGIN CERTIFICATE-----\nabcd\n").unwrap();
+        assert!(build_pack(t.path()).is_ok());
+        fs::remove_file(t.path().join("creds")).unwrap();
+        // `.env` is refused; the committed example is not.
+        fs::write(t.path().join(".env"), "TOKEN=secret").unwrap();
+        assert!(build_pack(t.path()).is_err());
+        fs::remove_file(t.path().join(".env")).unwrap();
+        fs::write(t.path().join(".env.example"), "TOKEN=").unwrap();
+        assert!(build_pack(t.path()).is_ok());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
 use super::dto::{Compat, FileHash, LibraryMod, Transfer, Tunable};
+use super::revoked::revoked_text;
 use super::{Backend, Res, require_ident, require_rev};
 use crate::error::{invalid, not_found};
 use hz_apply::StagedPack;
@@ -11,17 +12,6 @@ use semver::Version;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-/// Whether a staged pack holds native code (a DLL, ASI plugin or program).
-fn files_native(dir: &std::path::Path) -> bool {
-    fn walk(dir: &std::path::Path) -> bool {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
-            let p = e.path();
-            if p.is_dir() { walk(&p) } else { super::index::is_native_code(&p.to_string_lossy()) }
-        })
-    }
-    walk(dir)
-}
 
 pub(crate) fn newest_first(revs: &mut [String]) {
     revs.sort_by_cached_key(|r| std::cmp::Reverse(Version::parse(r).ok()));
@@ -69,7 +59,14 @@ impl Backend {
 
     pub(crate) fn manifest_of(&self, ident: &str, rev: &str) -> Option<PackManifest> {
         let bytes = std::fs::read(self.staged_dir(ident, rev).join("pack.json")).ok()?;
-        hz_pack::validate(&serde_json::from_slice(&bytes).ok()?).ok()
+        super::transfers::validate_accepted(serde_json::from_slice(&bytes).ok()?).ok()
+    }
+
+    /// Turning on a mod next to one it says it cannot work with (or that says so about it) is refused, with both names.
+    fn refuse_if_clashing(&self, m: &LibraryMod, all: &[LibraryMod]) -> Res<()> {
+        let Some(other) = all.iter().find(|o| o.enabled && o.ident != m.ident && (m.clashes.contains(&o.ident) || o.clashes.contains(&m.ident))) else { return Ok(()) };
+        let who = if m.clashes.contains(&other.ident) { &m.title } else { &other.title };
+        Err(invalid(format!("{} and {} do not work together, says {who}. {} is on: switch it off first.", m.title, other.title, other.title)))
     }
 
     pub(crate) fn register_installed(&self, staged: &StagedPack, source: Source, size: u64) -> Res<()> {
@@ -77,13 +74,18 @@ impl Backend {
         Ok(self.vault().upsert_installed(&InstalledMod { ident: m.ident.clone(), rev: m.rev.to_string(), source, size, installed_at: self.now() })?)
     }
 
-    /// Installed revisions per mod, newest first.
+    /// Installed revisions per mod, newest first, then withdrawn ones, then revoked ones: with an unpinned mod the first is
+    /// the one that runs, so getting an older offered version while a withdrawn or revoked one is installed switches to it.
     pub(crate) fn installed_revs(&self) -> Res<BTreeMap<String, Vec<String>>> {
         let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for m in self.vault().installed()? {
             by.entry(m.ident).or_default().push(m.rev);
         }
-        by.values_mut().for_each(|v| newest_first(v));
+        for (ident, v) in by.iter_mut() {
+            newest_first(v);
+            // stable: newest first within each group
+            v.sort_by_key(|r| (self.revocation_reason(ident, r).is_some(), self.withdrawn_state(ident, r).is_some()));
+        }
         Ok(by)
     }
 
@@ -128,6 +130,7 @@ impl Backend {
         let rev = Self::effective_rev(e, revs).unwrap_or_default();
         let owner = e.ident.split('/').next().unwrap_or_default().to_owned();
         let other_revs = revs.iter().filter(|r| **r != rev).cloned().collect();
+        let withdrawn = self.withdrawn_state(&e.ident, &rev);
         let base = LibraryMod {
             ident: e.ident.clone(),
             title: e.ident.clone(),
@@ -136,6 +139,7 @@ impl Backend {
             class: "asset".into(),
             rev: rev.clone(),
             other_revs,
+            revoked_revs: self.revoked_revs(&e.ident, revs),
             pinned_rev: e.pinned_rev.clone(),
             enabled: e.enabled,
             compat: Compat::Unknown,
@@ -149,9 +153,12 @@ impl Backend {
             tunables: vec![],
             host_note: None,
             starts_game: false,
+            starts_with: None,
             damaged: false,
             review: self.review_state(&e.ident, &rev),
             revoked: self.revocation_reason(&e.ident, &rev),
+            withdrawn: withdrawn.is_some(),
+            offered_rev: withdrawn.flatten(),
             native_code: false,
             code_changed: self.kv(&super::index::code_changed_key(&e.ident, &rev)).as_deref() == Some("1"),
             licence: String::new(),
@@ -172,7 +179,8 @@ impl Backend {
                     TunableKind::Number { default, .. } => ("number", json!(default)),
                     TunableKind::Choice { default, .. } => ("choice", json!(default)),
                 };
-                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default) }
+                let choices = if let TunableKind::Choice { choices, .. } = &t.kind { choices.clone() } else { vec![] };
+                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default), choices }
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();
@@ -188,7 +196,8 @@ impl Backend {
             files,
             tunables,
             starts_game: m.launch.is_some(),
-            native_code: files_native(&self.staged_dir(&e.ident, &rev)),
+            starts_with: m.launch.map(|l| l.exe),
+            native_code: super::index::holds_code(&self.staged_dir(&e.ident, &rev)),
             licence: m.licence.clone(),
             permissions: m.permissions.clone().unwrap_or_default(),
             features: m
@@ -225,7 +234,7 @@ impl Backend {
         // A file from elsewhere: if it is exactly a reviewed release it counts as one; a revoked release is refused.
         let sha = hz_pack::hash::sha256_file(&path)?;
         if let Some(reason) = self.revocation_reason(&manifest.ident, &manifest.rev) {
-            return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}), so it is not installed.", manifest.ident, manifest.rev)));
+            return Err(invalid(format!("{} {} {}, so it is not installed.", manifest.ident, manifest.rev, revoked_text(&reason))));
         }
         let staged = hz_apply::stage(&path, &self.dirs.staging, None)?;
         self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
@@ -234,9 +243,20 @@ impl Backend {
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))
     }
 
-    /// The switched-on mods that need `ident`: taking it away would make the next launch fail.
+    /// The switched-on mods that need `ident`: taking it away would make the next launch fail. Mods that `ident` itself needs
+    /// are left out: they need each other in a loop, which cannot be launched anyway, and one of them has to go first.
     fn dependents_of(&self, ident: &str) -> Res<Vec<String>> {
-        Ok(self.enabled_plan_mods()?.into_iter().filter(|m| m.ident != ident && m.needs.iter().any(|n| n == ident)).map(|m| m.ident).collect())
+        let on = self.enabled_plan_mods()?;
+        let mut needed = BTreeSet::new();
+        let mut todo = vec![ident];
+        while let Some(i) = todo.pop() {
+            for n in on.iter().filter(|m| m.ident == i).flat_map(|m| &m.needs) {
+                if needed.insert(n.as_str()) {
+                    todo.push(n);
+                }
+            }
+        }
+        Ok(on.iter().filter(|m| m.ident != ident && !needed.contains(m.ident.as_str()) && m.needs.iter().any(|n| n == ident)).map(|m| m.ident.clone()).collect())
     }
 
     fn refuse_if_needed(&self, ident: &str, what: &str) -> Res<()> {
@@ -244,7 +264,7 @@ impl Backend {
         if who.is_empty() {
             return Ok(());
         }
-        Err(invalid(format!("{} needs {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "it" } else { "them" })))
+        Err(invalid(format!("{} {} {ident}. Switch {} off first, then {what}.", who.join(", "), if who.len() == 1 { "needs" } else { "need" }, if who.len() == 1 { "that mod" } else { "those mods" })))
     }
 
     /// Downloads a mod's files again when the copy HorizonMods keeps is gone or damaged. Only for mods that came from the
@@ -256,24 +276,25 @@ impl Backend {
         let installed = self.installed_revs()?;
         let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
-        // Missing files, or a reviewed release's code that changed on disk (the launch refuses it): both download again.
-        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_code(ident, &rev).is_none() {
+        // Missing files, or a reviewed release's files that changed on disk (the launch refuses it): both download again.
+        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_files(ident, &rev, true).is_none() {
             return Err(invalid(format!("The files of {ident} look fine.")));
         }
         let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);
         if source != Some(Source::Platform) {
             return Err(invalid("This mod was installed from a file on this PC, so there is nothing to download again. Uninstall it and install the file again."));
         }
-        let _ = std::fs::remove_dir_all(self.staged_dir(ident, &rev));
+        // The files stay until the new copy is downloaded and checked (`unpack_replacing`): a failed Repair loses nothing.
         self.catalog_install(ident, Some(&rev))
     }
 
     pub fn library_uninstall(&self, ident: &str) -> Res<()> {
         require_ident(ident)?;
         self.require_game_stopped()?;
-        self.refuse_if_needed(ident, "remove it")?;
+        self.refuse_if_needed(ident, &format!("uninstall {ident}"))?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let game_id = self.game_row_id()?;
+        self.take_out_uninstalled(ident);
         let v = self.vault();
         for rev in &revs {
             v.remove_installed(ident, rev)?;
@@ -296,10 +317,19 @@ impl Backend {
             && let Some(m) = self.library_list()?.into_iter().find(|m| m.ident == ident)
             && let Some(reason) = m.revoked
         {
-            return Err(invalid(format!("{ident} {} was revoked by HorizonMods moderators ({reason}) and stays off. Remove it, or install another version.", m.rev)));
+            return Err(invalid(format!("{ident} {} {} and stays off. Remove it, or install another version.", m.rev, revoked_text(&reason))));
+        }
+        if enabled {
+            self.refuse_adult_mod(ident)?;
+        }
+        if enabled {
+            let all = self.library_list()?;
+            if let Some(m) = all.iter().find(|m| m.ident == ident) {
+                self.refuse_if_clashing(m, &all)?;
+            }
         }
         if !enabled {
-            self.refuse_if_needed(ident, "switch it off")?;
+            self.refuse_if_needed(ident, &format!("switch off {ident}"))?;
         }
         self.edit_entries(|entries, _| {
             let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
@@ -311,6 +341,9 @@ impl Backend {
     pub fn library_pin_version(&self, ident: &str, rev: Option<&str>) -> Res<()> {
         if let Some(r) = rev {
             require_rev(r)?;
+            if let Some(reason) = self.revocation_reason(ident, r) {
+                return Err(invalid(format!("{ident} {r} {}. Choose another version.", revoked_text(&reason))));
+            }
         }
         self.edit_entries(|entries, installed| {
             let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;

@@ -8,6 +8,16 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
+/** Moves one row to where another is while locked rows keep their slots: they are stepped over. Unchanged when there is no free slot that way. */
+export function moveFree(order: readonly string[], locked: readonly string[], from: number, to: number): string[] {
+  const free = order.filter((id) => !locked.includes(id));
+  const step = to > from ? 1 : -1;
+  let at = to;
+  while (at >= 0 && at < order.length && at !== from && locked.includes(order[at] as string)) at += step;
+  const queue = moveItem(free, free.indexOf(order[from] as string), free.indexOf(order[at] as string));
+  return order.map((id) => (locked.includes(id) ? id : (queue.shift() as string)));
+}
+
 /** Kahn's algorithm, stable on the current order. Returns the idents stuck in a cycle, if any. */
 function topoSort(order: string[], byIdent: Map<string, LibraryMod>): { order: string[]; cycle: string[] } {
   const inSet = new Set(order);

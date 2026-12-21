@@ -11,6 +11,13 @@ use std::time::{Duration, Instant};
 
 const EMIT_EVERY: Duration = Duration::from_millis(150);
 
+/// Prefix of a stored copy set aside while its replacement is unpacked.
+const REPLACED: &str = ".old-";
+
+fn replaced_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.with_file_name(format!("{REPLACED}{}", dir.file_name().unwrap_or_default().to_string_lossy()))
+}
+
 pub struct Xfer {
     vault_id: i64,
     wire: Option<TransferId>,
@@ -188,7 +195,7 @@ impl Backend {
     }
 
     fn finish_download(&self, vault_id: i64) {
-        let outcome = self.unpack_download(vault_id);
+        let outcome = self.unpack_replacing(vault_id);
         let mut book = lock(&self.book);
         let Some(x) = book.items.iter_mut().find(|x| x.vault_id == vault_id) else { return };
         match outcome {
@@ -202,6 +209,46 @@ impl Backend {
         self.emit_transfers(&mut book, true);
     }
 
+    /// Unpacks a finished download. A stored copy of the same version (a Repair) is set aside first, and put back when the
+    /// new one is refused for any reason.
+    fn unpack_replacing(&self, vault_id: i64) -> Res<()> {
+        let dir = {
+            let book = lock(&self.book);
+            let x = book.items.iter().find(|x| x.vault_id == vault_id).ok_or_else(|| not_found("transfer"))?;
+            self.staged_dir(&x.ident, &x.rev)
+        };
+        let aside = replaced_path(&dir);
+        if dir.is_dir() {
+            let _ = std::fs::remove_dir_all(&aside);
+            std::fs::rename(&dir, &aside).map_err(|_| invalid("The files HorizonMods keeps for this mod are in use, so they were not replaced. Close the game and anything that uses them, then try again."))?;
+        }
+        let result = self.unpack_download(vault_id);
+        if aside.is_dir() {
+            if result.is_ok() {
+                let _ = std::fs::remove_dir_all(&aside);
+            } else {
+                let _ = std::fs::remove_dir_all(&dir);
+                let _ = std::fs::rename(&aside, &dir);
+            }
+        }
+        result
+    }
+
+    /// At start: a copy that was set aside when the app stopped in the middle of `unpack_replacing` goes back, unless the new
+    /// one had already taken its place.
+    pub(crate) fn recover_replaced(&self) {
+        for e in std::fs::read_dir(&self.dirs.staging).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(original) = name.strip_prefix(REPLACED) else { continue };
+            let dir = self.dirs.staging.join(original);
+            if dir.is_dir() {
+                let _ = std::fs::remove_dir_all(e.path());
+            } else {
+                let _ = std::fs::rename(e.path(), dir);
+            }
+        }
+    }
+
     /// The pack must be exactly the mod and version we asked for, and pass the full manifest check.
     fn unpack_download(&self, vault_id: i64) -> Res<()> {
         let (ident, rev, sha) = {
@@ -212,12 +259,22 @@ impl Backend {
         let row = self.vault().transfer(vault_id)?;
         let path = std::path::PathBuf::from(&row.dest);
         let result = (|| {
-            let manifest = read_pack_manifest(&path)?;
+            let manifest = read_accepted_manifest(&path)?;
             if manifest.ident != ident || manifest.rev != rev {
                 return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
             }
+            // A copy of this version installed from a file (or changed on disk) would be reused by stage() and then fail
+            // the check below, so the genuine release could never be installed. The download replaces it.
+            let release = self.index_release(&ident, &rev)?;
+            let old = self.staged_dir(&ident, &rev);
+            if let Some(r) = &release
+                && old.is_dir()
+                && !matches!(hz_index::check_release(&old, r), Ok(Ok(())))
+            {
+                std::fs::remove_dir_all(&old)?;
+            }
             let staged = hz_apply::stage(&path, &self.dirs.staging, Some(&sha))?;
-            if let Some(release) = self.index_release(&ident, &rev)? {
+            if let Some(release) = release {
                 self.check_staged_against_index(&staged.dir, &release)?;
             }
             self.remember_pack_sha(&ident, &rev, &sha);
@@ -248,11 +305,59 @@ impl Backend {
     }
 }
 
+/// For a pack that was accepted before: installed here, or handed out by the server. The name packs give the game has changed
+/// once, and a published pack never changes, so another name does not make it damaged. New packs have to use the current one.
+pub(crate) fn validate_accepted(mut pack: serde_json::Value) -> Result<hz_pack::PackManifest, Vec<hz_pack::PackIssue>> {
+    if let Some(game) = pack.pointer_mut("/target/game").filter(|g| g.is_string()) {
+        *game = "horizon".into();
+    }
+    hz_pack::validate(&pack)
+}
+
+/// Like `read_pack_manifest`, for a download from the server.
+fn read_accepted_manifest(path: &std::path::Path) -> Result<hz_pack::PackManifest, AppError> {
+    match hz_pack::read_manifest_json(File::open(path)?).ok().and_then(|v| validate_accepted(v).ok()) {
+        Some(m) => Ok(m),
+        None => read_pack_manifest(path), // says what is wrong
+    }
+}
+
 /// Full `pack.json` validation of a `.hzpack` on disk (the stage step only reads what it needs to deploy).
 pub(crate) fn read_pack_manifest(path: &std::path::Path) -> Result<hz_pack::PackManifest, AppError> {
     let file = File::open(path)?;
     hz_pack::read_manifest(file).map_err(|e| match e.context.get("issues") {
         Some(codes) => invalid(format!("This pack's pack.json has problems ({codes}).")),
+        // serde's own words ("key must be a string at line 1 column 3") mean nothing to a player
+        None if looks_like_json_error(&e.message) => invalid(format!("This pack's pack.json is not valid JSON, so the pack can't be read ({}). Ask its creator for a fixed file.", e.message)),
         None => e,
     })
+}
+
+/// serde_json's messages end with "at line N column M".
+fn looks_like_json_error(msg: &str) -> bool {
+    msg.contains(" at line ") && msg.contains(" column ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_pack_whose_pack_json_is_not_json_is_described_in_plain_words() {
+        let t = tempfile::tempdir().unwrap();
+        let pack = t.path().join("broken.hzpack");
+        let mut w = zip::ZipWriter::new(File::create(&pack).unwrap());
+        w.start_file("pack.json", zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(b"{ident: 'ann/broken',").unwrap();
+        w.finish().unwrap();
+        let err = read_pack_manifest(&pack).unwrap_err().to_string();
+        assert!(err.contains("is not valid JSON") && err.contains("Ask its creator"), "{err}");
+    }
+
+    #[test]
+    fn only_serde_style_messages_count_as_json_errors() {
+        assert!(looks_like_json_error("key must be a string at line 1 column 2"));
+        assert!(!looks_like_json_error("pack.json is missing"));
+    }
 }

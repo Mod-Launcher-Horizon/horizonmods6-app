@@ -55,14 +55,14 @@ export function Onboarding() {
         {step === 2 && settings && (
           <div className="stack">
             <p>How mod files get into the game folder.</p>
-            <Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }, { id: "symlink", label: "Symlink" }]} />
-            <p className="muted small">Hardlink is fast and uses no extra space. Copy works across drives.</p>
+            <Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }]} />
+            <p className="muted small">Hardlink is fast and uses no extra space; on another drive it copies by itself. Copy always takes more space, but keeps the files HorizonMods stores separate from the ones in the game folder.</p>
           </div>
         )}
         {step === 3 && (
           <div className="stack">
             <p>Some mods need a loader (a hook) to run. For your build the Atlas lists:</p>
-            {game?.hooks.length ? <ul>{game.hooks.map((h) => <li key={h} className="mono">{h}</li>)}</ul> : <p className="muted">{game?.installs.length ? "No hooks are needed for this build." : "No game found yet, so there is nothing to list. Pick your game folder in Settings."}</p>}
+            {game?.hooks.length ? <ul>{game.hooks.map((h) => <li key={h} className="mono">{h}</li>)}</ul> : <p className="muted">{game?.installs.length ? (game.atlas === "unknown-build" ? "HorizonMods does not know this game build yet, so it cannot say which hooks it needs. Mods that contain code may not work until it does." : "No hooks are needed for this build.") : "No game found yet, so there is nothing to list. Pick your game folder in Settings."}</p>}
             <p className="muted small">Hook packs install like any other mod from Discover.</p>
           </div>
         )}

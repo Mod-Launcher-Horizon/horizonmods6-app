@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const KEY: &str = "ports.installed";
+/// Port id to the folder its own saves were set aside in, because the shared ones already held something.
+const ASIDE: &str = "ports.saves_aside";
+/// The launcher the person had set themselves, from before a port took its place.
+const OWN_LAUNCHER: &str = "launcher.before_ports";
 /// Ports built from the same engine, whose saves are the same: HorizonMods links their `data` folders to one place.
 const SAVES_SHARED: &[&str] = &[];
 
@@ -41,6 +45,8 @@ pub struct InstalledView {
     pub folder: String,
     /// The program lives in a folder the person owns: taking the port off forgets it and deletes nothing there.
     pub keeps_files: bool,
+    /// Where the saves this folder had before are set aside, while they are there.
+    pub own_saves: Option<String>,
 }
 
 pub(crate) fn slug(s: &str) -> String {
@@ -132,12 +138,14 @@ impl Backend {
     }
 
     /// Makes `link` point at `target`. A real folder already there is moved in when `target` is empty, and otherwise set aside
-    /// next to it (never deleted), so nothing a person had is lost.
-    fn point_at(&self, link: &Path, target: &Path) -> Res<()> {
+    /// next to it (never deleted), so nothing a person had is lost; the answer is where, when what is in `target` now differs
+    /// from what the person had.
+    fn point_at(&self, link: &Path, target: &Path) -> Res<Option<PathBuf>> {
+        let mut set_aside = None;
         std::fs::create_dir_all(target)?;
         if is_link(link) {
             if std::fs::canonicalize(link).ok() == std::fs::canonicalize(target).ok() {
-                return Ok(());
+                return Ok(None);
             }
             remove_link(link)?;
         } else if link.is_dir() {
@@ -152,12 +160,30 @@ impl Backend {
                 }
             } else {
                 let aside = link.with_file_name(format!("{}.hz-before-{}", link.file_name().unwrap_or_default().to_string_lossy(), self.now()));
-                std::fs::rename(link, aside)?;
+                std::fs::rename(link, &aside)?;
+                if dir_bytes(&aside) > 0 {
+                    set_aside = Some(aside);
+                }
             }
         } else if link.exists() {
             return Err(invalid(format!("{} is in the way.", link.display())));
         }
-        make_link(link, target)
+        make_link(link, target)?;
+        Ok(set_aside)
+    }
+
+    fn asides(&self) -> std::collections::BTreeMap<String, String> {
+        self.kv_json(ASIDE).unwrap_or_default()
+    }
+
+    /// Puts a port in the launcher setting. What the person had set there themselves is remembered, to come back when the port goes.
+    fn port_takes_launcher(&self, p: &InstalledPort) -> Res<Launcher> {
+        let now = self.launcher_get();
+        let l = self.launcher_set(&p.exe, &p.args, p.standalone)?;
+        if !self.port_list().iter().chain([p]).any(|x| x.exe == now.exe && x.args == now.args) {
+            self.set_kv_json(OWN_LAUNCHER, &now)?;
+        }
+        Ok(l)
     }
 
     /// Points a port's `data` at the shared saves and its `cache` at its own cache folder.
@@ -167,7 +193,13 @@ impl Backend {
         }
         let home = Path::new(&p.home);
         let saves = self.shared_saves();
-        self.point_at(&home.join("data"), &saves)?;
+        if let Some(aside) = self.point_at(&home.join("data"), &saves)? {
+            let aside = aside.display().to_string();
+            self.notice("saves", &format!("{} now uses the saves your ports share, which already held a game. The saves this folder had are untouched, in {aside}. {}", p.name, if p.own_folder { "You can put them back when you remove the port." } else { "Copy them from there if they are the ones you want." }));
+            let mut all = self.asides();
+            all.insert(p.id.clone(), aside);
+            self.set_kv_json(ASIDE, &all)?;
+        }
         if !p.own_folder {
             self.point_at(&home.join("cache"), &self.port_cache(&p.id))?;
         }
@@ -189,8 +221,8 @@ impl Backend {
         let mut list = self.port_list();
         list.retain(|x| x.id != p.id);
         list.push(p.clone());
+        self.port_takes_launcher(&p)?; // before the list is saved: it tells a port in use from the person's own launcher
         self.set_kv_json(KEY, &list)?;
-        self.launcher_set(&p.exe, &p.args, p.standalone)?;
         Ok(())
     }
 
@@ -201,6 +233,7 @@ impl Backend {
 
     pub fn ports_installed(&self) -> Vec<InstalledView> {
         let now = self.launcher_get();
+        let asides = self.asides();
         self.port_list()
             .into_iter()
             .map(|p| {
@@ -211,6 +244,7 @@ impl Backend {
                     cache_bytes: own_cache.then(|| dir_bytes(&self.port_cache(&p.id))),
                     folder: p.folder.clone(),
                     keeps_files: p.own_folder,
+                    own_saves: asides.get(&p.id).filter(|a| Path::new(a).is_dir()).cloned(),
                     id: p.id,
                     name: p.name,
                 }
@@ -226,7 +260,7 @@ impl Backend {
             return Err(invalid(format!("{} is no longer where it was installed. Install it again.", p.name)));
         }
         self.link_port(&p)?;
-        self.launcher_set(&p.exe, &p.args, p.standalone)
+        self.port_takes_launcher(&p)
     }
 
     pub(super) fn require_game_stopped_for(&self, what: &str) -> Res<()> {
@@ -236,19 +270,40 @@ impl Backend {
     /// Takes a port off. The saves always stay. `remove_shaders` also deletes the shader cache kept for it; without it the cache
     /// waits and is used again if the port is installed again.
     pub fn ports_uninstall(&self, id: &str, remove_shaders: bool) -> Res<Vec<InstalledView>> {
+        self.ports_uninstall_with(id, remove_shaders, false)
+    }
+
+    /// `own_saves`: a folder the person owns gets back the saves it had before the port was added, with a copy of the shared
+    /// ones beside them; otherwise it is the other way round.
+    pub fn ports_uninstall_with(&self, id: &str, remove_shaders: bool, own_saves: bool) -> Res<Vec<InstalledView>> {
         self.require_game_stopped_for("taking a port off")?;
         let mut list = self.port_list();
         let p = list.iter().find(|p| p.id == id).cloned().ok_or_else(|| invalid("That port is not installed."))?;
         if !p.home.is_empty() {
             let home = Path::new(&p.home);
             let data = home.join("data");
+            let mut asides = self.asides();
+            let aside = asides.remove(&p.id).map(PathBuf::from).filter(|a| a.is_dir());
             if is_link(&data) {
                 remove_link(&data)?;
                 if p.own_folder {
                     // a folder the person owns gets its own copy of the saves back
-                    copy_tree(&self.shared_saves(), &data)?;
+                    if let Some(theirs) = aside.as_ref().filter(|_| own_saves) {
+                        copy_tree(&self.shared_saves(), &home.join(format!("data.hz-shared-{}", self.now())))?;
+                        std::fs::rename(theirs, &data)?;
+                    } else {
+                        copy_tree(&self.shared_saves(), &data)?;
+                    }
                 }
             }
+            if let Some(theirs) = aside.as_ref().filter(|a| !p.own_folder && a.is_dir()) {
+                // the port's folder is deleted below, and no save ever goes with it
+                let kept = self.dirs.root.join("gamedata").join(format!("saves-{}-{}", p.id, self.now()));
+                std::fs::create_dir_all(self.dirs.root.join("gamedata"))?;
+                std::fs::rename(theirs, &kept)?;
+                self.notice("saves", &format!("The saves {} had before it used the shared ones are in {}.", p.name, kept.display()));
+            }
+            self.set_kv_json(ASIDE, &asides)?;
             let cache = home.join("cache");
             if !p.own_folder && is_link(&cache) {
                 remove_link(&cache)?;
@@ -263,8 +318,14 @@ impl Backend {
         if remove_shaders && !p.own_folder {
             let _ = std::fs::remove_dir_all(self.dirs.root.join("ports-data").join(&p.id));
         }
-        if self.launcher_get().exe == p.exe {
-            self.launcher_set("", "", false)?;
+        let now = self.launcher_get();
+        if now.exe == p.exe && now.args == p.args {
+            let own: Launcher = self.kv_json(OWN_LAUNCHER).unwrap_or_default();
+            if own.exe.is_empty() || self.launcher_set(&own.exe, &own.args, own.standalone).is_err() {
+                self.launcher_set("", "", false)?;
+            } else {
+                self.notice("ports", &format!("{} is your launcher again, as before you added {}.", own.exe, p.name));
+            }
         }
         list.retain(|x| x.id != p.id);
         self.set_kv_json(KEY, &list)?;

@@ -33,9 +33,6 @@ impl Backend {
     pub fn settings_update(&self, p: SettingsPatch) -> Res<Settings> {
         let mut s = self.stored_settings();
         s.deploy = p.deploy.unwrap_or(s.deploy);
-        s.channel = p.channel.unwrap_or(s.channel);
-        s.telemetry = p.telemetry.unwrap_or(s.telemetry);
-        s.crash_reports = p.crash_reports.unwrap_or(s.crash_reports);
         s.nsfw = p.nsfw.unwrap_or(s.nsfw);
         s.streamer_mode = p.streamer_mode.unwrap_or(s.streamer_mode);
         s.update_policy = p.update_policy.unwrap_or(s.update_policy);

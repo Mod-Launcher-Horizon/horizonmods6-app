@@ -10,8 +10,8 @@ pub mod time;
 pub mod trust;
 pub mod verify;
 
-pub use cache::{CachedIndex, IndexState, STALE_AFTER_SECS, load, store};
-pub use files::{FileMismatch, check_files};
-pub use model::{Archive, FileHash, Index, IndexMod, Release, Revocation};
+pub use cache::{CachedIndex, IndexCache, IndexState, STALE_AFTER_SECS, load, store};
+pub use files::{FileMismatch, check_files, check_release, list_sha256};
+pub use model::{Archive, FileHash, FileList, Index, IndexMod, Release, Revocation};
 pub use keyless::{KeylessPolicy, KeylessVerifier};
 pub use verify::IndexVerifier;

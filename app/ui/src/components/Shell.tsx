@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useBackend } from "../state/store";
 import { NotesBell } from "./NotesBell";
@@ -15,7 +15,7 @@ import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
 import { PasskeyAsk } from "./PasskeyAsk";
-import type { PortUpdate } from "../ipc/contract";
+import type { IndexStatus, PortUpdate } from "../ipc/contract";
 
 const TABS = [
   { to: "/", label: "Home" },
@@ -96,11 +96,19 @@ export function Shell() {
     return () => clearTimeout(t);
   }, [backend]);
   // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
-  const [indexExpired, setIndexExpired] = useState(false);
+  // When the list was fetched lately and is still too old, HorizonMods did not renew it: that is not the player's connection.
+  const [indexExpired, setIndexExpired] = useState<false | "ours" | "offline">(false);
+  const seeIndex = useCallback((s: IndexStatus) => {
+    const lately = !!s.fetchedAt && Date.now() - Date.parse(s.fetchedAt) < 24 * 3600_000;
+    setIndexExpired(s.state !== "expired" ? false : lately ? "ours" : "offline");
+  }, []);
   useEffect(() => {
-    const t = setTimeout(() => void backend.updates.indexStatus().then((s) => setIndexExpired(s.state === "expired"), () => undefined), 3000);
-    return () => clearTimeout(t);
-  }, [backend]);
+    const look = () => void backend.updates.indexStatus().then(seeIndex, () => undefined);
+    const t = setTimeout(look, 3000);
+    const every = window.setInterval(look, 10 * 60_000); // it can also expire while the app is open
+    const off = backend.on("library", look);
+    return () => { clearTimeout(t); window.clearInterval(every); off(); };
+  }, [backend, seeIndex]);
   const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
   // at start: have the ports the person follows changed? (a few seconds in, so start-up is not slowed)
   useEffect(() => {
@@ -153,10 +161,11 @@ export function Shell() {
   const navigate = useNavigate();
   // A horizon:// link opened the app (for example the end of a repository proof in the browser).
   useEffect(() => {
-    const go = (l: { kind: string; ident?: string }) => {
+    const go = (l: { kind: string; ident?: string; code?: string }) => {
       if (l.kind === "workshop") navigate("/workshop");
       // an install link only opens the mod page: installing is the person's own click there
       else if ((l.kind === "mod" || l.kind === "install") && l.ident) navigate(`/discover?mod=${l.ident}`);
+      else if (l.kind === "bundle" && l.code) navigate(`/bundle/${l.code}`); // the same: it only opens the page
     };
     const off = backend.on("deeplink", go);
     // the link that started the app arrived before this page was listening
@@ -233,8 +242,8 @@ export function Shell() {
       )}
       {indexExpired && (
         <div className="update-bar" role="alert">
-          <span>The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Installed mods keep working.</span>
-          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => s && setIndexExpired(s.state === "expired"))}>Try again</button>
+          <span>{indexExpired === "ours" ? "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection." : "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused."} Installed mods keep working.</span>
+          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => { if (s) seeIndex(s); })}>Try again</button>
         </div>
       )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
@@ -284,7 +293,8 @@ export function Shell() {
                 <li key={m.ident}>
                   <button type="button" className="side-link" onClick={() => { select(m.ident); navigate("/garage"); }}>
                     <span className={m.enabled ? "dot dot-on" : "dot"} aria-hidden="true" /><span className="side-title">{m.title}</span>
-                    <span className="sr-only">{m.enabled ? "on" : "off"}</span>
+                    {m.review === "unreviewed" && <span className="side-flag" title="Not a reviewed release">unreviewed</span>}
+                    <span className="sr-only">{m.enabled ? "on" : "off"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
                   </button>
                 </li>
               ))}
@@ -293,7 +303,8 @@ export function Shell() {
           </aside>
         )}
         <div className="content">
-          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows cached or sample mods.</div>}
+          {account.kind === "member" && account.suspended && <div role="alert" className="banner banner-warn">This account is suspended. You can still play and use your installed mods, but uploads, ratings, comments and follows are refused. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.</div>}
+          {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows what it loaded earlier.</div>}
           <main id="main" tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
         </div>
         <div id="panel-slot" className="panel-slot" />

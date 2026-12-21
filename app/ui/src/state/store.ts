@@ -51,6 +51,8 @@ const emptySeq: SequenceState = { order: [], locked: [], clashes: [] };
 let nextToast = 1;
 
 export function createAppStore(backend: Backend): StoreApi<AppState> {
+  let gameEvents = 0;
+  backend.on("game", () => { gameEvents++; });
   const store = createStore<AppState>((set, get) => {
     const act: AppState["act"] = async (fn, okText) => {
       try {
@@ -65,8 +67,12 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       }
     };
     const reload = async () => {
-      const [mods, sequence, loadouts, game] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), backend.game.status()]);
-      set({ mods, sequence, loadouts, game });
+      // The game's status does not wait for the library, and an answer asked for before the last "game" event is older than
+      // that event (at start: "no game", from before the scan that found it), so it is dropped.
+      const asked = gameEvents;
+      const status = backend.game.status().then((game) => { if (asked === gameEvents) set({ game }); });
+      const [mods, sequence, loadouts] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), status]);
+      set({ mods, sequence, loadouts });
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
@@ -112,7 +118,16 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }));
     }
   });
-  backend.on("game", (game) => s.setState({ game }));
+  backend.on("game", (game) => {
+    const before = s.getState().game?.activeId;
+    s.setState({ game });
+    // Mods that are on and the loadouts belong to the active game: when it changes (or is found only after the first
+    // load, at start), what the app showed was another game's.
+    if (game.activeId !== before) {
+      void Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list()])
+        .then(([mods, sequence, loadouts]) => s.setState({ mods, sequence, loadouts }), () => undefined);
+    }
+  });
   backend.on("launch", (launch) => s.setState({ launch }));
   // A review that finishes while the app is open is worth a word, whatever screen is showing.
   const DECIDED: Partial<Record<WorkshopStatus, string>> = { published: "is live in Discover", changes_requested: "needs changes", rejected: "was not accepted" };
@@ -128,6 +143,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     s.setState({ projects });
   });
   backend.on("online", (online) => s.setState({ online }));
+  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }), () => undefined));
   backend.on("account", (account) => {
     const was = s.getState().account;
     s.setState({ account });

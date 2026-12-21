@@ -39,6 +39,7 @@ commands! {
     hz_game_status() -> GameStatus = |b| Ok(b.game_status());
     hz_game_rescan() -> GameStatus = |b| b.rescan();
     hz_game_add_folder(path: String) -> GameStatus = |b| b.add_game_folder(&path);
+    hz_game_remove_install(id: String) -> GameStatus = |b| b.remove_install(&id);
     hz_game_hero() -> Option<String> = |b| Ok(b.game_hero());
     hz_library_demo_seed() -> u32 = |b| b.demo_seed();
     hz_game_select_install(id: String) -> GameStatus = |b| b.select_install(&id);
@@ -60,15 +61,16 @@ commands! {
     hz_catalog_notes() -> Value = |b| b.catalog_notes();
     hz_catalog_creator(handle: String) -> Value = |b| b.catalog_creator(&handle);
     hz_catalog_following() -> Value = |b| b.catalog_following();
-    hz_catalog_follow(handle: String) -> () = |b| b.catalog_follow(&handle);
-    hz_catalog_unfollow(handle: String) -> () = |b| b.catalog_unfollow(&handle);
+    hz_catalog_follow(target: String) -> () = |b| b.catalog_follow(&target);
+    hz_catalog_unfollow(target: String) -> () = |b| b.catalog_unfollow(&target);
+    hz_catalog_bundle(code: String) -> Value = |b| b.catalog_bundle(&code);
     hz_account_bio(bio: String) -> String = |b| b.account_bio(&bio);
     hz_account_look() -> Value = |b| b.account_look();
     hz_account_image(kind: String, data: String) -> Value = |b| b.account_image(&kind, &data);
     hz_account_image_remove(kind: String) -> Value = |b| b.account_image_remove(&kind);
     hz_account_set_look(avatar: Option<String>, banner: Option<String>, theme: Option<String>) -> Value = |b| b.account_set_look(avatar.as_deref(), banner.as_deref(), theme.as_deref());
     hz_catalog_notes_read(ids: Vec<String>) -> () = |b| b.catalog_notes_read(&ids);
-    hz_catalog_comments(ident: String) -> Value = |b| b.catalog_comments(&ident);
+    hz_catalog_comments(ident: String, page: Option<u32>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1));
     hz_catalog_comment_add(ident: String, body: String) -> Value = |b| b.catalog_comment_add(&ident, &body);
     hz_catalog_comment_edit(id: String, body: String) -> Value = |b| b.catalog_comment_edit(&id, &body);
     hz_catalog_comment_delete(id: String) -> () = |b| b.catalog_comment_delete(&id);
@@ -98,6 +100,8 @@ commands! {
     hz_transfers_cancel(id: String) -> () = |b| b.transfer_cancel(&id);
 
     hz_updates_apply_mod(ident: String) -> Transfer = |b| b.updates_apply_mod(&ident);
+    hz_updates_apply_held(ident: String) -> Transfer = |b| b.updates_apply_held(&ident);
+    hz_updates_held() -> Vec<crate::core::dto::HeldUpdate> = |b| b.updates_held();
     hz_index_status() -> crate::core::dto::IndexStatus = |b| Ok(b.index_status());
     hz_index_refresh() -> crate::core::dto::IndexStatus = |b| b.index_refresh();
     hz_updates_set_policy(ident: String, policy: UpdatePolicy) -> () = |b| b.updates_set_policy(&ident, policy);
@@ -109,7 +113,10 @@ commands! {
     hz_account_sign_in() -> Account = |b| b.account_sign_in();
     hz_account_sign_out() -> Account = |b| b.account_sign_out();
     hz_account_sign_out_everywhere() -> Account = |b| b.account_sign_out_everywhere();
+    hz_account_delete(handle: String) -> Account = |b| b.account_delete(&handle);
     hz_account_security() -> Value = |b| b.account_security();
+    hz_account_decisions() -> Value = |b| b.account_decisions();
+    hz_account_appeal(kind: String, reference: String, text: String) -> () = |b| b.account_appeal(&kind, &reference, &text);
     hz_account_end_session(id: String) -> () = |b| b.account_end_session(&id);
     hz_account_confirm_code() -> String = |b| b.account_confirm_code();
     hz_account_age() -> Value = |b| b.account_age();
@@ -118,8 +125,10 @@ commands! {
     hz_workshop_projects() -> Vec<WorkshopProject> = |b| b.workshop_projects();
     hz_workshop_create_project(title: String, ident: String, adult: bool) -> WorkshopProject = |b| b.workshop_create_project(&title, &ident, adult);
     hz_workshop_mark_adult(ident: String) -> () = |b| b.workshop_mark_adult(&ident);
-    hz_workshop_delete_project(ident: String) -> () = |b| b.workshop_delete_project(&ident);
+    hz_workshop_delete_project(ident: String, reason: String) -> bool = |b| b.workshop_delete_project(&ident, &reason);
+    hz_workshop_keep_project(ident: String) -> () = |b| b.workshop_keep_project(&ident);
     hz_workshop_withdraw_version(ident: String, rev: String, reason: String) -> () = |b| b.workshop_withdraw_version(&ident, &rev, &reason);
+    hz_workshop_delete_version(ident: String, rev: String) -> () = |b| b.workshop_delete_version(&ident, &rev);
     hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
@@ -144,7 +153,7 @@ commands! {
     hz_ports_use_existing(name: String, url: String, path: String) -> crate::core::port_install::PortInstalled = |b| b.ports_use_existing(&name, &url, &path);
     hz_ports_installed() -> Vec<crate::core::port_store::InstalledView> = |b| Ok(b.ports_installed());
     hz_ports_activate(id: String) -> crate::core::launcher::Launcher = |b| b.ports_activate(&id);
-    hz_ports_uninstall(id: String, remove_shaders: bool) -> Vec<crate::core::port_store::InstalledView> = |b| b.ports_uninstall(&id, remove_shaders);
+    hz_ports_uninstall(id: String, remove_shaders: bool, own_saves: Option<bool>) -> Vec<crate::core::port_store::InstalledView> = |b| b.ports_uninstall_with(&id, remove_shaders, own_saves.unwrap_or(false));
     hz_ports_list() -> crate::core::ports::Ports = |b| b.ports_list();
     hz_ports_followed() -> Vec<crate::core::ports::Followed> = |b| Ok(b.ports_followed());
     hz_ports_follow(name: String, url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_follow(&name, &url);

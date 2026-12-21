@@ -3,6 +3,7 @@ use crate::lock::InstallLock;
 use crate::stage::sha256_of;
 use crate::{ApplyError, Fs, IoContext, Plan, RealFs, Result, SafePath};
 use hz_kernel::{CancelToken, Clock, EventSink, Progress};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,12 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 const BACKUP_DIR: &str = ".hz-backup";
+/// The Ledgers of every game folder but the first, by folder.
+const GAMES_DIR: &str = "games";
+/// Files found where a mod's file was, but that are not the ones placed there: moved here, never deleted.
+const KEPT_DIR: &str = ".hz-kept";
+/// The folder only HorizonMods writes mods to. Everything else in the game folder belongs to the game or to other tools.
+const MOD_DIR: &str = "horizon/";
 
 /// Tells the deployer whether the game process is alive; the shell supplies the real one.
 pub trait RunningProbe: Send + Sync {
@@ -22,6 +29,25 @@ pub struct ApplyReport {
     pub placed: usize,
     pub linked: usize,
     pub backed_up: usize,
+    /// Changed files the previous deployment's undo did not delete.
+    pub kept: Vec<Kept>,
+}
+
+/// A file at a path HorizonMods had written to that is no longer the one it placed (another tool replaced it, say). It is
+/// never deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    pub dest: SafePath,
+    /// Where it was moved to; `None` when it was left where it is.
+    pub moved_to: Option<PathBuf>,
+}
+
+/// What an undo did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Undone {
+    /// Mod files removed and originals put back.
+    pub files: usize,
+    pub kept: Vec<Kept>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +89,7 @@ pub struct Deployer {
     fs: Box<dyn Fs>,
     probe: Box<dyn RunningProbe>,
     clock: Arc<dyn Clock>,
+    copy_only: bool,
 }
 
 fn meta_mtime_ms(m: &fs::Metadata) -> i64 {
@@ -84,9 +111,52 @@ fn state_of(records: &[Record]) -> LedgerState {
     }
 }
 
+/// What `Placed` recorded about a file.
+struct PlacedAs<'a> {
+    src: &'a Path,
+    size: u64,
+    mtime_ms: i64,
+}
+
+/// Whether the file at `p` is still the one HorizonMods placed: the same size and time, or the same bytes as the stored copy.
+fn still_ours(p: &Path, placed: &PlacedAs<'_>) -> bool {
+    let Ok(m) = fs::metadata(p) else { return false };
+    (m.len() == placed.size && meta_mtime_ms(&m) == placed.mtime_ms) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
+}
+
+/// Moves a file that is not ours out of the way, into the game folder's own `.hz-kept`.
+fn keep_aside(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Result<PathBuf> {
+    let base = SafePath::parse(KEPT_DIR)?.join(&SafePath::parse(id)?);
+    let mut to = base.join(dest);
+    // an earlier try may have kept a file of the same name
+    for n in 1..1000 {
+        if fs::symlink_metadata(to.join_to(game_root)).is_err() {
+            break;
+        }
+        to = base.join(&SafePath::parse(&format!("{n}"))?).join(dest);
+    }
+    let mut dirs = Vec::new();
+    let mut cur = to.parent();
+    while let Some(d) = cur {
+        cur = d.parent();
+        dirs.push(d);
+    }
+    for d in dirs.iter().rev() {
+        let p = d.join_to(game_root);
+        if !p.is_dir() {
+            fs_.create_dir(&p).ctx(|| format!("create {}", p.display()))?;
+        }
+    }
+    let (from, held) = (dest.join_to(game_root), to.join_to(game_root));
+    fs_.rename(&from, &held).ctx(|| format!("keep {}", from.display()))?;
+    Ok(held)
+}
+
 /// Undoes everything the ledger records, newest first, then archives the ledger. Every step is
-/// decided from what is on disk, so running it again after a crash is safe.
-fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<usize> {
+/// decided from what is on disk, so running it again after a crash is safe. A file that is no longer the one that was
+/// placed is not deleted: in the mods' own folder, or where an original has to go back, it is moved aside, and anywhere
+/// else it stays.
+fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     let path = ledger::path_in(state_dir);
     let records = ledger::read(&path)?;
     let Some(Record::Begin { id, game_root, .. }) = records.iter().find(|r| matches!(r, Record::Begin { .. })).cloned() else {
@@ -94,8 +164,12 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<usize> {
         if path.exists() {
             fs_.remove_file(&path).ctx(|| format!("remove {}", path.display()))?;
         }
-        return Ok(0);
+        return Ok(Undone::default());
     };
+    // A folder that is not there (an unplugged drive, a moved game) still holds the mods: keep the record of them.
+    if !game_root.is_dir() {
+        return Err(ApplyError::GameMissing(game_root));
+    }
     if !matches!(records.last(), Some(Record::ResetBegin { .. })) {
         ledger::append(fs_, &path, &Record::ResetBegin { ts: now }, true)?;
     }
@@ -103,15 +177,28 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<usize> {
     // a repeated undo, even though the `Place` record that preceded it is still in the ledger.
     let held_by_dest: std::collections::HashMap<&SafePath, PathBuf> =
         records.iter().filter_map(|r| if let Record::Backup { dest, backup, .. } = r { Some((dest, backup.join_to(&game_root))) } else { None }).collect();
-    let mut undone = 0;
+    let placed_as: std::collections::HashMap<&SafePath, PlacedAs<'_>> = records
+        .iter()
+        .filter_map(|r| if let Record::Placed { dest, src, size, mtime_ms, .. } = r { Some((dest, PlacedAs { src, size: *size, mtime_ms: *mtime_ms })) } else { None })
+        .collect();
+    let mut undone = Undone::default();
     for rec in records.iter().rev() {
         match rec {
             Record::Place { dest } => {
                 let p = dest.join_to(&game_root);
-                let original_back = held_by_dest.get(dest).is_some_and(|h| !h.exists());
+                let held = held_by_dest.get(dest);
+                let original_back = held.is_some_and(|h| !h.exists());
                 if !original_back && fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
-                    fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
-                    undone += 1;
+                    // Without a `Placed` record the apply stopped halfway through this very file: it is ours.
+                    if placed_as.get(dest).is_none_or(|w| still_ours(&p, w)) {
+                        fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
+                        undone.files += 1;
+                    } else if held.is_some() || dest.as_str().starts_with(MOD_DIR) {
+                        let moved = keep_aside(fs_, &game_root, &id, dest)?;
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved) });
+                    } else {
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: None });
+                    }
                 }
             }
             Record::Backup { dest, backup, .. } => {
@@ -122,7 +209,7 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<usize> {
                         fs_.remove_file(&orig).ctx(|| format!("remove {}", orig.display()))?;
                     }
                     fs_.rename(&held, &orig).ctx(|| format!("restore {}", orig.display()))?;
-                    undone += 1;
+                    undone.files += 1;
                 }
             }
             Record::Mkdir { path: dir } => {
@@ -141,17 +228,97 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<usize> {
 
 /// Emergency reset: returns the game folder to its pre-apply state using only the Ledger in
 /// `state_dir`. No database, manifest or staging directory is consulted.
-pub fn reset_to_stock(state_dir: &Path, probe: &dyn RunningProbe, fs_: &dyn Fs, clock: &dyn Clock) -> Result<usize> {
+pub fn reset_to_stock(state_dir: &Path, probe: &dyn RunningProbe, fs_: &dyn Fs, clock: &dyn Clock) -> Result<Undone> {
     if probe.is_running() {
         return Err(ApplyError::GameRunning);
     }
+    // a game folder nothing was ever placed in has no directory of its own yet
+    fs::create_dir_all(state_dir).ctx(|| format!("create {}", state_dir.display()))?;
     let _lock = InstallLock::acquire(state_dir)?;
     undo(fs_, state_dir, clock.now_unix())
 }
 
+fn own_dir(state_dir: &Path, game_root: &Path) -> PathBuf {
+    state_dir.join(GAMES_DIR).join(&hex::encode(Sha256::digest(game_root.to_string_lossy().as_bytes()))[..16])
+}
+
+/// Each game folder has its own Ledger, so what was placed in one is never lost or undone because of another. The first
+/// one is `state_dir` itself (where the only Ledger used to be), the others are in `state_dir/games/<hash of the folder>`.
+fn dir_for(state_dir: &Path, game_root: &Path) -> PathBuf {
+    let own = own_dir(state_dir, game_root);
+    if ledger::path_in(&own).is_file() {
+        return own;
+    }
+    match game_root_of(state_dir) {
+        Some(other) if other != game_root => own,
+        _ => state_dir.to_path_buf(),
+    }
+}
+
+/// The game folder the Ledger in this directory is about, if it records one.
+fn game_root_of(dir: &Path) -> Option<PathBuf> {
+    ledger::read(&ledger::path_in(dir)).ok()?.into_iter().find_map(|r| if let Record::Begin { game_root, .. } = r { Some(game_root) } else { None })
+}
+
+/// Every Ledger under `state_dir`: the directory it is in, and the game folder it is about (`None` when it cannot be read).
+pub fn ledgers(state_dir: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
+    let games = fs::read_dir(state_dir.join(GAMES_DIR)).into_iter().flatten().flatten().map(|e| e.path());
+    std::iter::once(state_dir.to_path_buf()).chain(games).filter(|d| ledger::path_in(d).is_file()).map(|d| (d.clone(), game_root_of(&d))).collect()
+}
+
+/// When the game was moved to `game_root` with its mods still in place: takes over the Ledger of the old folder, so they can
+/// be undone in the new one, and returns the old folder. Only when that folder is gone, and most of the files the Ledger
+/// placed are in the new one exactly as they were placed.
+pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>> {
+    if ledger::path_in(&dir_for(state_dir, game_root)).is_file() && game_root_of(&dir_for(state_dir, game_root)).as_deref() == Some(game_root) {
+        return Ok(None);
+    }
+    for (dir, root) in ledgers(state_dir) {
+        let Some(old) = root.filter(|r| r != game_root && !r.is_dir()) else { continue };
+        let _lock = InstallLock::acquire(&dir)?;
+        let mut records = ledger::read(&ledger::path_in(&dir))?;
+        if !matches!(state_of(&records), LedgerState::Applied { .. }) {
+            continue;
+        }
+        let (mut same, mut all) = (0usize, 0usize);
+        for r in &records {
+            if let Record::Placed { dest, src, size, mtime_ms, .. } = r {
+                all += 1;
+                same += usize::from(still_ours(&dest.join_to(game_root), &PlacedAs { src, size: *size, mtime_ms: *mtime_ms }));
+            }
+        }
+        if same == 0 || same * 2 < all {
+            continue;
+        }
+        for r in &mut records {
+            if let Record::Begin { game_root: g, .. } = r {
+                *g = game_root.to_path_buf();
+            }
+        }
+        // The Ledger of a second game folder is kept under that folder's name. Moved before it is rewritten: if this stops
+        // in between, the next try finds it there, still about the old folder, and finishes.
+        let to = if dir == state_dir { dir.clone() } else { own_dir(state_dir, game_root) };
+        if to != dir {
+            fs::create_dir_all(&to).ctx(|| format!("create {}", to.display()))?;
+            fs::rename(ledger::path_in(&dir), ledger::path_in(&to)).ctx(|| format!("move the ledger to {}", to.display()))?;
+        }
+        ledger::rewrite(&ledger::path_in(&to), &records)?;
+        return Ok(Some(old));
+    }
+    Ok(None)
+}
+
 impl Deployer {
+    /// `state_dir` holds the Ledgers of every game folder; this uses the one of `game_root`.
     pub fn new(game_root: &Path, state_dir: &Path, probe: Box<dyn RunningProbe>, clock: Arc<dyn Clock>) -> Self {
-        Self { game_root: game_root.to_path_buf(), state_dir: state_dir.to_path_buf(), fs: Box::new(RealFs), probe, clock }
+        Self { game_root: game_root.to_path_buf(), state_dir: dir_for(state_dir, game_root), fs: Box::new(RealFs), probe, clock, copy_only: false }
+    }
+
+    /// Places copies instead of hard links: more disk space, but nothing in the game folder shares its bytes with the
+    /// stored copy, so changing one never changes the other.
+    pub fn copy_only(mut self, yes: bool) -> Self {
+        self.copy_only = yes;
+        self
     }
 
     pub fn with_fs(mut self, fs: Box<dyn Fs>) -> Self {
@@ -171,7 +338,17 @@ impl Deployer {
         Ok(state_of(&ledger::read(&ledger::path_in(&self.state_dir))?))
     }
 
-    pub fn reset_to_stock(&self) -> Result<usize> {
+    /// The game files the current apply placed: they are the launcher's, not the game's. Empty when the game is stock.
+    pub fn placed_files(&self) -> Result<std::collections::HashSet<SafePath>> {
+        let recs = ledger::read(&ledger::path_in(&self.state_dir))?;
+        if !matches!(state_of(&recs), LedgerState::Applied { .. }) {
+            return Ok(std::collections::HashSet::new());
+        }
+        let start = recs.iter().rposition(|r| matches!(r, Record::Begin { .. })).unwrap_or(0);
+        Ok(recs[start..].iter().filter_map(|r| if let Record::Placed { dest, .. } = r { Some(dest.clone()) } else { None }).collect())
+    }
+
+    pub fn reset_to_stock(&self) -> Result<Undone> {
         reset_to_stock(&self.state_dir, self.probe.as_ref(), self.fs.as_ref(), self.clock.as_ref())
     }
 
@@ -194,9 +371,9 @@ impl Deployer {
     pub fn apply(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken) -> Result<ApplyReport> {
         let _lock = self.guard()?;
         let now = self.clock.now_unix();
-        undo(self.fs.as_ref(), &self.state_dir, now)?;
+        let before = undo(self.fs.as_ref(), &self.state_dir, now)?;
         match self.apply_locked(plan, sink, cancel, now) {
-            Ok(r) => Ok(r),
+            Ok(r) => Ok(ApplyReport { kept: before.kept, ..r }),
             Err(e) => {
                 if let Err(re) = undo(self.fs.as_ref(), &self.state_dir, now) {
                     sink.log(&format!("rollback incomplete ({re}); run recover"));
@@ -257,7 +434,7 @@ impl Deployer {
             }
             ledger::append(fs_, &lpath, &Record::Place { dest: f.dest.clone() }, true)?;
             // Links are free and instant; copying is the fallback for other volumes and FAT.
-            let method = if fs_.hard_link(&f.src, &target).is_ok() {
+            let method = if !self.copy_only && fs_.hard_link(&f.src, &target).is_ok() {
                 linked += 1;
                 Method::Link
             } else {
@@ -268,7 +445,7 @@ impl Deployer {
             ledger::append(fs_, &lpath, &Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
         }
         ledger::append(fs_, &lpath, &Record::Commit { ts: now, files: plan.files.len() }, true)?;
-        Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up })
+        Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new() })
     }
 
     fn ensure_dir(&self, lpath: &Path, dir: &SafePath) -> Result<()> {

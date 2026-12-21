@@ -20,6 +20,7 @@ const MAX_PACK_BYTES: u64 = 4 << 30;
 /// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
 /// Maximum and needs a new sign-in with a passkey, or the account is gone (the database was cleared).
 fn session_gone(msg: &str) -> bool {
+    let msg = msg.to_lowercase(); // shown messages start with a capital
     ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey", "unknown user"].iter().any(|m| msg.contains(m))
 }
 
@@ -123,13 +124,19 @@ impl Backend {
         let had_token = req.token.is_some();
         let result = self.deps.api.call(req);
         match &result {
-            Ok(_) => self.set_online(true),
+            Ok(_) => {
+                self.set_online(true);
+                if had_token {
+                    self.note_suspended(false);
+                }
+            }
+            Err(e) if had_token && e.message.starts_with("This account is suspended") => self.note_suspended(true),
             Err(e) if is_offline(e) => self.set_online(false),
             // The server only keeps a session for a while. When it says so, the account is signed out here too, so the app asks to sign in again instead of failing every call.
             Err(e) if had_token && session_gone(&crate::error::user_message(e)) => self.expire_session(),
             Err(_) => {}
         }
-        result
+        result.map_err(|e| if had_token && e.message.starts_with(super::api::ADULT_ONLY) && self.birth_is_set() { invalid(super::api::ADULT_ONLY) } else { e })
     }
 
     /// The signed-in account rides along, so adult mods can be shown to adults. A session that has run out must not break what is public: that is retried as a guest.

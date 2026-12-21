@@ -2,9 +2,10 @@
 use super::dto::{AtlasState, GameInstall, GameStatus};
 use super::{Backend, Res, lock};
 use crate::error::{invalid, not_found};
-use hz_apply::{Deployer, LedgerState, RunningProbe};
+use hz_apply::{Deployer, LedgerState, PlanMod, RunningProbe};
 use hz_atlas::{Atlas, AtlasBuild, Freshness};
 use hz_locate::ExeIdentity;
+use hz_pack::manifest::EntryKind;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -44,7 +45,7 @@ fn identified<'a>(a: &'a Atlas, active: Option<&Install>) -> Option<&'a AtlasBui
     hz_atlas::identify(a, &id.version, &id.sha256)
 }
 
-fn install_id(store: &str, root: &str) -> String {
+pub(crate) fn install_id(store: &str, root: &str) -> String {
     let h = Sha256::digest(root.as_bytes());
     format!("{store}-{}", hex::encode(&h[..4]))
 }
@@ -117,6 +118,9 @@ impl Backend {
             }
         }
 
+        for g in &found {
+            let _ = self.follow_moved_game(&g.root, &format!("{:?}", g.store).to_lowercase());
+        }
         let mut installs = Vec::new();
         for g in found {
             let identity = hz_locate::identify_exe(&g.exe).ok();
@@ -151,9 +155,29 @@ impl Backend {
                 .map(|i| i.dto.id.clone());
             gc.installs = installs;
         }
+        self.tell_switched_game();
         let s = self.game_status();
         self.emit("game", &s);
         Ok(s)
+    }
+
+    /// The game in use is gone (an unplugged drive, say) and another one took its place: say so, once.
+    fn tell_switched_game(&self) {
+        const TOLD: &str = "game.missing_told";
+        let wanted = self.kv("game.active").unwrap_or_default();
+        let now = self.active_install().ok().filter(|i| i.dto.id != wanted);
+        let told = self.kv(TOLD).unwrap_or_default();
+        let (Some(now), false) = (now, wanted.is_empty()) else {
+            if !told.is_empty() {
+                let _ = self.set_kv(TOLD, "");
+            }
+            return;
+        };
+        if told != wanted {
+            let _ = self.set_kv(TOLD, &wanted);
+            let was = self.vault().games().unwrap_or_default().into_iter().find(|g| install_id(&g.store, &g.root) == wanted).map_or_else(|| "The game folder you chose".to_owned(), |g| g.root);
+            self.notice("game", &format!("{was} is not there now, so HorizonMods uses the game in {}. The mods and loadouts of the other folder are kept for when it is back.", now.dto.path));
+        }
     }
 
     fn manual_exe(&self, root: &str) -> String {
@@ -182,6 +206,11 @@ impl Backend {
             if !given.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
                 return Err(invalid("Pick the game's .exe file."));
             }
+            // Mods and the plugin loader would go beside it, so a launcher, an installer or a crash reporter must not pass.
+            let known = given.file_name().is_some_and(|n| n.eq_ignore_ascii_case(self.spec.exe_name.as_str()));
+            if !known && !hz_locate::detect::is_game_exe(given, &self.known_exes()) {
+                return Err(invalid("That program does not look like the game (it is too small, or not from the game's publisher). Pick the game's folder and HorizonMods finds the right file."));
+            }
             (given.parent().unwrap_or(given), given.file_name().map_or_else(|| self.spec.exe_name.clone(), |n| n.to_string_lossy().into_owned()))
         } else {
             (given, self.spec.exe_name.clone())
@@ -193,6 +222,7 @@ impl Backend {
         let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.insert(folder.clone(), exe_name);
         self.set_kv_json("game.manual_exes", &map)?;
+        self.follow_moved_game(root, "manual")?; // before the folder is listed as a new game
         let already = self.vault().games()?.iter().any(|g| &g.root == folder);
         if !already && !hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec).iter().any(|f| f.root == root) {
             self.vault().add_game(folder, "manual", None)?;
@@ -217,6 +247,40 @@ impl Backend {
         let s = self.game_status();
         self.emit("game", &s);
         Ok(s)
+    }
+
+    /// Takes a folder that was added by hand off the list, with its loadouts. The mods in it are taken out first. The game
+    /// itself is not touched.
+    pub fn remove_install(&self, id: &str) -> Res<GameStatus> {
+        self.require_game_stopped()?;
+        let i = lock(&self.game).installs.iter().find(|i| i.dto.id == id).cloned().ok_or_else(|| not_found("That game install is no longer there. Rescan and try again."))?;
+        if i.dto.store != "manual" {
+            return Err(invalid("HorizonMods found this install by itself, so it would come back at the next scan. Only a folder you added can be removed."));
+        }
+        if i.raw.root.join("horizon").is_dir() {
+            Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock)).reset_to_stock()?;
+        }
+        self.vault().remove_game(i.vault_id)?;
+        let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
+        map.remove(&i.dto.path);
+        self.set_kv_json("game.manual_exes", &map)?;
+        if self.kv("game.active").as_deref() == Some(id) {
+            self.set_kv("game.active", "")?;
+        }
+        self.rescan()
+    }
+
+    /// Switched-on mods with code that hooks into the game, while the game's build is not one HorizonMods knows (a game
+    /// update, usually): they are the ones likely to crash it.
+    pub(crate) fn unhooked_warnings(&self, mods: &[PlanMod]) -> Vec<String> {
+        let status = self.game_status();
+        if status.atlas_issued_at.is_none() || status.hooks.iter().any(|h| h == "pulse") {
+            return Vec::new();
+        }
+        mods.iter()
+            .filter(|m| self.manifest_of(&m.ident, &m.rev).is_some_and(|p| p.entry.iter().any(|e| e.kind == EntryKind::Pulse)))
+            .map(|m| format!("{} hooks into the game, and HorizonMods has no hook for your game build yet. It may crash the game or do nothing: switch it off until the build is supported.", m.ident))
+            .collect()
     }
 
     /// True when files deployed by the last apply were changed or removed behind our back.

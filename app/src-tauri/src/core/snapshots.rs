@@ -27,6 +27,15 @@ pub struct Snapshot {
     fingerprint: u64,
 }
 
+/// The label of a copy the person asked for. Only they delete those.
+const BY_HAND: &str = "Copy you made";
+
+impl Snapshot {
+    fn by_hand(&self) -> bool {
+        self.label == BY_HAND
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Saves {
     /// Empty until the person chooses the folder; then snapshots are off.
@@ -221,10 +230,11 @@ impl Backend {
         Ok(Some(made))
     }
 
-    /// Removes the oldest copies beyond `keep`, never `spare`.
+    /// Removes the oldest automatic copies beyond `keep`, never `spare` and never one the person made: backing up before
+    /// trying a risky mod is exactly when that copy must still be there after a few launches.
     fn prune(&self, spare: Option<&str>) {
         let keep = self.saves_keep() as usize;
-        for old in self.snapshot_list().into_iter().skip(keep) {
+        for old in self.snapshot_list().into_iter().filter(|s| !s.by_hand()).skip(keep) {
             if Some(old.id.as_str()) != spare {
                 let _ = fs::remove_dir_all(self.snapshots_root().join(&old.id));
             }
@@ -238,7 +248,7 @@ impl Backend {
     }
 
     pub fn snapshot_now(&self) -> Res<Saves> {
-        self.take_snapshot("Copy you made", false)?;
+        self.take_snapshot(BY_HAND, false)?;
         self.prune(None);
         self.saves_get()
     }

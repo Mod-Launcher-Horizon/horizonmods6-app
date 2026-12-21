@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
-import { modStatus } from "../lib/status";
+import { modStatus, revokedReason } from "../lib/status";
 import { useGameHero } from "../lib/hero";
 
 /** The panel lives in the app frame (right edge, full height), so it is rendered into the shell's slot. */
@@ -28,6 +28,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   const [confirm, setConfirm] = useState(false);
   const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const [, bump] = useState(0);
+  const refresh = useApp((s) => s.refresh);
 
   if (!mod) {
     const g = game?.installs.find((i) => i.id === game.activeId);
@@ -47,7 +48,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         </dl>
         <p className="muted small">Select a mod in the list to see its details here.</p>
         <div className="grow" />
-        <ChooseGameFolder label={g ? "Change game folder" : "Choose game folder"} />
+        <ChooseGameFolder label={g ? "Add a game folder" : "Choose game folder"} />
       </aside></PanelSlot>
     );
   }
@@ -65,15 +66,25 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       </div>
       {mine.map((c) => <div key={c.explanation} className="note note-warn"><strong>{c.kind === "cycle" ? "Order problem" : "Clash"}</strong> {c.explanation}</div>)}
       <p className="small">{mod.blurb}</p>
+      {mod.startsGame && <p className="small" role="note">Mod loader: HorizonMods starts the game through <code>{mod.startsWith ?? "a program in this mod"}</code>.</p>}
       {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
-      {mod.revoked && <div className="note note-bad" role="alert"><strong>Revoked by HorizonMods moderators</strong> ({mod.revoked}). It stays switched off. Remove it, or install another version.</div>}
-      {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Code changed on this PC</strong> A DLL or program of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
+      {mod.revoked && <div className="note note-bad" role="alert"><strong>{mod.revoked === "withdrawn" ? "Withdrawn by its creator" : "Revoked by HorizonMods moderators"}</strong>{mod.revoked !== "withdrawn" && revokedReason(mod.revoked) ? ` (${revokedReason(mod.revoked)})` : ""}. It stays switched off. Remove it, or install another version.</div>}
+      {mod.withdrawn && !mod.revoked && (
+        <div className="note note-warn" role="note">
+          <strong>Withdrawn by its creator</strong> Version {mod.rev} is no longer offered. It still works, but it won't get fixes.
+          {mod.offeredRev && mod.offeredRev !== mod.rev
+            ? <> Version {mod.offeredRev} is the one offered now. <button type="button" className="btn btn-s" onClick={() => void act(() => backend.catalog.install(mod.ident, mod.offeredRev ?? undefined).then(() => true), `Downloading ${mod.offeredRev}`)}>Install {mod.offeredRev}</button></>
+            : " No other version is offered."}
+        </div>
+      )}
+      {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Files changed on this PC</strong> A file of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
       {mod.review !== "reviewed" && mod.nativeCode && <div className="note note-warn" role="note"><strong>Unreviewed code</strong> This copy holds a DLL or program that HorizonMods moderators have not reviewed (for example a pack you installed from a file). Only switch it on if you trust where it came from.</div>}
       <WhatItDoes licence={mod.licence} permissions={mod.permissions} features={mod.features} />
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
         <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>
         {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, or changed)"}</li>}
+        {mod.nativeCode && <li>Contains code: a DLL or program that runs with the game</li>}
         {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
         {streamer ? null : <li className="mono">{mod.files.length} file{mod.files.length === 1 ? "" : "s"} written</li>}
       </ul>
@@ -82,7 +93,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
           <label className="field">Version
             <select value={mod.pinnedRev ?? ""} onChange={(e) => void pin(mod.ident, e.target.value || null)}>
               <option value="">Latest installed ({mod.rev})</option>
-              {revs.map((r) => <option key={r} value={r}>Pin {r}</option>)}
+              {revs.map((r) => { const out = mod.revokedRevs?.includes(r) ?? false; return <option key={r} value={r} disabled={out}>Pin {r}{out ? " (revoked)" : ""}</option>; })}
             </select>
           </label>
           {mod.tunables.length > 0 && (
@@ -90,6 +101,12 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
               {mod.tunables.map((t) => t.kind === "toggle" ? (
                 <label key={t.key} className="row-between">{t.label}
                   <Switch label={t.label} checked={t.value === true} onChange={(v) => void act(() => backend.library.setTunable(mod.ident, t.key, v)).then(() => bump((n) => n + 1))} />
+                </label>
+              ) : t.kind === "choice" ? (
+                <label key={t.key} className="row-between">{t.label}
+                  <select value={String(t.value)} onChange={(e) => void act(() => backend.library.setTunable(mod.ident, t.key, e.target.value)).then(() => refresh())}>
+                    {(t.choices ?? [String(t.value)]).map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
                 </label>
               ) : (
                 <label key={t.key} className="row-between">{t.label}

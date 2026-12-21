@@ -232,7 +232,7 @@ describe("Repair after changed code", () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
     await user.click((await screen.findAllByText(first.title))[0]!);
-    expect(await screen.findByText("Code changed on this PC")).toBeInTheDocument();
+    expect(await screen.findByText("Files changed on this PC")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Repair" }));
     expect(repair).toHaveBeenCalledWith(first.ident);
   });
@@ -338,6 +338,20 @@ describe("Sequence", () => {
     await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Load sequence" })).getAllByRole("listitem")[1]).toHaveAccessibleName(/^2\. Gulf Coast Dusk/));
     expect(screen.getAllByText(/Low Tide Traffic and Salt & Chrome Pack both write/).length).toBeGreaterThan(0);
+  });
+
+  it("keeps a locked row in its place when its neighbour is moved", async () => {
+    const { user } = setup("/sequence");
+    const rows = () => within(screen.getByRole("list", { name: "Load sequence" })).getAllByRole("listitem");
+    await screen.findByRole("list", { name: "Load sequence" });
+    const lock = within(rows()[0]!).getByRole("button", { name: /^(Lock|Unlock) / });
+    if (lock.getAttribute("aria-pressed") === "false") await user.click(lock);
+    await waitFor(() => expect(rows()[0]!).toHaveAccessibleName(/locked/));
+    const [first, second] = [rows()[0]!.getAttribute("aria-label"), rows()[1]!.getAttribute("aria-label")];
+    expect(within(rows()[1]!).getByRole("button", { name: /up$/ })).toBeDisabled();
+    rows()[1]!.focus();
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    expect([rows()[0]!.getAttribute("aria-label"), rows()[1]!.getAttribute("aria-label")]).toEqual([first, second]);
   });
 
   it("auto-sort puts dependencies first", async () => {
@@ -463,6 +477,32 @@ describe("Workshop freshness", () => {
     await user.click(screen.getByRole("link", { name: "Garage" }));
     await user.click(await screen.findByRole("link", { name: "Workshop" }));
     expect(await screen.findByText("List the textures you reused")).toBeInTheDocument();
+  });
+});
+
+describe("Workshop mod page text", () => {
+  it("is sent for review, shows as waiting until a moderator decides, can be withdrawn, and a turned-down text says why", async () => {
+    const { backend, user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    const card = within(await screen.findByRole("region", { name: "Mod page text" }));
+    expect(card.getByText(/a moderator reads each change before players see it/)).toBeInTheDocument();
+    const box = card.getByRole("textbox", { name: "Text of the mod page" });
+    await user.clear(box);
+    await user.type(box, "A brand new text.");
+    await user.click(card.getByRole("button", { name: "Send for review" }));
+    expect(await card.findByText(/Your new text is waiting for a moderator/)).toBeInTheDocument();
+    expect((await backend.workshop.projects())[0]!.pendingDescription).toBe("A brand new text.");
+
+    await user.click(card.getByRole("button", { name: "Withdraw change" }));
+    await waitFor(() => expect(card.queryByText(/Your new text is waiting for a moderator/)).toBeNull());
+    expect((await backend.workshop.projects())[0]!.pendingDescription).toBeNull();
+
+    // a moderator turned the last text down while the app was open
+    const now = await backend.workshop.projects();
+    vi.spyOn(backend.workshop, "projects").mockResolvedValue(now.map((p, i) => (i === 0 ? { ...p, descriptionRejected: "Keep it friendly." } : p)));
+    await user.click(screen.getByRole("link", { name: "Garage" }));
+    await user.click(await screen.findByRole("link", { name: "Workshop" }));
+    expect(await screen.findByText("A moderator turned down your last text: Keep it friendly.")).toBeInTheDocument();
   });
 });
 
@@ -782,6 +822,17 @@ describe("Withdrawing a version", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw 1.4.2…" })).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Withdraw 1.4.1…" })).toBeInTheDocument();
   });
+  it("deletes a version still in review, after saying what that does (issue 77)", async () => {
+    const { backend, user } = setup("/workshop");
+    const del = vi.spyOn(backend.workshop, "deleteVersion");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(screen.queryByRole("button", { name: "Delete 1.4.2…" })).toBeNull(); // published: withdrawn, not deleted
+    await user.click(await screen.findByRole("button", { name: "Delete 1.5.0-beta.1…" }));
+    expect(screen.getByText(/the pack you uploaded for it from the server/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete version" }));
+    expect(del).toHaveBeenCalledWith("marlow/low-tide-traffic", "1.5.0-beta.1");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete 1.5.0-beta.1…" })).not.toBeInTheDocument());
+  });
 });
 
 describe("18+", () => {
@@ -865,3 +916,39 @@ describe("Messages the launcher left", () => {
   });
 });
 
+
+describe("Updates", () => {
+  const report = (policy: "auto" | "notify" | "never") => ({
+    checkedAt: "2026-12-20T00:00:00Z",
+    mods: [
+      { ident: "kestrel/neon-pavement", from: "2.0.0", to: "2.1.0", policy, compatible: true },
+      { ident: "tern/cypress-textures", from: "0.3.0", to: "0.4.0", policy: "notify" as const, compatible: true },
+    ],
+    app: { current: "0.1.0", available: null, forced: false },
+  });
+
+  it("leaves a mod set to Never out of Update all compatible (issue 72)", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.updates, "check").mockResolvedValue(report("never"));
+    const apply = vi.spyOn(backend.updates, "applyMod").mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/updates"]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByText(/2 ready to install · 1 set to Never/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Update all compatible" }));
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(apply).toHaveBeenCalledWith("tern/cypress-textures");
+    expect(await screen.findByText("1 update added to Transfers")).toBeTruthy();
+  });
+
+  it("says how many went to Transfers when one of them fails (issue 73)", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.updates, "check").mockResolvedValue(report("notify"));
+    vi.spyOn(backend.updates, "applyMod").mockImplementation(async (ident) => { if (ident === "kestrel/neon-pavement") throw new Error("No such mod."); return {} as never; });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/updates"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Update all compatible" }));
+    expect(await screen.findByText("No such mod.")).toBeTruthy();
+    expect(await screen.findByText(/1 of 2 updates added to Transfers/)).toBeTruthy();
+    expect(screen.queryByText("Updates added to Transfers")).toBeNull();
+  });
+});

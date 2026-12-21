@@ -1,6 +1,6 @@
 //! Workshop (creators): local project list merged with the server's view, pack building and publishing.
 use super::api::ApiRequest;
-use super::dto::{BuiltPack, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
+use super::dto::{BuiltPack, Deletion, FolderScan, ImageFile, PublishRequest, PushedCommit, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion};
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
@@ -50,15 +50,14 @@ fn yes() -> bool {
 /// Packs made from a folder and uploaded to the server (not read from a repository) are switched off until the server has storage for them.
 const FOLDER_UPLOAD: bool = false;
 
-fn status_of(s: &str) -> (WorkshopStatus, Option<&'static str>) {
+fn status_of(s: &str) -> WorkshopStatus {
     match s {
-        "in_review" => (WorkshopStatus::InReview, None),
-        "published" => (WorkshopStatus::Published, None),
-        "changes_requested" => (WorkshopStatus::ChangesRequested, None),
-        "rejected" => (WorkshopStatus::Rejected, None),
-        // The UI has no "yanked" state; it is the closest honest one.
-        "yanked" => (WorkshopStatus::Rejected, Some("Withdrawn by you.")),
-        _ => (WorkshopStatus::Processing, None),
+        "in_review" => WorkshopStatus::InReview,
+        "published" => WorkshopStatus::Published,
+        "changes_requested" => WorkshopStatus::ChangesRequested,
+        "rejected" => WorkshopStatus::Rejected,
+        "yanked" => WorkshopStatus::Withdrawn,
+        _ => WorkshopStatus::Processing,
     }
 }
 
@@ -74,8 +73,8 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                 .into_iter()
                 .flatten()
                 .filter_map(|v| {
-                    let (status, forced_note) = status_of(v.get("status")?.as_str()?);
-                    let note = forced_note.map(str::to_owned).or_else(|| v.get("statusMessage").and_then(Value::as_str).map(str::to_owned));
+                    let status = status_of(v.get("status")?.as_str()?);
+                    let note = v.get("statusMessage").and_then(Value::as_str).filter(|m| !m.trim().is_empty()).map(str::to_owned);
                     let at = v.get("createdAt").or_else(|| v.get("publishedAt")).and_then(Value::as_str).unwrap_or_default().to_owned();
                     Some(WorkshopVersion {
                         rev: v.get("rev")?.as_str()?.to_owned(),
@@ -90,13 +89,73 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false), released: published_once(p), deletion: deletion_of(p) })
         })
         .collect()
 }
 
+/// A non-empty string field of a server object.
+fn text(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+/// Only when the server sends "deletion" at all: an older one deletes a published mod at once, and the app must not promise a review.
+fn published_once(p: &Value) -> bool {
+    if p.get("deletion").is_none() {
+        return false;
+    }
+    let at = |v: &Value| v.get("publishedAt").and_then(Value::as_str).is_some_and(|t| !t.is_empty());
+    p.get("versions").and_then(Value::as_array).is_some_and(|all| all.iter().any(at))
+}
+
+fn deletion_of(p: &Value) -> Option<Deletion> {
+    let d = p.get("deletion")?;
+    let text = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    Some(Deletion { status: text("status"), at: text("at"), message: text("message") }).filter(|d| d.status == "requested" || d.status == "rejected")
+}
+
 fn in_flight(projects: &[WorkshopProject]) -> bool {
-    projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
+    projects.iter().any(|p| p.deletion.as_ref().is_some_and(|d| d.status == "requested")) || projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
+}
+
+/// Every problem of a pack.json, each with the field it is about ("place[0].dest"), as one message.
+pub(crate) fn describe_issues(issues: &[hz_pack::PackIssue]) -> String {
+    let field = |p: &str| {
+        let mut out = String::new();
+        for part in p.split('.').filter(|s| !s.is_empty()) {
+            if part.chars().all(|c| c.is_ascii_digit()) {
+                out.push_str(&format!("[{part}]"));
+            } else {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(part);
+            }
+        }
+        out
+    };
+    let list: Vec<String> = issues.iter().map(|i| if i.path.is_empty() { i.message.clone() } else { format!("{}: {}", field(&i.path), i.message) }).collect();
+    match list.len() {
+        0 => "pack.json has a problem.".to_owned(),
+        1 => format!("pack.json has a problem. {}", list[0]),
+        n => format!("pack.json has {n} problems. {}", list.join("; ")),
+    }
+}
+
+/// A private key by its name (ssh's id_rsa and friends) or by its contents (PEM "PRIVATE KEY" blocks, PuTTY keys).
+fn is_private_key(folder: &Path, rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    if matches!(name.as_str(), "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519" | "id_ecdsa_sk" | "id_ed25519_sk") {
+        return true;
+    }
+    let path = folder.join(rel);
+    let Ok(meta) = std::fs::metadata(&path) else { return false };
+    if meta.len() > 64 * 1024 {
+        return false; // keys are small; a large asset is not read here
+    }
+    let Ok(bytes) = std::fs::read(&path) else { return false };
+    let text = String::from_utf8_lossy(&bytes);
+    (text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----")) || text.starts_with("PuTTY-User-Key-File-")
 }
 
 fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()> {
@@ -400,7 +459,10 @@ impl Backend {
 
     /// Server view when reachable (and remembered for offline), merged with projects only known locally.
     pub fn workshop_projects(&self) -> Res<Vec<WorkshopProject>> {
-        let local = self.local_projects();
+        // Projects not sent yet live on this PC, and so does the last list the server gave: on a shared PC each account
+        // sees only its own (ids start with the handle).
+        let mine = |ident: &str| self.handle().is_some_and(|h| ident.to_ascii_lowercase().starts_with(&format!("{}/", h.to_ascii_lowercase())));
+        let local: Vec<Local> = self.local_projects().into_iter().filter(|l| mine(&l.ident)).collect();
         let mut remote = Vec::new();
         let mut fresh = false; // the server answered just now, so it knows every project that exists
         if let Some(token) = self.token() {
@@ -411,7 +473,7 @@ impl Backend {
                     remote = parse_remote(&v);
                     self.set_kv(REMOTE_CACHE_KEY, &v.to_string())?;
                 }
-                None => remote = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| parse_remote(&v)).unwrap_or_default(),
+                None => remote = self.kv_json::<Value>(REMOTE_CACHE_KEY).map(|v| parse_remote(&v)).unwrap_or_default().into_iter().filter(|r| mine(&r.ident)).collect(),
             }
         }
         if fresh {
@@ -426,7 +488,9 @@ impl Backend {
             .map(|l| {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
-                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden) }
+                WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden),
+                    pending_description: theirs.and_then(|r| r.pending_description.clone()), description_rejected: theirs.and_then(|r| r.description_rejected.clone()),
+                    released: theirs.is_some_and(|r| r.released), deletion: theirs.and_then(|r| r.deletion.clone()) }
             })
             .collect();
         out.extend(remote.into_iter().filter(|r| !local.iter().any(|l| l.ident == r.ident)));
@@ -445,7 +509,7 @@ impl Backend {
     }
 
     pub fn workshop_create_project(&self, title: &str, ident: &str, adult: bool) -> Res<WorkshopProject> {
-        let (token, handle) = self.require_member()?;
+        let (token, handle) = self.require_active_member()?;
         require_ident(ident)?;
         let title = title.trim();
         if title.is_empty() || title.chars().count() > 60 {
@@ -460,11 +524,17 @@ impl Backend {
         if self.workshop_projects()?.iter().any(|p| p.ident == ident) {
             return Err(invalid("You already have a project with that id."));
         }
+        // workshop_projects just asked the server; its answer lists the names of mods this creator deleted that are still held
+        let held = self.kv_json::<Value>(REMOTE_CACHE_KEY).and_then(|v| v.get("deleted").and_then(Value::as_array).cloned()).unwrap_or_default();
+        if let Some(d) = held.iter().find(|d| d["ident"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(ident))) {
+            let until = d["freeAt"].as_str().and_then(|s| s.get(..10)).map_or_else(|| "30 days after you deleted it".to_owned(), |day| format!("{day} (30 days after you deleted it)"));
+            return Err(invalid(format!("You deleted a mod named {ident}, so the name is held until {until}. The HorizonMods team can bring that mod back before then. Pick another id for a new project.")));
+        }
         let mut all = self.local_projects();
         all.retain(|l| l.ident != ident);
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, pending_description: None, description_rejected: None, released: false, deletion: None };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -528,8 +598,9 @@ impl Backend {
         Ok(())
     }
 
-    /// Deletes one of your mods. For 30 days the team can bring it back; after that it is erased for good. Copies people installed keep working.
-    pub fn workshop_delete_project(&self, ident: &str) -> Res<()> {
+    /// Deletes one of your mods, or asks for it: once players could get a mod, a moderator decides. Answers true while that is waiting.
+    /// After a deletion the team can bring the mod back for 30 days; then it is erased for good. Copies people installed keep working.
+    pub fn workshop_delete_project(&self, ident: &str, reason: &str) -> Res<bool> {
         let (token, slug) = self.own_slug(ident)?;
         if self.unsent(ident).is_some() {
             // only ever on this computer: it goes now, there is no 30 days
@@ -537,14 +608,39 @@ impl Backend {
             all.retain(|l| l.ident != ident);
             self.set_kv_json(PROJECTS_KEY, &all)?;
             self.emit("workshop", &self.workshop_projects()?);
-            return Ok(());
+            return Ok(false);
         }
-        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        let reason = reason.trim();
+        if reason.chars().count() > 500 {
+            return Err(invalid("Keep the reason under 500 characters."));
+        }
+        let query = if reason.is_empty() { String::new() } else { format!("?{}", url::form_urlencoded::Serializer::new(String::new()).append_pair("reason", reason).finish()) };
+        let text = self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}{query}"))?;
+        // an older server deletes at once and does not say "pending"
+        Ok(serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("pending").and_then(Value::as_bool)).unwrap_or(false))
+    }
+
+    /// Takes back a request to delete one of your mods while no moderator has decided.
+    pub fn workshop_keep_project(&self, ident: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/deletion"))?;
         Ok(())
     }
 
     /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
     /// The reason is shown to players and kept in the team's log.
+    /// Deletes a version that is still in review or was sent back for changes: the server removes the stored pack (a file
+    /// uploaded by mistake isn't kept) and the version number can be used again. Published versions are withdrawn instead.
+    pub fn workshop_delete_version(&self, ident: &str, rev: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}"))?;
+        if let Ok(all) = self.workshop_projects() {
+            self.emit("workshop", &all);
+        }
+        Ok(())
+    }
+
     pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         check_rev(rev)?;
@@ -654,7 +750,7 @@ impl Backend {
         Ok(json!({ "mime": mime, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) }))
     }
 
-    /// Sets the long description shown on the mod's page.
+    /// Sends a new long description for the mod's page. Players read it once a moderator approved it; until then the project shows it as waiting.
     pub fn workshop_set_description(&self, ident: &str, text: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         if self.unsent(ident).is_some() {
@@ -662,6 +758,9 @@ impl Backend {
             return self.set_local(ident, |l| l.description = text.trim().to_owned());
         }
         self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "description": text })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        // the project now shows the text as waiting for review (or the change as withdrawn)
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
         Ok(())
     }
 
@@ -670,10 +769,15 @@ impl Backend {
     /// `exclude`: files and folders of the chosen folder that stay out of the pack (a repository holds a lot that is not the mod).
     pub fn workshop_build_pack(&self, raw: &str, manifest: &Value, exclude: &[String]) -> Res<BuiltPack> {
         let folder = existing_dir(raw)?;
-        let m = hz_pack::validate(manifest).map_err(|issues| {
-            let first = issues.first().map(|i| i.message.clone()).unwrap_or_default();
-            invalid(format!("pack.json has {} problem(s). First: {first}", issues.len()))
-        })?;
+        let m = hz_pack::validate(manifest).map_err(|issues| invalid(describe_issues(&issues)))?;
+        let mut files = Vec::new();
+        walk(&folder, "", 0, &mut files)?;
+        // in name order, so the file named below is the same on every system (directory listings come in any order)
+        files.sort();
+        // A key or password in the folder must never reach players: every file of the pack goes to everyone who installs it.
+        if let Some(f) = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).find(|f| is_private_key(&folder, f)) {
+            return Err(invalid(format!("{f} looks like a private key, so it can't go into a pack: everyone who installs the mod would get it. Leave it out (untick it in the file list), or move it out of the folder, and build again.")));
+        }
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
         write_atomic(&folder.join("pack.json"), &text)?;
         let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
@@ -688,9 +792,7 @@ impl Backend {
             write_atomic(&root.join("packs").join(&name), &bytes).ok()?;
             Some(format!("packs/{name}"))
         });
-        let mut files = Vec::new();
-        walk(&folder, "", 0, &mut files)?;
-        let kept = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).count();
+        let kept = files.iter().filter(|f| !hz_pack::is_excluded(f, exclude)).count() + usize::from(!files.iter().any(|f| f == "pack.json"));
         Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: kept, repo_path })
     }
 
@@ -847,9 +949,11 @@ mod tests {
 
     #[test]
     fn statuses_map_to_the_ui_set() {
-        assert_eq!(status_of("in_review").0, WorkshopStatus::InReview);
-        assert_eq!(status_of("yanked").1, Some("Withdrawn by you."));
-        assert_eq!(status_of("whatever").0, WorkshopStatus::Processing);
+        assert_eq!(status_of("in_review"), WorkshopStatus::InReview);
+        assert_eq!(status_of("yanked"), WorkshopStatus::Withdrawn);
+        let pulled = parse_remote(&json!({"items": [{"ident": "ann/tide", "versions": [{"rev": "1.0.0", "channel": "release", "status": "yanked", "statusMessage": "Revoked by moderators (malware).", "revoked": true}]}]}));
+        assert_eq!((pulled[0].versions[0].status.clone(), pulled[0].versions[0].note.as_deref()), (WorkshopStatus::Withdrawn, Some("Revoked by moderators (malware).")));
+        assert_eq!(status_of("whatever"), WorkshopStatus::Processing);
     }
 
     #[test]

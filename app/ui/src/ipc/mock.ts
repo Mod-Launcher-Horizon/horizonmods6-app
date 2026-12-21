@@ -1,8 +1,8 @@
 // In-memory Backend with the demo data from the mockups. Used by `vite dev`, tests and any non-Tauri run.
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
-import type {
-  Note, MyLook, LocalNotice,
+import type { TeamDecision,
+  Note, Notice, MyLook, LocalNotice,
   ModComment,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, OwnershipProof, Events, StaffLevel, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   IndexStatus, PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
@@ -56,7 +56,7 @@ CATALOG[1]!.cover = SAMPLE_SHOT; // one tile shows a real picture, the rest keep
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 
 export class MockBackend implements Backend {
-  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
+  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
   private savesDir = "";
@@ -65,6 +65,9 @@ export class MockBackend implements Backend {
   private launcherSet: { exe: string; args: string; standalone: boolean } = { exe: "", args: "", standalone: false };
   private played = new Map<string, number>([["rook-garage/salt-and-chrome", 20]]);
   private stars = new Map<string, number>();
+  teamNotices: Notice[] = [];
+  /** For tests: the project has been published once, with the last request to delete it if there was one. */
+  markReleased(deletion: WorkshopProject["deletion"] = null) { this.projects = this.projects.map((p) => ({ ...p, released: true, deletion })); }
   private notes: Note[] = [
     { id: "n1", kind: "new", ident: "kestrel/pulse-hook-kit", rev: "1.0.0", title: "Pulse Hook Kit", creator: "kestrel", createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), read: false },
     { id: "n2", kind: "update", ident: "sable/night-traffic", rev: "1.3.0", title: "Night Traffic", creator: "sable", createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(), read: true },
@@ -96,7 +99,7 @@ export class MockBackend implements Backend {
     { id: "s1", label: "HorizonMods (Tauri)", createdAt: "2026-12-15T09:00:00Z", lastSeen: "2026-12-17T20:00:00Z", current: true },
     { id: "s2", label: "Mozilla/5.0 Chrome/131", createdAt: "2026-12-10T18:00:00Z", lastSeen: "2026-12-16T12:00:00Z", current: false },
   ];
-  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, versions: [
+  private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, pendingDescription: null, descriptionRejected: null, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0, checks: "running" },
     { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
     { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
@@ -112,7 +115,7 @@ export class MockBackend implements Backend {
     this.creator.role = opts.role ?? "creator";
     this.creator.level = opts.role === "staff" ? opts.level ?? "admin" : "";
     this.online = opts.online ?? true;
-    this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", channel: "stable", telemetry: false, crashReports: true, nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
+    this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
     this.lo = [this.mkLoadout("Daily Drive", true), this.mkLoadout("Clean Screens", false, ["nova-ridge/gulf-coast-dusk"]), this.mkLoadout("Audio Only", false, ["tern/everglade-ambience"])];
     if (opts.simulate) setInterval(() => this.step(), 700);
   }
@@ -163,6 +166,7 @@ export class MockBackend implements Backend {
     // The mock accepts any folder and shows the app logo as the game icon.
     hero: () => tick(null),
     addFolder: (path: string) => { const id = "manual-" + this.gs.installs.length; this.gs.installs.push({ id, store: "manual", path, build: BUILD, icon: "/logo.png", consoleBuild: false }); this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
+    removeInstall: (id: string) => { this.gs.installs = this.gs.installs.filter((i) => i.id !== id); if (this.gs.activeId === id) this.gs.activeId = this.gs.installs[0]?.id ?? null; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
     selectInstall: (id: string) => { this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
   };
 
@@ -223,21 +227,26 @@ export class MockBackend implements Backend {
       if (mods.length === 0) throw new Error("no such creator");
       return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, avatar: null, banner: null, theme: "", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
-    following: async () => ({ creators: [...this.creatorsFollowed], mods: [] }),
+    following: async () => ({ creators: this.creatorsFollowed.filter((f) => !f.includes("/")), mods: this.creatorsFollowed.filter((f) => f.includes("/")) }),
+    bundle: async (code) => {
+      this.requireOnline();
+      if (code !== "DUSK23") throw new Error("No such bundle.");
+      return { code, title: "Night Drive", blurb: "What we use for late drives.", curator: "sable", idents: ["nova-ridge/gulf-coast-dusk", "tern/everglade-ambience", "delta/wave-riders"] };
+    },
     follow: async (handle) => { if (!this.creatorsFollowed.includes(handle)) this.creatorsFollowed = [...this.creatorsFollowed, handle]; },
     unfollow: async (handle) => { this.creatorsFollowed = this.creatorsFollowed.filter((h) => h !== handle); },
     notes: async () => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
-      return { items: this.notes.map((n) => ({ ...n })), unread: this.notes.filter((n) => !n.read).length };
+      return { items: this.notes.map((n) => ({ ...n })), unread: this.notes.filter((n) => !n.read).length, notices: this.teamNotices.map((n) => ({ ...n })) };
     },
-    notesRead: async (ids) => { this.notes.forEach((n) => { if (!ids?.length || ids.includes(n.id)) n.read = true; }); },
+    notesRead: async (ids) => { [...this.notes, ...this.teamNotices].forEach((n) => { if (!ids?.length || ids.includes(n.id)) n.read = true; }); },
     rate: async (ident, stars) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       if ((this.played.get(ident) ?? 0) < 15) throw new Error("play with this mod for 15 minutes before rating it");
       this.stars.set(ident, stars);
       return { stars, average: stars, count: 13 };
     },
-    comments: async (ident) => this.talk.get(ident) ?? [],
+    comments: async (ident) => ({ items: this.talk.get(ident) ?? [], next: null }),
     addComment: async (ident, body) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null };
@@ -367,6 +376,8 @@ export class MockBackend implements Backend {
       app: { current: "0.1.0", available: "0.2.0", forced: false },
     }),
     applyMod: async (ident) => this.catalog.install(ident),
+    held: async () => [],
+    applyHeld: async (ident) => this.catalog.install(ident),
     applyApp: async () => undefined,
     setPolicy: async (ident, policy) => { this.policies.set(ident, policy); },
   };
@@ -506,11 +517,23 @@ export class MockBackend implements Backend {
       this.acct = { kind: "guest" };
       return this.acct;
     },
+    deleteAccount: async (handle) => {
+      if (this.acct.kind !== "member" || handle.trim().toLowerCase() !== this.acct.handle) throw new Error("Type your own name to delete the account.");
+      this.acct = { kind: "guest" };
+      return this.acct;
+    },
     security: async () => ({
       level: this.secLevel, downgradeAt: null, recoveryCodesLeft: this.secLevel === "maximum" ? 10 : 0, confirmedUntil: this.confirmed ? new Date(Date.now() + 300_000).toISOString() : null,
       passkeys: this.secLevel === "maximum" ? [{ id: "k1", name: "Laptop", synced: false, createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null }, { id: "k2", name: "Phone", synced: true, createdAt: "2026-12-02T10:00:00Z", lastUsedAt: "2026-12-10T10:00:00Z" }] : [],
       sessions: this.sessions.map((s) => ({ ...s })),
     }),
+    decisions: async () => structuredClone(this.decided),
+    appeal: async (kind, ref, text) => {
+      const d = this.decided.find((x) => x.kind === kind && x.ref === ref);
+      if (!d) throw new Error("There is no such decision about you, or it was already taken back.");
+      if (d.appeal) throw new Error("You already asked for another look at this decision.");
+      d.appeal = { text, at: new Date().toISOString(), status: "open", answer: "", answeredAt: null };
+    },
     endSession: async (id) => {
       if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
       this.sessions = this.sessions.filter((s) => s.id !== id || s.current);
@@ -527,10 +550,13 @@ export class MockBackend implements Backend {
     },
   };
 
+  /** What the team decided about the signed-in account. */
+  decided: TeamDecision[] = [];
+
   readonly workshop: Backend["workshop"] = {
     projects: () => tick(structuredClone(this.projects)),
     createProject: async (title, ident, adult = false) => {
-      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult, hidden: false };
+      const p: WorkshopProject = { id: `p${++this.seq}`, ident, title, folder: null, versions: [], adult, hidden: false, pendingDescription: null, descriptionRejected: null };
       this.projects.push(p);
       return structuredClone(p);
     },
@@ -538,10 +564,19 @@ export class MockBackend implements Backend {
     setGallery: async (ident, paths) => {
       this.galleryPaths = paths;
     },
-    deleteProject: async (ident) => { this.projects = this.projects.filter((x) => x.ident !== ident); },
+    deleteProject: async (ident) => {
+      const p = this.projects.find((x) => x.ident === ident);
+      if (p?.released) { p.deletion = { status: "requested", at: new Date().toISOString(), message: "" }; return true; }
+      this.projects = this.projects.filter((x) => x.ident !== ident);
+      return false;
+    },
+    keepProject: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.deletion = null; },
     withdrawVersion: async (ident, rev, reason) => {
       if (reason.trim().length < 3) throw new Error("Say in a few words why (3 to 500 characters).");
-      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, status: "rejected" as const, note: "Withdrawn by you." } : v)) }));
+      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, status: "withdrawn" as const, note: "It crashes on load." } : v)) }));
+    },
+    deleteVersion: async (ident, rev) => {
+      this.projects = this.projects.map((p) => (p.ident !== ident ? p : { ...p, versions: p.versions.filter((v) => !(v.rev === rev && (v.status === "in_review" || v.status === "changes_requested"))) }));
     },
     setHidden: async (ident, hidden) => { this.projects = this.projects.map((x) => (x.ident === ident ? { ...x, hidden } : x)); },
     markAdult: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.adult = true; },
@@ -557,7 +592,17 @@ export class MockBackend implements Backend {
       { sha: "9a0c".repeat(10), subject: "Fix flicker on the coast road", at: "2026-12-15T12:00:00+01:00" },
     ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
-    setDescription: async (ident, text) => { this.descriptions.set(ident, text); },
+    // like the server: the text waits for a moderator, and sending the approved text again withdraws the change
+    setDescription: async (ident, text) => {
+      this.descriptions.set(ident, text);
+      const p = this.projects.find((x) => x.ident === ident);
+      if (p) {
+        const approved = (await this.catalog.detail(ident).catch(() => null))?.description ?? "";
+        p.pendingDescription = text.trim() && text.trim() !== approved.trim() ? text.trim() : null;
+        p.descriptionRejected = null;
+        this.emit("workshop", structuredClone(this.projects));
+      }
+    },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     creatorStatus: () => tick(structuredClone(this.creator)),
     applyCreator: async (_about, link) => {

@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { Shell } from "./components/Shell";
 import type { Backend } from "./ipc/contract";
+import { Bundle } from "./screens/Bundle";
 import { Discover } from "./screens/Discover";
 import { Garage } from "./screens/Garage";
 import { Home } from "./screens/Home";
@@ -39,6 +40,7 @@ function Routed() {
         <Route path="settings" element={<Settings />} />
         <Route path="sign-in" element={<SignInPanel />} />
         <Route path="creator/:handle" element={<Creator />} />
+        <Route path="bundle/:code" element={<Bundle />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

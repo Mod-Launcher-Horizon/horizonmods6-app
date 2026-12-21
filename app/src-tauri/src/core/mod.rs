@@ -14,7 +14,9 @@ pub mod index;
 pub mod launcher;
 pub mod library;
 pub mod loadouts;
+pub mod options;
 pub mod paths;
+pub mod placed;
 pub mod plugin_loader;
 pub mod port_install;
 pub mod port_pengvin;
@@ -24,6 +26,7 @@ pub mod sequence;
 pub mod settings;
 pub mod snapshots;
 pub mod social;
+pub mod revoked;
 pub mod scan;
 pub mod time;
 pub mod transfers;
@@ -33,7 +36,6 @@ pub mod workshop;
 
 use crate::error::invalid;
 use api::{Api, ReqwestApi};
-use hz_apply::Recovery;
 use hz_atlas::Verifier;
 use hz_kernel::{AppError, Clock, ErrorCode, SystemClock};
 use hz_locate::{GameSpec, LaunchPlan, Probe, ProcessList, SystemProbe};
@@ -136,6 +138,7 @@ pub struct Backend {
     pub(crate) vault: Mutex<Vault>,
     pub(crate) deps: Deps,
     pub(crate) spec: GameSpec,
+    pub(crate) index: hz_index::IndexCache,
     pub(crate) game: Mutex<game::GameCache>,
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
@@ -185,6 +188,7 @@ impl Backend {
             vault: Mutex::new(vault),
             deps,
             spec,
+            index: hz_index::IndexCache::default(),
             game: Mutex::default(),
             launch: Mutex::default(),
             queue,
@@ -194,7 +198,8 @@ impl Backend {
         if let Some(w) = warning {
             me.notice("database", &w);
         }
-        me.recover_on_start();
+        me.recover_ledgers();
+        me.recover_replaced();
         me.load_transfer_history();
         spawn_pump(Arc::downgrade(&me), rx);
         Ok(me)
@@ -253,18 +258,6 @@ impl Backend {
         self.set_kv(key, &s)
     }
 
-    /// The Ledger is the only thing that can undo a half-finished apply, so this runs before anything else.
-    fn recover_on_start(&self) {
-        // Undo reads the game root from the Ledger itself, so the root given here is never used.
-        let deployer = hz_apply::Deployer::new(&self.dirs.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
-        match deployer.recover() {
-            Ok(Recovery::RolledBack) => self.notice("recovery", "The last launch was interrupted. Your game files were returned to stock."),
-            Ok(Recovery::ResetCompleted) => self.notice("recovery", "An interrupted reset to stock was finished."),
-            Ok(Recovery::Clean | Recovery::StillApplied) => {}
-            Err(e) => self.notice("recovery", &format!("Could not check the last launch: {e}. Use Reset to stock if the game misbehaves.")),
-        }
-    }
-
     /// Background work that must not block the window: game scan, Atlas refresh, Workshop polling.
     pub fn start_background(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
@@ -274,6 +267,8 @@ impl Backend {
                 let _ = b.trust_refresh(); // before anything is verified against it
                 let _ = b.index_refresh();
                 let _ = b.rescan();
+                b.take_out_revoked();
+                b.hold_adult_mods();
             }
             loop {
                 std::thread::sleep(Duration::from_secs(30));
@@ -287,9 +282,14 @@ impl Backend {
         if !self.is_online() {
             let _ = self.refresh_atlas();
         }
+        if !self.launch_busy() {
+            self.take_out_revoked();
+            self.hold_adult_mods(); // also once the game is closed
+        }
         self.poll_workshop();
         self.count_playtime();
         self.index_refresh_if_due();
+        self.auto_update_if_due();
     }
 }
 
