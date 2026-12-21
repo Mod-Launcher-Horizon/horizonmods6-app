@@ -1,0 +1,52 @@
+//! Safe launch verdicts, and launchers that never start the game.
+use super::super::dto::LaunchState;
+use super::*;
+
+fn round(e: &Env) -> LaunchState {
+    e.b.launch(LaunchMode::Safe).unwrap();
+    wait_idle(&e.b);
+    e.b.launch_state()
+}
+
+#[test]
+fn a_game_that_crashes_without_mods_blames_none() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "b.cfg");
+    *lock(&e.spawner.crash_when_exists) = Some("Game.exe".into());
+    let s = round(&e);
+    assert!(s.message.contains("without any mods too") && s.suspect.is_none(), "{}", s.message);
+    assert!(!e.game.join("horizon/a.cfg").exists());
+}
+
+#[test]
+fn the_last_suspect_is_launched_without_the_other_mods_before_it_is_named() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "b.cfg");
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/b.cfg".into());
+    assert!(round(&e).message.contains("normally without mods"));
+    assert!(round(&e).message.contains("1 suspect(s) left"));
+    let s = round(&e);
+    assert!(s.message.contains("to be sure") && s.suspect.is_none(), "{}", s.message);
+    let s = round(&e);
+    assert_eq!(s.suspect.as_deref(), Some("ann/two"));
+    assert!(!e.game.join("horizon/a.cfg").exists() && e.game.join("horizon/b.cfg").exists());
+}
+
+#[test]
+fn a_launcher_that_never_starts_the_game_is_named_and_counts_for_nothing() {
+    let e = Env::new();
+    let tool = e.scratch.path().join("own-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", false).unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    for mode in [LaunchMode::Stock, LaunchMode::Modded, LaunchMode::Safe, LaunchMode::Safe] {
+        e.b.launch(mode).unwrap();
+        wait_idle(&e.b);
+        let s = e.b.launch_state();
+        assert_eq!(s.phase, LaunchPhase::Failed);
+        assert!(s.message.contains("own-launcher.exe") && s.message.contains("did not show up"), "{}", s.message);
+        assert!(!e.game.join("horizon/a.cfg").exists() || mode == LaunchMode::Modded, "Safe launch stays at the round without mods");
+    }
+}

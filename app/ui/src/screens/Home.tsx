@@ -8,8 +8,9 @@ import { horizonSegments } from "../lib/sequence";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
-const BUSY = ["applying", "verifying", "starting", "bisecting"];
-const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, bisecting: 0.5, starting: 0.85, running: 1 };
+/** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
+const BUSY = ["applying", "verifying", "starting"];
+const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, starting: 0.85, running: 1 };
 
 /** Unread releases from creators the person follows: the newest two, with a way to open them. Members only; hidden when there is nothing new. */
 function FollowedReleases() {
@@ -154,6 +155,7 @@ export function Home() {
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         <LoadHorizon />
+        {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}</div>}
         <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>
         <section aria-label="Library" className="table-wrap">
           <table className="list">
