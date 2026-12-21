@@ -24,6 +24,7 @@ pub mod sequence;
 pub mod settings;
 pub mod snapshots;
 pub mod social;
+pub mod revoked;
 pub mod scan;
 pub mod time;
 pub mod transfers;
@@ -136,6 +137,7 @@ pub struct Backend {
     pub(crate) vault: Mutex<Vault>,
     pub(crate) deps: Deps,
     pub(crate) spec: GameSpec,
+    pub(crate) index: hz_index::IndexCache,
     pub(crate) game: Mutex<game::GameCache>,
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
@@ -185,6 +187,7 @@ impl Backend {
             vault: Mutex::new(vault),
             deps,
             spec,
+            index: hz_index::IndexCache::default(),
             game: Mutex::default(),
             launch: Mutex::default(),
             queue,

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useBackend } from "../state/store";
 import { NotesBell } from "./NotesBell";
@@ -15,7 +15,7 @@ import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
 import { PasskeyAsk } from "./PasskeyAsk";
-import type { PortUpdate } from "../ipc/contract";
+import type { IndexStatus, PortUpdate } from "../ipc/contract";
 
 const TABS = [
   { to: "/", label: "Home" },
@@ -96,11 +96,19 @@ export function Shell() {
     return () => clearTimeout(t);
   }, [backend]);
   // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
-  const [indexExpired, setIndexExpired] = useState(false);
+  // When the list was fetched lately and is still too old, HorizonMods did not renew it: that is not the player's connection.
+  const [indexExpired, setIndexExpired] = useState<false | "ours" | "offline">(false);
+  const seeIndex = useCallback((s: IndexStatus) => {
+    const lately = !!s.fetchedAt && Date.now() - Date.parse(s.fetchedAt) < 24 * 3600_000;
+    setIndexExpired(s.state !== "expired" ? false : lately ? "ours" : "offline");
+  }, []);
   useEffect(() => {
-    const t = setTimeout(() => void backend.updates.indexStatus().then((s) => setIndexExpired(s.state === "expired"), () => undefined), 3000);
-    return () => clearTimeout(t);
-  }, [backend]);
+    const look = () => void backend.updates.indexStatus().then(seeIndex, () => undefined);
+    const t = setTimeout(look, 3000);
+    const every = window.setInterval(look, 10 * 60_000); // it can also expire while the app is open
+    const off = backend.on("library", look);
+    return () => { clearTimeout(t); window.clearInterval(every); off(); };
+  }, [backend, seeIndex]);
   const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
   // at start: have the ports the person follows changed? (a few seconds in, so start-up is not slowed)
   useEffect(() => {
@@ -233,8 +241,8 @@ export function Shell() {
       )}
       {indexExpired && (
         <div className="update-bar" role="alert">
-          <span>The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Installed mods keep working.</span>
-          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => s && setIndexExpired(s.state === "expired"))}>Try again</button>
+          <span>{indexExpired === "ours" ? "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection." : "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused."} Installed mods keep working.</span>
+          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => { if (s) seeIndex(s); })}>Try again</button>
         </div>
       )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}

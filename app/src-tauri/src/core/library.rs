@@ -1,5 +1,6 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
 use super::dto::{Compat, FileHash, LibraryMod, Transfer, Tunable};
+use super::revoked::revoked_text;
 use super::{Backend, Res, require_ident, require_rev};
 use crate::error::{invalid, not_found};
 use hz_apply::StagedPack;
@@ -136,6 +137,7 @@ impl Backend {
             class: "asset".into(),
             rev: rev.clone(),
             other_revs,
+            revoked_revs: self.revoked_revs(&e.ident, revs),
             pinned_rev: e.pinned_rev.clone(),
             enabled: e.enabled,
             compat: Compat::Unknown,
@@ -225,7 +227,7 @@ impl Backend {
         // A file from elsewhere: if it is exactly a reviewed release it counts as one; a revoked release is refused.
         let sha = hz_pack::hash::sha256_file(&path)?;
         if let Some(reason) = self.revocation_reason(&manifest.ident, &manifest.rev) {
-            return Err(invalid(format!("{} {} was revoked by HorizonMods moderators ({reason}), so it is not installed.", manifest.ident, manifest.rev)));
+            return Err(invalid(format!("{} {} {}, so it is not installed.", manifest.ident, manifest.rev, revoked_text(&reason))));
         }
         let staged = hz_apply::stage(&path, &self.dirs.staging, None)?;
         self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
@@ -296,7 +298,10 @@ impl Backend {
             && let Some(m) = self.library_list()?.into_iter().find(|m| m.ident == ident)
             && let Some(reason) = m.revoked
         {
-            return Err(invalid(format!("{ident} {} was revoked by HorizonMods moderators ({reason}) and stays off. Remove it, or install another version.", m.rev)));
+            return Err(invalid(format!("{ident} {} {} and stays off. Remove it, or install another version.", m.rev, revoked_text(&reason))));
+        }
+        if enabled {
+            self.refuse_adult_mod(ident)?;
         }
         if !enabled {
             self.refuse_if_needed(ident, "switch it off")?;
@@ -311,6 +316,9 @@ impl Backend {
     pub fn library_pin_version(&self, ident: &str, rev: Option<&str>) -> Res<()> {
         if let Some(r) = rev {
             require_rev(r)?;
+            if let Some(reason) = self.revocation_reason(ident, r) {
+                return Err(invalid(format!("{ident} {r} {}. Choose another version.", revoked_text(&reason))));
+            }
         }
         self.edit_entries(|entries, installed| {
             let e = entries.iter_mut().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;

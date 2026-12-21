@@ -35,6 +35,8 @@ export type LibraryMod = {
   rev: string;
   /** Other installed revisions, newest first, usable for rollback. */
   otherRevs: string[];
+  /** Installed versions that were revoked: they cannot be chosen. */
+  revokedRevs?: string[];
   pinnedRev: string | null;
   enabled: boolean;
   compat: Compat;
@@ -196,6 +198,8 @@ export type PublishRequest = { projectId: string; packPath: string; channel: Rel
 
 // ---- events ----
 export type Events = {
+  /** What the Garage shows about installed mods may have changed (a new index of reviewed releases): read the library again. */
+  library: null;
   transfers: Transfer[];
   game: GameStatus;
   launch: LaunchState;

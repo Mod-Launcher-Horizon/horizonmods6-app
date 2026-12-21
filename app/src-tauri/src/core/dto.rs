@@ -91,6 +91,8 @@ pub struct LibraryMod {
     pub class: String,
     pub rev: String,
     pub other_revs: Vec<String>,
+    /// Installed versions that were revoked, so they cannot be chosen.
+    pub revoked_revs: Vec<String>,
     pub pinned_rev: Option<String>,
     pub enabled: bool,
     pub compat: Compat,

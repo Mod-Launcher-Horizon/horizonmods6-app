@@ -1816,6 +1816,8 @@ fn reviewed(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
 
 const LIVE: &str = "2027-01-29T00:00:00Z";
 
+mod revoked;
+
 #[test]
 fn without_an_index_everything_works_as_before() {
     let e = Env::new();
