@@ -284,7 +284,8 @@ export function Shell() {
                 <li key={m.ident}>
                   <button type="button" className="side-link" onClick={() => { select(m.ident); navigate("/garage"); }}>
                     <span className={m.enabled ? "dot dot-on" : "dot"} aria-hidden="true" /><span className="side-title">{m.title}</span>
-                    <span className="sr-only">{m.enabled ? "on" : "off"}</span>
+                    {m.review === "unreviewed" && <span className="side-flag" title="Not a reviewed release">unreviewed</span>}
+                    <span className="sr-only">{m.enabled ? "on" : "off"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
                   </button>
                 </li>
               ))}

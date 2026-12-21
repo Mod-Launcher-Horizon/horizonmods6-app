@@ -18,6 +18,9 @@ pub use stage::{Launch, Manifest, PlaceRule, StagedPack, stage};
 pub enum ApplyError {
     #[error("unsafe path {0:?}")]
     Unsafe(String),
+    /// Refused for safety for a reason that is not a bad path (a link, a zip bomb): the text is a whole sentence.
+    #[error("{0}")]
+    UnsafeContent(String),
     #[error("invalid: {0}")]
     Invalid(String),
     #[error("{what}: {source}")]
@@ -54,7 +57,7 @@ impl From<ApplyError> for hz_kernel::AppError {
     fn from(e: ApplyError) -> Self {
         use hz_kernel::ErrorCode as C;
         let code = match &e {
-            ApplyError::Unsafe(_) => C::Unsafe,
+            ApplyError::Unsafe(_) | ApplyError::UnsafeContent(_) => C::Unsafe,
             ApplyError::Invalid(_) | ApplyError::LedgerCorrupt(_) => C::Invalid,
             ApplyError::Io { .. } => C::Io,
             ApplyError::Cancelled => C::Cancelled,

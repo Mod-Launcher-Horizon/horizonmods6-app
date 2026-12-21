@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 const MAX_ENTRIES: usize = 50_000;
 const MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+/// The same limits as the pack builder (hz-pack) and the server's upload check: an entry of at least 64 KiB may not
+/// expand to more than 200 times its compressed size. Tiny entries can legitimately compress extremely well.
+const RATIO_MIN_SIZE: u64 = 64 * 1024;
+const MAX_RATIO: u64 = 200;
 const DEST_ROOT: &str = "game:/horizon/";
 const GAME_SUBDIR: &str = "horizon";
 
@@ -185,10 +189,13 @@ pub fn stage(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>) -> R
         let name = f.name().map_err(zip_err)?.into_owned();
         let path = SafePath::parse(&name)?;
         if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            return Err(ApplyError::Unsafe(format!("{} is a symlink", name)));
+            return Err(ApplyError::UnsafeContent(format!("{name} is a link, which a pack may not contain")));
         }
         if !seen.insert(path.fold_case()) {
             return Err(ApplyError::Invalid(format!("duplicate entry {}", name)));
+        }
+        if f.size() >= RATIO_MIN_SIZE && f.size() / f.compressed_size().max(1) > MAX_RATIO {
+            return Err(ApplyError::UnsafeContent(format!("{name} expands to {} times its packed size, the pattern of a zip bomb", f.size() / f.compressed_size().max(1))));
         }
         total = total.saturating_add(f.size());
         if total > MAX_TOTAL_BYTES {
@@ -260,6 +267,23 @@ fn extract(zip: &mut zip::ZipArchive<File>, names: &[(usize, SafePath, bool)], d
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pack_that_expands_like_a_zip_bomb_is_refused_before_anything_is_written() {
+        let t = tempfile::tempdir().unwrap();
+        let pack = t.path().join("bomb.hzpack");
+        let mut w = zip::ZipWriter::new(File::create(&pack).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        w.start_file("pack.json", opts).unwrap();
+        w.write_all(br#"{"schema":1,"ident":"ann/bomb","rev":"1.0.0","place":[{"src":"files","dest":"game:/horizon/x"}]}"#).unwrap();
+        w.start_file("files/zeros.bin", opts).unwrap();
+        w.write_all(&vec![0u8; 8 * 1024 * 1024]).unwrap();
+        w.finish().unwrap();
+        let staging = t.path().join("staging");
+        let err = stage(&pack, &staging, None).unwrap_err().to_string();
+        assert!(err.contains("zip bomb") && !err.contains("unsafe path"), "{err}");
+        assert!(!staging.join("ann__bomb@1.0.0").exists());
+    }
     use hz_bench::{PackFolder, TempGame};
 
     fn pack() -> PackFolder {
