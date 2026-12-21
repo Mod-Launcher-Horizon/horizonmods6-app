@@ -54,6 +54,14 @@ impl Vault {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Forgets a game folder, with its loadouts.
+    pub fn remove_game(&self, id: i64) -> Result<()> {
+        match self.conn.execute("DELETE FROM games WHERE id=?", params![id])? {
+            0 => Err(VaultError::NotFound(format!("game {id}"))),
+            _ => Ok(()),
+        }
+    }
+
     pub fn set_game_build(&self, id: i64, build: Option<&str>) -> Result<()> {
         let n = self.conn.execute("UPDATE games SET build=? WHERE id=?", params![build, id])?;
         if n == 0 {

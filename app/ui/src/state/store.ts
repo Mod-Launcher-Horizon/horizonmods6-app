@@ -51,6 +51,8 @@ const emptySeq: SequenceState = { order: [], locked: [], clashes: [] };
 let nextToast = 1;
 
 export function createAppStore(backend: Backend): StoreApi<AppState> {
+  let gameEvents = 0;
+  backend.on("game", () => { gameEvents++; });
   const store = createStore<AppState>((set, get) => {
     const act: AppState["act"] = async (fn, okText) => {
       try {
@@ -65,8 +67,12 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       }
     };
     const reload = async () => {
-      const [mods, sequence, loadouts, game] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), backend.game.status()]);
-      set({ mods, sequence, loadouts, game });
+      // The game's status does not wait for the library, and an answer asked for before the last "game" event is older than
+      // that event (at start: "no game", from before the scan that found it), so it is dropped.
+      const asked = gameEvents;
+      const status = backend.game.status().then((game) => { if (asked === gameEvents) set({ game }); });
+      const [mods, sequence, loadouts] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), status]);
+      set({ mods, sequence, loadouts });
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,

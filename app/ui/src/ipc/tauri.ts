@@ -12,6 +12,7 @@ export const tauriBackend: Backend = {
     rescan: () => call("hz_game_rescan"),
     selectInstall: (id) => call("hz_game_select_install", { id }),
     addFolder: (path) => call("hz_game_add_folder", { path }),
+    removeInstall: (id) => call("hz_game_remove_install", { id }),
     hero: () => call("hz_game_hero"),
   },
   library: {

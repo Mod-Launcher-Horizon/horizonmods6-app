@@ -97,6 +97,7 @@ pub fn run() {
             commands::hz_game_status,
             commands::hz_game_rescan,
             commands::hz_game_add_folder,
+            commands::hz_game_remove_install,
             commands::hz_game_hero,
             commands::hz_library_demo_seed,
             commands::hz_game_select_install,

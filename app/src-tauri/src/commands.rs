@@ -39,6 +39,7 @@ commands! {
     hz_game_status() -> GameStatus = |b| Ok(b.game_status());
     hz_game_rescan() -> GameStatus = |b| b.rescan();
     hz_game_add_folder(path: String) -> GameStatus = |b| b.add_game_folder(&path);
+    hz_game_remove_install(id: String) -> GameStatus = |b| b.remove_install(&id);
     hz_game_hero() -> Option<String> = |b| Ok(b.game_hero());
     hz_library_demo_seed() -> u32 = |b| b.demo_seed();
     hz_game_select_install(id: String) -> GameStatus = |b| b.select_install(&id);

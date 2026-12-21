@@ -42,7 +42,7 @@ describe("game picker", () => {
     const backend = new MockBackend();
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/settings"]}><App backend={backend} /></MemoryRouter>);
-    await user.click(await screen.findByRole("button", { name: /Change game folder|Choose game folder/ }));
+    await user.click(await screen.findByRole("button", { name: /Add a game folder|Choose game folder/ }));
     await waitFor(async () => {
       const g = await backend.game.status();
       expect(g.installs.at(-1)?.store).toBe("manual");

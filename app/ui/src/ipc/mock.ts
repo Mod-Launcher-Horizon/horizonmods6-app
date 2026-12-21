@@ -163,6 +163,7 @@ export class MockBackend implements Backend {
     // The mock accepts any folder and shows the app logo as the game icon.
     hero: () => tick(null),
     addFolder: (path: string) => { const id = "manual-" + this.gs.installs.length; this.gs.installs.push({ id, store: "manual", path, build: BUILD, icon: "/logo.png", consoleBuild: false }); this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
+    removeInstall: (id: string) => { this.gs.installs = this.gs.installs.filter((i) => i.id !== id); if (this.gs.activeId === id) this.gs.activeId = this.gs.installs[0]?.id ?? null; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
     selectInstall: (id: string) => { this.gs.activeId = id; this.emit("game", structuredClone(this.gs)); return tick(structuredClone(this.gs)); },
   };
 

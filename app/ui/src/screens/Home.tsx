@@ -118,6 +118,7 @@ export function Home() {
   const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
+  const code = mods.filter((m) => m.enabled && m.nativeCode).map((m) => m.title);
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
@@ -152,6 +153,10 @@ export function Home() {
           <span role="status" className="sr-only">{launch.message}</span>
         </section>
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
+        {install && game?.atlas === "unknown-build" && game.atlasIssuedAt && (
+          <div className="note note-warn" role="note"><strong>HorizonMods does not know your game build{install.build ? ` (${install.build})` : ""} yet.</strong>
+            <span>This is usual just after a game update. {code.length ? `These mods contain code made for another build and may crash the game until HorizonMods supports it: ${code.join(", ")}. Switch them off for now.` : "Mods that contain code may crash the game until it does."}</span></div>
+        )}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         <LoadHorizon />
         <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>

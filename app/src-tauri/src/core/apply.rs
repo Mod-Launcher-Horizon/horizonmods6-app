@@ -89,6 +89,7 @@ impl Backend {
         }
         let plan_mods = self.enabled_plan_mods()?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
+        warnings.extend(self.unhooked_warnings(&plan_mods));
         let plan = hz_apply::plan(&plan_mods)?;
         let existing = plan.files.iter().filter(|f| std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
         if existing > 0 {

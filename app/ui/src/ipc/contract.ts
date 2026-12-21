@@ -212,6 +212,8 @@ export interface Backend {
     rescan(): Promise<GameStatus>;
     selectInstall(id: string): Promise<GameStatus>;
     addFolder(path: string): Promise<GameStatus>;
+    /** Takes a folder that was added by hand off the list, with its loadouts. The mods in it are taken out first. */
+    removeInstall(id: string): Promise<GameStatus>;
     /** The game's banner image (data URL) found in the active install's folder, if any. */
     hero(): Promise<string | null>;
   };
