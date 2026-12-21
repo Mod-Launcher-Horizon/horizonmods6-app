@@ -31,23 +31,38 @@ fn is_pe(path: &Path) -> bool {
     fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"MZ"
 }
 
-/// The game executable in `root`: the best-scoring .exe that really is a Windows program.
+/// How sure it is that this file is the game (2 or more), and its size.
 /// Evidence: it is big, it carries the publisher marker, a known name, or MicrosoftGame.Config names it.
+fn score(path: &Path, known_names: &[&str], config: &str) -> Option<(u32, u64)> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if !name.ends_with(".exe") || size < MIN_EXE_BYTES || !is_pe(path) { return None }
+    let mut score = 1;
+    if known_names.iter().any(|k| k.eq_ignore_ascii_case(&name)) { score += 1 }
+    if config.contains(&name) { score += 1 }
+    if score < 2 && file_contains(path, EXE_MARKER) { score += 2 } // slow path: only for renamed files
+    (score >= 2).then_some((score, size))
+}
+
+fn config_of(root: &Path) -> String {
+    fs::read_to_string(root.join("MicrosoftGame.Config")).unwrap_or_default().to_lowercase()
+}
+
+/// The game executable in `root`: the best-scoring .exe that really is a Windows program.
 pub fn find_exe(root: &Path, known_names: &[&str]) -> Option<PathBuf> {
-    let config = fs::read_to_string(root.join("MicrosoftGame.Config")).unwrap_or_default().to_lowercase();
-    let mut best: Option<(u32, u64, PathBuf)> = None;
+    let config = config_of(root);
+    let mut best: Option<((u32, u64), PathBuf)> = None;
     for e in fs::read_dir(root).ok()?.flatten() {
         let path = e.path();
-        let name = e.file_name().to_string_lossy().to_lowercase();
-        let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-        if !name.ends_with(".exe") || size < MIN_EXE_BYTES || !is_pe(&path) { continue }
-        let mut score = 1;
-        if known_names.iter().any(|k| k.eq_ignore_ascii_case(&name)) { score += 1 }
-        if config.contains(&name) { score += 1 }
-        if score < 2 && file_contains(&path, EXE_MARKER) { score += 2 } // slow path: only for renamed files
-        if score >= 2 && best.as_ref().is_none_or(|(s, z, _)| (score, size) > (*s, *z)) { best = Some((score, size, path)) }
+        let Some(s) = score(&path, known_names, &config) else { continue };
+        if best.as_ref().is_none_or(|(b, _)| s > *b) { best = Some((s, path)) }
     }
-    best.map(|(_, _, p)| p)
+    best.map(|(_, p)| p)
+}
+
+/// Whether one picked file is the game, by the same evidence.
+pub fn is_game_exe(path: &Path, known_names: &[&str]) -> bool {
+    score(path, known_names, &path.parent().map(config_of).unwrap_or_default()).is_some()
 }
 
 /// The game's icon when the exe carries none: the smallest square PNG between 96 and 256 px, judged by its header.
@@ -108,6 +123,17 @@ mod tests {
         exe(&d.join("my_game_renamed.exe"), true);
         exe(&d.join("other.exe"), false);
         assert_eq!(find_exe(&d, &["game_scarlett_master.exe"]).unwrap().file_name().unwrap(), "my_game_renamed.exe");
+    }
+
+    #[test]
+    fn a_picked_file_needs_the_same_evidence_as_a_folder() {
+        let d = dir("picked");
+        exe(&d.join("renamed.exe"), true);
+        exe(&d.join("other.exe"), false);
+        fs::write(d.join("setup.exe"), b"MZ small").unwrap();
+        assert!(is_game_exe(&d.join("renamed.exe"), &["game.exe"]));
+        assert!(!is_game_exe(&d.join("other.exe"), &["game.exe"]) && !is_game_exe(&d.join("setup.exe"), &["game.exe"]));
+        assert!(is_game_exe(&d.join("other.exe"), &["OTHER.exe"]));
     }
 
     #[test]

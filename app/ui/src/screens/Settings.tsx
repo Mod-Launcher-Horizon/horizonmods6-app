@@ -1,8 +1,8 @@
-import { ChooseGameFolder, GameIcon, Segmented, Switch } from "../components/ui";
-import type { AppChannel, DeployMethod, Settings as S, UpdatePolicy } from "../ipc/contract";
+import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../components/ui";
+import type { AppChannel, DeployMethod, GameInstall, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useState } from "react";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
-import { useApp } from "../state/store";
+import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
 import { GamePorts } from "../components/GamePorts";
 import { SavesSetting } from "../components/SavesSetting";
@@ -14,6 +14,10 @@ export function Settings() {
   const update = useApp((s) => s.updateSettings);
   const game = useApp((s) => s.game);
   const age = useApp((s) => s.age);
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
+  const [removing, setRemoving] = useState<GameInstall | null>(null);
   const [theme, setTheme] = useState<Theme>(getTheme);
   if (!settings) return null;
   const flag = (key: "telemetry" | "crashReports" | "nsfw" | "streamerMode", label: string, help: string, locked = false) => (
@@ -25,10 +29,19 @@ export function Settings() {
       <section className="stack card-section"><h2>Game</h2>
         <div className="setting stack-s">
           {game?.installs.map((i) => (
-            <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span><strong>Game</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span></div>
+            <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span className="grow"><strong>Game</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span>
+                {i.id !== game.activeId && <button type="button" className="btn btn-s" aria-label={`Use this one: ${i.store}`} onClick={() => void act(() => backend.game.selectInstall(i.id)).then(refresh)}>Use this one</button>}
+                {i.store === "manual" && <button type="button" className="btn btn-s btn-ghost" onClick={() => setRemoving(i)}>Remove from the list</button>}
+            </div>
           ))}
+          {removing && (
+            <Confirm title="Remove this game folder from the list?" confirmLabel="Remove" onConfirm={() => void act(() => backend.game.removeInstall(removing.id), "Removed from the list").then(refresh)} onClose={() => setRemoving(null)}>
+              <p>The mods HorizonMods put in it are taken out first, and the loadouts made for it are deleted. The game itself stays where it is.</p>
+              {!settings.streamerMode && <p className="mono small">{removing.path}</p>}
+            </Confirm>
+          )}
           {!game?.installs.length && <p className="muted">No game found yet.</p>}
-          <div><ChooseGameFolder label={game?.installs.length ? "Change game folder" : "Choose game folder"} /></div>
+          <div><ChooseGameFolder label={game?.installs.length ? "Add a game folder" : "Choose game folder"} /></div>
         </div>
         <div className="setting"><strong>Data folder</strong><br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : settings.dataDir}</span></div>
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }]} />

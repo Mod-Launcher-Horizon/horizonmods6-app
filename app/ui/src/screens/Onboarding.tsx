@@ -62,7 +62,7 @@ export function Onboarding() {
         {step === 3 && (
           <div className="stack">
             <p>Some mods need a loader (a hook) to run. For your build the Atlas lists:</p>
-            {game?.hooks.length ? <ul>{game.hooks.map((h) => <li key={h} className="mono">{h}</li>)}</ul> : <p className="muted">{game?.installs.length ? "No hooks are needed for this build." : "No game found yet, so there is nothing to list. Pick your game folder in Settings."}</p>}
+            {game?.hooks.length ? <ul>{game.hooks.map((h) => <li key={h} className="mono">{h}</li>)}</ul> : <p className="muted">{game?.installs.length ? (game.atlas === "unknown-build" ? "HorizonMods does not know this game build yet, so it cannot say which hooks it needs. Mods that contain code may not work until it does." : "No hooks are needed for this build.") : "No game found yet, so there is nothing to list. Pick your game folder in Settings."}</p>}
             <p className="muted small">Hook packs install like any other mod from Discover.</p>
           </div>
         )}

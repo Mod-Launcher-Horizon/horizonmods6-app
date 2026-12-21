@@ -47,7 +47,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         </dl>
         <p className="muted small">Select a mod in the list to see its details here.</p>
         <div className="grow" />
-        <ChooseGameFolder label={g ? "Change game folder" : "Choose game folder"} />
+        <ChooseGameFolder label={g ? "Add a game folder" : "Choose game folder"} />
       </aside></PanelSlot>
     );
   }

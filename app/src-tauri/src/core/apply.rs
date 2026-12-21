@@ -97,6 +97,7 @@ impl Backend {
         }
         let plan_mods = self.enabled_plan_mods()?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
+        warnings.extend(self.unhooked_warnings(&plan_mods));
         let plan = hz_apply::plan(&plan_mods)?;
         // Files the last apply placed are the launcher's own: they are swapped, not backed up as the game's originals.
         let ours = self.deployer(&install).placed_files().unwrap_or_default();

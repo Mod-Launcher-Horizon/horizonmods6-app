@@ -646,6 +646,8 @@ fn a_port_without_a_ready_to_run_exe_says_so_and_changes_nothing() {
     assert!(e.b.launcher_get().exe.is_empty());
 }
 
+mod game;
+
 #[test]
 fn the_console_build_is_recognised_by_its_exe_name() {
     assert!(Backend::console_build_for_test(std::path::Path::new("C:/g/game_scarlett_master.exe")));
@@ -1488,7 +1490,11 @@ fn the_game_exe_can_have_any_name() {
     let e = Env::new();
     let dir = e.scratch.path().join("odd");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("Game-Shipping.exe"), b"exe").unwrap();
+    // a renamed exe passes by its size and the publisher's name in it, like in a picked folder
+    let mut bytes = vec![0u8; 51 << 20];
+    bytes[..2].copy_from_slice(b"MZ");
+    bytes[1000..1008].copy_from_slice(&[0x52, 0x6f, 0x63, 0x6b, 0x73, 0x74, 0x61, 0x72]);
+    std::fs::write(dir.join("Game-Shipping.exe"), bytes).unwrap();
     std::fs::write(dir.join("notes.txt"), b"x").unwrap();
     assert!(e.b.add_game_folder(dir.join("notes.txt").to_str().unwrap()).is_err(), "only an .exe file is accepted");
     let s = e.b.add_game_folder(dir.join("Game-Shipping.exe").to_str().unwrap()).unwrap();
