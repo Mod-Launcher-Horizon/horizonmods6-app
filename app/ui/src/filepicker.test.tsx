@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FilePicker, collapse, defaultLeftOut } from "./components/FilePicker";
+import { junkFiles } from "./lib/files";
 
 afterEach(cleanup);
 
@@ -39,4 +40,9 @@ describe("the file picker", () => {
     await user.click(screen.getByRole("button", { name: "Back to the suggestion" }));
     expect([...now].sort()).toEqual([".github/ci.yml", "README.md"]);
   });
+});
+
+it("starts with system and tool files left off", () => {
+  const junk = ["Thumbs.db", "art/desktop.ini", "__MACOSX/a.bin", "tools/node_modules/x/index.js", "secret.env"];
+  expect(junkFiles([...junk, "assets/a.cfg", "environment/sky.dds"])).toEqual(junk);
 });

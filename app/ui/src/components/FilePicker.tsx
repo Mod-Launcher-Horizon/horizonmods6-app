@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { junkFiles } from "../lib/files";
 
 /** What a repository holds that is not the mod: hidden folders and files (.github, .gitignore), and the readme and licence at the top. Left out until the creator says otherwise. */
 export function defaultLeftOut(files: string[]): string[] {
@@ -88,7 +89,7 @@ export function FilePicker({ files, out, onChange }: { files: string[]; out: Set
       <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files and the readme start out left off.</p>
       <div className="toolbar">
         <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set())}>Include all</button>
-        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set(defaultLeftOut(files)))}>Back to the suggestion</button>
+        <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set([...defaultLeftOut(files), ...junkFiles(files)]))}>Back to the suggestion</button>
       </div>
       <Items node={root} out={out} set={set} />
     </details>

@@ -111,13 +111,9 @@ export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { curren
 
 // ---- settings / account ----
 export type DeployMethod = "hardlink" | "copy" | "symlink";
-export type AppChannel = "stable" | "beta";
 export type Settings = {
   dataDir: string;
   deploy: DeployMethod;
-  channel: AppChannel;
-  telemetry: boolean;
-  crashReports: boolean;
   nsfw: boolean;
   streamerMode: boolean;
   updatePolicy: UpdatePolicy;

@@ -340,6 +340,20 @@ describe("Sequence", () => {
     expect(screen.getAllByText(/Low Tide Traffic and Salt & Chrome Pack both write/).length).toBeGreaterThan(0);
   });
 
+  it("keeps a locked row in its place when its neighbour is moved", async () => {
+    const { user } = setup("/sequence");
+    const rows = () => within(screen.getByRole("list", { name: "Load sequence" })).getAllByRole("listitem");
+    await screen.findByRole("list", { name: "Load sequence" });
+    const lock = within(rows()[0]!).getByRole("button", { name: /^(Lock|Unlock) / });
+    if (lock.getAttribute("aria-pressed") === "false") await user.click(lock);
+    await waitFor(() => expect(rows()[0]!).toHaveAccessibleName(/locked/));
+    const [first, second] = [rows()[0]!.getAttribute("aria-label"), rows()[1]!.getAttribute("aria-label")];
+    expect(within(rows()[1]!).getByRole("button", { name: /up$/ })).toBeDisabled();
+    rows()[1]!.focus();
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    expect([rows()[0]!.getAttribute("aria-label"), rows()[1]!.getAttribute("aria-label")]).toEqual([first, second]);
+  });
+
   it("auto-sort puts dependencies first", async () => {
     const { user } = setup("/sequence");
     await screen.findByRole("list", { name: "Load sequence" });

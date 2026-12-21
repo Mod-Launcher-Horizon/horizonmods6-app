@@ -112,7 +112,7 @@ export class MockBackend implements Backend {
     this.creator.role = opts.role ?? "creator";
     this.creator.level = opts.role === "staff" ? opts.level ?? "admin" : "";
     this.online = opts.online ?? true;
-    this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", channel: "stable", telemetry: false, crashReports: true, nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
+    this.cfg = { dataDir: "C:/Users/you/AppData/Roaming/HorizonMods", deploy: "hardlink", nsfw: false, streamerMode: false, updatePolicy: "notify", onboarded: opts.onboarded ?? true };
     this.lo = [this.mkLoadout("Daily Drive", true), this.mkLoadout("Clean Screens", false, ["nova-ridge/gulf-coast-dusk"]), this.mkLoadout("Audio Only", false, ["tern/everglade-ambience"])];
     if (opts.simulate) setInterval(() => this.step(), 700);
   }

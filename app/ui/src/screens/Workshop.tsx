@@ -9,6 +9,7 @@ import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, Ima
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend, useAppStore } from "../state/store";
 import { SignInPanel } from "./SignIn";
+import { junkFiles } from "../lib/files";
 
 export const STATUS_LABEL: Record<WorkshopStatus, string> = {
   uploading: "Uploading", processing: "Processing", in_review: "In review", published: "Published", changes_requested: "Changes requested", rejected: "Rejected",
@@ -288,7 +289,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     const saved = readDraft(projectId, scan.folder);
     setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
     if (saved?.description) setDescription(saved.description);
-    setOut(new Set(saved?.out ?? defaultLeftOut(scan.files)));
+    setOut(new Set(saved?.out ?? [...defaultLeftOut(scan.files), ...junkFiles(scan.files)]));
     setBuilt(null);
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
