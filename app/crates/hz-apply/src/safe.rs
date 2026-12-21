@@ -7,7 +7,16 @@ use std::path::{Path, PathBuf};
 #[serde(try_from = "String", into = "String")]
 pub struct SafePath(String);
 
-const RESERVED: &[&str] = &["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
+const RESERVED: &[&str] = &["con", "prn", "aux", "nul", "conin$", "conout$"];
+
+/// A device name Windows opens instead of a file: the ones above, and `COM`/`LPT` with a digit (0 too) or a superscript ¹²³.
+fn is_device(stem: &str) -> bool {
+    let numbered = (stem.starts_with("com") || stem.starts_with("lpt")) && {
+        let mut n = stem[3..].chars();
+        matches!((n.next(), n.next()), (Some(c), None) if c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
+    };
+    numbered || RESERVED.contains(&stem)
+}
 
 fn segment_ok(seg: &str) -> bool {
     if seg.is_empty() || seg == "." || seg == ".." || seg.ends_with('.') || seg.ends_with(' ') {
@@ -16,8 +25,9 @@ fn segment_ok(seg: &str) -> bool {
     if seg.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
         return false;
     }
-    let stem = seg.split('.').next().unwrap_or(seg).to_ascii_lowercase();
-    !RESERVED.contains(&stem.as_str())
+    // Windows drops the spaces before the dot too: `nul .txt` is the device.
+    let stem = seg.split('.').next().unwrap_or(seg).trim_end().to_ascii_lowercase();
+    !is_device(&stem)
 }
 
 impl SafePath {
@@ -84,8 +94,12 @@ mod tests {
     fn rejects_hostile_paths() {
         for bad in [
             "", "/", "/abs", "../x", "a/../x", "a//b", "a/./b", "C:/x", "C:x", "a\\b", "a/b:stream", "a/CON", "a/nul.txt", "a/b.", "a/b ", "a\0b", "a/b?", "dir//",
+            "a/nul .txt", "a/CONIN$", "a/conout$.log", "a/COM0", "a/lpt0.dll", "a/COM¹", "a/lpt².txt", "a/Com³ .x",
         ] {
             assert!(SafePath::parse(bad).is_err(), "{bad:?} should be rejected");
+        }
+        for ok in ["a/com10", "a/lpt", "a/console.txt", "a/nul_x", "a/coma.txt", "a/com⁴", "a/x nul.txt"] {
+            assert!(SafePath::parse(ok).is_ok(), "{ok:?} is an ordinary name");
         }
     }
 

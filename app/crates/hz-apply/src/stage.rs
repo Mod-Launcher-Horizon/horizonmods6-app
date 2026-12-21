@@ -9,10 +9,12 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const MAX_ENTRIES: usize = 50_000;
-const MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+/// The pack builder's default (hz-pack): no pack it makes is larger unpacked.
+const MAX_TOTAL_BYTES: u64 = 8 << 30;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// The same limits as the pack builder (hz-pack) and the server's upload check: an entry of at least 64 KiB may not
-/// expand to more than 200 times its compressed size. Tiny entries can legitimately compress extremely well.
+/// expand to more than 200 times its compressed size. Tiny entries can legitimately compress extremely well. The whole
+/// archive is held to the same ratio, so many small entries that each stay under 64 KiB can't add up to a bomb.
 const RATIO_MIN_SIZE: u64 = 64 * 1024;
 const MAX_RATIO: u64 = 200;
 const DEST_ROOT: &str = "game:/horizon/";
@@ -182,7 +184,7 @@ pub fn stage(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>) -> R
 
     // Validate every entry before writing anything.
     let mut seen = HashSet::new();
-    let mut total = 0u64;
+    let (mut total, mut packed) = (0u64, 0u64);
     let mut names = Vec::new();
     for i in 0..zip.len() {
         let f = zip.by_index_raw(i).map_err(zip_err)?;
@@ -198,10 +200,14 @@ pub fn stage(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>) -> R
             return Err(ApplyError::UnsafeContent(format!("{name} expands to {} times its packed size, the pattern of a zip bomb", f.size() / f.compressed_size().max(1))));
         }
         total = total.saturating_add(f.size());
+        packed = packed.saturating_add(f.compressed_size());
         if total > MAX_TOTAL_BYTES {
             return Err(ApplyError::Invalid("archive is too large when extracted".into()));
         }
         names.push((i, path, f.is_dir()));
+    }
+    if total >= RATIO_MIN_SIZE && total / packed.max(1) > MAX_RATIO {
+        return Err(ApplyError::UnsafeContent(format!("the pack expands to {} times its packed size, the pattern of a zip bomb", total / packed.max(1))));
     }
 
     let manifest_idx = names.iter().find(|(_, p, d)| !d && p.as_str() == "pack.json").map(|(i, ..)| *i);
@@ -252,7 +258,8 @@ fn extract(zip: &mut zip::ZipArchive<File>, names: &[(usize, SafePath, bool)], d
         }
         let entry = zip.by_index(*i).map_err(zip_err)?;
         let declared = entry.size();
-        let mut out = File::create(&target).ctx(|| format!("create {}", target.display()))?;
+        // Always a new file: never truncate or write through anything already there.
+        let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&target).ctx(|| format!("create {}", target.display()))?;
         // The header's size can lie; never write more than it declared.
         let copied = std::io::copy(&mut entry.take(declared + 1), &mut out).ctx(|| format!("extract {}", path.as_str()))?;
         if copied != declared {
@@ -282,6 +289,26 @@ mod tests {
         let staging = t.path().join("staging");
         let err = stage(&pack, &staging, None).unwrap_err().to_string();
         assert!(err.contains("zip bomb") && !err.contains("unsafe path"), "{err}");
+        assert!(!staging.join("ann__bomb@1.0.0").exists());
+    }
+
+    #[test]
+    fn many_small_entries_that_add_up_to_a_bomb_are_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let pack = t.path().join("bomb.hzpack");
+        let mut w = zip::ZipWriter::new(File::create(&pack).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        w.start_file("pack.json", opts).unwrap();
+        w.write_all(br#"{"schema":1,"ident":"ann/bomb","rev":"1.0.0","place":[{"src":"files","dest":"game:/horizon/x"}]}"#).unwrap();
+        for n in 0..40 {
+            // each under the 64 KiB the per-entry ratio starts at
+            w.start_file(format!("files/{n}.bin"), opts).unwrap();
+            w.write_all(&vec![0u8; 60 * 1024]).unwrap();
+        }
+        w.finish().unwrap();
+        let staging = t.path().join("staging");
+        let err = stage(&pack, &staging, None).unwrap_err().to_string();
+        assert!(err.starts_with("the pack expands to") && err.contains("zip bomb"), "{err}");
         assert!(!staging.join("ann__bomb@1.0.0").exists());
     }
     use hz_bench::{PackFolder, TempGame};
