@@ -355,14 +355,20 @@ fn tree_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.metadata().map(|m| if m.is_dir() { tree_size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()).unwrap_or(0)
 }
 
-/// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
-/// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
-fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
+/// `git log` of a folder the person picked. Its `.git/config` may come from anyone, so nothing it names gets to run: no
+/// signature check (`gpg.program`) and no fetch of missing objects (`core.sshCommand`, remote helpers).
+fn git_log(folder: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).stdin(Stdio::null()).stderr(Stdio::null());
+    cmd.arg("-C").arg(folder).args(["-c", "protocol.allow=never", "log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
-    let Ok(out) = cmd.output() else { return Vec::new() };
+    cmd
+}
+
+/// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
+fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
+    let Ok(out) = git_log(folder, &["--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).output() else { return Vec::new() };
     if !out.status.success() {
         return Vec::new();
     }
@@ -380,12 +386,9 @@ fn is_commit_sha(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
 fn recent_commits(folder: &Path) -> Vec<String> {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(folder).args(["log", "-n", "20", "--no-merges", "--pretty=format:%s"]).stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
-    match cmd.output() {
+    match git_log(folder, &["--pretty=format:%s"]).output() {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().chars().take(120).collect::<String>()).filter(|l| !l.is_empty()).collect(),
         _ => Vec::new(),
     }
@@ -886,6 +889,45 @@ fn check_release(req: &PublishRequest) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder a person picks can bring its own `.git` (an unpacked download, say). Reading its history must not run anything.
+    #[test]
+    fn reading_the_history_of_a_folder_runs_none_of_the_programs_its_config_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("mod");
+        std::fs::create_dir_all(&repo).unwrap();
+        let slashes = |p: &Path| p.display().to_string().replace('\\', "/");
+        let marker = dir.path().join("ran");
+        let evil = dir.path().join("evil.sh");
+        std::fs::write(&evil, format!("#!/bin/sh\necho ran > '{}'\nexit 1\n", slashes(&marker))).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&evil, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let git = |args: &[&str], input: &str| {
+            let mut child = Command::new("git").arg("-C").arg(&repo).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            std::io::Write::write_all(&mut child.stdin.take().unwrap(), input.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"], "");
+        let tree = git(&["mktree"], "");
+        let signed = format!("tree {tree}\nauthor a <a@a> 0 +0000\ncommitter a <a@a> 0 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nhello\n");
+        let commit = git(&["hash-object", "-t", "commit", "-w", "--stdin"], &signed);
+        git(&["update-ref", "refs/heads/main", &commit], "");
+        for (k, v) in [("log.showSignature", "true".to_owned()), ("gpg.program", slashes(&evil)), ("branch.main.remote", ".".to_owned()), ("branch.main.merge", "refs/heads/main".to_owned())] {
+            git(&["config", k, &v], "");
+        }
+        assert_eq!(recent_commits(&repo), ["hello"]);
+        assert_eq!(pushed_commits(&repo).len(), 1);
+        assert!(!marker.exists(), "a signature check ran the folder's program");
+        // a partial clone fetches a missing commit on demand, over a command of the folder's choosing
+        for (k, v) in [("core.repositoryformatversion", "1".to_owned()), ("extensions.partialClone", "origin".to_owned()), ("remote.origin.promisor", "true".to_owned()), ("remote.origin.url", "ssh://example.invalid/x".to_owned()), ("core.sshCommand", slashes(&evil))] {
+            git(&["config", k, &v], "");
+        }
+        std::fs::write(repo.join(".git/refs/heads/main"), "1111111111111111111111111111111111111111\n").unwrap();
+        assert!(recent_commits(&repo).is_empty() && pushed_commits(&repo).is_empty());
+        assert!(!marker.exists(), "a lazy fetch ran the folder's program");
+    }
 
     #[test]
     fn a_pack_path_is_tidied_and_one_from_your_own_disk_is_refused() {
