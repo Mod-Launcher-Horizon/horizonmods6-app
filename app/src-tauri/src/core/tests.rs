@@ -1700,6 +1700,28 @@ fn a_mod_that_another_switched_on_mod_needs_cannot_be_switched_off_or_removed() 
 }
 
 #[test]
+fn a_mod_without_one_it_needs_stops_the_launch() {
+    let e = Env::new();
+    let lib = PackFolder::new("ann/lib", "1.0.0").file("l.txt", b"l").place("l.txt", Some("game:/horizon/l.txt"));
+    let app = PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("a.txt", b"a").place("a.txt", Some("game:/horizon/a.txt"));
+    e.b.library_install_from_file(e.pack(app, "ann_app-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/app", true).unwrap();
+    for mode in [LaunchMode::Modded, LaunchMode::Safe] {
+        for r in [e.b.apply_preview(mode).map(|_| ()), e.b.launch(mode)] {
+            let said = crate::error::user_message(&r.unwrap_err());
+            assert!(said.contains("ann/app needs ann/lib"), "{said}");
+        }
+    }
+    assert!(e.b.apply_preview(LaunchMode::Stock).is_ok());
+
+    // installed but off is just as missing
+    e.b.library_install_from_file(e.pack(lib, "ann_lib-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    assert!(e.b.apply_preview(LaunchMode::Modded).is_err());
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    assert!(e.b.apply_preview(LaunchMode::Modded).is_ok());
+}
+
+#[test]
 fn a_launcher_that_exits_while_the_game_goes_on_does_not_end_the_launch() {
     let e = Env::new();
     let tool = e.scratch.path().join("port-launcher.exe");
