@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 const KEY: &str = "ports.installed";
 /// Port id to the folder its own saves were set aside in, because the shared ones already held something.
+/// Ports installed by HorizonMods record what they shipped here.
+use super::port_install::{move_written, stamp, Stamps, SHIPPED};
 const ASIDE: &str = "ports.saves_aside";
 /// The launcher the person had set themselves, from before a port took its place.
 const OWN_LAUNCHER: &str = "launcher.before_ports";
@@ -313,6 +315,16 @@ impl Backend {
         let folder = PathBuf::from(&p.folder);
         if !p.own_folder && !p.folder.is_empty() && folder.starts_with(&ports_root) && folder != ports_root {
             strip_links(&folder);
+            // saves and settings the port wrote are not the person's to lose: they move out before the folder goes
+            let shipped: Stamps = std::fs::read(folder.join(SHIPPED)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            if folder.is_dir() {
+                let kept = self.dirs.root.join("gamedata").join(format!("saves-{}-{}", p.id, self.now()));
+                let written = |rel: &Path, _: &Path| rel != Path::new(SHIPPED) && shipped.get(rel.to_string_lossy().as_ref()) != stamp(&folder.join(rel)).as_ref();
+                let moved = move_written(&folder, &kept, Path::new(""), &written).map_err(|_| invalid("The port is in use. Close it and try again."))?;
+                if moved > 0 {
+                    self.notice("saves", &format!("What {} had written (saves, settings) is in {}.", p.name, kept.display()));
+                }
+            }
             std::fs::remove_dir_all(&folder).map_err(|_| invalid("The port is in use. Close it and try again."))?;
         }
         if remove_shaders && !p.own_folder {
