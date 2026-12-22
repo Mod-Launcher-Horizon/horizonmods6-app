@@ -16,6 +16,8 @@ const LAST_SENT: &str = "playtime.sent";
 /// How often play time is sent while the game runs. The server credits at most the minutes since its last credit, so a
 /// player who plays 15 minutes can rate after about 15 minutes, not only after opening the rating panel later.
 const SEND_EVERY: i64 = 300;
+/// A signed-in adult opening a bundle whose mods are all 18+ while they have those hidden. The words follow the ones for a single 18+ mod.
+const BUNDLE_ADULT: &str = "The mods in this bundle are for people aged 18 and over. Turn on \"Show adult content in Discover\" in Settings to open it.";
 
 /// Play time belongs to the account that played, not to the PC: each account has its own count, and a guest's play is
 /// not counted (there is no one to credit it to).
@@ -138,8 +140,21 @@ impl Backend {
     /// A shared set of mods, by its code. 18+ mods are in it only for an adult who shows them; the server decides.
     pub fn catalog_bundle(&self, code: &str) -> Res<Value> {
         let code = super::deeplink::share_code(code)?;
-        let adult = if self.stored_settings().nsfw { "?nsfw=1" } else { "" };
-        self.gateway_get_json(&format!("bundles/{code}{adult}"))
+        if self.stored_settings().nsfw {
+            return self.gateway_get_json(&format!("bundles/{code}?nsfw=1"));
+        }
+        match self.gateway_get_json(&format!("bundles/{code}")) {
+            // The server hides a bundle of only 18+ mods from anyone who does not show them. A signed-in adult who has
+            // them hidden asks once more with them shown: if it is there now, the setting is what stands in the way. For
+            // anyone else (a guest, someone under 18) it stays "no such bundle", and the server would say so again.
+            Err(e) if e.code == hz_kernel::ErrorCode::NotFound && self.may_use_adult_mods() => {
+                match self.gateway_get_json(&format!("bundles/{code}?nsfw=1")) {
+                    Ok(_) => Err(invalid(BUNDLE_ADULT)),
+                    Err(_) => Err(e),
+                }
+            }
+            other => other,
+        }
     }
 
     /// Sets the one line under the person's name on their public profile (up to 160 characters).

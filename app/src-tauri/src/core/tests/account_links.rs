@@ -69,6 +69,35 @@ fn a_bundle_is_asked_for_by_its_code_and_18_plus_mods_only_when_shown() {
 }
 
 #[test]
+fn an_adult_who_hides_18_plus_mods_is_told_why_a_bundle_of_them_does_not_open() {
+    let e = Env::new();
+    let no_such = || Err(crate::error::not_found("No such bundle."));
+    e.api.on("bundles/ZNF4Q8", no_such());
+    e.api.on("bundles/ZNF4Q8?nsfw=1", Ok(json!({"code": "ZNF4Q8", "title": "After dark", "blurb": "", "curator": "ann", "idents": ["ann/one"]}).to_string()));
+    let asked_shown = || lock(&e.api.seen).iter().filter(|s| s.contains("nsfw=1")).count();
+    let message = |code: &str| e.b.catalog_bundle(code).unwrap_err().message;
+
+    // a guest, and someone under 18, learn nothing more, and nothing more is asked of the server
+    assert_eq!(message("ZNF4Q8"), "No such bundle.");
+    sign_in(&e, "young");
+    for (k, v) in [("account.minor", "1"), ("account.adult", "0")] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    assert_eq!(message("ZNF4Q8"), "No such bundle.");
+    assert_eq!(asked_shown(), 0);
+
+    sign_in(&e, "ann");
+    for (k, v) in [("account.minor", ""), ("account.adult", "1")] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let told = message("znf4q8");
+    assert!(told.contains("for people aged 18 and over") && told.contains("Settings"), "{told}");
+    // a code that is not there for an adult either stays "no such bundle"
+    e.api.on("bundles/ABC234", no_such());
+    assert_eq!(message("ABC234"), "No such bundle.");
+}
+
+#[test]
 fn a_session_the_server_still_accepts_does_not_run_out_after_two_weeks() {
     let e = Env::new();
     sign_in(&e, "ann");
