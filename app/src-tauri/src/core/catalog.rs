@@ -221,12 +221,14 @@ impl Backend {
     pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {
         require_ident(ident)?;
         let rev = match rev {
-            Some(r) => super::require_rev(r)?.to_string(),
+            Some(r) => r.to_owned(),
             None => match self.index_latest(ident)? {
                 Some(r) => r.rev,
                 None => self.latest_rev(ident)?,
             },
         };
+        // a version from the server is checked too: it becomes part of a file name and of a request path
+        let rev = super::require_rev(&rev)?.to_string();
         // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
         let reviewed = self.index_release(ident, &rev)?;
         let base = self.gateway_base()?;

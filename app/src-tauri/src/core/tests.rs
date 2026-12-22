@@ -964,6 +964,18 @@ fn download_tickets_must_point_at_our_server() {
 }
 
 #[test]
+fn a_version_the_server_names_is_checked_before_it_becomes_a_file_name() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    // a mod the reviewed list does not know: its newest version comes from the server's own details
+    e.api.on("mods/ann/two", Ok(json!({"versions": [{"rev": "../../../x", "status": "published"}]}).to_string()));
+    let err = e.b.catalog_install("ann/two", None).unwrap_err();
+    assert!(err.message.contains("not a valid version"), "{err}");
+    assert!(e.b.transfers_list().is_empty());
+}
+
+#[test]
 fn offline_catalog_serves_the_cache_and_says_so() {
     let e = Env::new();
     assert!(e.b.catalog_discover().is_err(), "nothing cached yet");
