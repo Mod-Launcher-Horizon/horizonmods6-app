@@ -15,6 +15,10 @@ const DEFAULT_GATEWAY: &str = "https://horizon-gateway.horizon-gateway.workers.d
 const CLASSES: [&str; 4] = ["plugin", "asset", "hook", "bundle"];
 const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
 const MAX_PACK_BYTES: u64 = 4 << 30;
+/// The server can't be reached, and the page was not loaded before.
+const NOT_KEPT: &str = "Can't reach the HorizonMods server, and this was not loaded earlier, so there is nothing to show yet.";
+/// The server can't be reached, and something was typed into the search: only what was browsed earlier is kept.
+const SEARCH_OFFLINE: &str = "Searching needs the HorizonMods server, which can't be reached right now. Clear the search to see what Discover loaded earlier.";
 
 /// Plain http is only accepted for a gateway on this machine, so tokens and downloads never travel in the clear.
 /// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
@@ -187,7 +191,7 @@ impl Backend {
                 }
                 Ok(v)
             }
-            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline("You are offline and nothing is cached yet.")),
+            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline(NOT_KEPT)),
             Err(e) => Err(e),
         }
     }
@@ -205,10 +209,16 @@ impl Backend {
         self.cached_get(&format!("discover?{}", q.finish()), if nsfw { "cache.discover.18" } else { "cache.discover" }, nsfw)
     }
 
+    /// One page of mods. Pages browsed without search text are kept for when the server can't be reached, under what was
+    /// asked (so a page with 18+ mods is only shown again to a request for them); typed searches are not kept, as there is
+    /// no end to them, and say so when offline.
     pub fn catalog_search(&self, query: Value) -> Res<Value> {
         let q: SearchIn = serde_json::from_value(query).map_err(|_| invalid("The search is not valid."))?;
         let params = search_params(&q, self.stored_settings().nsfw)?;
-        self.gateway_get_json(&format!("mods?{params}"))
+        if q.q.as_deref().is_none_or(|t| t.trim().is_empty()) {
+            return self.cached_get(&format!("mods?{params}"), &format!("cache.search.{params}"));
+        }
+        self.gateway_get_json(&format!("mods?{params}")).map_err(|e| if is_offline(&e) { offline(SEARCH_OFFLINE) } else { e })
     }
 
     pub fn catalog_detail(&self, ident: &str) -> Res<Value> {
