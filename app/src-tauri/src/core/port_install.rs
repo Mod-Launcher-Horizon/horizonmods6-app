@@ -150,6 +150,15 @@ fn pick<'a>(assets: &'a [Asset], gpu: &Gpu) -> Option<&'a Asset> {
 }
 
 /// Names a checksum file might have.
+/// The folder name for a release, from its tag: letters, digits and `._-` only, and never empty or dots alone. A tag of `..`
+/// would put the port in the folder that holds every port, and the next reinstall would remove that whole folder.
+fn tag_folder(tag: &str) -> Option<String> {
+    let kept: String = tag.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
+    // Windows drops dots at the end of a folder name, so `v1.` and `v1` would be the same folder anyway
+    let kept = kept.trim_end_matches('.');
+    (!kept.is_empty()).then(|| kept.to_owned())
+}
+
 fn looks_like_sums(a: &Asset) -> bool {
     let l = a.name.to_lowercase();
     (l.contains("sha256") || l.contains("checksum")) && !l.ends_with(".sig") && !l.ends_with(".asc") && !l.ends_with(".minisig")
@@ -174,7 +183,7 @@ impl Backend {
             if asset.size == 0 || asset.size > MAX_DOWNLOAD {
                 continue;
             }
-            let tag: String = rel["tag_name"].as_str().unwrap_or("release").chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(60).collect();
+            let tag = tag_folder(rel["tag_name"].as_str().unwrap_or("release")).ok_or_else(|| invalid("The latest release of this port has a name HorizonMods cannot use as a folder. Open the repository and install it yourself."))?;
             let mut sum = asset.digest.clone();
             for s in assets.iter().filter(|s| looks_like_sums(s)).take(3) {
                 if sum.is_some() {
@@ -655,6 +664,16 @@ mod tests {
         }
         assert_eq!(find_launcher(&d, "sample").unwrap(), PathBuf::from("sample-launcher.exe"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_release_tag_never_names_the_folder_above_it() {
+        assert_eq!(tag_folder("v1.2.0").as_deref(), Some("v1.2.0"));
+        assert_eq!(tag_folder("release 7/beta").as_deref(), Some("release7beta"));
+        assert_eq!(tag_folder("v2.").as_deref(), Some("v2"));
+        for bad in ["", ".", "..", "...", "/../", "..\\..", " . / . ", "💥"] {
+            assert_eq!(tag_folder(bad), None, "{bad:?}");
+        }
     }
 
     #[test]
