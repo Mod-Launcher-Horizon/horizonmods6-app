@@ -150,6 +150,8 @@ describe("Security in the profile", () => {
     expect(within(banner).getByRole("button", { name: "I confirmed, continue" })).toBeDisabled();
     await user.click(within(banner).getByRole("button", { name: "Confirm in the browser" }));
     await waitFor(() => expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/stepup\?code=mock-confirm-code$/)));
+    // the number the website shows too, so the person can tell the page is confirming this request
+    expect(within(banner).getByText(/Check that the website shows this number/)).toHaveTextContent("12 34");
     await user.click(within(banner).getByRole("button", { name: "I confirmed, continue" }));
     await waitFor(async () => expect((await backend.account.get()).kind).toBe("guest"));
   });

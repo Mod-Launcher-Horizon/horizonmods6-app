@@ -1,6 +1,6 @@
 //! The optional account. Guests can do everything except the community and Workshop features.
 use super::api::ApiRequest;
-use super::dto::{Account, SettingsPatch};
+use super::dto::{Account, ConfirmCode, SettingsPatch};
 use super::time::iso_utc;
 use super::{Backend, Res};
 use crate::error::invalid;
@@ -264,12 +264,16 @@ impl Backend {
     }
 
     /// A code that lets the website confirm this app's sign-in with a passkey (for risky actions on a Maximum account). The caller opens
-    /// the website's confirm page with it; it works once and for five minutes.
-    pub fn account_confirm_code(&self) -> Res<String> {
+    /// the website's confirm page with it; it works once and for five minutes. The short number that comes with it is shown here and on
+    /// that page, so the person can check the page is confirming this request.
+    pub fn account_confirm_code(&self) -> Res<ConfirmCode> {
         let (token, _) = self.require_member()?;
         let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/stepup/begin")?;
         let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
-        v["code"].as_str().filter(|c| !c.is_empty() && c.len() < 2048).map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))
+        let code = v["code"].as_str().filter(|c| !c.is_empty() && c.len() < 2048).map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))?;
+        // a few digits; anything else is left out rather than shown, and an older server sends none
+        let match_number = v["match"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 16 && m.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '-')).map(str::to_owned);
+        Ok(ConfirmCode { code, match_number })
     }
 
     pub fn account_sign_out(&self) -> Res<Account> {

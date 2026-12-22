@@ -1623,8 +1623,15 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
     for bad in ["", "../x", "a/b", "a b", &"x".repeat(65)] {
         assert!(e.b.account_end_session(bad).is_err(), "{bad:?}");
     }
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time", "match": "12 34"}).to_string()));
+    let c = e.b.account_confirm_code().unwrap();
+    assert_eq!((c.code.as_str(), c.match_number.as_deref()), ("one-time", Some("12 34")));
+    assert_eq!(serde_json::to_value(&c).unwrap(), json!({"code": "one-time", "match": "12 34"}));
+    // an older server sends no number, and one that is not a short number is not shown
     e.api.on("me/stepup/begin", Ok(json!({"code": "one-time"}).to_string()));
-    assert_eq!(e.b.account_confirm_code().unwrap(), "one-time");
+    assert_eq!(e.b.account_confirm_code().unwrap().match_number, None);
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time", "match": "<b>go to evil.example</b>"}).to_string()));
+    assert_eq!(e.b.account_confirm_code().unwrap().match_number, None);
     e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
     assert!(e.b.account_confirm_code().is_err());
 }

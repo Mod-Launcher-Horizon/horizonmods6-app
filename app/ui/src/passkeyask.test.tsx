@@ -18,10 +18,24 @@ describe("an action that needs the passkey", () => {
     const dialog = await screen.findByRole("dialog", { name: "Confirm with your passkey" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm in the browser" }));
     await waitFor(() => expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/stepup\?code=/)));
+    expect(within(dialog).getByText(/Check that the website shows this number/)).toHaveTextContent("12 34");
     await userEvent.click(within(dialog).getByRole("button", { name: "I confirmed, continue" }));
     await waitFor(() => expect(tries).toBe(2));
     await waitFor(() => expect(store.getState().toasts.map((t) => t.text)).toEqual(["Done"]));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows no number when the server sends none", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.account, "confirmCode").mockResolvedValue({ code: "c", match: null });
+    const store = createAppStore(backend);
+    render(<StoreContext.Provider value={{ store, backend }}><PasskeyAsk /></StoreContext.Provider>);
+    const open = vi.spyOn(backend.system, "openUrl");
+    await reactAct(async () => { store.setState({ passkeyAsk: { retry: async () => undefined } }); });
+    const dialog = await screen.findByRole("dialog", { name: "Confirm with your passkey" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm in the browser" }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/stepup\?code=c$/)));
+    expect(within(dialog).queryByText(/Check that the website shows this number/)).toBeNull();
   });
 
   it("still shows other errors as toasts", async () => {
