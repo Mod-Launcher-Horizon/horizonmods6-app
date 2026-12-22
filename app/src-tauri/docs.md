@@ -60,7 +60,9 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 
 ## Known gaps / stubbed
 - **Window chrome**: frameless (`decorations: false`). The top bar in `app/ui` (Shell.tsx) is the title bar: `data-tauri-drag-region` plus its own minimize/maximize/close buttons, allowed in `capabilities/default.json`. The browser preview shows no window buttons.
-- Account sign-in: the browser PKCE flow needs an identity provider. Only the gateway's dev session works (env vars above).
+- Account sign-in: the browser flow with PKCE (S256). `auth.state` holds `<state> <started> <verifier>`; the start page gets
+  `challenge` = base64url(SHA-256(verifier)), the `/auth/exchange` body the verifier. Debug builds can use the gateway's dev session
+  instead (env vars in README).
 - App updater (`hz_updates_apply_app`) returns "not available"; `UpdateReport.app.available` is always null. Scheduled checks every 6 h
   and the `auto` policy are not run in the background; policy is stored and reported.
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that

@@ -1754,12 +1754,18 @@ fn browser_sign_in_only_accepts_the_link_this_installation_started() {
     let e = Env::new();
     assert!(e.b.account_complete_sign_in("code", "whatever").is_err(), "nothing was started");
     e.b.account_sign_in().unwrap();
-    let state = e.b.kv("auth.state").unwrap().split(' ').next().unwrap().to_owned();
+    let pending = e.b.kv("auth.state").unwrap();
+    let (state, verifier) = (pending.split(' ').next().unwrap().to_owned(), pending.split(' ').nth(2).unwrap().to_owned());
     assert!(state.len() >= 16);
+    // PKCE: the verifier is 32 random bytes as base64url, kept here; the exchange sends it, the browser only saw its hash
+    assert_eq!(verifier.len(), 43);
+    assert!(verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{verifier}");
     assert!(e.b.account_complete_sign_in("code", "someone-elses-state").is_err());
     e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
     let account = e.b.account_complete_sign_in("code", &state).unwrap();
     assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
+    let sent: serde_json::Value = serde_json::from_str(lock(&e.api.bodies).last().unwrap()).unwrap();
+    assert_eq!(sent, json!({ "code": "code", "state": &state, "verifier": &verifier }));
     assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
     // the token is sealed in vault.db (DPAPI on Windows), never stored as it is, and signing out wipes it
     assert_eq!(e.b.token().as_deref(), Some("tok"));

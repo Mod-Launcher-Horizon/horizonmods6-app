@@ -31,6 +31,19 @@ fn dev_handle() -> Option<String> {
     if cfg!(debug_assertions) { std::env::var("HORIZON_DEV_HANDLE").ok() } else { None }
 }
 
+/// PKCE (S256): the challenge sent when a sign-in starts is base64url(SHA-256(verifier)) without padding, 43 characters. Only this
+/// installation knows the verifier, so a sign-in code caught on its way back (another program on the port, a browser extension)
+/// cannot be exchanged by anyone else.
+fn pkce_challenge(verifier: &str) -> String {
+    use sha2::Digest;
+    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+/// Where the browser starts a sign-in: the gateway's start page with the state, the local port to come back to and the PKCE challenge.
+fn start_url(base: &url::Url, state: &str, port: u16, verifier: &str) -> String {
+    format!("{}/auth/fluxer/start?state={state}&port={port}&challenge={}", base.as_str().trim_end_matches('/'), pkce_challenge(verifier))
+}
+
 /// Text for the local sign-in page. It can hold the server's error message, which must not be able to add markup to the page.
 fn html_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -96,14 +109,18 @@ impl Backend {
             let mut raw = [0u8; 24];
             getrandom::fill(&mut raw).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
             let state = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
-            self.set_kv("auth.state", &format!("{state} {}", self.now()))?;
+            let mut secret = [0u8; 32];
+            getrandom::fill(&mut secret).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
+            let verifier = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, secret);
+            // "<state> <started> <verifier>": the verifier stays here until the exchange; the browser only ever sees its hash
+            self.set_kv("auth.state", &format!("{state} {} {verifier}", self.now()))?;
             // The browser comes back to a one-shot listener on this machine; custom-protocol links are blocked or flaky in several browsers.
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| invalid("Could not prepare a local sign-in."))?;
             let port = listener.local_addr().map_err(|_| invalid("Could not prepare a local sign-in."))?.port();
             let me = std::sync::Arc::clone(self);
             std::thread::spawn(move || me.await_browser(&listener));
             let base = self.gateway_base()?;
-            super::browser::open(&format!("{}/auth/fluxer/start?state={state}&port={port}", base.as_str().trim_end_matches('/')))?;
+            super::browser::open(&start_url(&base, &state, port, &verifier))?;
             return Ok(self.account_get());
         };
         let role = std::env::var("HORIZON_DEV_ROLE").unwrap_or_else(|_| "creator".into());
@@ -155,12 +172,18 @@ impl Backend {
     /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, under 15 minutes old) is accepted.
     pub fn account_complete_sign_in(&self, code: &str, state: &str) -> Res<Account> {
         let pending = self.kv("auth.state").unwrap_or_default();
-        let (want, started) = pending.split_once(' ').unwrap_or(("", "0"));
+        let mut parts = pending.split(' ');
+        let (want, started, verifier) = (parts.next().unwrap_or_default(), parts.next().unwrap_or("0"), parts.next().unwrap_or_default());
         let age = self.now() - started.parse::<i64>().unwrap_or(0);
         if want.is_empty() || want != state || !(0..=900).contains(&age) {
             return Err(invalid("This sign-in link is not for this session. Start again from HorizonMods."));
         }
-        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "code": code, "state": state })), "auth/exchange")?;
+        let mut body = json!({ "code": code, "state": state });
+        // a sign-in started by the version before this one has no verifier; the server then expects none
+        if !verifier.is_empty() {
+            body["verifier"] = json!(verifier);
+        }
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &body), "auth/exchange")?;
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
         self.keep_session(&s)?;
         self.set_kv("auth.state", "")?;
@@ -352,6 +375,15 @@ impl Backend {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pkce_challenge_is_the_s256_one() {
+        // the example in RFC 7636, appendix B
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(super::pkce_challenge(verifier), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        let base = url::Url::parse("https://gw.example/v1/").unwrap();
+        assert_eq!(super::start_url(&base, "st", 4321, verifier), "https://gw.example/v1/auth/fluxer/start?state=st&port=4321&challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+    }
+
     #[test]
     fn the_sign_in_page_shows_server_text_as_text() {
         assert_eq!(super::html_text(r#"<img src=x onerror="go()"> & 'more'"#), "&lt;img src=x onerror=&quot;go()&quot;&gt; &amp; &#39;more&#39;");
