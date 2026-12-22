@@ -1,4 +1,5 @@
 fn main() {
+    dev_index_key();
     plugin_loader();
     // generate_context! needs frontendDist to exist; keep `cargo build`/`cargo test` working before the UI is built.
     let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/dist");
@@ -9,6 +10,20 @@ fn main() {
     println!("cargo:rerun-if-changed=icons");
     println!("cargo:rerun-if-changed=tauri.conf.json");
     tauri_build::build();
+}
+
+/// Anyone can sign a mod index with the development key, so a release that trusts it must never be the real launcher: it
+/// compiles only under an identifier of the SDK, which the SDK passes in TAURI_CONFIG.
+fn dev_index_key() {
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    if std::env::var_os("CARGO_FEATURE_DEV_INDEX_KEY").is_none() || std::env::var("PROFILE").is_ok_and(|p| p != "release") {
+        return;
+    }
+    let config: serde_json::Value = std::env::var("TAURI_CONFIG").ok().and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
+    assert!(
+        config["identifier"].as_str().is_some_and(|i| i.starts_with("app.horizonmods.sdk.")),
+        "the feature dev-index-key is only for the SDK's test launchers (identifier app.horizonmods.sdk.*)"
+    );
 }
 
 /// Builds the plugin loader (`hz-loader`, an xinput1_4.dll) into OUT_DIR so the app can carry it inside its own exe.
