@@ -102,7 +102,6 @@ export function Home() {
     launch: useApp((s) => s.launch), selected: useApp((s) => s.selected), select: useApp((s) => s.select), launchGame: useApp((s) => s.launchGame),
     setEnabled: useApp((s) => s.setEnabled), resetToStock: useApp((s) => s.resetToStock),
   };
-  const act = useApp((s) => s.act);
   const [mode, setMode] = useState<LaunchMode>("modded");
   const [hero, setHero] = useState<string | null>(null);
   const [preview, setPreview] = useState<ApplyPreview | null>(null);
