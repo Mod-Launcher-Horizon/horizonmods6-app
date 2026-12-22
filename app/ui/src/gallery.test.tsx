@@ -88,7 +88,7 @@ describe("carousel", () => {
   it("slides the strip of pictures to the next one instead of swapping it", async () => {
     const { container } = render(<Carousel sources={two} />);
     const track = container.querySelector<HTMLElement>(".gallery-track")!;
-    expect(track.style.transform).toBe("translateX(-0%)");
+    expect(track.style.transform).toMatch(/^translateX\(-?0%\)$/); // jsdom writes -0 as 0
     await userEvent.click(screen.getByRole("button", { name: "Next screenshot" }));
     expect(track.style.transform).toBe("translateX(-100%)");
   });
