@@ -1402,6 +1402,24 @@ fn only_pushed_commits_are_offered_to_publish_from() {
 }
 
 #[test]
+fn an_imported_repository_is_never_handed_to_git() {
+    let e = Env::new();
+    // what an import leaves behind is someone else's files: even a whole repository there is not read
+    let dir = e.b.dirs.imports.join("theirs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(&["init", "-q"]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    std::fs::write(dir.join("f.txt"), "x").unwrap();
+    git(&["add", "."]).unwrap();
+    git(&["commit", "-q", "-m", "Theirs"]).unwrap();
+    assert!(e.b.workshop_recent_commits(dir.to_str().unwrap()).unwrap().is_empty());
+    assert!(e.b.workshop_pushed_commits(dir.to_str().unwrap()).unwrap().is_empty());
+    assert!(e.b.workshop_scan_folder(dir.to_str().unwrap()).unwrap().repo.is_none());
+}
+
+#[test]
 fn withdrawing_sends_checked_names_and_a_reason() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
