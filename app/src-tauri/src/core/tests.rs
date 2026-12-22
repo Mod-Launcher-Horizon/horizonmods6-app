@@ -367,11 +367,10 @@ fn the_proxy_never_goes_beside_a_launcher_the_person_chose_and_plugin_mods_then_
     let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
     e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
     e.b.library_set_enabled("ann/plug", true).unwrap();
-    e.b.launch(LaunchMode::Modded).unwrap();
-    wait_idle(&e.b);
-    let s = e.b.launch_state();
-    assert_eq!(s.phase, LaunchPhase::Failed);
-    assert!(s.message.contains("my-launcher.exe") && s.message.contains("Game ports"), "{}", s.message);
+    // refused before anything is placed, like the other launches that cannot start
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    let message = crate::error::user_message(&err);
+    assert!(message.contains("my-launcher.exe") && message.contains("Game ports"), "{message}");
     assert!(!own.join("xinput1_4.dll").exists() && !own.join("horizon").exists(), "nothing of ours beside their launcher");
 }
 
