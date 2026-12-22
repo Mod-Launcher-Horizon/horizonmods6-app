@@ -75,7 +75,7 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
       {gamePath && list.some((p) => p.name === "PengVIn") && <PengvinMods folder={`${gamePath.replace(/[\\/]+$/, "")}/horizon/plugins`} />}
       {asking && (
         <Confirm title={`Uninstall ${asking.name}?`} confirmLabel="Uninstall" onClose={() => setAsking(null)} onConfirm={() => void remove(asking, shaders && asking.cacheBytes !== null, ownSaves && !!asking.ownSaves && asking.keepsFiles)}>
-          <p>{asking.keepsFiles ? `The folder of ${asking.name} is yours, so nothing in it is deleted; HorizonMods just stops using it.` : `${asking.name} will be deleted from this PC.`} Your saves are kept{asking.sharesSaves ? " and stay available to your other ports" : ""}.</p>
+          <p>{asking.keepsFiles ? `The folder of ${asking.name} is yours, so nothing in it is deleted; HorizonMods just stops using it.` : `${asking.name} will be deleted from this PC.`} {asking.keepsFiles || asking.sharesSaves ? `Your saves are kept${asking.sharesSaves ? " and stay available to your other ports" : ""}.` : "Your saves and settings are first moved to HorizonMods' gamedata folder."}</p>
           {asking.ownSaves && asking.keepsFiles && (
             <label className="check"><input type="checkbox" checked={ownSaves} onChange={(e) => setOwnSaves(e.target.checked)} /> <span>Put back the saves this folder had before you added it here (now in <code>{asking.ownSaves.split(/[\\/]/).pop()}</code> inside it). The shared saves are then copied beside them. Leave this off to keep playing from the shared ones.</span></label>
           )}

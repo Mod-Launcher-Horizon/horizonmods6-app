@@ -5,6 +5,7 @@
 use super::api::ApiRequest;
 use super::launcher::Launcher;
 use super::ports::{segment_ok, Gpu};
+use super::paths::write_atomic;
 use super::{Backend, Res};
 use crate::error::invalid;
 use serde::Serialize;
@@ -259,8 +260,10 @@ impl Backend {
                     return Err(e);
                 }
             };
-            super::port_store::strip_links(&target);
-            if target.exists() && std::fs::remove_dir_all(&target).is_err() {
+            // set aside, not deleted: the clean-up below moves what was written in it into the new copy. A port that is
+            // running cannot be renamed, so it stays whole.
+            let previous = base.join("previous.part");
+            if target.exists() && std::fs::rename(&target, &previous).is_err() {
                 let _ = std::fs::remove_dir_all(&staged);
                 return Err(invalid("The installed port is in use. Close it and try again."));
             }
@@ -276,6 +279,8 @@ impl Backend {
             }
             exe
         };
+        // what the release brought, so that uninstalling can tell it from what the port and the person write later
+        write_atomic(&base.join(SHIPPED), &serde_json::to_vec(&stamps(&base)?).map_err(|e| invalid(e.to_string()))?)?;
         let home = if super::port_store::shares_saves(url) { exe.parent().map(|p| p.display().to_string()).unwrap_or_default() } else { String::new() };
         self.register_port(super::port_store::InstalledPort {
             id: format!("{}-{}", f.repo.owner, f.repo.name),
@@ -293,13 +298,79 @@ impl Backend {
         if let Ok(rd) = std::fs::read_dir(&base) {
             for e in rd.flatten().filter(|e| e.path().is_dir() && e.path() != target) {
                 super::port_store::strip_links(&e.path());
-                let _ = std::fs::remove_dir_all(e.path());
+                match move_written(&e.path(), &target, std::path::Path::new(""), &|rel, to| is_users(rel) || !to.exists()) {
+                    Ok(_) => {
+                        let _ = std::fs::remove_dir_all(e.path());
+                    }
+                    Err(err) => self.notice("ports", &format!("Some files of the older {display} could not be moved, so it is kept in {}: {err}", e.path().display())),
+                }
             }
         }
         // an installed port is followed from now on, so the start-up check can tell when it has a newer release
         let _ = self.ports_follow(display, url);
         Ok(PortInstalled { folder: target.display().to_string(), tag: f.tag, launcher, note: String::new() })
     }
+}
+
+/// Whether a file that both releases have is one a person or the port changes, so the old one is kept.
+fn is_users(rel: &std::path::Path) -> bool {
+    let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(ext.as_str(), "ini" | "cfg" | "toml" | "sav")
+        || rel.components().any(|c| matches!(c.as_os_str().to_str(), Some(n) if n.eq_ignore_ascii_case("saves") || n.eq_ignore_ascii_case("save")))
+}
+
+/// Moves what was written in a port's folder (saves, settings, screenshots) to `new`, for the files `wanted` picks, and says
+/// how many. Program files stay behind. Links are not followed.
+/// shortcut: on update, told apart by name; a port that keeps edited settings in another kind of file gets the new release's copy.
+pub(super) fn move_written(old: &std::path::Path, new: &std::path::Path, rel: &std::path::Path, wanted: &dyn Fn(&std::path::Path, &std::path::Path) -> bool) -> std::io::Result<usize> {
+    let mut moved = 0;
+    for e in std::fs::read_dir(old.join(rel))? {
+        let e = e?;
+        let (rel, kind) = (rel.join(e.file_name()), e.file_type()?);
+        if kind.is_dir() {
+            moved += move_written(old, new, &rel, wanted)?;
+        } else if kind.is_file() {
+            let program = rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("dll"));
+            let to = new.join(&rel);
+            if !program && wanted(&rel, &to) {
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::rename(e.path(), to)?;
+                moved += 1;
+            }
+        }
+    }
+    Ok(moved)
+}
+
+/// The list of what a release brought, in the port's folder.
+pub(super) const SHIPPED: &str = "shipped.json";
+pub(super) type Stamps = std::collections::BTreeMap<String, (u64, u128)>;
+
+/// Size and time of a file: enough to tell that nobody has written to it since.
+pub(super) fn stamp(path: &std::path::Path) -> Option<(u64, u128)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+}
+
+fn stamps(root: &std::path::Path) -> std::io::Result<Stamps> {
+    fn walk(root: &std::path::Path, rel: &std::path::Path, out: &mut Stamps) -> std::io::Result<()> {
+        for e in std::fs::read_dir(root.join(rel))? {
+            let e = e?;
+            let (rel, kind) = (rel.join(e.file_name()), e.file_type()?);
+            if kind.is_dir() {
+                walk(root, &rel, out)?;
+            } else if let Some(s) = stamp(&e.path()).filter(|_| kind.is_file()) {
+                out.insert(rel.to_string_lossy().into_owned(), s);
+            }
+        }
+        Ok(())
+    }
+    let mut out = Stamps::new();
+    walk(root, std::path::Path::new(""), &mut out)?;
+    out.remove(SHIPPED);
+    Ok(out)
 }
 
 /// The larp package: `bin\\larp.exe` with `bin\\launch.ps1`, which reads `options.ini` and starts the game. Returns the PowerShell arguments that run it.
