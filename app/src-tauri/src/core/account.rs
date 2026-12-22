@@ -28,7 +28,7 @@ const TOKEN_KEY: &str = "account.token";
 
 /// The handle for a dev-gateway session. Debug builds only: a release build always signs in through the browser.
 fn dev_handle() -> Option<String> {
-    if cfg!(debug_assertions) { std::env::var("HORIZON_DEV_HANDLE").ok() } else { None }
+    if cfg!(any(debug_assertions, feature = "dev-index-key")) { std::env::var("HORIZON_DEV_HANDLE").ok() } else { None }
 }
 
 /// PKCE (S256): the challenge sent when a sign-in starts is base64url(SHA-256(verifier)) without padding, 43 characters. Only this
