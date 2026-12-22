@@ -14,6 +14,11 @@ use std::sync::{Arc, RwLock};
 
 pub const KIND: &str = "horizon.index";
 
+/// The longest an index may be valid for. The index workflow signs for 14 days (`LIFETIME_DAYS` in the index repository's
+/// build); a day more allows for a slow run. Without a limit, one signed index could stay valid, and hide later revocations,
+/// for as long as its signer wrote.
+pub const MAX_LIFETIME_SECS: i64 = 15 * 86_400;
+
 pub struct IndexVerifier {
     inner: Verifier,
     has_keys: bool,
@@ -85,6 +90,9 @@ impl IndexVerifier {
         };
         if expires <= issued {
             return Err(invalid("expiresAt must be after issuedAt"));
+        }
+        if expires - issued > MAX_LIFETIME_SECS {
+            return Err(invalid("an index may not be valid for more than 15 days").with("issuedAt", &index.issued_at).with("expiresAt", &index.expires_at));
         }
         for m in &index.mods {
             for r in &m.releases {
@@ -182,6 +190,20 @@ pub(crate) mod tests {
             let mut v = index_json(1);
             v["mods"][0]["releases"][0]["allFiles"] = all.clone();
             assert_eq!(verifier().verify(&sign(&v, [1; 32], "k1")).is_ok(), ok, "{all}");
+        }
+    }
+
+    #[test]
+    fn an_index_is_valid_for_at_most_fifteen_days() {
+        // issued 2026-12-17T10:00:00Z
+        for (expires, ok) in [("2027-01-01T10:00:00Z", true), ("2027-01-01T10:00:01Z", false), ("2027-12-17T10:00:00Z", false)] {
+            let mut v = index_json(1);
+            v["expiresAt"] = json!(expires);
+            let got = verifier().verify(&sign(&v, [1; 32], "k1"));
+            assert_eq!(got.is_ok(), ok, "{expires}");
+            if !ok {
+                assert_eq!(got.unwrap_err().code, ErrorCode::Invalid);
+            }
         }
     }
 

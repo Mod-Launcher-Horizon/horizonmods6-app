@@ -1967,11 +1967,13 @@ fn release(e: &Env, rev: &str, pack: &std::path::Path) -> Value {
     json!({"rev": rev, "channel": "release", "builds": [], "archive": {"sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "at": "x"}, "files": index_files(e, pack)})
 }
 
-/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15.
+/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15. Issued 14 days before it expires, as the
+/// index workflow signs it (an index may be valid for at most 15 days).
 fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
     use base64::Engine;
     use ed25519_dalek::Signer;
-    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": "2027-01-01T00:00:00Z", "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
+    let issued = super::time::iso_utc(hz_index::time::parse_utc(expires).unwrap() - 14 * 86_400);
+    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": issued, "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
     let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
     let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
     e.api.on("/v1/index", Ok(raw.to_string()));
