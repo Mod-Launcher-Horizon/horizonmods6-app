@@ -955,6 +955,35 @@ fn offline_catalog_serves_the_cache_and_says_so() {
 }
 
 #[test]
+fn offline_discover_shows_the_pages_browsed_earlier_and_says_plainly_what_it_cant() {
+    let e = Env::new();
+    let page = |n: u64| json!({"items": [{"ident": format!("ann/p{n}")}], "total": 2, "facets": {"class": [], "topic": []}});
+    let trending = json!({"sort": "trending", "page": 1});
+    e.api.on("mods?sort=trending&page=1", Ok(page(1).to_string()));
+    e.api.on("mods?sort=trending&page=2", Ok(page(2).to_string()));
+    e.api.on("mods?q=", Ok(page(3).to_string()));
+    assert_eq!(e.b.catalog_search(trending.clone()).unwrap(), page(1));
+    assert_eq!(e.b.catalog_search(json!({"sort": "trending", "page": 2})).unwrap(), page(2));
+    e.b.catalog_search(json!({"q": "night", "sort": "trending", "page": 1})).unwrap();
+
+    e.api.on("mods", Err(offline("down")));
+    assert_eq!(e.b.catalog_search(trending).unwrap(), page(1), "what was browsed comes back");
+    assert_eq!(e.b.catalog_search(json!({"sort": "trending", "page": 2})).unwrap(), page(2));
+    let typed = e.b.catalog_search(json!({"q": "night", "sort": "trending", "page": 1})).unwrap_err();
+    assert!(typed.message.starts_with("Searching needs the HorizonMods server") && crate::error::is_offline(&typed), "{}", typed.message);
+    let never = crate::error::user_message(&e.b.catalog_search(json!({"sort": "new", "page": 1})).unwrap_err());
+    assert!(never.contains("not loaded earlier") && !never.contains("mods?"), "{never}");
+
+    // a page with 18+ mods is kept apart: only a request for 18+ mods gets it back
+    e.api.on("nsfw=1", Ok(json!({"items": [{"ident": "ann/adult"}], "total": 1, "facets": {"class": [], "topic": []}}).to_string()));
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+    e.b.catalog_search(json!({"sort": "rating", "page": 1})).unwrap();
+    e.api.on("mods", Err(offline("down")));
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(false), ..Default::default() }).unwrap();
+    assert!(e.b.catalog_search(json!({"sort": "rating", "page": 1})).is_err());
+}
+
+#[test]
 fn atlas_is_verified_cached_and_survives_offline() {
     use base64::Engine;
     use ed25519_dalek::{Signer, SigningKey};

@@ -36,6 +36,10 @@ pub trait Api: Send + Sync {
     fn call(&self, req: ApiRequest) -> Result<String, AppError>;
 }
 
+/// What the player reads when the server can't be reached at all, or the answer broke off half way.
+pub(crate) const UNREACHABLE: &str = "Can't reach the HorizonMods server. Check your internet connection and try again.";
+const DROPPED: &str = "The connection to the HorizonMods server dropped. Try again.";
+
 pub struct ReqwestApi {
     client: reqwest::blocking::Client,
 }
@@ -84,9 +88,10 @@ impl Api for ReqwestApi {
         if let Some((ctype, body)) = req.body {
             r = r.header(reqwest::header::CONTENT_TYPE, ctype).body(body);
         }
-        let resp = r.send().map_err(|e| offline(format!("Can't reach the HorizonMods server ({e}).")))?;
+        // reqwest's own text holds the whole request address and its error chain: not for the player
+        let resp = r.send().map_err(|_| offline(UNREACHABLE))?;
         let status = resp.status();
-        let text = resp.text().map_err(|e| offline(format!("The server connection dropped ({e}).")))?;
+        let text = resp.text().map_err(|_| offline(DROPPED))?;
         if status.is_success() {
             return Ok(text);
         }
@@ -145,6 +150,14 @@ mod tests {
         let too_long = |limit: u64| crate::error::user_message(&server_error(s(413), &format!(r#"{{"error":{{"code":"too_large","message":"body exceeds {limit} bytes"}}}}"#)));
         assert_eq!(too_long(16384), "That text is too long for the server. Shorten it and save again.");
         assert_eq!(too_long(134_217_728), "Body exceeds 134217728 bytes.", "a pack, not a text");
+    }
+
+    #[test]
+    fn an_unreachable_server_is_said_without_the_request_address() {
+        // nothing listens on port 9 of this machine: the connection is refused at once
+        let e = ReqwestApi::new().unwrap().call(ApiRequest::get("http://127.0.0.1:9/v1/mods?sort=trending&page=1".into())).unwrap_err();
+        assert!(crate::error::is_offline(&e));
+        assert_eq!(crate::error::user_message(&e), UNREACHABLE);
     }
 
     #[test]
