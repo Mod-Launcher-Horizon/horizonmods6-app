@@ -11,6 +11,8 @@ use std::path::PathBuf;
 
 pub use deploy::{ApplyReport, Deployer, Drift, DriftKind, Kept, LedgerState, Recovery, RunningProbe, Undone, adopt_moved, ledgers, reset_to_stock};
 pub use fsops::{Fs, RealFs};
+#[cfg(windows)]
+pub use fsops::make_junction;
 pub use ledger::{LEDGER_FILE, Record};
 pub use plan::{Conflict, PlanMod, Plan, PlannedFile, plan};
 pub use safe::SafePath;

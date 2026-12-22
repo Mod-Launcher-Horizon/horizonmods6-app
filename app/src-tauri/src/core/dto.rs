@@ -15,6 +15,16 @@ pub struct GameInstall {
     pub console_build: bool,
 }
 
+/// What the website's confirm page needs: the one-time `code` for its address, and `match`, the short number (like "12 34") the page
+/// shows too. The person continues there only if both show the same number, so a confirm link someone else sent is not mistaken for
+/// this one. None when the server sends no number.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ConfirmCode {
+    pub code: String,
+    #[serde(rename = "match")]
+    pub match_number: Option<String>,
+}
+
 /// A message the launcher left for the person: a mod switched off, an interrupted launch rolled back, saves not copied.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

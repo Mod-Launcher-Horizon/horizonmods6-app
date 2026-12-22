@@ -17,10 +17,39 @@ fn allowed(url: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1") && port.bytes().all(|b| b.is_ascii_digit())
 }
 
-pub fn open(url: &str) -> Res<()> {
+/// The address as the browser gets it: parsed and written out again by `url`, never with a user name or password, and with the marks
+/// a shell reads (`^`, `|`, `"`, `<`, `>`, backquote, braces) and a `%` that starts no escape percent-encoded. rundll32 hands the
+/// address to the shell's URL handling, which must not see them raw.
+fn clean(url: &str) -> Option<String> {
     if !allowed(url) {
-        return Err(invalid("Only web addresses can be opened."));
+        return None;
     }
+    let u = url::Url::parse(url).ok()?;
+    let host_ok = match u.scheme() {
+        "https" => u.host_str().is_some(),
+        "http" => matches!(u.host_str(), Some("localhost" | "127.0.0.1")),
+        _ => false,
+    };
+    if !host_ok || !u.username().is_empty() || u.password().is_some() {
+        return None;
+    }
+    // `url` leaves these as they are in a query or fragment
+    let b = u.as_str().as_bytes();
+    let mut out = String::with_capacity(b.len());
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'%' if b.get(i + 1..i + 3).is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)) => out.push('%'),
+            b'%' | b'^' | b'|' | b'"' | b'<' | b'>' | b'`' | b'{' | b'}' => out.push_str(&format!("%{c:02X}")),
+            _ => out.push(char::from(c)),
+        }
+    }
+    Some(out)
+}
+
+pub fn open(url: &str) -> Res<()> {
+    let Some(url) = clean(url) else {
+        return Err(invalid("Only web addresses can be opened."));
+    };
     // Unit tests must never launch a real browser.
     if cfg!(test) {
         return Ok(());
@@ -29,11 +58,11 @@ pub fn open(url: &str) -> Res<()> {
     #[cfg(windows)]
     let mut cmd = std::process::Command::new("rundll32");
     #[cfg(windows)]
-    cmd.args(["url.dll,FileProtocolHandler", url]);
+    cmd.args(["url.dll,FileProtocolHandler", url.as_str()]);
     #[cfg(not(windows))]
     let mut cmd = std::process::Command::new("xdg-open");
     #[cfg(not(windows))]
-    cmd.arg(url);
+    cmd.arg(&url);
     cmd.spawn()
         .map(|_| ())
         .map_err(|_| invalid("Could not open your browser. Open the HorizonMods website and sign in there."))
@@ -47,7 +76,7 @@ impl super::Backend {
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, clean};
 
     #[test]
     fn only_https_or_this_pc_over_http() {
@@ -56,6 +85,17 @@ mod tests {
         }
         for bad in ["http://localhost.evil.com", "http://localhost@evil.com", "http://127.0.0.1.evil.com/", "http://example.com", "https://", "https:///x", "file:///C:/x", "javascript:alert(1)", "https://a b", "http://localhost:80a"] {
             assert!(!allowed(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_browser_gets_the_address_written_out_again_with_shell_marks_encoded() {
+        assert_eq!(clean("https://example.com/a?q=1^2|3&x=%ZZ%41&y={z}").as_deref(), Some("https://example.com/a?q=1%5E2%7C3&x=%25ZZ%41&y=%7Bz%7D"));
+        assert_eq!(clean("https://example.com/\"<x>").as_deref(), Some("https://example.com/%22%3Cx%3E"));
+        assert_eq!(clean("https://Example.com").as_deref(), Some("https://example.com/"));
+        assert_eq!(clean("http://localhost:1420/x?y=1").as_deref(), Some("http://localhost:1420/x?y=1"));
+        for bad in ["https://user:pw@example.com/", "https://user@example.com/", "http://example.com", "file:///C:/x"] {
+            assert_eq!(clean(bad), None, "{bad}");
         }
     }
 }

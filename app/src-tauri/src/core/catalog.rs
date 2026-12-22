@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::sync::atomic::Ordering;
 use url::Url;
 
-/// Production API. Local development points elsewhere with HORIZON_GATEWAY_URL=http://localhost:8787/v1.
+/// Production API. A debug build can point elsewhere with HORIZON_GATEWAY_URL=http://localhost:8787/v1.
 const DEFAULT_GATEWAY: &str = "https://horizon-gateway.horizon-gateway.workers.dev/v1";
 const CLASSES: [&str; 4] = ["plugin", "asset", "hook", "bundle"];
 const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
@@ -107,7 +107,9 @@ struct Ticket {
 
 impl Backend {
     pub(crate) fn gateway_base(&self) -> Res<Url> {
-        let raw = std::env::var("HORIZON_GATEWAY_URL").ok().or_else(|| self.kv("gateway.url")).unwrap_or_else(|| DEFAULT_GATEWAY.to_owned());
+        // debug builds only: in a release build nothing in the environment can send sign-ins and downloads to another server
+        let env = if cfg!(debug_assertions) { std::env::var("HORIZON_GATEWAY_URL").ok() } else { None };
+        let raw = env.or_else(|| self.kv("gateway.url")).unwrap_or_else(|| DEFAULT_GATEWAY.to_owned());
         validate_gateway(&raw)
     }
 
@@ -175,11 +177,14 @@ impl Backend {
             .collect()
     }
 
-    /// Network answer, or the last good one when the network is down.
-    fn cached_get(&self, path: &str, cache_key: &str) -> Res<Value> {
+    /// Network answer, or the last good one when the network is down. `adult`: 18+ mods were asked for, and the key says so; an
+    /// 18+ page fetched without that is not kept. Every `cache.` entry goes when the account signs out or its session ends.
+    fn cached_get(&self, path: &str, cache_key: &str, adult: bool) -> Res<Value> {
         match self.gateway_get_json(path) {
             Ok(v) => {
-                self.set_kv(cache_key, &v.to_string())?;
+                if adult || v["nsfw"] != true {
+                    self.set_kv(cache_key, &v.to_string())?;
+                }
                 Ok(v)
             }
             Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline("You are offline and nothing is cached yet.")),
@@ -197,7 +202,7 @@ impl Backend {
         if nsfw {
             q.append_pair("nsfw", "1");
         }
-        self.cached_get(&format!("discover?{}", q.finish()), "cache.discover")
+        self.cached_get(&format!("discover?{}", q.finish()), if nsfw { "cache.discover.18" } else { "cache.discover" }, nsfw)
     }
 
     pub fn catalog_search(&self, query: Value) -> Res<Value> {
@@ -208,7 +213,9 @@ impl Backend {
 
     pub fn catalog_detail(&self, ident: &str) -> Res<Value> {
         require_ident(ident)?;
-        self.cached_get(&format!("mods/{ident}"), &format!("cache.detail.{ident}"))
+        let nsfw = self.stored_settings().nsfw;
+        // an ident has no ".", so "18." can't be read as part of one
+        self.cached_get(&format!("mods/{ident}"), &format!("cache.detail.{}{ident}", if nsfw { "18." } else { "" }), nsfw)
     }
 
     /// Queues a download. The ticket must point back at our own gateway, and the file is verified
@@ -216,12 +223,14 @@ impl Backend {
     pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {
         require_ident(ident)?;
         let rev = match rev {
-            Some(r) => super::require_rev(r)?.to_string(),
+            Some(r) => r.to_owned(),
             None => match self.index_latest(ident)? {
                 Some(r) => r.rev,
                 None => self.latest_rev(ident)?,
             },
         };
+        // a version from the server is checked too: it becomes part of a file name and of a request path
+        let rev = super::require_rev(&rev)?.to_string();
         // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
         let reviewed = self.index_release(ident, &rev)?;
         let base = self.gateway_base()?;

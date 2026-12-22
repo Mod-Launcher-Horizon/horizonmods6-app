@@ -304,7 +304,9 @@ fn a_loader_placed_by_an_older_version_is_still_ours_after_an_update() {
     e.b.library_set_enabled("ann/plug", true).unwrap();
     for (folder, port) in [(e.game.clone(), false), (bin.clone(), true)] {
         if port {
-            e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+            // a registered port: the proxy never goes beside a launcher picked by hand
+            let args = format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display());
+            e.b.register_port(super::port_store::InstalledPort { id: "larp".into(), name: "larp".into(), url: String::new(), exe: shell.display().to_string(), args, standalone: true, folder: String::new(), home: String::new(), own_folder: true }).unwrap();
         }
         e.b.launch(LaunchMode::Modded).unwrap();
         wait_idle(&e.b);
@@ -331,7 +333,9 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
     std::fs::write(bin.join("launch.ps1"), b"# go").unwrap();
     let shell = e.scratch.path().join("powershell.exe");
     std::fs::write(&shell, b"x").unwrap();
-    e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+    // a registered port (here one in a folder the person owns), not a launcher picked by hand
+    let args = format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display());
+    e.b.register_port(super::port_store::InstalledPort { id: "larp".into(), name: "larp".into(), url: String::new(), exe: shell.display().to_string(), args, standalone: true, folder: String::new(), home: String::new(), own_folder: true }).unwrap();
     let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
     e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
     e.b.library_set_enabled("ann/plug", true).unwrap();
@@ -349,6 +353,25 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
     assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
+}
+
+#[test]
+#[cfg(windows)]
+fn the_proxy_never_goes_beside_a_launcher_the_person_chose_and_plugin_mods_then_say_why() {
+    let e = Env::new();
+    let own = e.scratch.path().join("tools");
+    std::fs::create_dir_all(&own).unwrap();
+    let tool = own.join("my-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    // refused before anything is placed, like the other launches that cannot start
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    let message = crate::error::user_message(&err);
+    assert!(message.contains("my-launcher.exe") && message.contains("Game ports"), "{message}");
+    assert!(!own.join("xinput1_4.dll").exists() && !own.join("horizon").exists(), "nothing of ours beside their launcher");
 }
 
 #[test]
@@ -940,6 +963,18 @@ fn download_tickets_must_point_at_our_server() {
 }
 
 #[test]
+fn a_version_the_server_names_is_checked_before_it_becomes_a_file_name() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    // a mod the reviewed list does not know: its newest version comes from the server's own details
+    e.api.on("mods/ann/two", Ok(json!({"versions": [{"rev": "../../../x", "status": "published"}]}).to_string()));
+    let err = e.b.catalog_install("ann/two", None).unwrap_err();
+    assert!(err.message.contains("not a valid version"), "{err}");
+    assert!(e.b.transfers_list().is_empty());
+}
+
+#[test]
 fn offline_catalog_serves_the_cache_and_says_so() {
     let e = Env::new();
     assert!(e.b.catalog_discover().is_err(), "nothing cached yet");
@@ -952,6 +987,36 @@ fn offline_catalog_serves_the_cache_and_says_so() {
     assert!(e.events("online").iter().any(|v| v == &json!(false)));
     assert!(e.b.catalog_search(json!({"q": "x"})).is_err(), "search has no cache");
     assert!(e.b.catalog_search(json!({"class": "evil"})).is_err());
+}
+
+#[test]
+fn cached_catalog_pages_go_with_the_account_and_18_plus_ones_are_kept_apart() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let nsfw = |on: bool| e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(on), ..Default::default() }).unwrap();
+    nsfw(true);
+    e.api.on("discover", Ok(json!({"sections": ["adult"]}).to_string()));
+    e.api.on("mods/ann/spicy", Ok(json!({"ident": "ann/spicy", "nsfw": true}).to_string()));
+    e.b.catalog_discover().unwrap();
+    e.b.catalog_detail("ann/spicy").unwrap();
+    e.api.on("discover", Err(offline("down")));
+    e.api.on("mods/ann/spicy", Err(offline("down")));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": ["adult"]}));
+    // with 18+ off, the offline copies are not the 18+ ones
+    nsfw(false);
+    assert!(e.b.catalog_discover().is_err() && e.b.catalog_detail("ann/spicy").is_err());
+    // an 18+ page that comes while 18+ is off is shown, but not kept
+    e.api.on("mods/ann/spicy", Ok(json!({"ident": "ann/spicy", "nsfw": true}).to_string()));
+    e.b.catalog_detail("ann/spicy").unwrap();
+    e.api.on("mods/ann/spicy", Err(offline("down")));
+    assert!(e.b.catalog_detail("ann/spicy").is_err());
+    // signing out takes every cached page with it, so the next person on this PC sees none of them offline
+    e.b.account_sign_out().unwrap();
+    nsfw(true);
+    assert!(e.b.catalog_discover().is_err() && e.b.catalog_detail("ann/spicy").is_err());
+    assert!(e.b.kv("cache.discover.18").is_none() && e.b.kv("cache.detail.18.ann/spicy").is_none());
 }
 
 #[test]
@@ -1402,6 +1467,24 @@ fn only_pushed_commits_are_offered_to_publish_from() {
 }
 
 #[test]
+fn an_imported_repository_is_never_handed_to_git() {
+    let e = Env::new();
+    // what an import leaves behind is someone else's files: even a whole repository there is not read
+    let dir = e.b.dirs.imports.join("theirs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(&["init", "-q"]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    std::fs::write(dir.join("f.txt"), "x").unwrap();
+    git(&["add", "."]).unwrap();
+    git(&["commit", "-q", "-m", "Theirs"]).unwrap();
+    assert!(e.b.workshop_recent_commits(dir.to_str().unwrap()).unwrap().is_empty());
+    assert!(e.b.workshop_pushed_commits(dir.to_str().unwrap()).unwrap().is_empty());
+    assert!(e.b.workshop_scan_folder(dir.to_str().unwrap()).unwrap().repo.is_none());
+}
+
+#[test]
 fn withdrawing_sends_checked_names_and_a_reason() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
@@ -1539,8 +1622,15 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
     for bad in ["", "../x", "a/b", "a b", &"x".repeat(65)] {
         assert!(e.b.account_end_session(bad).is_err(), "{bad:?}");
     }
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time", "match": "12 34"}).to_string()));
+    let c = e.b.account_confirm_code().unwrap();
+    assert_eq!((c.code.as_str(), c.match_number.as_deref()), ("one-time", Some("12 34")));
+    assert_eq!(serde_json::to_value(&c).unwrap(), json!({"code": "one-time", "match": "12 34"}));
+    // an older server sends no number, and one that is not a short number is not shown
     e.api.on("me/stepup/begin", Ok(json!({"code": "one-time"}).to_string()));
-    assert_eq!(e.b.account_confirm_code().unwrap(), "one-time");
+    assert_eq!(e.b.account_confirm_code().unwrap().match_number, None);
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time", "match": "<b>go to evil.example</b>"}).to_string()));
+    assert_eq!(e.b.account_confirm_code().unwrap().match_number, None);
     e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
     assert!(e.b.account_confirm_code().is_err());
 }
@@ -1670,13 +1760,24 @@ fn browser_sign_in_only_accepts_the_link_this_installation_started() {
     let e = Env::new();
     assert!(e.b.account_complete_sign_in("code", "whatever").is_err(), "nothing was started");
     e.b.account_sign_in().unwrap();
-    let state = e.b.kv("auth.state").unwrap().split(' ').next().unwrap().to_owned();
+    let pending = e.b.kv("auth.state").unwrap();
+    let (state, verifier) = (pending.split(' ').next().unwrap().to_owned(), pending.split(' ').nth(2).unwrap().to_owned());
     assert!(state.len() >= 16);
+    // PKCE: the verifier is 32 random bytes as base64url, kept here; the exchange sends it, the browser only saw its hash
+    assert_eq!(verifier.len(), 43);
+    assert!(verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{verifier}");
     assert!(e.b.account_complete_sign_in("code", "someone-elses-state").is_err());
     e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
     let account = e.b.account_complete_sign_in("code", &state).unwrap();
     assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
+    let sent: serde_json::Value = serde_json::from_str(lock(&e.api.bodies).last().unwrap()).unwrap();
+    assert_eq!(sent, json!({ "code": "code", "state": &state, "verifier": &verifier }));
     assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
+    // the token is sealed in vault.db (DPAPI on Windows), never stored as it is, and signing out wipes it
+    assert_eq!(e.b.token().as_deref(), Some("tok"));
+    assert!(e.b.kv("account.token").is_some_and(|raw| raw != "tok" && raw.starts_with(if cfg!(windows) { "dpapi:" } else { "plain:" })));
+    e.b.account_sign_out().unwrap();
+    assert_eq!((e.b.token(), e.b.kv("account.token").as_deref()), (None, Some("")));
 }
 
 #[test]

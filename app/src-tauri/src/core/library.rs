@@ -36,7 +36,7 @@ fn compat_dto(c: AtlasCompat) -> Compat {
 }
 
 /// Checks an option change against what the pack declared; returns the value to store.
-fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Value> {
+pub(crate) fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Value> {
     let t = m.tunables.iter().find(|t| t.key == key).ok_or_else(|| invalid(format!("This mod has no option called \"{key}\".")))?;
     let bad = || invalid(format!("That value is not allowed for \"{}\".", t.label));
     match &t.kind {
@@ -180,7 +180,9 @@ impl Backend {
                     TunableKind::Choice { default, .. } => ("choice", json!(default)),
                 };
                 let choices = if let TunableKind::Choice { choices, .. } = &t.kind { choices.clone() } else { vec![] };
-                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default), choices }
+                // checked again here, where the Garage and the options file read it: a stored value the pack does not allow is never used
+                let value = e.tunables.get(&t.key).cloned().and_then(|v| check_tunable(&m, &t.key, v).ok()).unwrap_or(default);
+                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value, choices }
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();

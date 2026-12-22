@@ -1,6 +1,6 @@
 //! The optional account. Guests can do everything except the community and Workshop features.
 use super::api::ApiRequest;
-use super::dto::{Account, SettingsPatch};
+use super::dto::{Account, ConfirmCode, SettingsPatch};
 use super::time::iso_utc;
 use super::{Backend, Res};
 use crate::error::invalid;
@@ -23,9 +23,69 @@ struct SessionUser {
 
 const SUSPENDED_KEY: &str = "account.suspended";
 
+/// Sealed for the signed-in Windows user (hz_vault `set_secret`), never stored as it is.
+const TOKEN_KEY: &str = "account.token";
+
+/// The handle for a dev-gateway session. Debug builds only: a release build always signs in through the browser.
+fn dev_handle() -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var("HORIZON_DEV_HANDLE").ok() } else { None }
+}
+
+/// PKCE (S256): the challenge sent when a sign-in starts is base64url(SHA-256(verifier)) without padding, 43 characters. Only this
+/// installation knows the verifier, so a sign-in code caught on its way back (another program on the port, a browser extension)
+/// cannot be exchanged by anyone else.
+fn pkce_challenge(verifier: &str) -> String {
+    use sha2::Digest;
+    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+/// Where the browser starts a sign-in: the gateway's start page with the state, the local port to come back to and the PKCE challenge.
+fn start_url(base: &url::Url, state: &str, port: u16, verifier: &str) -> String {
+    format!("{}/auth/fluxer/start?state={state}&port={port}&challenge={}", base.as_str().trim_end_matches('/'), pkce_challenge(verifier))
+}
+
+/// Text for the local sign-in page. It can hold the server's error message, which must not be able to add markup to the page.
+fn html_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 impl Backend {
+    /// The session token. One an older version stored in plain text is sealed the first time it is read.
     pub(crate) fn token(&self) -> Option<String> {
-        self.kv("account.token").filter(|t| !t.is_empty())
+        self.vault().secret(TOKEN_KEY).ok().flatten()
+    }
+
+    fn keep_session(&self, s: &Session) -> Res<()> {
+        self.vault().set_secret(TOKEN_KEY, &s.token)?;
+        self.set_kv("account.handle", &s.user.handle)?;
+        self.set_kv(SUSPENDED_KEY, "")?;
+        self.set_kv("account.verified", &self.now().to_string())?;
+        self.forget_age();
+        Ok(())
+    }
+
+    /// Forgets the session here, every part even when one fails. The token is overwritten in vault.db and its WAL file too, not
+    /// only marked deleted. What the server showed this account (catalog pages, 18+ ones too, and the Workshop list) is cached
+    /// under `cache.`, and goes with it.
+    fn forget_session(&self) -> Res<()> {
+        let mut done: Res<()> = self.vault().set_secret(TOKEN_KEY, "").map_err(Into::into);
+        for k in ["account.handle", "account.verified", SUSPENDED_KEY] {
+            done = done.and(self.set_kv(k, ""));
+        }
+        done = done.and(self.vault().clear_settings_prefix("cache.").map(|_| ()).map_err(Into::into));
+        self.forget_age();
+        done
     }
 
     pub(crate) fn handle(&self) -> Option<String> {
@@ -43,32 +103,31 @@ impl Backend {
     }
 
     /// Sign in with Fluxer: opens the browser; the account arrives later through the horizon://auth link (see `account_complete_sign_in`).
-    /// A dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
+    /// In a debug build a dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
     pub fn account_sign_in(self: &std::sync::Arc<Self>) -> Res<Account> {
-        if std::env::var("HORIZON_DEV_HANDLE").is_err() {
+        let Some(handle) = dev_handle() else {
             let mut raw = [0u8; 24];
             getrandom::fill(&mut raw).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
             let state = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
-            self.set_kv("auth.state", &format!("{state} {}", self.now()))?;
+            let mut secret = [0u8; 32];
+            getrandom::fill(&mut secret).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
+            let verifier = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, secret);
+            // "<state> <started> <verifier>": the verifier stays here until the exchange; the browser only ever sees its hash
+            self.set_kv("auth.state", &format!("{state} {} {verifier}", self.now()))?;
             // The browser comes back to a one-shot listener on this machine; custom-protocol links are blocked or flaky in several browsers.
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| invalid("Could not prepare a local sign-in."))?;
             let port = listener.local_addr().map_err(|_| invalid("Could not prepare a local sign-in."))?.port();
             let me = std::sync::Arc::clone(self);
             std::thread::spawn(move || me.await_browser(&listener));
             let base = self.gateway_base()?;
-            super::browser::open(&format!("{}/auth/fluxer/start?state={state}&port={port}", base.as_str().trim_end_matches('/')))?;
+            super::browser::open(&start_url(&base, &state, port, &verifier))?;
             return Ok(self.account_get());
-        }
-        let handle = std::env::var("HORIZON_DEV_HANDLE").map_err(|_| invalid("Sign-in is not available yet: no account provider is connected to this build. You can keep using HorizonMods as a guest."))?;
+        };
         let role = std::env::var("HORIZON_DEV_ROLE").unwrap_or_else(|_| "creator".into());
         let body = json!({ "handle": handle, "role": role });
         let text = self.gateway(ApiRequest::json("POST", String::new(), &body), "dev/session")?;
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
-        self.set_kv("account.token", &s.token)?;
-        self.set_kv("account.handle", &s.user.handle)?;
-        self.set_kv(SUSPENDED_KEY, "")?;
-        self.set_kv("account.verified", &self.now().to_string())?;
-        self.forget_age();
+        self.keep_session(&s)?;
         Ok(self.account_get())
     }
 
@@ -100,6 +159,7 @@ impl Backend {
                 Some(Err(e)) => ("400 Bad Request", "Sign-in did not finish", format!("{} Go back to HorizonMods and try again.", crate::error::user_message(e))),
                 None => ("404 Not Found", "Nothing here", "This address only completes a HorizonMods sign-in.".to_owned()),
             };
+            let text = html_text(&text);
             let page = format!("<!doctype html><meta charset=utf-8><title>HorizonMods</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a1c;color:#e8e4ff;font:16px system-ui\"><main style=\"text-align:center;max-width:420px;padding:32px\"><h1>{title}</h1><p style=\"color:#b9b2e0\">{text}</p></main>");
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
             // a stray or forged request must not end the wait: only a finished sign-in does
@@ -112,18 +172,20 @@ impl Backend {
     /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, under 15 minutes old) is accepted.
     pub fn account_complete_sign_in(&self, code: &str, state: &str) -> Res<Account> {
         let pending = self.kv("auth.state").unwrap_or_default();
-        let (want, started) = pending.split_once(' ').unwrap_or(("", "0"));
+        let mut parts = pending.split(' ');
+        let (want, started, verifier) = (parts.next().unwrap_or_default(), parts.next().unwrap_or("0"), parts.next().unwrap_or_default());
         let age = self.now() - started.parse::<i64>().unwrap_or(0);
         if want.is_empty() || want != state || !(0..=900).contains(&age) {
             return Err(invalid("This sign-in link is not for this session. Start again from HorizonMods."));
         }
-        let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({ "code": code, "state": state })), "auth/exchange")?;
+        let mut body = json!({ "code": code, "state": state });
+        // a sign-in started by the version before this one has no verifier; the server then expects none
+        if !verifier.is_empty() {
+            body["verifier"] = json!(verifier);
+        }
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &body), "auth/exchange")?;
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
-        self.set_kv("account.token", &s.token)?;
-        self.set_kv("account.handle", &s.user.handle)?;
-        self.set_kv(SUSPENDED_KEY, "")?;
-        self.set_kv("account.verified", &self.now().to_string())?;
-        self.forget_age();
+        self.keep_session(&s)?;
         self.set_kv("auth.state", "")?;
         let account = self.account_get();
         self.emit("account", &account);
@@ -202,19 +264,20 @@ impl Backend {
     }
 
     /// A code that lets the website confirm this app's sign-in with a passkey (for risky actions on a Maximum account). The caller opens
-    /// the website's confirm page with it; it works once and for five minutes.
-    pub fn account_confirm_code(&self) -> Res<String> {
+    /// the website's confirm page with it; it works once and for five minutes. The short number that comes with it is shown here and on
+    /// that page, so the person can check the page is confirming this request.
+    pub fn account_confirm_code(&self) -> Res<ConfirmCode> {
         let (token, _) = self.require_member()?;
         let text = self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/stepup/begin")?;
         let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
-        v["code"].as_str().filter(|c| !c.is_empty() && c.len() < 2048).map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))
+        let code = v["code"].as_str().filter(|c| !c.is_empty() && c.len() < 2048).map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))?;
+        // a few digits; anything else is left out rather than shown, and an older server sends none
+        let match_number = v["match"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 16 && m.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '-')).map(str::to_owned);
+        Ok(ConfirmCode { code, match_number })
     }
 
     pub fn account_sign_out(&self) -> Res<Account> {
-        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
-            self.set_kv(k, "")?;
-        }
-        self.forget_age();
+        self.forget_session()?;
         // The adult-content choice belongs to the account: the next person on this PC starts with it off.
         self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;
         Ok(Account::Guest)
@@ -272,10 +335,7 @@ impl Backend {
     /// The server no longer accepts this session: forget it and tell the UI.
     pub(crate) fn expire_session(&self) {
         let was_in = self.token().is_some();
-        for k in ["account.token", "account.handle", "account.verified", SUSPENDED_KEY] {
-            let _ = self.set_kv(k, "");
-        }
-        self.forget_age();
+        let _ = self.forget_session();
         if was_in {
             self.notice("account", "You've been logged out. Sign in again to use your account.");
         }
@@ -314,5 +374,23 @@ impl Backend {
             }
             _ => Err(invalid("Sign in to use the Workshop.")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_pkce_challenge_is_the_s256_one() {
+        // the example in RFC 7636, appendix B
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(super::pkce_challenge(verifier), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        let base = url::Url::parse("https://gw.example/v1/").unwrap();
+        assert_eq!(super::start_url(&base, "st", 4321, verifier), "https://gw.example/v1/auth/fluxer/start?state=st&port=4321&challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+    }
+
+    #[test]
+    fn the_sign_in_page_shows_server_text_as_text() {
+        assert_eq!(super::html_text(r#"<img src=x onerror="go()"> & 'more'"#), "&lt;img src=x onerror=&quot;go()&quot;&gt; &amp; &#39;more&#39;");
+        assert_eq!(super::html_text("Try again."), "Try again.");
     }
 }
