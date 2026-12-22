@@ -173,7 +173,7 @@ export function Shell() {
     return off;
   }, [backend, navigate]);
   // Messages the launcher left (a revoked mod switched off, an interrupted launch rolled back): each shown once, and they
-  // stay until closed. Looked up at start, on focus, every 30 s and whenever a launch starts or ends.
+  // stay until closed. Looked up at start, on focus, every 30 s, whenever a launch starts or ends, and when the account changes.
   const toast = useApp((s) => s.toast);
   const phase = useApp((s) => s.launch.phase);
   const noticesBusy = useRef(false);
@@ -183,7 +183,7 @@ export function Shell() {
       noticesBusy.current = true;
       backend.system.notices()
         .then((list) => {
-          for (const n of list) toast(n.kind === "revoked" ? "error" : "info", n.body, true);
+          for (const n of list) toast(n.kind === "revoked" || n.kind === "account" ? "error" : "info", n.body, true);
           if (list.length === 0) return undefined;
           void refresh(); // a notice often means mods changed in the background (switched off)
           return backend.system.noticesRead(list.map((n) => n.id));
@@ -194,7 +194,8 @@ export function Shell() {
     show();
     const id = window.setInterval(show, 30_000);
     window.addEventListener("focus", show);
-    return () => { window.clearInterval(id); window.removeEventListener("focus", show); };
+    const off = backend.on("account", show);
+    return () => { off(); window.clearInterval(id); window.removeEventListener("focus", show); };
   }, [backend, toast, refresh, phase]);
   const [q, setQ] = useState("");
   const live = transfers.filter((t) => t.state !== "done" && t.state !== "cancelled" && t.state !== "failed");

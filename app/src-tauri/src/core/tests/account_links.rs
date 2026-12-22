@@ -67,3 +67,30 @@ fn a_bundle_is_asked_for_by_its_code_and_18_plus_mods_only_when_shown() {
     assert_eq!(e.b.catalog_bundle("dusk23").unwrap()["title"], "Night Drive");
     assert!(lock(&e.api.seen).iter().any(|s| s.ends_with("/bundles/DUSK23")), "without nsfw for someone who does not show 18+ mods");
 }
+
+#[test]
+fn a_session_the_server_still_accepts_does_not_run_out_after_two_weeks() {
+    let e = Env::new();
+    sign_in(&e, "ann");
+    e.api.on("me/security", Ok(json!({"level": "basic", "passkeys": [], "sessions": []}).to_string()));
+    let member = || matches!(e.b.account_get(), super::super::dto::Account::Member { .. });
+    for _ in 0..3 {
+        e.clock.advance(10 * 24 * 3600);
+        e.b.account_security().unwrap();
+        assert!(member());
+    }
+    // An answer that comes after signing out signs nobody in again.
+    e.b.account_sign_out().unwrap();
+    e.b.gateway(crate::core::api::ApiRequest::get(String::new()).with_token(Some("tok".into())), "me/security").unwrap();
+    assert_eq!(e.b.kv("account.verified").unwrap_or_default(), "");
+}
+
+#[test]
+fn a_session_that_ran_out_offline_is_signed_out_with_a_message() {
+    let e = Env::new();
+    sign_in(&e, "ann");
+    e.clock.advance(15 * 24 * 3600);
+    assert!(e.b.account_security().is_err());
+    assert_eq!(e.b.notices_unread().unwrap().iter().filter(|n| n.body.starts_with("You've been logged out")).count(), 1);
+    assert!(e.b.token().is_none());
+}

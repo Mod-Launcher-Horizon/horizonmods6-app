@@ -255,6 +255,20 @@ impl Backend {
         self.account_age()
     }
 
+    /// The server took this session just now, so the time it may be used without the server starts again.
+    pub(crate) fn note_session_works(&self) {
+        let verified: i64 = self.kv("account.verified").and_then(|s| s.parse().ok()).unwrap_or(0);
+        // Not after signing out while the answer was on its way, and at most one write an hour.
+        if self.token().is_none() || self.now() - verified < 3600 {
+            return;
+        }
+        let was_out = matches!(self.account_get(), Account::Guest);
+        let _ = self.set_kv("account.verified", &self.now().to_string());
+        if was_out {
+            self.emit("account", &self.account_get());
+        }
+    }
+
     /// The server no longer accepts this session: forget it and tell the UI.
     pub(crate) fn expire_session(&self) {
         let was_in = self.token().is_some();
@@ -263,7 +277,7 @@ impl Backend {
         }
         self.forget_age();
         if was_in {
-            self.notice("account", "You've been logged out");
+            self.notice("account", "You've been logged out. Sign in again to use your account.");
         }
         self.emit("account", &Account::Guest);
     }
@@ -293,6 +307,11 @@ impl Backend {
     pub(crate) fn require_member(&self) -> Res<(String, String)> {
         match (self.token(), self.handle(), self.account_get()) {
             (Some(t), Some(h), Account::Member { .. }) => Ok((t, h)),
+            // Too long without the server: say so, instead of refusing everything while the app looks signed in.
+            (Some(_), Some(_), Account::Guest) => {
+                self.expire_session();
+                Err(invalid("You've been logged out. Sign in again to use your account."))
+            }
             _ => Err(invalid("Sign in to use the Workshop.")),
         }
     }

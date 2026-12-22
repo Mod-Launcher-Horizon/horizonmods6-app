@@ -89,7 +89,7 @@ export class MockBackend implements Backend {
     activeId: "steam-1", atlas: "verified", atlasIssuedAt: DAY, running: false, drift: false, hooks: ["pulse"],
   };
   private cfg: Settings;
-  private acct: Account = { kind: "guest" };
+  acct: Account = { kind: "guest" };
   foundCopies: Record<string, string> = {};
   private born: AgeStatus = { adult: false, birthSet: false };
   /** Security of the mock account; tests switch it to "maximum" to see the confirm flow. */
@@ -124,7 +124,7 @@ export class MockBackend implements Backend {
     const on = new Set(only ?? this.mods.filter((m) => m.enabled).map((m) => m.ident));
     return { id: `l${++this.seq}`, name, active, on, enabledCount: on.size, updatedAt: DAY };
   }
-  private emit<E extends keyof Events>(e: E, p: Events[E]) { this.handlers[e].forEach((h) => h(p)); }
+  emit<E extends keyof Events>(e: E, p: Events[E]) { this.handlers[e].forEach((h) => h(p)); }
   on<E extends keyof Events>(event: E, handler: (p: Events[E]) => void): Unsubscribe {
     this.handlers[event].add(handler);
     return () => void this.handlers[event].delete(handler);
