@@ -92,12 +92,19 @@ struct FakeSpawner {
     crash_when_exists: Mutex<Option<String>>,
     started: Mutex<Vec<PathBuf>>,
     args: Mutex<Vec<Vec<String>>>,
+    /// The launcher stays open while this program, the game, runs.
+    plays: Mutex<Option<(Arc<Procs>, String)>>,
 }
 
-struct FakeProc(bool);
+struct FakeProc(bool, Option<(Arc<Procs>, String)>);
 
 impl GameProcess for FakeProc {
     fn wait_success(&mut self) -> bool {
+        if let Some((procs, game)) = &self.1 {
+            *lock(&procs.0) = vec![game.clone()];
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            lock(&procs.0).clear();
+        }
         self.0
     }
 }
@@ -107,7 +114,7 @@ impl Spawner for FakeSpawner {
         lock(&self.started).push(plan.exe.clone());
         lock(&self.args).push(plan.args.clone());
         let crash = lock(&self.crash_when_exists).as_ref().is_some_and(|f| plan.cwd.join(f).exists());
-        Ok(Box::new(FakeProc(!crash)))
+        Ok(Box::new(FakeProc(!crash, lock(&self.plays).clone())))
     }
 }
 
@@ -159,7 +166,7 @@ impl Env {
         let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
-        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default() });
+        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default(), plays: Mutex::default() });
         let clock = Arc::new(FakeClock::new(1_800_000_000));
         let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
         b.rescan().unwrap();
@@ -372,6 +379,57 @@ fn the_proxy_never_goes_beside_a_launcher_the_person_chose_and_plugin_mods_then_
     let message = crate::error::user_message(&err);
     assert!(message.contains("my-launcher.exe") && message.contains("Game ports"), "{message}");
     assert!(!own.join("xinput1_4.dll").exists() && !own.join("horizon").exists(), "nothing of ours beside their launcher");
+}
+
+#[test]
+fn a_fork_of_the_cnf_port_with_its_own_launcher_gets_the_plugins_beside_its_engine() {
+    let e = Env::new();
+    let fork = e.scratch.path().join("some-fork");
+    let bin = fork.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(fork.join("SomeFork.exe"), b"x").unwrap();
+    std::fs::write(bin.join("larp.exe"), b"engine").unwrap();
+    e.b.launcher_set(fork.join("SomeFork.exe").to_str().unwrap(), "--play", true).unwrap();
+    assert_eq!(e.b.active_port().as_deref(), Some("larp"), "a mod made for larp fits its forks");
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    // the engine is the game: nothing is changed under it
+    *lock(&e.procs.0) = vec!["larp.exe".into()];
+    assert!(e.b.is_game_running() && e.b.launch(LaunchMode::Modded).is_err());
+    lock(&e.procs.0).clear();
+
+    let list = bin.join("horizon/plugins.list");
+    #[cfg(windows)]
+    {
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        assert!(bin.join("xinput1_4.dll").is_file() && list.is_file());
+        assert!(!fork.join("xinput1_4.dll").exists() && !fork.join("horizon").exists(), "nothing beside the fork's own launcher");
+    }
+    // its launcher stays open while the game runs, so once it closes nothing is waited for
+    *lock(&e.spawner.plays) = Some((e.procs.clone(), "larp.exe".into()));
+    lock(&e.rec.0).clear();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    *lock(&e.spawner.plays) = None;
+    assert!(!lock(&e.rec.0).iter().any(|(_, p)| p.to_string().contains("Waiting for the game")));
+    // an update brings an engine that loads the plugins itself: the list is enough, and our proxy goes
+    std::fs::write(bin.join("larp.exe"), b"engine horizon-plugins-list-v1").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(!bin.join("xinput1_4.dll").exists());
+    assert!(std::fs::read_to_string(&list).unwrap().ends_with("\nhorizon/plugins/ann/plug/p.dll"));
+    // somebody else's proxy beside such an engine is neither in the way nor touched
+    std::fs::write(bin.join("xinput1_4.dll"), b"theirs").unwrap();
+    std::fs::remove_file(&list).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(list.is_file());
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert!(!list.exists());
+    assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
 }
 
 #[test]
@@ -631,7 +689,7 @@ fn uninstalling_a_port_keeps_what_was_written_in_it_and_removes_what_it_shipped(
 #[test]
 fn a_larp_zip_or_folder_becomes_the_launcher_through_powershell_and_keeps_its_saves_on_reinstall() {
     let e = Env::new();
-    let z = zip_of(&[("bin/larp.exe", b"x"), ("bin/launch.ps1", b"# go"), ("options.ini", b"game_dir =\n"), ("README.txt", b"hi")]);
+    let z = zip_of(&[("bin/larp.exe", b"x"), ("bin/launch.ps1", b"# go"), ("options.ini", b"game_dir =\n"), ("configure.cmd", b""), ("README.txt", b"hi")]);
     let zip_path = e.scratch.path().join("larp.zip");
     std::fs::write(&zip_path, &z).unwrap();
     let done = e.b.ports_use_folder("larp", &zip_path.display().to_string()).unwrap();

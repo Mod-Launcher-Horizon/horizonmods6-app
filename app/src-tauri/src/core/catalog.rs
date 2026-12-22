@@ -214,9 +214,10 @@ impl Backend {
     /// no end to them, and say so when offline.
     pub fn catalog_search(&self, query: Value) -> Res<Value> {
         let q: SearchIn = serde_json::from_value(query).map_err(|_| invalid("The search is not valid."))?;
-        let params = search_params(&q, self.stored_settings().nsfw)?;
+        let nsfw = self.stored_settings().nsfw;
+        let params = search_params(&q, nsfw)?;
         if q.q.as_deref().is_none_or(|t| t.trim().is_empty()) {
-            return self.cached_get(&format!("mods?{params}"), &format!("cache.search.{params}"));
+            return self.cached_get(&format!("mods?{params}"), &format!("cache.search.{params}"), nsfw);
         }
         self.gateway_get_json(&format!("mods?{params}")).map_err(|e| if is_offline(&e) { offline(SEARCH_OFFLINE) } else { e })
     }

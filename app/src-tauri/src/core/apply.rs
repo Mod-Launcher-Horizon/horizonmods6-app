@@ -18,7 +18,7 @@ const HANDOFF_WAIT: std::time::Duration = if cfg!(test) { std::time::Duration::f
 const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(10) } else { std::time::Duration::from_secs(2) };
 /// A launcher that ran for less than this without the game showing up most likely never started it. A port that runs the game
 /// inside itself looks the same, but stays open while the player plays.
-const LAUNCHER_QUICK: std::time::Duration = std::time::Duration::from_secs(30);
+const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(30) };
 
 pub struct LaunchCtl {
     state: LaunchState,
@@ -306,10 +306,12 @@ impl Backend {
     /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
     fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let began = std::time::Instant::now();
-        let ok = proc.wait_success();
+        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut()) } else { (proc.wait_success(), false) };
         let quick = began.elapsed() < LAUNCHER_QUICK;
+        // a launcher that stayed open for the whole game (a CNF port's script does) hands nothing off: there is no game to wait for
+        let over = played && !quick && !self.is_game_running();
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
-        if handoff && !self.follow_handoff() && quick && (ok || mode != LaunchMode::Safe) {
+        if handoff && !over && !self.follow_handoff() && quick && (ok || mode != LaunchMode::Safe) {
             return self.launcher_did_nothing(mode);
         }
         let state = if mode == LaunchMode::Safe {
@@ -338,6 +340,25 @@ impl Backend {
         if let Ok(hz_apply::LedgerState::Applied { mods, .. }) = self.deployer(&i).state() {
             self.send_playtime_for(&mods);
         }
+    }
+
+    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile.
+    fn wait_for_launcher(&self, proc: &mut dyn GameProcess) -> (bool, bool) {
+        let gone = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let look = s.spawn(|| {
+                while !gone.load(std::sync::atomic::Ordering::Relaxed) {
+                    if self.is_game_running() {
+                        return true;
+                    }
+                    std::thread::sleep(HANDOFF_POLL);
+                }
+                false
+            });
+            let ok = proc.wait_success();
+            gone.store(true, std::sync::atomic::Ordering::Relaxed);
+            (ok, look.join().unwrap_or(false))
+        })
     }
 
     /// A launcher or loader often starts the game and exits at once. The launch is over when the game is, not the launcher:
