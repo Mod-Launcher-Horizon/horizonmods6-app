@@ -10,6 +10,11 @@ name = "hz_app_lib"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+serde_json.workspace = true
+
+[features]
+# The SDK's test launchers trust the public development key for the mod index. See `dev_index_key` in build.rs.
+dev-index-key = ["hz-index/dev-index-key"]
 
 [dependencies]
 tauri = { version = "2", features = [] }

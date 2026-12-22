@@ -9,6 +9,10 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
+// The development key is public. It may be trusted only through the feature that build.rs guards, never by a release that
+// switched it on in hz-index directly.
+const _: () = assert!(cfg!(debug_assertions) || cfg!(feature = "dev-index-key") || hz_index::keys::EMBEDDED.is_empty());
+
 /// The page a `horizon://` link asked for when the app was started by that link: the window is not listening yet, so the page asks for it once it is.
 pub struct PendingLink(pub std::sync::Mutex<Option<deeplink::DeepLink>>);
 
