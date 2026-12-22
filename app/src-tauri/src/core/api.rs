@@ -137,6 +137,7 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_text_the_server_finds_too_long_is_said_in_words() {
@@ -183,6 +184,19 @@ mod tests {
     fn a_locked_profile_shows_the_reason_and_does_not_ask_to_sign_in_again() {
         let e = server_error(reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"profile_locked","message":"a moderator locked your picture, banner and bio: advertising"}}"#);
         assert_eq!((e.code, e.message.as_str()), (ErrorCode::Invalid, "A moderator locked your picture, banner and bio: advertising."));
+    }
+
+    /// The server's own answers, through the same wording the app shows: once a capital letter was enough to miss them.
+    #[test]
+    fn every_answer_that_ends_a_session_is_recognised_as_one() {
+        let said = |code: &str, m: &str| {
+            let e = server_error(reqwest::StatusCode::UNAUTHORIZED, &json!({"error": {"code": code, "message": m}}).to_string());
+            super::super::catalog::session_gone(&crate::error::user_message(&e))
+        };
+        for m in ["invalid or expired token", "unknown user", "this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {
+            assert!(said("bad_token", m), "{m}");
+        }
+        assert!(!said("passkey_failed", "the passkey check did not pass"));
     }
 
     #[test]

@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { MockBackend, type MockOptions } from "./ipc/mock";
+import { createAppStore } from "./state/store";
 
 function setup(path = "/", opts: MockOptions = {}) {
   const backend = new MockBackend(opts);
@@ -950,5 +951,43 @@ describe("Updates", () => {
     expect(await screen.findByText("No such mod.")).toBeTruthy();
     expect(await screen.findByText(/1 of 2 updates added to Transfers/)).toBeTruthy();
     expect(screen.queryByText("Updates added to Transfers")).toBeNull();
+  });
+});
+
+describe("a session the server ended", () => {
+  /** What the launcher does when the server refuses the saved session. */
+  const end = (b: MockBackend) => {
+    b.acct = { kind: "guest" };
+    b.notices.push({ id: 7, kind: "account", body: "You've been logged out. Sign in again to use your account.", createdAt: "2026-12-22T10:00:00Z" });
+    b.emit("account", b.acct);
+  };
+
+  it("while the app starts: it says so and offers to sign in, instead of looking signed in", async () => {
+    const backend = new MockBackend({ onboarded: true });
+    await backend.account.signIn();
+    const projects = backend.workshop.projects;
+    vi.spyOn(backend.workshop, "projects").mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 50)); // the server's answer comes after the saved account was read
+      end(backend);
+      return projects();
+    });
+    const store = createAppStore(backend);
+    await store.getState().refresh();
+    expect(store.getState().account).toEqual({ kind: "guest" });
+    render(<MemoryRouter initialEntries={["/sign-in"]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByText(/You've been logged out/)).toBeInTheDocument();
+  });
+
+  it("while it is open: it says so at once, and only once", async () => {
+    const backend = new MockBackend({ onboarded: true });
+    await backend.account.signIn();
+    render(<MemoryRouter initialEntries={["/sign-in"]}><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("button", { name: "Sign out everywhere" });
+    act(() => end(backend));
+    expect(await screen.findByText(/You've been logged out/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getAllByText(/You've been logged out/)).toHaveLength(1);
   });
 });

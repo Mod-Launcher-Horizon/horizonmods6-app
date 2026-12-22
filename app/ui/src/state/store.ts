@@ -83,9 +83,11 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
       refresh: async () => {
-        const [settings, account, transfers, launch, projects, online] = await Promise.all([
-          backend.settings.get(), backend.account.get(), backend.transfers.list(), backend.apply.launchState(), backend.workshop.projects(), backend.system.isOnline(),
+        const [settings, transfers, launch, projects, online] = await Promise.all([
+          backend.settings.get(), backend.transfers.list(), backend.apply.launchState(), backend.workshop.projects(), backend.system.isOnline(),
         ]);
+        // Asked last: the server may have ended the session while it answered the calls above.
+        const account = await backend.account.get();
         set({ settings, account, transfers, launch, projects, online });
         // Looking at the sign-ins is what raises the "new sign-in" notice; failing to reach the server is not worth a message.
         if (account.kind === "member") void backend.account.security().catch(() => undefined);
@@ -144,11 +146,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   });
   backend.on("online", (online) => s.setState({ online }));
   backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }), () => undefined));
+  // Being logged out is said by the message the launcher leaves for it (Shell), which also covers the start of the app.
   backend.on("account", (account) => {
-    const was = s.getState().account;
     s.setState({ account });
     if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
-    else if (was.kind === "member") s.getState().toast("error", "You've been logged out");
   });
   return store;
 }

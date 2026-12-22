@@ -2385,7 +2385,7 @@ fn an_account_the_server_no_longer_knows_is_logged_out_with_one_notice() {
     e.api.on("me", Err(crate::error::invalid("unknown user Sign in and try again.")));
     assert!(e.b.account_age().is_err());
     assert!(e.b.token().is_none(), "the saved session is dropped");
-    let count = |e: &Env| e.b.notices_unread().unwrap().iter().filter(|n| n.body == "You've been logged out").count();
+    let count = |e: &Env| e.b.notices_unread().unwrap().iter().filter(|n| n.body.starts_with("You've been logged out")).count();
     assert_eq!(count(&e), 1);
     let _ = e.b.account_age();
     assert_eq!(count(&e), 1, "a guest is not told again");
