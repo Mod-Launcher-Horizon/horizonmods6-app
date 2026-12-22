@@ -5,12 +5,15 @@ use crate::verify::IndexVerifier;
 use hz_kernel::{AppError, Clock, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 /// Older than this since the last successful refresh: shown, nothing is blocked.
 pub const STALE_AFTER_SECS: i64 = 24 * 60 * 60;
+/// How far ahead of this PC's clock a new index may be dated. A little skew between clocks is normal; an index dated later
+/// would stay valid for longer than its lifetime from now.
+pub const MAX_CLOCK_SKEW_SECS: i64 = 10 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexState {
@@ -44,6 +47,23 @@ fn read_record(path: &Path) -> Result<Option<Record>, AppError> {
     }
 }
 
+/// The highest `seq` stored, kept beside the cache in a small file of its own: a cache record that can no longer be read
+/// (damaged, cut short) loses its index but not this floor.
+fn floor_path(path: &Path) -> PathBuf {
+    path.with_extension("seq")
+}
+
+fn read_floor(path: &Path) -> Option<u64> {
+    fs::read_to_string(floor_path(path)).ok()?.trim().parse().ok()
+}
+
+fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
+}
+
 fn state(index: &Index, fetched_at: i64, now: i64) -> IndexState {
     // verify() already checked that expiresAt parses.
     if parse_utc(&index.expires_at).is_none_or(|exp| now >= exp) {
@@ -56,24 +76,33 @@ fn state(index: &Index, fetched_at: i64, now: i64) -> IndexState {
 }
 
 /// Verifies `raw` and writes it, unless it would roll back: a lower `seq` than any seen before, or the same `seq` with
-/// different content, is refused and the cache keeps what it had.
+/// different content, is refused and the cache keeps what it had. An index dated more than a few minutes ahead of this
+/// PC's clock is refused too.
 pub fn store(path: &Path, raw: &str, verifier: &IndexVerifier, clock: &dyn Clock) -> Result<Index, AppError> {
     let index = verifier.verify(raw)?;
-    // A cache file that is unreadable or no longer verifies only loses its index, not its seq floor.
-    let prev = read_record(path).ok().flatten();
-    if let Some(prev) = &prev {
-        if index.seq < prev.last_seq {
-            return Err(AppError::new(ErrorCode::Signature, "this mod index is older than one already seen").with("seq", index.seq).with("seen", prev.last_seq));
-        }
-        if index.seq == prev.last_seq && verifier.verify(&prev.raw).is_ok_and(|p| p != index) {
-            return Err(AppError::new(ErrorCode::Signature, "two different mod indexes with the same seq").with("seq", index.seq));
-        }
+    // verify() already checked that issuedAt parses.
+    if parse_utc(&index.issued_at).is_none_or(|issued| issued > clock.now_unix() + MAX_CLOCK_SKEW_SECS) {
+        return Err(AppError::new(ErrorCode::Invalid, "this mod index is dated in the future: check that this PC's date and time are right").with("issuedAt", &index.issued_at));
     }
-    let last_seq = prev.map_or(index.seq, |p| p.last_seq.max(index.seq));
+    // A cache file that is unreadable or no longer verifies only loses its index: the floor is also in a file of its own.
+    let prev = read_record(path).ok().flatten();
+    let floor = prev.as_ref().map(|p| p.last_seq).max(read_floor(path));
+    if let Some(seen) = floor
+        && index.seq < seen
+    {
+        return Err(AppError::new(ErrorCode::Signature, "this mod index is older than one already seen").with("seq", index.seq).with("seen", seen));
+    }
+    if let Some(prev) = &prev
+        && index.seq == prev.last_seq
+        && verifier.verify(&prev.raw).is_ok_and(|p| p != index)
+    {
+        return Err(AppError::new(ErrorCode::Signature, "two different mod indexes with the same seq").with("seq", index.seq));
+    }
+    let last_seq = floor.map_or(index.seq, |seen| seen.max(index.seq));
     let json = serde_json::to_string(&Record { fetched_at: clock.now_unix(), last_seq, raw: raw.to_owned() }).map_err(|e| AppError::new(ErrorCode::Internal, e.to_string()))?;
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, json)?;
-    fs::rename(&tmp, path)?;
+    // The floor first: if this stops in between, the next store still knows the seq.
+    replace_file(&floor_path(path), &last_seq.to_string())?;
+    replace_file(path, &json)?;
     Ok(index)
 }
 
@@ -199,12 +228,41 @@ mod tests {
     fn refuses_unverified_and_detects_tampering_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("index.json");
-        let clock = Fake(AtomicI64::new(0));
+        let clock = Fake(AtomicI64::new(parse_utc("2026-12-17T10:00:00Z").unwrap()));
         assert!(store(&path, &sign(&index_json(1), [9; 32], "k1"), &verifier(), &clock).is_err());
         assert!(!path.exists());
         store(&path, &sign(&index_json(1), [1; 32], "k1"), &verifier(), &clock).unwrap();
         let text = fs::read_to_string(&path).unwrap().replace("stolen work", "fine");
         fs::write(&path, text).unwrap();
         assert_eq!(load(&path, &verifier(), &clock).unwrap_err().code, ErrorCode::Signature);
+    }
+
+    #[test]
+    fn a_damaged_cache_record_does_not_reset_the_seq_floor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let clock = Fake(AtomicI64::new(parse_utc("2026-12-18T00:00:00Z").unwrap()));
+        store(&path, &sign(&index_json(7), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        fs::write(&path, "{ cut sho").unwrap();
+        assert_eq!(store(&path, &sign(&index_json(6), [1; 32], "k1"), &verifier(), &clock).unwrap_err().code, ErrorCode::Signature);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(store(&path, &sign(&index_json(6), [1; 32], "k1"), &verifier(), &clock).unwrap_err().code, ErrorCode::Signature, "no record at all");
+        store(&path, &sign(&index_json(7), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        store(&path, &sign(&index_json(8), [1; 32], "k1"), &verifier(), &clock).unwrap();
+        assert_eq!(read_floor(&path), Some(8));
+        assert_eq!(load(&path, &verifier(), &clock).unwrap().unwrap().index.seq, 8);
+    }
+
+    #[test]
+    fn an_index_dated_in_the_future_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let issued = parse_utc("2026-12-17T10:00:00Z").unwrap();
+        let clock = Fake(AtomicI64::new(issued - MAX_CLOCK_SKEW_SECS - 1));
+        let err = store(&path, &sign(&index_json(1), [1; 32], "k1"), &verifier(), &clock).unwrap_err();
+        assert!(err.code == ErrorCode::Invalid && err.message.contains("dated in the future"), "{err:?}");
+        assert!(!path.exists() && read_floor(&path).is_none(), "nothing is stored");
+        clock.0.store(issued - MAX_CLOCK_SKEW_SECS, Ordering::SeqCst);
+        store(&path, &sign(&index_json(1), [1; 32], "k1"), &verifier(), &clock).unwrap();
     }
 }

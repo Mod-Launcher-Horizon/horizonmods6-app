@@ -83,7 +83,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
         <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>
-        {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, or changed)"}</li>}
+        {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, changed, or the reviewed list is not loaded yet)"}</li>}
         {mod.nativeCode && <li>Contains code: a DLL or program that runs with the game</li>}
         {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
         {streamer ? null : <li className="mono">{mod.files.length} file{mod.files.length === 1 ? "" : "s"} written</li>}

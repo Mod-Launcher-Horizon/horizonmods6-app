@@ -59,6 +59,23 @@ fn handle_link(app: &AppHandle, raw: &str) {
     }
 }
 
+/// Whether a page is the app's own: Tauri serves it as `tauri://localhost` (macOS, Linux) or `http(s)://tauri.localhost`
+/// (Windows), and a development build from the dev server (`devUrl`).
+fn own_page(url: &tauri::Url, dev: Option<&tauri::Url>) -> bool {
+    let own = match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => url.host_str() == Some("tauri.localhost") && url.port().is_none(),
+        _ => false,
+    };
+    own || (cfg!(debug_assertions) && dev.is_some_and(|d| d.scheme() == url.scheme() && d.host_str() == url.host_str() && d.port_or_known_default() == url.port_or_known_default()))
+}
+
+/// The window only ever shows the app's own pages: a link, a redirect or injected markup can't load another site in it, where
+/// it would sit next to the app's commands. Outside addresses open in the browser through `hz_system_open_url`.
+fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard").on_navigation(|webview, url| own_page(url, webview.config().build.dev_url.as_ref())).build()
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
@@ -69,6 +86,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(navigation_guard())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
             let deps = Deps::system(Arc::new(TauriNotifier(app.handle().clone())))?;
@@ -237,5 +255,25 @@ pub fn run() {
     if let Err(e) = result {
         eprintln!("HorizonMods could not start: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::own_page;
+    use tauri::Url;
+
+    #[test]
+    fn only_the_apps_own_pages_load_in_the_window() {
+        let url = |s: &str| Url::parse(s).unwrap();
+        for ok in ["tauri://localhost/", "tauri://localhost/garage", "http://tauri.localhost/", "https://tauri.localhost/index.html#x"] {
+            assert!(own_page(&url(ok), None), "{ok}");
+        }
+        for bad in ["https://example.com/", "http://tauri.localhost:8080/", "https://tauri.localhost.example.com/", "tauri://evil/", "file:///C:/x.html", "data:text/html,x", "about:blank", "http://localhost:1420/"] {
+            assert!(!own_page(&url(bad), None), "{bad}");
+        }
+        // the dev server only in a development build
+        assert_eq!(own_page(&url("http://localhost:1420/garage"), Some(&url("http://localhost:1420"))), cfg!(debug_assertions));
+        assert!(!own_page(&url("http://localhost:1421/"), Some(&url("http://localhost:1420"))));
     }
 }

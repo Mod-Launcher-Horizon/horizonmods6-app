@@ -57,7 +57,7 @@ export type LibraryMod = {
   startsWith?: string | null;
   /** The kept files are gone or unreadable; `library.repair` downloads them again. */
   damaged: boolean;
-  /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one; "unknown": the index is not in use. */
+  /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one, or no verified index loaded yet; "unknown": this build does without the index. */
   review?: "reviewed" | "unreviewed" | "unknown";
   /** Why moderators revoked this release. A revoked mod stays switched off. */
   revoked?: string | null;

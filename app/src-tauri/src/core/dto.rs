@@ -125,7 +125,7 @@ pub struct LibraryMod {
     /// The files kept for this mod are gone or unreadable: Repair downloads them again.
     pub damaged: bool,
     /// "reviewed": exactly a release moderators approved (in the signed index); "unreviewed": not one (a file from
-    /// elsewhere, or changed); "unknown": the index is not in use yet.
+    /// elsewhere, or changed), or no verified index is loaded yet; "unknown": this build does without the index.
     pub review: &'static str,
     /// Why moderators revoked this release; a revoked mod stays switched off.
     pub revoked: Option<String>,

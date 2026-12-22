@@ -124,8 +124,31 @@ fn still_ours(p: &Path, placed: &PlacedAs<'_>) -> bool {
     (m.len() == placed.size && meta_mtime_ms(&m) == placed.mtime_ms) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
 }
 
+fn not_plain(dir: &SafePath) -> ApplyError {
+    ApplyError::UnsafeContent(format!("{} in the game folder is a link, a junction or a file, not a plain folder, so HorizonMods does not move or remove files through it.", dir.as_str()))
+}
+
+/// Refuses a link or junction in any folder between `game_root` and `path` (not `path` itself): a rename or delete through one
+/// would act outside the game folder. The same test as `ensure_dir`: `symlink_metadata` does not follow links, and to it a
+/// junction is not a directory. A folder that is not there is left to the operation itself to report.
+fn plain_parents(game_root: &Path, path: &SafePath) -> Result<()> {
+    let mut cur = path.parent();
+    while let Some(d) = cur {
+        let p = d.join_to(game_root);
+        match fs::symlink_metadata(&p) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(not_plain(&d)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => return Err(ApplyError::Io { what: format!("stat {}", p.display()), source }),
+        }
+        cur = d.parent();
+    }
+    Ok(())
+}
+
 /// Moves a file that is not ours out of the way, into the game folder's own `.hz-kept`.
 fn keep_aside(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Result<PathBuf> {
+    plain_parents(game_root, dest)?;
     let base = SafePath::parse(KEPT_DIR)?.join(&SafePath::parse(id)?);
     let mut to = base.join(dest);
     // an earlier try may have kept a file of the same name
@@ -141,10 +164,14 @@ fn keep_aside(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Resu
         cur = d.parent();
         dirs.push(d);
     }
+    // Every folder on the way is made here or is a plain folder already: `is_dir` would follow a junction out of the game.
     for d in dirs.iter().rev() {
         let p = d.join_to(game_root);
-        if !p.is_dir() {
-            fs_.create_dir(&p).ctx(|| format!("create {}", p.display()))?;
+        match fs::symlink_metadata(&p) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(not_plain(d)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs_.create_dir(&p).ctx(|| format!("create {}", p.display()))?,
+            Err(source) => return Err(ApplyError::Io { what: format!("stat {}", p.display()), source }),
         }
     }
     let (from, held) = (dest.join_to(game_root), to.join_to(game_root));
@@ -189,6 +216,7 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                 let held = held_by_dest.get(dest);
                 let original_back = held.is_some_and(|h| !h.exists());
                 if !original_back && fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+                    plain_parents(&game_root, dest)?;
                     // Without a `Placed` record the apply stopped halfway through this very file: it is ours.
                     if placed_as.get(dest).is_none_or(|w| still_ours(&p, w)) {
                         fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
@@ -204,6 +232,9 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
             Record::Backup { dest, backup, .. } => {
                 let (orig, held) = (dest.join_to(&game_root), backup.join_to(&game_root));
                 if held.exists() {
+                    // A junction swapped in on either side would bring back a file from elsewhere, or put the original there.
+                    plain_parents(&game_root, backup)?;
+                    plain_parents(&game_root, dest)?;
                     // The ledger owns this path: whatever sits there now is not the user's original.
                     if fs::symlink_metadata(&orig).is_ok_and(|m| m.is_file()) {
                         fs_.remove_file(&orig).ctx(|| format!("remove {}", orig.display()))?;
@@ -214,7 +245,9 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
             }
             Record::Mkdir { path: dir } => {
                 let p = dir.join_to(&game_root);
-                if fs::read_dir(&p).is_ok_and(|mut it| it.next().is_none()) {
+                // Only a plain empty folder of ours goes; a link or junction in its place, or on the way, is not ours.
+                let plain = fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) && plain_parents(&game_root, dir).is_ok();
+                if plain && fs::read_dir(&p).is_ok_and(|mut it| it.next().is_none()) {
                     fs_.remove_dir(&p).ctx(|| format!("remove {}", p.display()))?;
                 }
             }

@@ -2090,11 +2090,13 @@ fn release(e: &Env, rev: &str, pack: &std::path::Path) -> Value {
     json!({"rev": rev, "channel": "release", "builds": [], "archive": {"sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "at": "x"}, "files": index_files(e, pack)})
 }
 
-/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15.
+/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15. Issued 14 days before it expires, as the
+/// index workflow signs it (an index may be valid for at most 15 days).
 fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
     use base64::Engine;
     use ed25519_dalek::Signer;
-    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": "2027-01-01T00:00:00Z", "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
+    let issued = super::time::iso_utc(hz_index::time::parse_utc(expires).unwrap() - 14 * 86_400);
+    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": issued, "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
     let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
     let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
     e.api.on("/v1/index", Ok(raw.to_string()));
@@ -2110,13 +2112,22 @@ const LIVE: &str = "2027-01-29T00:00:00Z";
 
 mod revoked;
 
+/// A build that can verify the reviewed list but has no copy yet blocks no launch, and vouches for nothing: every mod counts
+/// as unreviewed and code in it is warned about.
 #[test]
-fn without_an_index_everything_works_as_before() {
+fn without_an_index_nothing_is_blocked_and_nothing_counts_as_reviewed() {
     let e = Env::new();
     assert_eq!(e.b.index_status().state, "missing");
     assert!(e.b.index_refresh().is_err(), "no index served: the error is reported, nothing is blocked");
     e.mod_on("ann/one", "1.0.0", "a.cfg");
-    assert_eq!(e.b.library_list().unwrap()[0].review, "unknown");
+    assert_eq!(e.b.library_list().unwrap()[0].review, "unreviewed");
+    let q = PackFolder::new("bob/code", "1.0.0").file("x.asi", b"MZ").place("x.asi", Some("game:/horizon/x.asi"));
+    e.b.library_install_from_file(e.pack(q, "bob_code-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/code", true).unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    let warnings = e.b.unreviewed_code_warnings(&mods);
+    assert!(warnings.len() == 1 && warnings[0].starts_with("bob/code contains a DLL"), "{warnings:?}");
 }
 
 #[test]
@@ -2331,6 +2342,30 @@ fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_
     std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
     let err = e.b.verify_before_launch(&mods).unwrap_err();
     assert!(err.message.contains("native/plug.dll") && err.message.contains("no longer the reviewed file"), "{err}");
+}
+
+/// The launch check skips hashing files whose size and time are as at the last full check, but never for what can run: here a
+/// file with a harmless name that the pack places as a program, swapped for other bytes of the same length with its time put
+/// back.
+#[test]
+fn a_file_placed_under_a_program_name_is_hashed_again_at_every_launch() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/hook", "1.0.0").file("data.bin", b"reviewed bytes").file("tex.dds", b"texture").place("data.bin", Some("game:/horizon/loader.exe")).place("tex.dds", Some("game:/horizon/tex.dds"));
+    let pack = e.pack(p, "ann_hook-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/hook", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/hook", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap(); // the full check, which records sizes and times
+    e.b.verify_before_launch(&mods).unwrap(); // and the quick one passes too
+
+    let file = e.b.staged_dir("ann/hook", "1.0.0").join("data.bin");
+    let when = std::fs::metadata(&file).unwrap().modified().unwrap();
+    std::fs::write(&file, b"swapped bytes!").unwrap();
+    std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(when).unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("data.bin") && err.message.contains("no longer the reviewed file"), "{err}");
 }
 
 #[test]
