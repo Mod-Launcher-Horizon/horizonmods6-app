@@ -1,0 +1,7 @@
+# The Rust release every build uses, on CI and locally: a new stable release can change code generation or bring new
+# lints (CI runs clippy with -D warnings) only when this file changes. Move it in a pull request; the CI workflows name the
+# same version for dtolnay/rust-toolchain.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
