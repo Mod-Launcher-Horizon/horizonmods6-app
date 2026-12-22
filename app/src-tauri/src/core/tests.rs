@@ -352,6 +352,50 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
 }
 
 #[test]
+fn a_fork_of_the_cnf_port_with_its_own_launcher_gets_the_plugins_beside_its_engine() {
+    let e = Env::new();
+    let fork = e.scratch.path().join("some-fork");
+    let bin = fork.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(fork.join("SomeFork.exe"), b"x").unwrap();
+    std::fs::write(bin.join("larp.exe"), b"engine").unwrap();
+    e.b.launcher_set(fork.join("SomeFork.exe").to_str().unwrap(), "--play", true).unwrap();
+    assert_eq!(e.b.active_port().as_deref(), Some("larp"), "a mod made for larp fits its forks");
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    // the engine is the game: nothing is changed under it
+    *lock(&e.procs.0) = vec!["larp.exe".into()];
+    assert!(e.b.is_game_running() && e.b.launch(LaunchMode::Modded).is_err());
+    lock(&e.procs.0).clear();
+
+    let list = bin.join("horizon/plugins.list");
+    #[cfg(windows)]
+    {
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        assert!(bin.join("xinput1_4.dll").is_file() && list.is_file());
+        assert!(!fork.join("xinput1_4.dll").exists() && !fork.join("horizon").exists(), "nothing beside the fork's own launcher");
+    }
+    // an update brings an engine that loads the plugins itself: the list is enough, and our proxy goes
+    std::fs::write(bin.join("larp.exe"), b"engine horizon-plugins-list-v1").unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(!bin.join("xinput1_4.dll").exists());
+    assert!(std::fs::read_to_string(&list).unwrap().ends_with("\nhorizon/plugins/ann/plug/p.dll"));
+    // somebody else's proxy beside such an engine is neither in the way nor touched
+    std::fs::write(bin.join("xinput1_4.dll"), b"theirs").unwrap();
+    std::fs::remove_file(&list).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    assert!(list.is_file());
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    assert!(!list.exists());
+    assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
+}
+
+#[test]
 fn a_mod_loader_starts_the_game_with_the_game_exe_last_and_safe_launch_never_blames_it() {
     let e = Env::new();
     let loader = PackFolder::new("ann/loader", "1.0.0").file("ld.exe", b"loader").place("ld.exe", Some("game:/horizon/loader/")).loader("ld.exe", &["--quiet"]);
@@ -608,7 +652,7 @@ fn uninstalling_a_port_keeps_what_was_written_in_it_and_removes_what_it_shipped(
 #[test]
 fn a_larp_zip_or_folder_becomes_the_launcher_through_powershell_and_keeps_its_saves_on_reinstall() {
     let e = Env::new();
-    let z = zip_of(&[("bin/larp.exe", b"x"), ("bin/launch.ps1", b"# go"), ("options.ini", b"game_dir =\n"), ("README.txt", b"hi")]);
+    let z = zip_of(&[("bin/larp.exe", b"x"), ("bin/launch.ps1", b"# go"), ("options.ini", b"game_dir =\n"), ("configure.cmd", b""), ("README.txt", b"hi")]);
     let zip_path = e.scratch.path().join("larp.zip");
     std::fs::write(&zip_path, &z).unwrap();
     let done = e.b.ports_use_folder("larp", &zip_path.display().to_string()).unwrap();

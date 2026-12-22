@@ -228,9 +228,10 @@ impl Backend {
         Ok(())
     }
 
-    /// The short name (lower case) of the game port in use, when the launcher is one of the installed ports.
+    /// The short name (lower case) of the game port in use, when the launcher is one of the installed ports. Every fork of the CNF
+    /// port counts as `larp`: what is made for one runs on the others.
     pub(crate) fn active_port(&self) -> Option<String> {
-        self.ports_installed().into_iter().find(|p| p.active).map(|p| slug(&p.name))
+        self.ports_installed().into_iter().find(|p| p.active).map(|p| slug(&p.name)).or_else(|| super::cnf::is_cnf(&self.launcher_get()).then(|| "larp".to_owned()))
     }
 
     pub fn ports_installed(&self) -> Vec<InstalledView> {

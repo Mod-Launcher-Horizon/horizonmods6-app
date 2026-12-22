@@ -377,7 +377,7 @@ fn stamps(root: &std::path::Path) -> std::io::Result<Stamps> {
 pub(crate) fn larp_args(folder: &std::path::Path) -> Res<String> {
     let script = folder.join("bin").join("launch.ps1");
     if !folder.join("bin").join("larp.exe").is_file() || !script.is_file() {
-        return Err(invalid("This is not the larp folder: it has no bin\\larp.exe and bin\\launch.ps1. Choose the folder that holds configure.cmd and series-x.cmd."));
+        return Err(invalid("This is not the folder of larp or a port made from it: it has no bin\\larp.exe and bin\\launch.ps1. Choose the folder that holds bin. If the port starts with a program of its own instead, choose that program as the launcher in Settings."));
     }
     Ok(format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"", script.display()))
 }
@@ -389,11 +389,6 @@ fn find_package(root: &std::path::Path) -> Res<PathBuf> {
         return Ok(PathBuf::new());
     }
     std::fs::read_dir(root).into_iter().flatten().flatten().find(|e| has(&e.path())).map(|e| PathBuf::from(e.file_name())).ok_or_else(|| invalid("This is not the larp package: it has no bin\\larp.exe."))
-}
-
-/// Whether `options.ini` of the package already names the game's folder.
-fn larp_has_game_dir(folder: &std::path::Path) -> bool {
-    std::fs::read_to_string(folder.join("options.ini")).unwrap_or_default().lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "game_dir" && !v.trim().is_empty()))
 }
 
 impl Backend {
@@ -415,7 +410,7 @@ impl Backend {
             let fresh = staged.join(&rel);
             let live = base.join("current");
             // what the old copy wrote (saves, shader cache, settings, downloaded libraries) moves over; the package's own files are replaced
-            for keep in ["data", "cache", "logs", "options.ini", "bindings.ini", "bin/dlss", "bin/streamline", "bin/fsr"] {
+            for keep in ["data", "cache", "logs", "options.ini", "game-dir.txt", "bindings.ini", "bin/dlss", "bin/streamline", "bin/fsr"] {
                 let (old, new) = (live.join(keep), fresh.join(keep));
                 if old.exists() {
                     let _ = if new.is_dir() { std::fs::remove_dir_all(&new) } else { std::fs::remove_file(&new) };
@@ -454,7 +449,7 @@ impl Backend {
             own_folder: !zipped,
         })?;
         let launcher = self.launcher_get();
-        let note = if larp_has_game_dir(dir) { String::new() } else { format!("Run configure.cmd in {} once: it asks for the game folder.", dir.display()) };
+        let note = super::cnf::game_dir_note(dir);
         Ok(PortInstalled { folder: dir.display().to_string(), tag: "local".into(), launcher, note })
     }
 }
