@@ -70,6 +70,10 @@ impl Backend {
             }
             Launcher { exe: exe.to_owned(), args: args.trim().to_owned(), standalone }
         };
+        if l != self.launcher_get() {
+            // the plugin loader proxy beside the old launcher is not needed there any more
+            self.runner_proxy_remove();
+        }
         self.set_kv_json(KEY, &l)?;
         Ok(l)
     }

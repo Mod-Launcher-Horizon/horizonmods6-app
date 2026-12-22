@@ -304,7 +304,9 @@ fn a_loader_placed_by_an_older_version_is_still_ours_after_an_update() {
     e.b.library_set_enabled("ann/plug", true).unwrap();
     for (folder, port) in [(e.game.clone(), false), (bin.clone(), true)] {
         if port {
-            e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+            // a registered port: the proxy never goes beside a launcher picked by hand
+            let args = format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display());
+            e.b.register_port(super::port_store::InstalledPort { id: "larp".into(), name: "larp".into(), url: String::new(), exe: shell.display().to_string(), args, standalone: true, folder: String::new(), home: String::new(), own_folder: true }).unwrap();
         }
         e.b.launch(LaunchMode::Modded).unwrap();
         wait_idle(&e.b);
@@ -331,7 +333,9 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
     std::fs::write(bin.join("launch.ps1"), b"# go").unwrap();
     let shell = e.scratch.path().join("powershell.exe");
     std::fs::write(&shell, b"x").unwrap();
-    e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+    // a registered port (here one in a folder the person owns), not a launcher picked by hand
+    let args = format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display());
+    e.b.register_port(super::port_store::InstalledPort { id: "larp".into(), name: "larp".into(), url: String::new(), exe: shell.display().to_string(), args, standalone: true, folder: String::new(), home: String::new(), own_folder: true }).unwrap();
     let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
     e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
     e.b.library_set_enabled("ann/plug", true).unwrap();
@@ -349,6 +353,26 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
     assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
+}
+
+#[test]
+#[cfg(windows)]
+fn the_proxy_never_goes_beside_a_launcher_the_person_chose_and_plugin_mods_then_say_why() {
+    let e = Env::new();
+    let own = e.scratch.path().join("tools");
+    std::fs::create_dir_all(&own).unwrap();
+    let tool = own.join("my-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let s = e.b.launch_state();
+    assert_eq!(s.phase, LaunchPhase::Failed);
+    assert!(s.message.contains("my-launcher.exe") && s.message.contains("Game ports"), "{}", s.message);
+    assert!(!own.join("xinput1_4.dll").exists() && !own.join("horizon").exists(), "nothing of ours beside their launcher");
 }
 
 #[test]
