@@ -25,3 +25,12 @@ it("offers the choices of a choice option", async () => {
   await user.selectOptions(await screen.findByLabelText("Tone"), "cold");
   await waitFor(() => expect(set).toHaveBeenCalledWith(list[0]!.ident, "tone", "cold"));
 });
+
+it("says why the changes cannot be previewed", async () => {
+  const backend = new MockBackend({ simulate: false });
+  vi.spyOn(backend.apply, "preview").mockRejectedValue(new Error("a/app needs a/lib, which is not switched on."));
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
+  await user.click(await screen.findByRole("button", { name: "Preview changes" }));
+  expect(await screen.findByText(/a\/app needs a\/lib/)).toBeTruthy();
+});

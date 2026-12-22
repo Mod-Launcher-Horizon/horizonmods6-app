@@ -102,6 +102,7 @@ export function Home() {
     launch: useApp((s) => s.launch), selected: useApp((s) => s.selected), select: useApp((s) => s.select), launchGame: useApp((s) => s.launchGame),
     setEnabled: useApp((s) => s.setEnabled), resetToStock: useApp((s) => s.resetToStock),
   };
+  const act = useApp((s) => s.act);
   const [mode, setMode] = useState<LaunchMode>("modded");
   const [hero, setHero] = useState<string | null>(null);
   const [preview, setPreview] = useState<ApplyPreview | null>(null);
@@ -148,7 +149,7 @@ export function Home() {
           <div className="hero-actions">
             <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
-            <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void backend.apply.preview(mode).then(setPreview)}>Preview changes</button>
+            <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
             <button type="button" className="btn btn-ghost" onClick={() => void resetToStock()}>Reset to stock</button>
           </div>
           <span role="status" className="sr-only">{launch.message}</span>
