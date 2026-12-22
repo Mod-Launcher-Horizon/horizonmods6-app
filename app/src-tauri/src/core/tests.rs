@@ -292,6 +292,37 @@ fn a_plugin_launch_carries_the_plugin_loader_and_stock_launch_takes_it_away() {
 
 #[test]
 #[cfg(windows)]
+fn a_loader_placed_by_an_older_version_is_still_ours_after_an_update() {
+    let e = Env::new();
+    let bin = e.scratch.path().join("larp").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("launch.ps1"), b"# go").unwrap();
+    let shell = e.scratch.path().join("powershell.exe");
+    std::fs::write(&shell, b"x").unwrap();
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    for (folder, port) in [(e.game.clone(), false), (bin.clone(), true)] {
+        if port {
+            e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+        }
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        let current = std::fs::read(folder.join("xinput1_4.dll")).unwrap();
+        // as if the previous version of HorizonMods had put a different loader there
+        std::fs::write(folder.join("xinput1_4.dll"), b"older loader").unwrap();
+        let mut placed: Vec<String> = e.b.kv_json("plugins.placed").unwrap_or_default();
+        assert!(placed.contains(&hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&current))), "what we place is remembered");
+        placed.push(hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"older loader")));
+        e.b.set_kv_json("plugins.placed", &placed).unwrap();
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        assert_eq!(std::fs::read(folder.join("xinput1_4.dll")).unwrap(), current, "port folder: {port}");
+    }
+}
+
+#[test]
+#[cfg(windows)]
 fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_takes_it_away() {
     let e = Env::new();
     let bin = e.scratch.path().join("larp").join("bin");

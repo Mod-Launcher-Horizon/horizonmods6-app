@@ -55,7 +55,7 @@ pub(crate) enum LoaderPlan {
 
 /// `plan` is the plan of the switched-on mods without the loader.
 /// `runner` is the folder of the exe that runs the game.
-pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8]) -> Res<LoaderPlan> {
+pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8], placed: &[String]) -> Res<LoaderPlan> {
     let files = plugin_files(mods, plan);
     if files.is_empty() {
         return Ok(LoaderPlan::NotNeeded);
@@ -66,6 +66,7 @@ pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], 
     }
     if let Ok(existing) = std::fs::read(runner.join(FILE))
         && digest(&existing) != digest(loader)
+        && !placed.contains(&digest(&existing))
     {
         return Ok(LoaderPlan::Foreign);
     }
@@ -90,6 +91,8 @@ pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], 
 }
 
 const RUNNER_KEY: &str = "plugins.runner";
+/// Hashes of every loader this copy has placed: an update changes the file, and the old one must still count as ours.
+const PLACED_KEY: &str = "plugins.placed";
 
 /// The folder of the exe that runs the game: the port's own folder when a launcher is set (larp's `bin`, found from the script
 /// its PowerShell launcher runs), otherwise the game's own.
@@ -111,11 +114,26 @@ impl Backend {
     /// Takes our proxy and list back out of the port folder they were put in (the game folder is the Ledger's, not ours).
     pub(crate) fn runner_proxy_remove(&self) {
         let Some(dir) = self.kv_json::<String>(RUNNER_KEY).filter(|d| !d.is_empty()).map(PathBuf::from) else { return };
-        if std::fs::read(dir.join(FILE)).is_ok_and(|b| digest(&b) == digest(LOADER)) {
+        let placed = self.placed_loaders();
+        if std::fs::read(dir.join(FILE)).is_ok_and(|b| digest(&b) == digest(LOADER) || placed.contains(&digest(&b))) {
             let _ = std::fs::remove_file(dir.join(FILE));
         }
         let _ = std::fs::remove_file(dir.join("horizon").join(LIST));
         let _ = self.set_kv_json(RUNNER_KEY, &String::new());
+    }
+
+    fn placed_loaders(&self) -> Vec<String> {
+        self.kv_json(PLACED_KEY).unwrap_or_default()
+    }
+
+    /// Before the file is written, so a write that half succeeds never leaves a loader we do not recognise.
+    fn remember_loader(&self) -> Res<()> {
+        let (mut placed, now) = (self.placed_loaders(), digest(LOADER));
+        if !placed.contains(&now) {
+            placed.push(now);
+            self.set_kv_json(PLACED_KEY, &placed)?;
+        }
+        Ok(())
     }
 
     fn runner_proxy_put(&self, dir: &Path, game: &Path, list: &[String]) -> Res<()> {
@@ -131,9 +149,12 @@ impl Backend {
     pub(crate) fn loader_for(&self, game: &Path, mods: &[PlanMod]) -> Res<Option<PlanMod>> {
         let plan = hz_apply::plan(mods)?;
         let runner = runner_dir(&self.launcher_get(), game);
-        let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER)?;
+        let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER, &self.placed_loaders())?;
         if !matches!(decided, LoaderPlan::Runner(_)) {
             self.runner_proxy_remove();
+        }
+        if matches!(decided, LoaderPlan::Runner(_) | LoaderPlan::Place(_)) {
+            self.remember_loader()?;
         }
         match decided {
             LoaderPlan::Runner(list) => {
@@ -175,20 +196,20 @@ mod tests {
         let plan_of = |m: &[PlanMod]| hz_apply::plan(m).unwrap();
 
         let only_cfg = [cfg.clone()];
-        assert!(matches!(decide(&root, &game, &game, &only_cfg, &plan_of(&only_cfg), b"L").unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &only_cfg, &plan_of(&only_cfg), b"L", &[]).unwrap(), LoaderPlan::NotNeeded));
         let both = [two.clone(), one.clone()];
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"").unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"", &[]).unwrap(), LoaderPlan::NotNeeded));
 
-        let LoaderPlan::Place(m) = decide(&root, &game, &game, &both, &plan_of(&both), b"L").unwrap() else { panic!("loader expected") };
+        let LoaderPlan::Place(m) = decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap() else { panic!("loader expected") };
         assert_eq!(std::fs::read(m.staged.join(FILE)).unwrap(), b"L");
         // entries only (not the helper dep.dll), in the order of the Sequence
         assert_eq!(std::fs::read_to_string(m.staged.join(LIST)).unwrap(), format!("base={}\nhorizon/plugins/two.asi\nhorizon/plugins/ann/one/one.dll", game.display()));
 
         // our own file left by the previous launch is fine; someone else's is not
         std::fs::write(game.join(FILE), b"L").unwrap();
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L").unwrap(), LoaderPlan::Place(_)));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap(), LoaderPlan::Place(_)));
         std::fs::write(game.join(FILE), b"theirs").unwrap();
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L").unwrap(), LoaderPlan::Foreign));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap(), LoaderPlan::Foreign));
     }
 
     #[test]
@@ -202,6 +223,6 @@ mod tests {
         // a port that runs from a folder of its own gets the proxy there, outside the game folder
         let runner = t.path().join("larp/bin");
         let both = [mods[0].clone(), mods[1].clone()];
-        assert!(matches!(decide(&root, &game, &runner, &both, &hz_apply::plan(&both).unwrap(), b"L").unwrap(), LoaderPlan::Runner(l) if l == ["horizon/plugins/ann/p.dll", "horizon/plugins/bob/p.dll"]));
+        assert!(matches!(decide(&root, &game, &runner, &both, &hz_apply::plan(&both).unwrap(), b"L", &[]).unwrap(), LoaderPlan::Runner(l) if l == ["horizon/plugins/ann/p.dll", "horizon/plugins/bob/p.dll"]));
     }
 }
