@@ -170,7 +170,10 @@ impl Backend {
     pub fn loadouts_activate(&self, id: &str) -> Res<()> {
         self.require_game_stopped()?;
         let l = self.loadout_by_id(id)?;
-        self.set_kv(&format!("loadout.active.{}", l.game_id), &l.id.to_string())
+        self.set_kv(&format!("loadout.active.{}", l.game_id), &l.id.to_string())?;
+        // 18+ mods stay off for anyone not known to be 18 or older, in this loadout as in the others
+        self.hold_adult_mods();
+        Ok(())
     }
 
     pub fn loadouts_export(&self, id: &str, path: &str) -> Res<()> {
@@ -199,6 +202,8 @@ impl Backend {
                     let dropped = self.drop_revoked_pins(l.id)?;
                     self.drop_unchecked_options(l.id)?;
                     self.touch_loadout(l.id)?;
+                    // a shared file may switch on 18+ mods: off for the person here unless they are 18 or older
+                    self.hold_adult_mods();
                     let mut dto = self.loadout_dto(&l, self.active_loadout()?.id)?;
                     dto.dropped_pins = dropped;
                     return Ok(dto);
