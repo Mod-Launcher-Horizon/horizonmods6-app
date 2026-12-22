@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::sync::atomic::Ordering;
 use url::Url;
 
-/// Production API. Local development points elsewhere with HORIZON_GATEWAY_URL=http://localhost:8787/v1.
+/// Production API. A debug build can point elsewhere with HORIZON_GATEWAY_URL=http://localhost:8787/v1.
 const DEFAULT_GATEWAY: &str = "https://horizon-gateway.horizon-gateway.workers.dev/v1";
 const CLASSES: [&str; 4] = ["plugin", "asset", "hook", "bundle"];
 const SORTS: [&str; 4] = ["trending", "new", "updated", "rating"];
@@ -107,7 +107,9 @@ struct Ticket {
 
 impl Backend {
     pub(crate) fn gateway_base(&self) -> Res<Url> {
-        let raw = std::env::var("HORIZON_GATEWAY_URL").ok().or_else(|| self.kv("gateway.url")).unwrap_or_else(|| DEFAULT_GATEWAY.to_owned());
+        // debug builds only: in a release build nothing in the environment can send sign-ins and downloads to another server
+        let env = if cfg!(debug_assertions) { std::env::var("HORIZON_GATEWAY_URL").ok() } else { None };
+        let raw = env.or_else(|| self.kv("gateway.url")).unwrap_or_else(|| DEFAULT_GATEWAY.to_owned());
         validate_gateway(&raw)
     }
 

@@ -22,8 +22,30 @@ struct SessionUser {
 }
 
 const SUSPENDED_KEY: &str = "account.suspended";
+
 /// Sealed for the signed-in Windows user (hz_vault `set_secret`), never stored as it is.
 const TOKEN_KEY: &str = "account.token";
+
+/// The handle for a dev-gateway session. Debug builds only: a release build always signs in through the browser.
+fn dev_handle() -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var("HORIZON_DEV_HANDLE").ok() } else { None }
+}
+
+/// Text for the local sign-in page. It can hold the server's error message, which must not be able to add markup to the page.
+fn html_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 impl Backend {
     /// The session token. One an older version stored in plain text is sealed the first time it is read.
@@ -68,9 +90,9 @@ impl Backend {
     }
 
     /// Sign in with Fluxer: opens the browser; the account arrives later through the horizon://auth link (see `account_complete_sign_in`).
-    /// A dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
+    /// In a debug build a dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
     pub fn account_sign_in(self: &std::sync::Arc<Self>) -> Res<Account> {
-        if std::env::var("HORIZON_DEV_HANDLE").is_err() {
+        let Some(handle) = dev_handle() else {
             let mut raw = [0u8; 24];
             getrandom::fill(&mut raw).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
             let state = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
@@ -83,8 +105,7 @@ impl Backend {
             let base = self.gateway_base()?;
             super::browser::open(&format!("{}/auth/fluxer/start?state={state}&port={port}", base.as_str().trim_end_matches('/')))?;
             return Ok(self.account_get());
-        }
-        let handle = std::env::var("HORIZON_DEV_HANDLE").map_err(|_| invalid("Sign-in is not available yet: no account provider is connected to this build. You can keep using HorizonMods as a guest."))?;
+        };
         let role = std::env::var("HORIZON_DEV_ROLE").unwrap_or_else(|_| "creator".into());
         let body = json!({ "handle": handle, "role": role });
         let text = self.gateway(ApiRequest::json("POST", String::new(), &body), "dev/session")?;
@@ -121,6 +142,7 @@ impl Backend {
                 Some(Err(e)) => ("400 Bad Request", "Sign-in did not finish", format!("{} Go back to HorizonMods and try again.", crate::error::user_message(e))),
                 None => ("404 Not Found", "Nothing here", "This address only completes a HorizonMods sign-in.".to_owned()),
             };
+            let text = html_text(&text);
             let page = format!("<!doctype html><meta charset=utf-8><title>HorizonMods</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a1c;color:#e8e4ff;font:16px system-ui\"><main style=\"text-align:center;max-width:420px;padding:32px\"><h1>{title}</h1><p style=\"color:#b9b2e0\">{text}</p></main>");
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
             // a stray or forged request must not end the wait: only a finished sign-in does
@@ -325,5 +347,14 @@ impl Backend {
             }
             _ => Err(invalid("Sign in to use the Workshop.")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_sign_in_page_shows_server_text_as_text() {
+        assert_eq!(super::html_text(r#"<img src=x onerror="go()"> & 'more'"#), "&lt;img src=x onerror=&quot;go()&quot;&gt; &amp; &#39;more&#39;");
+        assert_eq!(super::html_text("Try again."), "Try again.");
     }
 }
