@@ -1,13 +1,11 @@
 //! The CNF port and everything forked from it. A fork may bring its own launcher window, scripts and settings, but the program
 //! that runs the game is still `larp.exe`, usually in the package's `bin` folder. That is what a CNF port is recognised by, so
-//! a fork works without being on any list.
+//! a fork works without being on any list. A package that speaks the core API (`core_api.rs`) says all this itself.
 use super::launcher::Launcher;
 use std::path::{Path, PathBuf};
 
 /// The program that runs the game inside itself: while it runs, the game does.
 pub(crate) const ENGINE: &str = "larp.exe";
-/// In the exe of a CNF build that loads `horizon/plugins.list` by itself (its `larp-mods` crate).
-const HOSTS_PLUGINS: &[u8] = b"horizon-plugins-list-v1";
 
 /// The folder of the `larp.exe` that `started` (a launcher, or a script) runs: beside it, in `bin` below it (`GimzzyLarp.exe`),
 /// or in the `bin` next to its own folder (`tools\play.cmd`).
@@ -19,11 +17,6 @@ pub(crate) fn engine_dir(started: &Path) -> Option<PathBuf> {
 /// Whether the launcher the person uses is a CNF port.
 pub(crate) fn is_cnf(launcher: &Launcher) -> bool {
     launcher.started().is_some_and(|f| engine_dir(&f).is_some())
-}
-
-/// Whether the engine in this folder loads the listed plugins itself, so it needs no `xinput1_4.dll`.
-pub(crate) fn hosts_plugins(engine_dir: &Path) -> bool {
-    std::fs::read(engine_dir.join(ENGINE)).is_ok_and(|exe| exe.windows(HOSTS_PLUGINS.len()).any(|w| w == HOSTS_PLUGINS))
 }
 
 /// What the person still has to do so that the package knows the game's folder; empty when it does. The package keeps it in
@@ -63,13 +56,6 @@ mod tests {
         assert_eq!(engine_dir(&t.path().join("bin/sub/deeper/x.exe")), None);
         let other = tempfile::tempdir().unwrap();
         assert_eq!(engine_dir(&other.path().join("OtherPort.exe")), None);
-    }
-
-    #[test]
-    fn a_build_that_loads_plugins_itself_is_told_by_its_marker() {
-        assert!(!hosts_plugins(&package(b"MZ plain build").path().join("bin")));
-        assert!(hosts_plugins(&package(b"MZ ..horizon-plugins-list-v1..").path().join("bin")));
-        assert!(!hosts_plugins(Path::new("no such folder")));
     }
 
     #[test]

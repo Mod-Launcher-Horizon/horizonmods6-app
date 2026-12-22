@@ -7,6 +7,7 @@ pub mod apply;
 pub mod bisect;
 pub mod catalog;
 mod cnf;
+mod core_api;
 pub mod deeplink;
 pub mod demo;
 pub mod dto;
@@ -65,6 +66,8 @@ pub trait GameProcess: Send {
 
 pub trait Spawner: Send + Sync {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>>;
+    /// Runs a program without a window and returns what it printed; one that has not ended after `wait` is stopped.
+    fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>>;
 }
 
 struct StdSpawner;
@@ -84,6 +87,32 @@ impl Spawner for StdSpawner {
             return Err(std::io::Error::other("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
         }
         Ok(Box::new(StdProcess(plan.to_command().spawn()?)))
+    }
+
+    fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        use std::process::Stdio;
+        let mut c = plan.to_command();
+        c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0800_0000);
+        }
+        let mut child = c.spawn()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(out) = child.stdout.take() {
+            // on its own thread: a program that prints nothing and never ends must not hold this one
+            std::thread::spawn(move || {
+                let mut text = Vec::new();
+                let _ = out.take(64 * 1024).read_to_end(&mut text);
+                let _ = tx.send(text);
+            });
+        }
+        let out = rx.recv_timeout(wait);
+        let _ = child.kill();
+        let _ = child.wait();
+        out.map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "it did not answer in time"))
     }
 }
 

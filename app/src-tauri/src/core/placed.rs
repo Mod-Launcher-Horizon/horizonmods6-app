@@ -123,7 +123,7 @@ impl Backend {
             return Ok(());
         }
         self.verify_before_launch(&mods)?;
-        if let Some(loader) = self.loader_for(root, &mods)? {
+        if let Some(loader) = self.loader_for(root, super::core_api::of(&self.launcher_get()).as_ref(), &mods)? {
             mods.push(loader);
         }
         d.apply(&hz_apply::plan(&mods)?, &Quiet, &CancelToken::new())?;

@@ -432,7 +432,7 @@ export class MockBackend implements Backend {
       const folder = "C:\\Users\\you\\AppData\\Roaming\\app.horizonmods.launcher\\ports\\someone__" + url.split("/").pop() + "\\v1";
       this.launcherSet = { exe: folder + "\\port-launcher.exe", args: "", standalone: true };
       this.installedPorts = [...this.installedPorts.filter((p) => p.id !== name), { id: name, name, exe: this.launcherSet.exe, sharesSaves: false, cacheBytes: null, keepsFiles: false }];
-      return { folder, tag: "v1", launcher: { ...this.launcherSet }, note: "" };
+      return { name, folder, tag: "v1", launcher: { ...this.launcherSet }, note: "" };
     },
     /** Tests set this to pretend a copy of the port exists on the PC. */
     detect: async (url) => (this.foundCopies[url] ?? null),
@@ -440,13 +440,18 @@ export class MockBackend implements Backend {
       const id = name.toLowerCase();
       this.installedPorts = [...this.installedPorts.filter((p) => p.id !== id), { id, name, exe: path, sharesSaves: false, cacheBytes: null, keepsFiles: true, folder: "", active: true } as (typeof this.installedPorts)[number]];
       this.launcherSet = { exe: path, args: "", standalone: true };
-      return { folder: path, tag: "local", launcher: { ...this.launcherSet }, note: "" };
+      return { name, folder: path, tag: "local", launcher: { ...this.launcherSet }, note: "" };
     },
     useFolder: async (name, path) => {
-      if (!/larp/i.test(path)) throw new Error("This is not the larp folder: it has no bin\\larp.exe and bin\\launch.ps1.");
+      if (/other-core/i.test(path)) { // a package that describes itself
+        this.installedPorts = [...this.installedPorts.filter((p) => p.id !== "other-core"), { id: "other-core", name: "Other core", exe: `${path}\\bin\\other.exe`, sharesSaves: false, cacheBytes: null, keepsFiles: true }];
+        this.launcherSet = { exe: `${path}\\bin\\other.exe`, args: "horizon-core run", standalone: true };
+        return { name: "Other core", folder: path, tag: "2.1", launcher: { ...this.launcherSet }, note: "" };
+      }
+      if (!/larp/i.test(path)) throw new Error("This is not the folder of a core: it has no horizon-core.json.");
       this.installedPorts = [...this.installedPorts.filter((p) => p.id !== "larp"), { id: "larp", name, exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", sharesSaves: true, cacheBytes: 0, keepsFiles: true }];
       this.launcherSet = { exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", args: `-NoProfile -ExecutionPolicy Bypass -File "${path}\\bin\\launch.ps1"`, standalone: true };
-      return { folder: path, tag: "local", launcher: { ...this.launcherSet }, note: `Run configure.cmd in ${path} once: it asks for the game folder.` };
+      return { name, folder: path, tag: "local", launcher: { ...this.launcherSet }, note: `Run configure.cmd in ${path} once: it asks for the game folder.` };
     },
     check: async () => [],
     list: async () => ({

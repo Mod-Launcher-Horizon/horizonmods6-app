@@ -21,9 +21,14 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// The plugin DLL of every switched-on mod: where the pack keeps it, and the game-relative path the plan installs it at
-/// (`.asi` files are DLLs under another name), in Sequence order.
-fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<(PathBuf, String)> {
+/// A plugin DLL of a switched-on mod and the game-relative path the plan installs it at.
+pub(crate) struct PluginFile {
+    pub ident: String,
+    pub dest: String,
+}
+
+/// The plugin DLLs of the switched-on mods (`.asi` files are DLLs under another name), in Sequence order.
+pub(crate) fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<PluginFile> {
     let placed: HashMap<&PathBuf, &str> = plan.files.iter().map(|f| (&f.src, f.dest.as_str())).collect();
     let by_ident: HashMap<&str, &PlanMod> = mods.iter().map(|m| (m.ident.as_str(), m)).collect();
     let mut out = Vec::new();
@@ -33,7 +38,7 @@ fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<(PathBuf, String)> {
         for file in manifest["entry"].as_array().into_iter().flatten().filter_map(|e| e["file"].as_str()).filter(|f| [".dll", ".asi"].iter().any(|e| f.to_ascii_lowercase().ends_with(e))) {
             let src = m.staged.join(file);
             if let Some(dest) = placed.get(&src) {
-                out.push((src.clone(), (*dest).to_owned()));
+                out.push(PluginFile { ident: m.ident.clone(), dest: (*dest).to_owned() });
             }
         }
     }
@@ -54,20 +59,14 @@ pub(crate) enum LoaderPlan {
 }
 
 /// `plan` is the plan of the switched-on mods without the loader.
-/// `runner` is the folder of the exe that runs the game. `hosted`: that exe loads the listed plugins itself, so only the list is
-/// needed and an `xinput1_4.dll` there, whoever's it is, is not in the way.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, hosted: bool, mods: &[PlanMod], plan: &Plan, loader: &[u8], placed: &[String]) -> Res<LoaderPlan> {
+/// `runner` is the folder of the exe that runs the game.
+pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8], placed: &[String]) -> Res<LoaderPlan> {
     let files = plugin_files(mods, plan);
-    if files.is_empty() {
+    if files.is_empty() || loader.is_empty() {
         return Ok(LoaderPlan::NotNeeded);
     }
-    let list: Vec<String> = files.into_iter().map(|(_, dest)| dest).collect();
-    if loader.is_empty() && !hosted {
-        return Ok(LoaderPlan::NotNeeded);
-    }
-    if !hosted
-        && let Ok(existing) = std::fs::read(runner.join(FILE))
+    let list: Vec<String> = files.into_iter().map(|f| f.dest).collect();
+    if let Ok(existing) = std::fs::read(runner.join(FILE))
         && digest(&existing) != digest(loader)
         && !placed.contains(&digest(&existing))
     {
@@ -79,20 +78,16 @@ pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, hosted: bool, mods
     let staged = root.join("loader");
     std::fs::create_dir_all(&staged)?;
     let file = staged.join(FILE);
-    if !hosted && std::fs::read(&file).map_or(true, |b| digest(&b) != digest(loader)) {
+    if std::fs::read(&file).map_or(true, |b| digest(&b) != digest(loader)) {
         std::fs::write(&file, loader)?;
     }
     std::fs::write(staged.join(LIST), format!("base={}\n{}", game.display(), list.join("\n")))?;
     let rule = |src: &str, dest: &str| -> Res<PlaceRule> { Ok(PlaceRule { src: SafePath::parse(src)?, dest: Some(SafePath::parse(dest)?), dest_dir: false }) };
-    let mut place = vec![rule(LIST, &format!("horizon/{LIST}"))?];
-    if !hosted {
-        place.insert(0, rule(FILE, FILE)?);
-    }
     Ok(LoaderPlan::Place(PlanMod {
         ident: LOADER_IDENT.to_owned(),
         rev: env!("CARGO_PKG_VERSION").to_owned(),
         staged,
-        place,
+        place: vec![rule(FILE, FILE)?, rule(LIST, &format!("horizon/{LIST}"))?],
         needs: vec![],
     }))
 }
@@ -101,9 +96,12 @@ const RUNNER_KEY: &str = "plugins.runner";
 /// Hashes of every loader this copy has placed: an update changes the file, and the old one must still count as ours.
 const PLACED_KEY: &str = "plugins.placed";
 
-/// The folder of the exe that runs the game: the port's own folder when a launcher is set (for a CNF port the folder of its
-/// engine, whatever starts it), otherwise the game's own.
-fn runner_dir(launcher: &super::launcher::Launcher, game: &Path) -> PathBuf {
+/// The folder of the exe that runs the game: the port's own folder when a launcher is set (for a core or a CNF port the folder of
+/// its engine, whatever starts it), otherwise the game's own.
+fn runner_dir(launcher: &super::launcher::Launcher, core: Option<&super::core_api::Core>, game: &Path) -> PathBuf {
+    if let Some(dir) = core.and_then(|c| c.engine.parent()) {
+        return dir.to_path_buf();
+    }
     launcher.started().and_then(|f| super::cnf::engine_dir(&f).or_else(|| f.parent().map(Path::to_path_buf))).unwrap_or_else(|| game.to_path_buf())
 }
 
@@ -133,21 +131,25 @@ impl Backend {
         Ok(())
     }
 
-    fn runner_proxy_put(&self, dir: &Path, hosted: bool, game: &Path, list: &[String]) -> Res<()> {
+    fn runner_proxy_put(&self, dir: &Path, game: &Path, list: &[String]) -> Res<()> {
         std::fs::create_dir_all(dir.join("horizon"))?;
-        if !hosted && std::fs::read(dir.join(FILE)).map_or(true, |b| digest(&b) != digest(LOADER)) {
+        if std::fs::read(dir.join(FILE)).map_or(true, |b| digest(&b) != digest(LOADER)) {
             std::fs::write(dir.join(FILE), LOADER)?;
         }
         std::fs::write(dir.join("horizon").join(LIST), format!("base={}\n{}", game.display(), list.join("\n")))?;
         self.set_kv_json(RUNNER_KEY, &dir.display().to_string())
     }
 
-    /// The loader as one more thing to apply, or what to tell the person. `mods` is the Safe-trial-filtered list.
-    pub(crate) fn loader_for(&self, game: &Path, mods: &[PlanMod]) -> Res<Option<PlanMod>> {
+    /// The loader as one more thing to apply, or what to tell the person. `mods` is the Safe-trial-filtered list. `core` is the
+    /// one that runs the game: when it loads plugins itself, nothing of ours goes in.
+    pub(crate) fn loader_for(&self, game: &Path, core: Option<&super::core_api::Core>, mods: &[PlanMod]) -> Res<Option<PlanMod>> {
+        if core.is_some_and(|c| c.plugins) {
+            self.runner_proxy_remove();
+            return Ok(None);
+        }
         let plan = hz_apply::plan(mods)?;
-        let runner = runner_dir(&self.launcher_get(), game);
-        let hosted = super::cnf::hosts_plugins(&runner);
-        let decided = decide(&self.dirs.root, game, &runner, hosted, mods, &plan, LOADER, &self.placed_loaders())?;
+        let runner = runner_dir(&self.launcher_get(), core, game);
+        let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER, &self.placed_loaders())?;
         if !matches!(decided, LoaderPlan::Runner(_)) {
             self.runner_proxy_remove();
         }
@@ -157,7 +159,7 @@ impl Backend {
         match decided {
             LoaderPlan::Runner(list) => {
                 self.runner_proxy_remove();
-                self.runner_proxy_put(&runner, hosted, game, &list)?;
+                self.runner_proxy_put(&runner, game, &list)?;
                 Ok(None)
             }
             LoaderPlan::Place(m) => Ok(Some(m)),
@@ -194,23 +196,20 @@ mod tests {
         let plan_of = |m: &[PlanMod]| hz_apply::plan(m).unwrap();
 
         let only_cfg = [cfg.clone()];
-        assert!(matches!(decide(&root, &game, &game, false, &only_cfg, &plan_of(&only_cfg), b"L", &[]).unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &only_cfg, &plan_of(&only_cfg), b"L", &[]).unwrap(), LoaderPlan::NotNeeded));
         let both = [two.clone(), one.clone()];
-        assert!(matches!(decide(&root, &game, &game, false, &both, &plan_of(&both), b"", &[]).unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"", &[]).unwrap(), LoaderPlan::NotNeeded));
 
-        let LoaderPlan::Place(m) = decide(&root, &game, &game, false, &both, &plan_of(&both), b"L", &[]).unwrap() else { panic!("loader expected") };
+        let LoaderPlan::Place(m) = decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap() else { panic!("loader expected") };
         assert_eq!(std::fs::read(m.staged.join(FILE)).unwrap(), b"L");
         // entries only (not the helper dep.dll), in the order of the Sequence
         assert_eq!(std::fs::read_to_string(m.staged.join(LIST)).unwrap(), format!("base={}\nhorizon/plugins/two.asi\nhorizon/plugins/ann/one/one.dll", game.display()));
 
         // our own file left by the previous launch is fine; someone else's is not
         std::fs::write(game.join(FILE), b"L").unwrap();
-        assert!(matches!(decide(&root, &game, &game, false, &both, &plan_of(&both), b"L", &[]).unwrap(), LoaderPlan::Place(_)));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap(), LoaderPlan::Place(_)));
         std::fs::write(game.join(FILE), b"theirs").unwrap();
-        assert!(matches!(decide(&root, &game, &game, false, &both, &plan_of(&both), b"L", &[]).unwrap(), LoaderPlan::Foreign));
-        // an engine in the game folder that loads plugins itself gets the list alone
-        let LoaderPlan::Place(m) = decide(&root, &game, &game, true, &both, &plan_of(&both), b"", &[]).unwrap() else { panic!("list expected") };
-        assert_eq!(m.place.len(), 1);
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap(), LoaderPlan::Foreign));
     }
 
     #[test]
@@ -224,6 +223,6 @@ mod tests {
         // a port that runs from a folder of its own gets the proxy there, outside the game folder
         let runner = t.path().join("larp/bin");
         let both = [mods[0].clone(), mods[1].clone()];
-        assert!(matches!(decide(&root, &game, &runner, false, &both, &hz_apply::plan(&both).unwrap(), b"L", &[]).unwrap(), LoaderPlan::Runner(l) if l == ["horizon/plugins/ann/p.dll", "horizon/plugins/bob/p.dll"]));
+        assert!(matches!(decide(&root, &game, &runner, &both, &hz_apply::plan(&both).unwrap(), b"L", &[]).unwrap(), LoaderPlan::Runner(l) if l == ["horizon/plugins/ann/p.dll", "horizon/plugins/bob/p.dll"]));
     }
 }

@@ -44,11 +44,19 @@ export function GamePorts() {
     return chosen ? await backend.ports.useExisting(p.name, p.url, chosen) : null;
   }, `${p.name} is set as your launcher, from where it is`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); });
 
+  /** A core from a .zip or a folder. It names itself when its package says what it is; `name` is for one that does not. */
+  const useCopy = (name: string, kind: "zip" | "folder") => void act(async () => {
+    const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder();
+    if (!path) return null;
+    setInstalling({ name: name || "the core", what: "unpack" });
+    try { return await backend.ports.useFolder(name, path); } finally { setInstalling(null); }
+  }).then((result) => { if (!result) return; setDone({ name: result.name, result }); bump(); });
+
   return (
     <div className="stack">
       <InstalledPorts version={version} onList={(l) => setInstalledNames(l.map((p) => p.name))} />
       {ownLauncher && <p className="note note-info" role="note"><span>You have set your own launcher (<code>{ownLauncher.split(/[\\/]/).pop()}</code>). A port you add here takes its place, and your own comes back when you remove the port.</span></p>}
-      {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => void act(async () => { const path = kind === "zip" ? await backend.system.pickFile(["zip"]) : await backend.system.pickFolder(); if (!path) return null; setInstalling({ name: p.name, what: "unpack" }); try { return await backend.ports.useFolder(p.name, path); } finally { setInstalling(null); } }, `${p.name} is set as your launcher`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); })} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => useCopy(p.name, kind)} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
           const { port: p, plan } = asking;
@@ -81,6 +89,14 @@ export function GamePorts() {
       )}
       {done && <p className="small" role="status">{done.name} is installed and set as your launcher. {done.result.note || "Launch the game from HorizonMods; the port asks for the game folder the first time if it needs it."}</p>}
       {installing && <Installing name={installing.name} what={installing.what} />}
+      <details className="setting">
+        <summary>Use another core</summary>
+        <p className="muted small">Any core that works with HorizonMods has a <code>horizon-core.json</code> in its folder. Choose the .zip it came in, or its unpacked folder. It is somebody else&apos;s program, so use only one you trust.</p>
+        <div className="port-actions"><span className="port-main">
+          <button type="button" className="btn btn-s" disabled={busy !== null || installing !== null} aria-label="Use the .zip of another core" onClick={() => useCopy("", "zip")}>Choose .zip</button>
+          <button type="button" className="btn btn-s" disabled={busy !== null || installing !== null} aria-label="Use the folder of another core" onClick={() => useCopy("", "folder")}>Choose folder</button>
+        </span></div>
+      </details>
       <details className="setting">
         <summary>Use another program as the launcher</summary>
         <LauncherSetting onSaved={bump} />

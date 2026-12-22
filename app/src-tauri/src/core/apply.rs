@@ -188,6 +188,12 @@ impl Backend {
         }
         step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
         let custom = self.chosen_launcher()?;
+        let core = custom.as_ref().and_then(|_| super::core_api::of(&self.launcher_get()));
+        if let Some(core) = &core {
+            step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
+            self.core_check(core, &self.core_request(&install.raw, &[])?)?;
+        }
+        let mut hosted = Vec::new();
         let deployer = self.deployer(&install);
         let mut round = None;
         let mut loader: Option<(String, Launch)> = None;
@@ -229,7 +235,10 @@ impl Backend {
                     lock(&self.launch).bisect = None;
                 }
                 // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
-                let loader_files = self.loader_for(&install.raw.root, &mods)?;
+                let loader_files = self.loader_for(&install.raw.root, core.as_ref(), &mods)?;
+                if core.as_ref().is_some_and(|c| c.plugins) {
+                    hosted = self.core_plugins(&install.raw.root, &mods)?;
+                }
                 plugins = loader_files.is_some();
                 if let Some(own) = self.with_options(loader_files, &mods)? {
                     mods.push(own);
@@ -261,6 +270,7 @@ impl Backend {
         } else {
             plan
         };
+        let plan = if core.is_some() { super::core_api::with_request(plan, &self.core_request(&install.raw, &hosted)?) } else { plan };
         step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
         let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {}", hz_kernel::io_message(&e))))?;
         Ok((proc, round, handoff))
@@ -306,6 +316,11 @@ impl Backend {
         let began = std::time::Instant::now();
         let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut()) } else { (proc.wait_success(), false) };
         let quick = began.elapsed() < LAUNCHER_QUICK;
+        // a core that said why it cannot start the game: there is none to wait for, and no mod is the cause
+        let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
+        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c)) {
+            return self.launch_came_to_nothing(mode, why);
+        }
         // a launcher that stayed open for the whole game (a CNF port's script does) hands nothing off: there is no game to wait for
         let over = played && !quick && !self.is_game_running();
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
@@ -383,14 +398,19 @@ impl Backend {
 
     /// The launcher (or mod loader) came and went and no game followed: say that, not that the game was closed.
     fn launcher_did_nothing(&self, mode: LaunchMode) {
-        if let Some(b) = lock(&self.launch).bisect.as_mut().filter(|_| mode == LaunchMode::Safe) {
-            b.undo_trial();
-        }
         let own = std::path::PathBuf::from(self.launcher_get().exe);
         let message = match own.file_name() {
             Some(n) => format!("Your launcher ({}) closed and the game did not show up. If the game never started, check the launcher and its arguments in Settings.", n.to_string_lossy()),
             None => "The mod loader closed and the game did not show up. If the game never started, check the mod loader in the Garage for an update, or switch it off.".to_owned(),
         };
+        self.launch_came_to_nothing(mode, message);
+    }
+
+    /// The game never ran: in Safe launch, this trial says nothing about its mods.
+    fn launch_came_to_nothing(&self, mode: LaunchMode, message: String) {
+        if let Some(b) = lock(&self.launch).bisect.as_mut().filter(|_| mode == LaunchMode::Safe) {
+            b.undo_trial();
+        }
         self.notice("launch", &message);
         self.set_launch(LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message, suspect: None });
         let status = self.game_status();
