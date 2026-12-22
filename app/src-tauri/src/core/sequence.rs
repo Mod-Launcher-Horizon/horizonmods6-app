@@ -37,6 +37,18 @@ impl Backend {
         Ok(out)
     }
 
+    /// Planning only orders the mods it is given, so a needed one that is not among them is noticed here.
+    pub(crate) fn refuse_missing_needs(mods: &[PlanMod]) -> Res<()> {
+        let on: BTreeSet<&str> = mods.iter().map(|m| m.ident.as_str()).collect();
+        for m in mods {
+            let missing: Vec<&str> = m.needs.iter().map(String::as_str).filter(|n| !on.contains(n)).collect();
+            if !missing.is_empty() {
+                return Err(invalid(format!("{} needs {}, which is not switched on. Switch it on in the Garage (install it first if it is not there), or switch {} off.", m.ident, missing.join(", "), m.ident)));
+            }
+        }
+        Ok(())
+    }
+
     fn seq_items(&self, entries: &[Entry]) -> Res<Vec<SeqItem>> {
         let installed = self.installed_revs()?;
         Ok(entries
