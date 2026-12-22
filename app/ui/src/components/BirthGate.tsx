@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AgeStatus } from "../ipc/contract";
 import { MONTHS } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
+import { Modal } from "./ui";
 
 /**
  * Asked only when someone turns on 18+ content in Settings, and only once: it decides who may open mods marked 18+.
@@ -20,15 +21,13 @@ export function BirthGate({ onDone, onCancel }: { onDone(age: AgeStatus): void; 
     void act(() => backend.account.setBirth(y, Number(month))).then((a) => a && onDone(a));
   };
   return (
-    <div className="scrim">
-      <form role="dialog" aria-modal="true" aria-labelledby="birth-h" className="dialog birth" onSubmit={save} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
-        <div className="dialog-head"><h2 id="birth-h">When were you born?</h2></div>
-        <div className="dialog-body">
+    <Modal title="When were you born?" onClose={onCancel}>
+      <form onSubmit={save}>
         <div className="stack">
           <p>Mods marked 18+ are only for people aged 18 and over. HorizonMods asks once. Only the month and the year are saved, and nobody else sees them.</p>
           <div className="birth-fields">
             <label className="field">Month
-              <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} autoFocus>
+              <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} data-autofocus>
                 <option value="" disabled>Choose</option>
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
@@ -44,8 +43,7 @@ export function BirthGate({ onDone, onCancel }: { onDone(age: AgeStatus): void; 
           <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
           <button type="submit" className="btn btn-primary" disabled={!ok}>Save</button>
         </div>
-        </div>
       </form>
-    </div>
+    </Modal>
   );
 }
