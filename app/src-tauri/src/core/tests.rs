@@ -516,6 +516,37 @@ fn a_portable_zip_is_unpacked_and_its_launcher_becomes_the_launcher() {
     e.b.ports_install("Ann Port", &url, false).unwrap();
 }
 
+#[test]
+fn installing_a_port_again_or_updating_it_keeps_what_the_port_and_the_person_wrote() {
+    let e = Env::new();
+    let z = zip_of(&[("Port.exe", b"launcher"), ("runtime/a.dll", b"dll"), ("settings.ini", b"width=800"), ("data/pak0.bin", b"assets")]);
+    let url = fake_release(&e, &[("Port-windows-x64.zip", z.clone(), Some(sha(&z)))]);
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    let folder = std::path::PathBuf::from(&done.folder);
+    let write = |dir: &std::path::Path, rel: &str, text: &str| {
+        std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(rel), text).unwrap();
+    };
+    let read = |rel: &str| std::fs::read_to_string(folder.join(rel)).unwrap_or_default();
+    // the person plays and changes a setting; then the same release is installed again
+    write(&folder, "saves/slot1.sav", "chapter 3");
+    write(&folder, "settings.ini", "width=2560");
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert_eq!((read("saves/slot1.sav"), read("settings.ini")), ("chapter 3".into(), "width=2560".into()));
+    assert_eq!((read("data/pak0.bin"), read("Port.exe")), ("assets".into(), "launcher".into()));
+    // and an older release, with its own files, is replaced by this one
+    let old = folder.with_file_name("v1.1");
+    std::fs::rename(&folder, &old).unwrap();
+    write(&old, "data/pak0.bin", "old assets");
+    write(&old, "runtime/gone.dll", "stale");
+    write(&old, "shots/1.png", "png");
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert_eq!((read("saves/slot1.sav"), read("settings.ini"), read("shots/1.png")), ("chapter 3".into(), "width=2560".into(), "png".into()));
+    assert_eq!(read("data/pak0.bin"), "assets", "the new release's own files win");
+    assert!(!folder.join("runtime/gone.dll").exists(), "old program files do not follow");
+    assert!(!old.exists() && !folder.with_file_name("previous.part").exists());
+}
+
 #[cfg(windows)]
 #[test]
 fn a_larp_zip_or_folder_becomes_the_launcher_through_powershell_and_keeps_its_saves_on_reinstall() {

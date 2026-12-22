@@ -259,8 +259,10 @@ impl Backend {
                     return Err(e);
                 }
             };
-            super::port_store::strip_links(&target);
-            if target.exists() && std::fs::remove_dir_all(&target).is_err() {
+            // set aside, not deleted: the clean-up below moves what was written in it into the new copy. A port that is
+            // running cannot be renamed, so it stays whole.
+            let previous = base.join("previous.part");
+            if target.exists() && std::fs::rename(&target, &previous).is_err() {
                 let _ = std::fs::remove_dir_all(&staged);
                 return Err(invalid("The installed port is in use. Close it and try again."));
             }
@@ -293,13 +295,47 @@ impl Backend {
         if let Ok(rd) = std::fs::read_dir(&base) {
             for e in rd.flatten().filter(|e| e.path().is_dir() && e.path() != target) {
                 super::port_store::strip_links(&e.path());
-                let _ = std::fs::remove_dir_all(e.path());
+                match carry_over(&e.path(), &target, std::path::Path::new("")) {
+                    Ok(()) => {
+                        let _ = std::fs::remove_dir_all(e.path());
+                    }
+                    Err(err) => self.notice("ports", &format!("Some files of the older {display} could not be moved, so it is kept in {}: {err}", e.path().display())),
+                }
             }
         }
         // an installed port is followed from now on, so the start-up check can tell when it has a newer release
         let _ = self.ports_follow(display, url);
         Ok(PortInstalled { folder: target.display().to_string(), tag: f.tag, launcher, note: String::new() })
     }
+}
+
+/// Whether a file that both releases have is one a person or the port changes, so the old one is kept.
+fn is_users(rel: &std::path::Path) -> bool {
+    let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(ext.as_str(), "ini" | "cfg" | "toml" | "sav")
+        || rel.components().any(|c| matches!(c.as_os_str().to_str(), Some(n) if n.eq_ignore_ascii_case("saves") || n.eq_ignore_ascii_case("save")))
+}
+
+/// Moves what was written into an older release (saves, settings, screenshots) into the new one. Program files stay behind.
+/// shortcut: told apart by name; a port that keeps edited settings in another kind of file gets the new release's copy.
+fn carry_over(old: &std::path::Path, new: &std::path::Path, rel: &std::path::Path) -> std::io::Result<()> {
+    for e in std::fs::read_dir(old.join(rel))? {
+        let e = e?;
+        let (rel, kind) = (rel.join(e.file_name()), e.file_type()?);
+        if kind.is_dir() {
+            carry_over(old, new, &rel)?;
+        } else if kind.is_file() {
+            let program = rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("dll"));
+            let to = new.join(&rel);
+            if !program && (is_users(&rel) || !to.exists()) {
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::rename(e.path(), to)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The larp package: `bin\\larp.exe` with `bin\\launch.ps1`, which reads `options.ini` and starts the game. Returns the PowerShell arguments that run it.
