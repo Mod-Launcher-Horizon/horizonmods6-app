@@ -5,7 +5,8 @@
 
 - **Vault** (`Mutex<Vault>`): the only database. Settings and small caches are JSON strings in its `settings` table
   (`settings`, `game.active`, `loadout.active.<game>`, `sequence.locked.<loadout>`, `update.policy.<ident>`,
-  `cache.discover`, `cache.detail.<ident>`, `cache.workshop`, `account.*`, `gateway.url`, `game.spec`).
+  `cache.discover`, `cache.detail.<ident>`, `cache.workshop`, `account.*`, `gateway.url`, `game.spec`). 18+ catalog pages are cached
+  apart (`cache.discover.18`, `cache.detail.18.<ident>`), and every `cache.*` key goes at sign-out and when the session ends.
 - **GameCache**: installs from the last scan (with exe identity), the active id, the Atlas (disk copy or fetched this session).
   Scanning hashes the exe, so it runs in the background thread at start and on `rescan`, never in `status`.
 - **Active loadout** = vault loadout chosen per game. Its entries are the library state (enabled, pinned rev, options) and the
@@ -49,14 +50,19 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   the DEV key (see hz-atlas); a release build must replace it.
 - **Tauri**: CSP is `default-src 'self'` with no remote scripts; the capability grants the window only event listening and its
   own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
-- **Tokens** are stored in the vault as plain text (shortcut: move to Windows Credential Manager).
+- **Tokens**: the session token is sealed with Windows DPAPI for the signed-in Windows user (`hz_vault` `set_secret`, stored as
+  `dpapi:<base64>`), so a copy of vault.db is no use on another account or PC. A plain token left by an older version is sealed the
+  first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. Builds
+  for other systems have no DPAPI and keep it as `plain:<token>`.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
 - Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.
 
 ## Known gaps / stubbed
 - **Window chrome**: frameless (`decorations: false`). The top bar in `app/ui` (Shell.tsx) is the title bar: `data-tauri-drag-region` plus its own minimize/maximize/close buttons, allowed in `capabilities/default.json`. The browser preview shows no window buttons.
-- Account sign-in: the browser PKCE flow needs an identity provider. Only the gateway's dev session works (env vars above).
+- Account sign-in: the browser flow with PKCE (S256). `auth.state` holds `<state> <started> <verifier>`; the start page gets
+  `challenge` = base64url(SHA-256(verifier)), the `/auth/exchange` body the verifier. Debug builds can use the gateway's dev session
+  instead (env vars in README).
 - App updater (`hz_updates_apply_app`) returns "not available"; `UpdateReport.app.available` is always null. Scheduled checks every 6 h
   and the `auto` policy are not run in the background; policy is stored and reported.
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that

@@ -6,6 +6,7 @@ pub mod api;
 pub mod apply;
 pub mod bisect;
 pub mod catalog;
+mod cnf;
 pub mod deeplink;
 pub mod demo;
 pub mod dto;

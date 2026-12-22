@@ -75,6 +75,35 @@ fn options_reach_the_game_folder_and_leave_it_again() {
 }
 
 #[test]
+fn options_from_a_shared_loadout_are_checked_and_what_the_pack_does_not_allow_is_dropped() {
+    let e = Env::new();
+    let options = json!([
+        {"key": "haze", "label": "Haze", "kind": "number", "min": 0, "max": 1, "default": 0.5},
+        {"key": "rain", "label": "Rain", "kind": "toggle", "default": false},
+        {"key": "tone", "label": "Tone", "kind": "choice", "choices": ["warm", "cold"], "default": "warm"}]);
+    add(&e, pack("ann/sky", "1.0.0").field("tunables", options), "sky.hzpack");
+    let shared = json!({"format": "hz-loadout", "version": 1, "name": "Shared", "entries": [
+        {"ident": "ann/sky", "enabled": true, "pinned_rev": null, "tunables": {"haze": 7, "rain": "yes", "tone": "cold", "evil": "x".repeat(5000)}},
+        {"ident": "bob/gone", "enabled": false, "pinned_rev": null, "tunables": {"anything": [1, 2, 3]}}]});
+    let path = e.scratch.path().join("shared.hzloadout");
+    std::fs::write(&path, shared.to_string()).unwrap();
+    let l = e.b.loadouts_import(path.to_str().unwrap()).unwrap();
+    let id: i64 = l.id.parse().unwrap();
+    let kept: Vec<Value> = e.b.vault().entries(id).unwrap().into_iter().map(|x| x.tunables).collect();
+    assert_eq!(kept, [json!({"tone": "cold"}), json!({})], "only what the installed pack allows is stored");
+
+    // and a value that got into the database some other way is never written for the mod
+    e.b.loadouts_activate(&l.id).unwrap();
+    let mut entries = e.b.vault().entries(id).unwrap();
+    entries[0].tunables = json!({"haze": 99, "tone": "cold"});
+    e.b.vault().set_entries(id, &entries).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let written: Value = serde_json::from_slice(&std::fs::read(e.game.join("horizon/options/ann__sky.json")).unwrap()).unwrap();
+    assert_eq!(written["options"], json!({"haze": 0.5, "rain": false, "tone": "cold"}));
+}
+
+#[test]
 fn an_installed_pack_with_another_game_name_still_works_but_a_new_file_needs_the_current_one() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");

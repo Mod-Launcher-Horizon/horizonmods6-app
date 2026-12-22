@@ -790,6 +790,7 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .decision-asked p { margin: 0; }
 .sec-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 14px 0; padding: 14px 18px; background: var(--hz-panel-2); border: 1px solid var(--hz-accent); border-radius: var(--hz-radius-m); }
 .sec-confirm p { margin: 2px 0 0; }
+.sec-confirm-match strong { font-family: var(--hz-font-mono); letter-spacing: 0.08em; }
 .sec-confirm-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ws-note-bad { border-left-color: var(--hz-red, #f87171); }
 .notes-body { white-space: pre-line; overflow-wrap: anywhere; }

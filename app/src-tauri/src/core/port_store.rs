@@ -73,12 +73,9 @@ fn remove_link(p: &Path) -> std::io::Result<()> {
 
 /// A directory link: a junction on Windows (no administrator rights needed), a symlink elsewhere.
 fn make_link(link: &Path, target: &Path) -> Res<()> {
+    // made directly, not with `cmd /C mklink`: cmd would read `&`, `|` or `%NAME%` in a folder name as part of a command
     #[cfg(windows)]
-    let ok = {
-        use std::os::windows::process::CommandExt;
-        // mklink reads a forward slash as a switch, so the paths must use backslashes
-        std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link.to_string_lossy().replace('/', "\\")).arg(target.to_string_lossy().replace('/', "\\")).creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success())
-    };
+    let ok = hz_apply::make_junction(link, target).is_ok();
     #[cfg(not(windows))]
     let ok = std::os::unix::fs::symlink(target, link).is_ok();
     if ok && is_link(link) { Ok(()) } else { Err(invalid(format!("Could not link {} to {}.", link.display(), target.display()))) }
@@ -228,9 +225,10 @@ impl Backend {
         Ok(())
     }
 
-    /// The short name (lower case) of the game port in use, when the launcher is one of the installed ports.
+    /// The short name (lower case) of the game port in use, when the launcher is one of the installed ports. Every fork of the CNF
+    /// port counts as `larp`: what is made for one runs on the others.
     pub(crate) fn active_port(&self) -> Option<String> {
-        self.ports_installed().into_iter().find(|p| p.active).map(|p| slug(&p.name))
+        self.ports_installed().into_iter().find(|p| p.active).map(|p| slug(&p.name)).or_else(|| super::cnf::is_cnf(&self.launcher_get()).then(|| "larp".to_owned()))
     }
 
     pub fn ports_installed(&self) -> Vec<InstalledView> {

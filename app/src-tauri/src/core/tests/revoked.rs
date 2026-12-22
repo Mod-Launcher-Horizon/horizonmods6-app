@@ -203,3 +203,31 @@ fn a_guest_never_launches_one_that_was_on_before() {
     let _ = e.b.launch(LaunchMode::Modded);
     assert_eq!(on(&e), ["cid/three"]);
 }
+
+#[test]
+fn a_loadout_shared_by_an_adult_does_not_switch_18_plus_mods_on_for_someone_under_18() {
+    let e = shared_pc();
+    let first = e.b.loadouts_list().unwrap().into_iter().find(|l| l.active).unwrap();
+    let file = e.scratch.path().join("night.hzloadout");
+    e.b.loadouts_export(&first.id, file.to_str().unwrap()).unwrap();
+
+    sign_in(&e, "young", json!({"adult": false, "birthSet": true}));
+    let imported = e.b.loadouts_import(file.to_str().unwrap()).unwrap();
+    assert_eq!(imported.enabled_count, 1, "only cid/three is on in the imported copy");
+    e.b.loadouts_activate(&imported.id).unwrap();
+    assert_eq!(on(&e), ["cid/three"]);
+
+    // a loadout that has one on all the same (as an older version may have left it) is held as it is switched to
+    let id: i64 = first.id.parse().unwrap();
+    let mut entries = e.b.vault().entries(id).unwrap();
+    entries.iter_mut().filter(|x| x.ident == "ann/one").for_each(|x| x.enabled = true);
+    e.b.vault().set_entries(id, &entries).unwrap();
+    e.b.loadouts_activate(&first.id).unwrap();
+    assert_eq!(on(&e), ["cid/three"]);
+
+    // and the adult gets both loadouts back as they were
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    assert_eq!(on(&e), ["ann/one", "cid/three"]);
+    e.b.loadouts_activate(&imported.id).unwrap();
+    assert_eq!(on(&e), ["ann/one", "cid/three"]);
+}

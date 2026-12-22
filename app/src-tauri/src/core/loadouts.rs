@@ -5,7 +5,7 @@ use super::time::iso_utc;
 use super::{Backend, Res};
 use crate::error::{invalid, not_found};
 use hz_vault::VaultError;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 const MAX_LOADOUT_FILE: u64 = 1024 * 1024;
 /// The longest loadout name, in characters, however it was made (created, duplicated or imported).
@@ -108,6 +108,23 @@ impl Backend {
         Ok(dropped)
     }
 
+    /// A shared loadout's options are whatever its author wrote. Each one is checked against the pack of the version that would run,
+    /// as a change in the Garage is; what fails, and every option of a mod that is not installed (nothing to check it against), is dropped.
+    fn drop_unchecked_options(&self, id: i64) -> Res<()> {
+        let installed = self.installed_revs()?;
+        let mut entries = self.vault().entries(id)?;
+        for e in entries.iter_mut() {
+            let manifest = installed.get(&e.ident).and_then(|revs| Self::effective_rev(e, revs)).and_then(|rev| self.manifest_of(&e.ident, &rev));
+            let given = std::mem::replace(&mut e.tunables, Value::Object(Map::new()));
+            if let (Some(m), Some(given)) = (manifest, given.as_object()) {
+                let kept: Map<String, Value> = given.iter().filter_map(|(k, v)| super::library::check_tunable(&m, k, v.clone()).ok().map(|v| (k.clone(), v))).collect();
+                e.tunables = Value::Object(kept);
+            }
+        }
+        self.vault().set_entries(id, &entries)?;
+        Ok(())
+    }
+
     pub fn loadouts_list(&self) -> Res<Vec<Loadout>> {
         let active = self.active_loadout()?.id;
         self.active_entries()?;
@@ -153,7 +170,10 @@ impl Backend {
     pub fn loadouts_activate(&self, id: &str) -> Res<()> {
         self.require_game_stopped()?;
         let l = self.loadout_by_id(id)?;
-        self.set_kv(&format!("loadout.active.{}", l.game_id), &l.id.to_string())
+        self.set_kv(&format!("loadout.active.{}", l.game_id), &l.id.to_string())?;
+        // 18+ mods stay off for anyone not known to be 18 or older, in this loadout as in the others
+        self.hold_adult_mods();
+        Ok(())
     }
 
     pub fn loadouts_export(&self, id: &str, path: &str) -> Res<()> {
@@ -180,7 +200,10 @@ impl Backend {
             match imported {
                 Ok(l) => {
                     let dropped = self.drop_revoked_pins(l.id)?;
+                    self.drop_unchecked_options(l.id)?;
                     self.touch_loadout(l.id)?;
+                    // a shared file may switch on 18+ mods: off for the person here unless they are 18 or older
+                    self.hold_adult_mods();
                     let mut dto = self.loadout_dto(&l, self.active_loadout()?.id)?;
                     dto.dropped_pins = dropped;
                     return Ok(dto);

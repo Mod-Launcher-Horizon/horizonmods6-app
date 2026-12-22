@@ -32,11 +32,13 @@ pub struct GameCache {
 pub struct RunningGame {
     procs: Arc<dyn hz_locate::ProcessList + Send + Sync>,
     exe: String,
+    /// The launcher is a CNF port, whose engine runs the game inside its own process.
+    cnf: bool,
 }
 
 impl RunningProbe for RunningGame {
     fn is_running(&self) -> bool {
-        hz_locate::is_game_running(self.procs.as_ref(), &self.exe)
+        hz_locate::is_game_running(self.procs.as_ref(), &self.exe) || (self.cnf && hz_locate::is_game_running(self.procs.as_ref(), super::cnf::ENGINE))
     }
 }
 
@@ -57,7 +59,7 @@ impl Backend {
             let gc = lock(&self.game);
             gc.installs.iter().find(|i| Some(&i.dto.id) == gc.active.as_ref()).and_then(|i| i.raw.exe.file_name().map(|n| n.to_string_lossy().into_owned()))
         };
-        RunningGame { procs: Arc::clone(&self.deps.procs), exe: exe.unwrap_or_else(|| self.spec.exe_name.clone()) }
+        RunningGame { procs: Arc::clone(&self.deps.procs), exe: exe.unwrap_or_else(|| self.spec.exe_name.clone()), cnf: super::cnf::is_cnf(&self.launcher_get()) }
     }
 
     pub fn is_game_running(&self) -> bool {

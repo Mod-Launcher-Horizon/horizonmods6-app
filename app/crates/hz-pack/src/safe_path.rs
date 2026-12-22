@@ -9,12 +9,16 @@ pub fn is_safe_rel_path(raw: &str) -> bool {
         && p.split('/').all(|seg| seg != ".." && !seg.is_empty())
 }
 
-/// A name Windows treats specially: a device (`NUL`, `COM1`), a trailing dot or space, or a character files cannot hold.
-/// Writing such a name does not create a file, so archives holding one are refused on every system.
+/// A name Windows treats specially: a device (`NUL`, `CONIN$`, `COM1`, `LPT²`), a trailing dot or space, or a character files
+/// cannot hold. Writing such a name does not create a file, so archives holding one are refused on every system.
 pub fn is_windows_unsafe_segment(seg: &str) -> bool {
     let stem = seg.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let numbered = stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit();
-    seg.ends_with(['.', ' ']) || seg.contains(['<', '>', ':', '"', '|', '?', '*']) || numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+    // COM0 and LPT0 too, and the superscript ¹²³ forms Windows also opens as ports.
+    let numbered = (stem.starts_with("COM") || stem.starts_with("LPT")) && {
+        let mut n = stem[3..].chars();
+        matches!((n.next(), n.next()), (Some(c), None) if c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
+    };
+    seg.ends_with(['.', ' ']) || seg.contains(['<', '>', ':', '"', '|', '?', '*']) || numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
 }
 
 /// A pack-supplied relative path that is safe to join onto a root.
@@ -54,6 +58,12 @@ mod tests {
         }
         for bad in ["nul", "a/COM1.txt", "a/aux", "x.", "a /b", "a:b", "a/b*", "", "/", "/a", "../a", "a/../b", "a//b", "a\\b", "C:/x", "c:x", "a\0b", "a//", ".."] {
             assert!(SafePath::parse(bad).is_err(), "{bad:?}");
+        }
+        for bad in ["a/nul .txt", "CONIN$", "a/conout$.log", "a/COM0", "lpt0.dll", "a/COM¹", "a/lpt².txt", "a/Com³ .x"] {
+            assert!(SafePath::parse(bad).is_err(), "{bad:?}");
+        }
+        for ok in ["a/com10", "a/lpt", "a/console.txt", "a/coma.txt", "a/com⁴", "a/x nul.txt"] {
+            assert!(SafePath::parse(ok).is_ok(), "{ok:?}");
         }
     }
 

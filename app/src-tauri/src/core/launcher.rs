@@ -43,6 +43,21 @@ pub(crate) fn split_args(text: &str) -> Vec<String> {
     out
 }
 
+impl Launcher {
+    /// The file that decides what runs: the script a shell launcher is given, otherwise the launcher itself.
+    pub(crate) fn started(&self) -> Option<std::path::PathBuf> {
+        let exe = std::path::Path::new(&self.exe);
+        let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+        let script = ["powershell.exe", "pwsh.exe", "cmd.exe"]
+            .contains(&name.as_str())
+            .then(|| split_args(&self.args).into_iter().find(|a| [".ps1", ".cmd", ".bat"].iter().any(|e| a.to_ascii_lowercase().ends_with(e))))
+            .flatten()
+            .map(std::path::PathBuf::from)
+            .filter(|s| s.parent().is_some_and(std::path::Path::is_dir));
+        Some(script.unwrap_or_else(|| exe.to_path_buf()))
+    }
+}
+
 impl Backend {
     pub fn launcher_get(&self) -> Launcher {
         let raw: Option<serde_json::Value> = self.kv_json(KEY);
@@ -70,6 +85,10 @@ impl Backend {
             }
             Launcher { exe: exe.to_owned(), args: args.trim().to_owned(), standalone }
         };
+        if l != self.launcher_get() {
+            // the plugin loader proxy beside the old launcher is not needed there any more
+            self.runner_proxy_remove();
+        }
         self.set_kv_json(KEY, &l)?;
         Ok(l)
     }
