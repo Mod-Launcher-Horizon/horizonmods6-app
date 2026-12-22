@@ -92,12 +92,19 @@ struct FakeSpawner {
     crash_when_exists: Mutex<Option<String>>,
     started: Mutex<Vec<PathBuf>>,
     args: Mutex<Vec<Vec<String>>>,
+    /// The launcher stays open while this program, the game, runs.
+    plays: Mutex<Option<(Arc<Procs>, String)>>,
 }
 
-struct FakeProc(bool);
+struct FakeProc(bool, Option<(Arc<Procs>, String)>);
 
 impl GameProcess for FakeProc {
     fn wait_success(&mut self) -> bool {
+        if let Some((procs, game)) = &self.1 {
+            *lock(&procs.0) = vec![game.clone()];
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            lock(&procs.0).clear();
+        }
         self.0
     }
 }
@@ -107,7 +114,7 @@ impl Spawner for FakeSpawner {
         lock(&self.started).push(plan.exe.clone());
         lock(&self.args).push(plan.args.clone());
         let crash = lock(&self.crash_when_exists).as_ref().is_some_and(|f| plan.cwd.join(f).exists());
-        Ok(Box::new(FakeProc(!crash)))
+        Ok(Box::new(FakeProc(!crash, lock(&self.plays).clone())))
     }
 }
 
@@ -159,7 +166,7 @@ impl Env {
         let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
-        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default() });
+        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default(), plays: Mutex::default() });
         let clock = Arc::new(FakeClock::new(1_800_000_000));
         let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
         b.rescan().unwrap();
@@ -377,6 +384,13 @@ fn a_fork_of_the_cnf_port_with_its_own_launcher_gets_the_plugins_beside_its_engi
         assert!(bin.join("xinput1_4.dll").is_file() && list.is_file());
         assert!(!fork.join("xinput1_4.dll").exists() && !fork.join("horizon").exists(), "nothing beside the fork's own launcher");
     }
+    // its launcher stays open while the game runs, so once it closes nothing is waited for
+    *lock(&e.spawner.plays) = Some((e.procs.clone(), "larp.exe".into()));
+    lock(&e.rec.0).clear();
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    *lock(&e.spawner.plays) = None;
+    assert!(!lock(&e.rec.0).iter().any(|(_, p)| p.to_string().contains("Waiting for the game")));
     // an update brings an engine that loads the plugins itself: the list is enough, and our proxy goes
     std::fs::write(bin.join("larp.exe"), b"engine horizon-plugins-list-v1").unwrap();
     e.b.launch(LaunchMode::Modded).unwrap();
