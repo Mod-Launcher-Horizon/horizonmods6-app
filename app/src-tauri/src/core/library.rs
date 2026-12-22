@@ -236,8 +236,11 @@ impl Backend {
         if let Some(reason) = self.revocation_reason(&manifest.ident, &manifest.rev) {
             return Err(invalid(format!("{} {} {}, so it is not installed.", manifest.ident, manifest.rev, revoked_text(&reason))));
         }
-        let staged = hz_apply::stage(&path, &self.dirs.staging, None)?;
+        // The hash recorded below must be of the files that are staged: a copy of this version unpacked from another file, or
+        // changed on disk, is replaced by this file's, never reused under its hash.
+        let staged = hz_apply::stage_exact(&path, &self.dirs.staging)?;
         self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
+        let _ = self.set_kv(&super::index::code_changed_key(&manifest.ident, &manifest.rev), "0"); // a fresh copy; the next launch checks it again
         self.register_installed(&staged, Source::Local, std::fs::metadata(&path)?.len())?;
         let ident = staged.manifest.ident;
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))

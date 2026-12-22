@@ -172,6 +172,17 @@ fn zip_err(e: zip::result::ZipError) -> ApplyError {
 /// staged copy is reused. Extraction goes to a temp dir first and is renamed into place, so a
 /// crash never leaves a half-extracted staged pack under its final name.
 pub fn stage(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>) -> Result<StagedPack> {
+    stage_inner(pack, staging_root, expect_sha256, false)
+}
+
+/// Like `stage`, but a copy already staged under the same name is reused only when it holds exactly this archive's files.
+/// Otherwise it is replaced, once the new copy is complete. For a pack from anywhere (a file on this PC): the copy there may
+/// come from another file of the same version, or have changed on disk, and must not pass for this one.
+pub fn stage_exact(pack: &Path, staging_root: &Path) -> Result<StagedPack> {
+    stage_inner(pack, staging_root, None, true)
+}
+
+fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, exact: bool) -> Result<StagedPack> {
     if let Some(want) = expect_sha256
         && !sha256_of(pack)?.eq_ignore_ascii_case(want)
     {
@@ -226,24 +237,85 @@ pub fn stage(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>) -> R
     }
 
     let final_dir = staging_root.join(format!("{}@{}", manifest.ident.replace('/', "__"), manifest.rev));
-    if final_dir.is_dir() {
+    let replace = final_dir.is_dir();
+    if replace && (!exact || holds_exactly(&mut zip, &names, &final_dir)?) {
         return StagedPack::open(&final_dir);
     }
     fs::create_dir_all(staging_root).ctx(|| format!("create {}", staging_root.display()))?;
-    let tmp = staging_root.join(format!(".tmp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+    let tmp_name = format!(".tmp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    let tmp = staging_root.join(&tmp_name);
     fs::create_dir(&tmp).ctx(|| format!("create {}", tmp.display()))?;
     if let Err(e) = extract(&mut zip, &names, &tmp) {
         let _ = fs::remove_dir_all(&tmp);
         return Err(e);
     }
+    // The copy being replaced moves aside only now that the new one is complete; if it can't (in use), nothing changes.
+    let old = staging_root.join(format!("{tmp_name}-old"));
+    if replace && let Err(source) = fs::rename(&final_dir, &old) {
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(ApplyError::Io { what: format!("replace the staged copy in {}", final_dir.display()), source });
+    }
     if let Err(source) = fs::rename(&tmp, &final_dir) {
         let _ = fs::remove_dir_all(&tmp);
+        if replace {
+            let _ = fs::rename(&old, &final_dir);
+            return Err(ApplyError::Io { what: format!("move staged pack to {}", final_dir.display()), source });
+        }
         // Another process may have staged the same pack meanwhile; that is fine.
         if !final_dir.is_dir() {
             return Err(ApplyError::Io { what: format!("move staged pack to {}", final_dir.display()), source });
         }
     }
+    if replace {
+        let _ = fs::remove_dir_all(&old);
+    }
     StagedPack::open(&final_dir)
+}
+
+/// Whether `dir` holds exactly the archive's files, byte for byte: none missing, changed or added, and nothing but plain
+/// files and folders.
+fn holds_exactly(zip: &mut zip::ZipArchive<File>, names: &[(usize, SafePath, bool)], dir: &Path) -> Result<bool> {
+    fn count_files(dir: &Path) -> std::io::Result<usize> {
+        let mut n = 0;
+        for e in fs::read_dir(dir)? {
+            let (e, ty) = e.and_then(|e| e.file_type().map(|t| (e, t)))?;
+            if ty.is_dir() {
+                n += count_files(&e.path())?;
+            } else if ty.is_file() {
+                n += 1;
+            } else {
+                return Err(std::io::Error::other("a link"));
+            }
+        }
+        Ok(n)
+    }
+    let files: Vec<_> = names.iter().filter(|(_, _, is_dir)| !is_dir).collect();
+    if count_files(dir).ok() != Some(files.len()) {
+        return Ok(false);
+    }
+    for (i, path, _) in files {
+        let on_disk = path.join_to(dir);
+        let entry = zip.by_index(*i).map_err(zip_err)?;
+        let declared = entry.size();
+        if !fs::symlink_metadata(&on_disk).is_ok_and(|m| m.is_file() && m.len() == declared) {
+            return Ok(false);
+        }
+        // The header's size can lie; never read more than it declared.
+        let mut entry = entry.take(declared + 1);
+        let (mut h, mut buf, mut read) = (Sha256::new(), vec![0u8; 64 * 1024], 0u64);
+        loop {
+            let n = entry.read(&mut buf).ctx(|| format!("read {}", path.as_str()))?;
+            if n == 0 {
+                break;
+            }
+            read += n as u64;
+            h.update(&buf[..n]);
+        }
+        if read != declared || hex::encode(h.finalize()) != sha256_of(&on_disk)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn extract(zip: &mut zip::ZipArchive<File>, names: &[(usize, SafePath, bool)], dest: &Path) -> Result<()> {
@@ -310,6 +382,37 @@ mod tests {
         let err = stage(&pack, &staging, None).unwrap_err().to_string();
         assert!(err.starts_with("the pack expands to") && err.contains("zip bomb"), "{err}");
         assert!(!staging.join("ann__bomb@1.0.0").exists());
+    }
+
+    #[test]
+    fn stage_exact_reuses_only_a_copy_that_is_exactly_this_archive() {
+        let t = TempGame::new();
+        let (first, other) = (t.staging.join("in/a.hzpack"), t.staging.join("in/b.hzpack"));
+        pack().build_hzpack(&first);
+        PackFolder::new("alice/cool-mod", "1.2.0").file("bin/a.dll", b"BBB").place("bin/", Some("game:/horizon/plugins/")).build_hzpack(&other);
+        let dir = stage(&first, &t.staging, None).unwrap().dir;
+
+        // the same archive again: the copy is kept as it is
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(9);
+        File::options().write(true).open(dir.join("pack.json")).unwrap().set_modified(old).unwrap();
+        stage_exact(&first, &t.staging).unwrap();
+        assert_eq!(fs::metadata(dir.join("pack.json")).unwrap().modified().unwrap(), old, "reused");
+
+        // another file of the same version replaces it
+        let s = stage_exact(&other, &t.staging).unwrap();
+        assert_eq!(s.dir, dir);
+        assert_eq!(fs::read(dir.join("bin/a.dll")).unwrap(), b"BBB");
+        assert!(!dir.join("docs").exists(), "nothing of the old copy is left");
+
+        // so does a copy changed on disk, or with a file added
+        fs::write(dir.join("bin/a.dll"), b"XXX").unwrap();
+        stage_exact(&other, &t.staging).unwrap();
+        assert_eq!(fs::read(dir.join("bin/a.dll")).unwrap(), b"BBB");
+        fs::write(dir.join("bin/extra.dll"), b"MZ").unwrap();
+        stage_exact(&other, &t.staging).unwrap();
+        assert!(!dir.join("bin/extra.dll").exists());
+        let left = fs::read_dir(&t.staging).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".tmp")).count();
+        assert_eq!(left, 0, "no temporary folder is left");
     }
     use hz_bench::{PackFolder, TempGame};
 
