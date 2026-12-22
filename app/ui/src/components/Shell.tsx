@@ -7,7 +7,6 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { hzpackPaths } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
 import type { Toast } from "../state/store";
-import { BirthGate } from "./BirthGate";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Icon } from "./icons";
 import { Palette } from "./Palette";
@@ -207,7 +206,6 @@ export function Shell() {
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
   const member = account.kind === "member" ? account.handle : null;
-  const age = useApp((s) => s.age);
   const setAge = useApp((s) => s.setAge);
   useEffect(() => {
     if (!member) { setAge(null); return; }
@@ -252,7 +250,6 @@ export function Shell() {
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
-      {member && age && !age.birthSet && <BirthGate />}
       <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
           <span>Horizon<b>Mods</b></span>

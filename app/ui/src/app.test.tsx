@@ -850,39 +850,75 @@ describe("18+", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
   };
 
-  it("asks for the month and year right after sign-in, and cannot be dismissed", async () => {
+  /** Settings, then the 18+ switch: the first time, that is what asks for the date of birth. */
+  const turnOnAdult = async (user: Awaited<ReturnType<typeof signIn>>["user"]) => {
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("switch", { name: "Show adult content in Discover" }));
+  };
+
+  it("does not ask at sign-in, asks when 18+ content is turned on, and Cancel leaves it off", async () => {
     const { user } = await signIn();
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument();
+    const sw = await screen.findByRole("switch", { name: "Show adult content in Discover" });
+    expect(sw).toBeEnabled();
+    await user.click(sw);
     const dialog = await screen.findByRole("dialog", { name: "When were you born?" });
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
-    await user.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "When were you born?" })).toBeInTheDocument();
-    await giveBirth(user, "March", String(new Date().getFullYear() - 30));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Show adult content in Discover" })).toHaveAttribute("aria-checked", "false");
+    await user.click(screen.getByRole("switch", { name: "Show adult content in Discover" }));
+    expect(await screen.findByRole("dialog", { name: "When were you born?" })).toBeInTheDocument(); // asked again
   });
 
   it("does not accept a month that has not happened yet", async () => {
     const { user } = await signIn();
+    await turnOnAdult(user);
     const dialog = await screen.findByRole("dialog", { name: "When were you born?" });
     await user.selectOptions(within(dialog).getByLabelText("Month"), "December");
     await user.type(within(dialog).getByLabelText("Year"), String(new Date().getFullYear() + 1));
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("keeps the adult-content switch off for a minor and lets an adult turn it on", async () => {
+  it("keeps the adult-content switch off and locked for a minor", async () => {
     const { user } = await signIn();
+    await turnOnAdult(user);
     await giveBirth(user, "January", String(new Date().getFullYear() - 15));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument());
-    await user.click(screen.getByRole("link", { name: "Settings" }));
-    expect(await screen.findByRole("switch", { name: "Show adult content in Discover" })).toBeDisabled();
+    const sw = screen.getByRole("switch", { name: "Show adult content in Discover" });
+    expect(sw).toBeDisabled();
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("Only for accounts aged 18 or older.")).toBeInTheDocument();
   });
 
-  it("lets an adult see 18+ mods once they opt in", async () => {
-    const { user, backend } = await signIn();
+  it("turns it on for an adult right after the date of birth, and shows 18+ mods", async () => {
+    const { user } = await signIn();
+    await turnOnAdult(user);
     await giveBirth(user, "January", String(new Date().getFullYear() - 30));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "When were you born?" })).not.toBeInTheDocument());
-    await backend.settings.update({ nsfw: true });
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Show adult content in Discover" })).toHaveAttribute("aria-checked", "true"));
     await user.click(screen.getByRole("link", { name: "Discover" }));
     expect((await screen.findAllByText("18+")).length).toBeGreaterThan(0);
+  });
+
+  it("does not show the switch as on for an account without a date of birth, even when it was on for another account on this PC", async () => {
+    const { user, backend } = setup("/");
+    void backend.settings.update({ nsfw: true }); // left on by someone else who used this PC, before the app reads its settings
+    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    const sw = await screen.findByRole("switch", { name: "Show adult content in Discover" });
+    await waitFor(() => expect(sw).toBeEnabled());
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    await user.click(sw);
+    expect(await screen.findByRole("dialog", { name: "When were you born?" })).toBeInTheDocument();
+  });
+
+  it("keeps the switch locked for guests", async () => {
+    const { user } = setup("/");
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("switch", { name: "Show adult content in Discover" })).toBeDisabled();
+    expect(screen.getByText("Sign in to see mods marked 18+.")).toBeInTheDocument();
   });
 });
 

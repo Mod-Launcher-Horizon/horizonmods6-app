@@ -729,9 +729,7 @@ export function Workshop() {
   useEffect(() => {
     if (member) backend.workshop.creatorStatus().then(setCreator, () => setCreator(null));
   }, [member, backend]);
-  const age = useApp((s) => s.age);
-  // The tutorial waits while the birth-date question is on screen.
-  const guided = member && age?.birthSet === true && creator !== null && creator.role !== "user"; // the tutorial describes the builder, which plain users do not see
+  const guided = member && creator !== null && creator.role !== "user"; // the tutorial describes the builder, which plain users do not see
   useEffect(() => {
     if (!guided) return;
     const open = () => setTour(true);

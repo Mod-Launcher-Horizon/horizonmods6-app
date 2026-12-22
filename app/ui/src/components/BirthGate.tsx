@@ -1,13 +1,16 @@
 import { useState } from "react";
+import type { AgeStatus } from "../ipc/contract";
 import { MONTHS } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
+import { Modal } from "./ui";
 
-/** Asked once, right after sign-in, and it cannot be skipped: it decides who may open mods marked 18+. */
-export function BirthGate() {
+/**
+ * Asked only when someone turns on 18+ content in Settings, and only once: it decides who may open mods marked 18+.
+ * Cancelling leaves the switch off and asks again the next time.
+ */
+export function BirthGate({ onDone, onCancel }: { onDone(age: AgeStatus): void; onCancel(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
-  const setAge = useApp((s) => s.setAge);
-  const refresh = useApp((s) => s.refresh);
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
   const now = new Date();
@@ -15,18 +18,16 @@ export function BirthGate() {
   const ok = month !== "" && /^\d{4}$/.test(year) && y >= 1920 && y <= now.getFullYear() - 5 && y * 12 + Number(month) <= now.getFullYear() * 12 + now.getMonth() + 1;
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.account.setBirth(y, Number(month))).then((a) => a && setAge(a));
+    void act(() => backend.account.setBirth(y, Number(month))).then((a) => a && onDone(a));
   };
   return (
-    <div className="scrim">
-      <form role="dialog" aria-modal="true" aria-labelledby="birth-h" className="dialog birth" onSubmit={save}>
-        <div className="dialog-head"><h2 id="birth-h">When were you born?</h2></div>
-        <div className="dialog-body">
+    <Modal title="When were you born?" onClose={onCancel}>
+      <form onSubmit={save}>
         <div className="stack">
-          <p>HorizonMods asks once, to know who may open mods marked 18+. Only the month and the year are saved, and nobody else sees them.</p>
+          <p>Mods marked 18+ are only for people aged 18 and over. HorizonMods asks once. Only the month and the year are saved, and nobody else sees them.</p>
           <div className="birth-fields">
             <label className="field">Month
-              <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} autoFocus>
+              <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} data-autofocus>
                 <option value="" disabled>Choose</option>
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
@@ -39,11 +40,10 @@ export function BirthGate() {
           <p className="muted small">You cannot change this yourself later. If you make a mistake, an admin can fix it.</p>
         </div>
         <div className="row-end">
-          <button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.account.signOut()).then(() => refresh())}>Sign out</button>
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
           <button type="submit" className="btn btn-primary" disabled={!ok}>Save</button>
         </div>
-        </div>
       </form>
-    </div>
+    </Modal>
   );
 }

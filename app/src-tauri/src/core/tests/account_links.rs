@@ -35,7 +35,7 @@ fn switching_accounts_raises_no_new_sign_in_alarm_but_a_new_one_does() {
 #[test]
 fn an_adult_refusal_gives_no_sign_in_advice_to_someone_who_gave_their_birth_date() {
     let e = Env::new();
-    let refusal = "This mod is for people aged 18 and over. Sign in and give your date of birth to open it.";
+    let refusal = "This mod is for people aged 18 and over. Sign in and turn on \"Show adult content in Discover\" in Settings: it asks for your date of birth once.";
     e.api.on("mods/ann/one", Err(crate::error::invalid(refusal)));
     let said = || crate::error::user_message(&e.b.catalog_detail("ann/one").unwrap_err());
     assert_eq!(said(), refusal, "a guest");

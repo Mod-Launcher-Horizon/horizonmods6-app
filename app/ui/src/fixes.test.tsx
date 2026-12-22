@@ -34,6 +34,10 @@ describe("fixes from the test pass", () => {
     const { user } = setup("/", { simulate: false });
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    const adult = await screen.findByRole("switch", { name: "Show adult content in Discover" });
+    await waitFor(() => expect(adult).toBeEnabled());
+    await user.click(adult);
     const dialog = await screen.findByRole("dialog", { name: "When were you born?" });
     await user.selectOptions(within(dialog).getByLabelText("Month"), "March");
     const year = within(dialog).getByLabelText("Year");
@@ -92,26 +96,10 @@ describe("fixes from the test pass", () => {
     cleanup();
   });
 
-  it("holds the Workshop tutorial back while the birth-date question is open, then shows it", async () => {
+  it("shows the Workshop tutorial to a creator who never gave a date of birth", async () => {
     localStorage.removeItem("hz.tour.workshop");
     const backend = new MockBackend({ onboarded: true, simulate: false, role: "creator" });
-    let birthSet = false;
-    vi.spyOn(backend.account, "age").mockImplementation(async () => ({ adult: true, birthSet }));
-    const user = userEvent.setup();
-    render(<MemoryRouter initialEntries={["/workshop"]}><App backend={backend} /></MemoryRouter>);
-    await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));
-    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    await screen.findByRole("dialog", { name: "When were you born?" });
-    await user.click(screen.getByRole("link", { name: "Workshop" }));
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(screen.queryByText("Welcome to the Workshop")).toBeNull();
-    cleanup();
-  });
-
-  it("shows the Workshop tutorial once the birth date is known", async () => {
-    localStorage.removeItem("hz.tour.workshop");
-    const backend = new MockBackend({ onboarded: true, simulate: false, role: "creator" });
-    vi.spyOn(backend.account, "age").mockResolvedValue({ adult: true, birthSet: true });
+    vi.spyOn(backend.account, "age").mockResolvedValue({ adult: false, birthSet: false });
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/workshop"]}><App backend={backend} /></MemoryRouter>);
     await user.click(await screen.findByRole("link", { name: "Guest, sign in" }));

@@ -146,7 +146,7 @@ fn mods_for_adults_go_off_with_the_adult_who_signs_out_and_come_back_with_them()
     sign_in(&e, "nodate", json!({"adult": false, "birthSet": false}));
     assert_eq!(on(&e), ["cid/three"]);
     let err = e.b.library_set_enabled("ann/one", true).unwrap_err();
-    assert!(err.message.contains("Add your date of birth"), "{}", err.message);
+    assert!(err.message.contains("Show adult content in Discover"), "{}", err.message);
 
     sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
     assert_eq!(on(&e), ["ann/one", "cid/three"], "and what was off already stays off");

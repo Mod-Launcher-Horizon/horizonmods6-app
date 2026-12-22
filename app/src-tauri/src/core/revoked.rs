@@ -136,7 +136,7 @@ impl Backend {
         Err(invalid(match why {
             Block::Minor => format!("{ident} is for people aged 18 and over, so it stays off."),
             Block::Guest => format!("{ident} is for people aged 18 and over. Sign in to switch it on."),
-            Block::Unknown => format!("{ident} is for people aged 18 and over. Add your date of birth in your account to switch it on."),
+            Block::Unknown => format!("{ident} is for people aged 18 and over. To use it, turn on \"Show adult content in Discover\" in Settings: it asks for your date of birth once."),
         }))
     }
 
@@ -154,7 +154,7 @@ impl Backend {
                 let why = match why {
                     Block::Minor => format!("Switched off because {are} for people aged 18 and over"),
                     Block::Guest => format!("Switched off because {are} for people aged 18 and over and nobody is signed in. Sign in to get {them} back"),
-                    Block::Unknown => format!("Switched off because {are} for people aged 18 and over. Add your date of birth in your account to get {them} back"),
+                    Block::Unknown => format!("Switched off because {are} for people aged 18 and over. To get {them} back, turn on \"Show adult content in Discover\" in Settings, which asks for your date of birth once"),
                 };
                 self.notice("adult", &format!("{why}: {}.", listed(&off)));
             }
