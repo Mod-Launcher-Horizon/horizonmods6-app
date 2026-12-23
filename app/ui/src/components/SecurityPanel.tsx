@@ -26,7 +26,7 @@ export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }:
         <div>
           <p className="muted small">Security level</p>
           <h2>{max ? "Maximum" : "Standard"} {max && <span className="pill ok">On</span>}</h2>
-          <p className="small">{max ? "Signing in needs a passkey, sessions last a day, and risky actions ask for your passkey again." : "Signing in with Fluxer is enough. Maximum adds a passkey on top, so a stolen Fluxer account or session is not enough to act as you."}</p>
+          <p className="small">{max ? "Signing in needs a passkey, sign-ins last a day (8 hours for the HorizonMods team), and risky actions ask for your passkey again." : "Signing in with Fluxer is enough. Maximum adds a passkey on top, so a stolen Fluxer account or session is not enough to act as you."}</p>
           {max && info.confirmedUntil && <p className="small muted">Confirmed with your passkey until {when(info.confirmedUntil)}.</p>}
           {info.downgradeAt && <p className="small muted">Leaving Maximum is scheduled for {when(info.downgradeAt)}.</p>}
         </div>
