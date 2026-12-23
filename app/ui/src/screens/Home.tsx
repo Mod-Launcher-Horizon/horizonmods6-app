@@ -133,7 +133,7 @@ export function Home() {
         {needsPort && !portOffered && (
           <section className="notice" aria-label="Port needed">
             <strong>This is the Xbox Series build of the game.</strong>
-            <p className="muted small">Windows cannot start it by itself. Install a game port that matches your graphics card, or set your own launcher in Settings.</p>
+            <p className="muted small">It does not start by itself. Install a game port that matches your graphics card, or set your own launcher in Settings.</p>
             <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(PORTS_EVENT))}>Install a game port</button>
           </section>
         )}
