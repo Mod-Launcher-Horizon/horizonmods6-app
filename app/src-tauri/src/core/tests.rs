@@ -1746,18 +1746,18 @@ fn recent_commit_subjects_help_with_the_changelog() {
 #[test]
 fn only_pushed_commits_are_offered_to_publish_from() {
     let e = Env::new();
-    let remote = e.scratch.path().join("remote.git");
+    let remote = e.scratch.path().join("remote.git").to_str().unwrap().replace('\\', "/"); // as people write it
     let repo = e.scratch.path().join("pushed-repo");
     std::fs::create_dir_all(&repo).unwrap();
     let git = |dir: &std::path::Path, args: &[&str]| std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
-    if git(e.scratch.path(), &["init", "-q", "--bare", remote.to_str().unwrap()]).is_none() {
+    if git(e.scratch.path(), &["init", "-q", "--bare", &remote]).is_none() {
         return; // no git on this machine: nothing to test
     }
     git(&repo, &["init", "-q", "-b", "main"]).unwrap();
     std::fs::write(repo.join("f.txt"), "one").unwrap();
     git(&repo, &["add", "."]).unwrap();
     git(&repo, &["commit", "-q", "-m", "Pack 1.0.0"]).unwrap();
-    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+    git(&repo, &["remote", "add", "origin", &remote]).unwrap();
     git(&repo, &["push", "-q", "-u", "origin", "main"]).unwrap();
     std::fs::write(repo.join("f.txt"), "two").unwrap();
     git(&repo, &["commit", "-q", "-am", "Not pushed yet"]).unwrap();
