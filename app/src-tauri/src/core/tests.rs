@@ -31,6 +31,7 @@ struct FakeApi {
 }
 
 impl FakeApi {
+    /// `needle` is part of the address; "guest " before it answers only requests without the sign-in.
     fn on(&self, needle: &str, resp: Result<String, AppError>) {
         lock(&self.routes).push((needle.to_owned(), resp));
     }
@@ -42,7 +43,7 @@ impl Api for FakeApi {
         if let Some((_, body)) = &req.body {
             lock(&self.bodies).push(String::from_utf8_lossy(body).into_owned());
         }
-        lock(&self.routes).iter().rev().find(|(n, _)| req.url.contains(n.as_str())).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
+        lock(&self.routes).iter().rev().find(|(n, _)| n.strip_prefix("guest ").map_or(req.url.contains(n.as_str()), |n| req.token.is_none() && req.url.contains(n))).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
     }
 }
 
@@ -2925,6 +2926,21 @@ fn sign_in_as(e: &Env, handle: &str) {
     for (k, v) in [("account.token", format!("tok-{handle}")), ("account.handle", handle.to_owned()), ("account.verified", e.b.now().to_string())] {
         e.b.set_kv(k, &v).unwrap();
     }
+}
+
+#[test]
+fn a_suspended_account_still_sees_what_everyone_can() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    let suspended = "This account is suspended, so the server refuses its requests.";
+    for path in ["discover", "mods/ann/tide", "me/security"] {
+        e.api.on(path, Err(crate::error::invalid(suspended)));
+        e.api.on(&format!("guest {path}"), Ok(json!({"ident": "ann/tide"}).to_string()));
+    }
+    assert!(e.b.catalog_discover().is_ok());
+    assert!(e.b.catalog_detail("ann/tide").is_ok());
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { suspended: true, .. }), "and is still told about it");
+    assert!(e.b.account_security().is_err(), "what belongs to the account stays refused");
 }
 
 #[test]
