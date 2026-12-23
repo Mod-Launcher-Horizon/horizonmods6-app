@@ -3160,3 +3160,17 @@ fn decisions_of_the_team_can_be_read_and_asked_about() {
     e.api.on("me/appeals", Ok("{}".into()));
     e.b.account_appeal("action", "a1", "Please look at it again").unwrap();
 }
+
+/// The window's first screen asks for the library, the sequence and the loadouts at the same time.
+#[test]
+fn the_first_loadout_is_made_once_when_many_ask_for_it_together() {
+    for _ in 0..20 {
+        let t = Env::new();
+        let (b, start) = (&t.b, std::sync::Barrier::new(8));
+        std::thread::scope(|s| {
+            let all: Vec<_> = (0..8).map(|_| s.spawn(|| { start.wait(); b.active_loadout().map(|l| l.id) })).collect();
+            let ids: Vec<_> = all.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
+            assert!(ids.iter().all(|i| *i == ids[0]), "{ids:?}");
+        });
+    }
+}

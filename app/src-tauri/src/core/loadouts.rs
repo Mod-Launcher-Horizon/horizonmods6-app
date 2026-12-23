@@ -42,16 +42,18 @@ impl Backend {
     pub(crate) fn active_loadout(&self) -> Res<hz_vault::Loadout> {
         let gid = self.game_row_id()?;
         let key = format!("loadout.active.{gid}");
-        let all = self.vault().loadouts(gid)?;
-        let wanted = self.kv(&key).and_then(|s| s.parse::<i64>().ok());
+        // One lock for the look and the create: the first screen asks from several threads at once.
+        let v = self.vault();
+        let all = v.loadouts(gid)?;
+        let wanted = v.setting(&key).ok().flatten().and_then(|s| s.parse::<i64>().ok());
         if let Some(l) = all.iter().find(|l| Some(l.id) == wanted).or(all.first()) {
             if Some(l.id) != wanted {
-                self.set_kv(&key, &l.id.to_string())?;
+                v.set_setting(&key, &l.id.to_string())?;
             }
             return Ok(l.clone());
         }
-        let l = self.vault().create_loadout(gid, "Default")?;
-        self.set_kv(&key, &l.id.to_string())?;
+        let l = v.create_loadout(gid, "Default")?;
+        v.set_setting(&key, &l.id.to_string())?;
         Ok(l)
     }
 
