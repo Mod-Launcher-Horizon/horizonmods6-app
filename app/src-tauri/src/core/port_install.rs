@@ -202,6 +202,15 @@ impl Backend {
         Err(invalid("The latest releases of this port have no ready-to-run .exe or portable .zip for Windows and your graphics card. Open the repository and install it yourself."))
     }
 
+    /// Two at once would unpack into the same folder, and one could throw away the only copy of the other's saves.
+    pub(crate) fn one_port_at_a_time(&self) -> Res<std::sync::MutexGuard<'_, ()>> {
+        match self.ports.try_lock() {
+            Ok(one) => Ok(one),
+            Err(std::sync::TryLockError::Poisoned(one)) => Ok(one.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => Err(invalid("Another port is being installed or removed. Wait until it is done, then try again.")),
+        }
+    }
+
     /// What Install would download, so the person can confirm it.
     pub fn ports_plan(&self, url: &str) -> Res<PortPlan> {
         if super::port_pengvin::is_pengvin(url) {
@@ -213,6 +222,7 @@ impl Backend {
 
     /// Downloads the `.exe`, checks it, sets it as the launcher (it starts the game by itself) and follows the port's updates.
     pub fn ports_install(&self, display: &str, url: &str, allow_unverified: bool) -> Res<PortInstalled> {
+        let _one = self.one_port_at_a_time()?;
         if super::port_pengvin::is_pengvin(url) {
             let done = self.pengvin_install()?;
             let _ = self.ports_follow(display, url);
@@ -304,9 +314,9 @@ impl Backend {
             own_folder: false,
         })?;
         let launcher = self.launcher_get();
-        // older installed releases of this port are no longer needed
+        // older installed releases of this port are no longer needed ("V1" and "v1" are one folder on Windows)
         if let Ok(rd) = std::fs::read_dir(&base) {
-            for e in rd.flatten().filter(|e| e.path().is_dir() && e.path() != target) {
+            for e in rd.flatten().filter(|e| e.path().is_dir() && !e.file_name().eq_ignore_ascii_case(&f.tag)) {
                 super::port_store::strip_links(&e.path());
                 match move_written(&e.path(), &target, std::path::Path::new(""), &|rel, to| is_users(rel) || !to.exists()) {
                     Ok(_) => {
@@ -462,6 +472,7 @@ impl Backend {
     /// unpacked into the app's ports folder, keeping what an older copy had written. `display` names a package that does not name
     /// itself.
     pub fn ports_use_folder(&self, display: &str, folder: &str) -> Res<PortInstalled> {
+        let _one = self.one_port_at_a_time()?;
         let given = std::path::Path::new(folder.trim());
         if !given.is_absolute() {
             return Err(invalid("Choose the folder or the .zip of the port."));

@@ -279,6 +279,7 @@ impl Backend {
     /// `own_saves`: a folder the person owns gets back the saves it had before the port was added, with a copy of the shared
     /// ones beside them; otherwise it is the other way round.
     pub fn ports_uninstall_with(&self, id: &str, remove_shaders: bool, own_saves: bool) -> Res<Vec<InstalledView>> {
+        let _one = self.one_port_at_a_time()?;
         self.require_game_stopped_for("taking a port off")?;
         let mut list = self.port_list();
         let p = list.iter().find(|p| p.id == id).cloned().ok_or_else(|| invalid("That port is not installed."))?;

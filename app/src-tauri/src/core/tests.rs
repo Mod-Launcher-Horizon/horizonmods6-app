@@ -545,6 +545,30 @@ fn an_update_of_a_core_that_is_in_use_changes_nothing_and_works_once_it_is_close
 }
 
 #[test]
+fn a_second_install_waits_for_the_first_so_no_saves_are_lost() {
+    let e = Env::new();
+    let live = played_core(&e);
+    let update = core_zip(&e, "2", "Zip/new.txt");
+    let id = e.b.ports_installed()[0].id.clone();
+    let first = e.b.ports.lock().unwrap(); // an install under way
+    let refused = |err: hz_kernel::AppError| crate::error::user_message(&err).contains("Another port is being installed");
+    assert!(refused(e.b.ports_use_folder("", &update).unwrap_err()));
+    assert!(refused(e.b.ports_install("Ann Port", "https://github.com/ann/port", false).unwrap_err()));
+    assert!(refused(e.b.ports_uninstall(&id, false).unwrap_err()));
+    assert_played(&live);
+    drop(first);
+    // both at the same moment, many times: one of them may be refused, nothing is lost
+    for _ in 0..15 {
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| e.b.ports_use_folder("", &update));
+            }
+        });
+        assert_played(&live);
+    }
+}
+
+#[test]
 fn an_update_of_a_core_that_was_cut_off_loses_nothing() {
     let e = Env::new();
     let live = played_core(&e);
@@ -691,6 +715,27 @@ fn a_followed_port_is_reported_once_its_repository_has_a_newer_commit_until_mark
     assert!(e.b.ports_followed().is_empty());
 }
 
+#[test]
+fn signing_out_ends_this_sign_in_on_the_server_too_and_works_without_it() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    e.api.on("me/sign-out", Err(offline("down")));
+    lock(&e.api.seen).clear();
+    assert!(matches!(e.b.account_sign_out().unwrap(), super::dto::Account::Guest));
+    let told = || lock(&e.api.seen).iter().filter(|s| s.starts_with("POST ") && s.ends_with("/me/sign-out")).count();
+    for _ in 0..200 {
+        if told() > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(told(), 1);
+    // a guest has nothing to end
+    e.b.account_sign_out().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(told(), 1);
+}
+
 /// A fake GitHub with one release of repository ann/port holding `assets` (name, bytes, digest); returns the repository address.
 fn fake_release(e: &Env, assets: &[(&str, Vec<u8>, Option<String>)]) -> String {
     let list: Vec<String> = assets
@@ -810,6 +855,22 @@ fn installing_a_port_again_or_updating_it_keeps_what_the_port_and_the_person_wro
     assert_eq!(read("data/pak0.bin"), "assets", "the new release's own files win");
     assert!(!folder.join("runtime/gone.dll").exists(), "old program files do not follow");
     assert!(!old.exists() && !folder.with_file_name("previous.part").exists());
+}
+
+#[test]
+fn a_release_whose_tag_changed_only_in_letter_case_does_not_take_the_port_with_it() {
+    let e = Env::new();
+    let exe = b"program".to_vec();
+    let url = fake_release(&e, &[("port.exe", exe.clone(), Some(sha(&exe)))]);
+    let folder = std::path::PathBuf::from(e.b.ports_install("Ann Port", &url, false).unwrap().folder);
+    std::fs::write(folder.join("slot1.sav"), "chapter 3").unwrap();
+    // the folder of the release before it, as Windows has it when the new tag is "v1.2" and the old one was "V1.2"
+    std::fs::rename(&folder, folder.with_file_name("x")).unwrap();
+    std::fs::rename(folder.with_file_name("x"), folder.with_file_name("V1.2")).unwrap();
+    let done = e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert!(std::path::Path::new(&done.launcher.exe).is_file());
+    let kept = |d: &str| std::fs::read_to_string(folder.with_file_name(d).join("slot1.sav")).is_ok_and(|s| s == "chapter 3");
+    assert!(kept("v1.2") || kept("V1.2"));
 }
 
 #[test]

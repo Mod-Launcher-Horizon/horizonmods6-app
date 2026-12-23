@@ -113,10 +113,9 @@ struct Ticket {
 
 impl Backend {
     pub(crate) fn gateway_base(&self) -> Res<Url> {
-        // debug builds only: in a release build nothing in the environment can send sign-ins and downloads to another server
-        let env = if cfg!(any(debug_assertions, feature = "dev-index-key")) { std::env::var("HORIZON_GATEWAY_URL").ok() } else { None };
-        let raw = env.or_else(|| self.kv("gateway.url")).unwrap_or_else(|| DEFAULT_GATEWAY.to_owned());
-        validate_gateway(&raw)
+        // debug builds only: in a release build nothing in the environment or the library file can send sign-ins and downloads to another server
+        let other = if cfg!(any(debug_assertions, feature = "dev-index-key")) { std::env::var("HORIZON_GATEWAY_URL").ok().or_else(|| self.kv("gateway.url")) } else { None };
+        validate_gateway(other.as_deref().unwrap_or(DEFAULT_GATEWAY))
     }
 
     fn set_online(&self, on: bool) {

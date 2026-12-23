@@ -197,7 +197,7 @@ impl Backend {
     pub fn account_sign_out_everywhere(&self) -> Res<Account> {
         let (token, _) = self.require_member()?;
         self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), "me/sessions/revoke")?;
-        self.account_sign_out()
+        self.sign_out_here()
     }
 
     /// Deletes the account for good, then signs out here. `handle` is what the person typed to confirm; the server compares it. Installed
@@ -205,7 +205,7 @@ impl Backend {
     pub fn account_delete(&self, handle: &str) -> Res<Account> {
         let (token, _) = self.require_member()?;
         self.gateway(ApiRequest::json("POST", String::new(), &json!({ "handle": handle.trim() })).with_token(Some(token)), "me/delete")?;
-        self.account_sign_out()
+        self.sign_out_here()
     }
 
     /// Security of the account as the server has it: level, passkeys, recovery codes left and where it is signed in. Passkeys themselves
@@ -276,7 +276,18 @@ impl Backend {
         Ok(ConfirmCode { code, match_number })
     }
 
+    /// Signs out here at once and ends this sign-in on the server, so a copy of the token stops working. The server is told in the
+    /// background: without a connection the person is signed out all the same.
     pub fn account_sign_out(&self) -> Res<Account> {
+        if let (Some(token), Ok(base)) = (self.token(), self.gateway_base()) {
+            let req = ApiRequest::json("POST", format!("{}/me/sign-out", base.as_str().trim_end_matches('/')), &json!({})).with_token(Some(token));
+            let api = self.deps.api.clone();
+            std::thread::spawn(move || api.call(req));
+        }
+        self.sign_out_here()
+    }
+
+    fn sign_out_here(&self) -> Res<Account> {
         self.forget_session()?;
         // The adult-content choice belongs to the account: the next person on this PC starts with it off.
         self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;

@@ -173,6 +173,8 @@ pub struct Backend {
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
     pub(crate) book: Mutex<transfers::Book>,
+    /// Held while a port is installed, updated or taken off: these share folders.
+    pub(crate) ports: Mutex<()>,
     pub(crate) online: AtomicBool,
 }
 
@@ -223,6 +225,7 @@ impl Backend {
             launch: Mutex::default(),
             queue,
             book: Mutex::default(),
+            ports: Mutex::default(),
             online: AtomicBool::new(true),
         });
         if let Some(w) = warning {
