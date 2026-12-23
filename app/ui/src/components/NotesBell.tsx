@@ -14,7 +14,8 @@ function ago(iso: string) {
 type Row = Note | Notice;
 const isNotice = (n: Row): n is Notice => "body" in n;
 
-/** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start and each time the menu opens. */
+/** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start, each time the menu opens, on
+ * coming back to the window and every 10 minutes: that is also how an open launcher finds out that its session ended. */
 export function NotesBell() {
   const backend = useBackend();
   const navigate = useNavigate();
@@ -22,10 +23,14 @@ export function NotesBell() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const unread = items.filter((n) => !n.read).length;
-  const load = useCallback(() => void backend.catalog.notes().then((r) => setItems([...(r.notices ?? []), ...r.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), () => undefined), [backend]);
+  const asked = useRef(0);
+  const load = useCallback(() => { asked.current = Date.now(); void backend.catalog.notes().then((r) => setItems([...(r.notices ?? []), ...r.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), () => undefined); }, [backend]);
   useEffect(() => {
     const t = setTimeout(load, 5000);
-    return () => clearTimeout(t);
+    const every = setInterval(load, 10 * 60_000);
+    const back = () => { if (Date.now() - asked.current > 60_000) load(); };
+    window.addEventListener("focus", back);
+    return () => { clearTimeout(t); clearInterval(every); window.removeEventListener("focus", back); };
   }, [load]);
   useEffect(() => {
     if (!open) return;
