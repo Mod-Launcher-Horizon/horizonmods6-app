@@ -59,7 +59,8 @@ jobs:
         with: { node-version: 22 }
       - run: pnpm install --frozen-lockfile
       - name: Build the Linux packages (not signed for updates)
-        run: pnpm tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        working-directory: app/src-tauri # from the root the CLI picks the setup window and packs that
+        run: pnpm exec tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: horizonmods-linux
