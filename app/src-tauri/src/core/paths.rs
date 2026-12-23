@@ -37,6 +37,9 @@ impl Dirs {
         for dir in [&d.root, &d.state, &d.staging, &d.downloads, &d.builds, &d.imports] {
             std::fs::create_dir_all(dir)?;
         }
+        // vault.db holds the sign-in, and only Windows encrypts it: elsewhere no other user of the computer may look inside
+        #[cfg(unix)]
+        std::fs::set_permissions(&d.root, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
         Ok(d)
     }
 }
@@ -82,6 +85,18 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_person_can_open_the_data_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("data");
+        std::fs::create_dir(&root).unwrap(); // one an older version left open to everyone
+        std::fs::set_permissions(&root, PermissionsExt::from_mode(0o755)).unwrap();
+        Dirs::create(&root).unwrap();
+        assert_eq!(root.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    }
 
     #[test]
     fn file_checks() {

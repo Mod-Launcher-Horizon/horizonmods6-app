@@ -47,7 +47,7 @@ export function Onboarding() {
                     <GameIcon src={i.icon} size={40} /><span><strong>{i.store}</strong> build {i.build ?? "unknown"}<br /><span className="mono muted small">{i.path}</span></span></label>
                 ))}
               </fieldset>
-            ) : <p>We did not find the game. Pick its .exe file below, or continue and set it up later.</p>}
+            ) : <p>We did not find the game. Choose its folder below, or continue and set it up later.</p>}
             <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
             <ChooseGameFolder />
           </div>
