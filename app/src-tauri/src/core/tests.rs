@@ -502,19 +502,78 @@ fn a_core_that_cannot_start_the_game_says_why_and_its_own_launcher_is_used_when_
     assert!(state.message.contains("Other core could not start the game. No memory left."), "{}", state.message);
 }
 
+/// A core's .zip with its program and one more file.
+fn core_zip(e: &Env, version: &str, extra: &str) -> String {
+    let manifest = format!(r#"{{"api":1,"id":"zip-core","name":"Zip core","version":"{version}","engine":"z.exe"}}"#);
+    let path = e.scratch.path().join(format!("{version}.zip"));
+    std::fs::write(&path, zip_of(&[("Zip/horizon-core.json", manifest.as_bytes()), ("Zip/z.exe", b"x"), (extra, b"s")])).unwrap();
+    path.display().to_string()
+}
+
+/// A core installed from a .zip, with saves and settings it wrote since.
+fn played_core(e: &Env) -> std::path::PathBuf {
+    e.b.ports_use_folder("", &core_zip(e, "1", "Zip/options.ini")).unwrap();
+    let live = e.root.join("ports/zip-core/current");
+    for (rel, text) in [("data/slot1", "chapter 3"), ("saves/deep/slot2.sav", "chapter 4"), ("options.ini", "mine"), ("bin/dlss/nvngx.dll", "fetched")] {
+        std::fs::create_dir_all(live.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(live.join(rel), text).unwrap();
+    }
+    live
+}
+
+fn assert_played(live: &std::path::Path) {
+    let read = |rel: &str| std::fs::read_to_string(live.join(rel)).unwrap_or_default();
+    assert_eq!([read("data/slot1"), read("saves/deep/slot2.sav"), read("options.ini"), read("bin/dlss/nvngx.dll")], ["chapter 3", "chapter 4", "mine", "fetched"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn an_update_of_a_core_that_is_in_use_changes_nothing_and_works_once_it_is_closed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    let live = played_core(&e);
+    let running = std::fs::OpenOptions::new().read(true).share_mode(1).open(live.join("z.exe")).unwrap();
+    for _ in 0..2 {
+        assert!(e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/options.ini")).is_err());
+        assert_played(&live);
+        assert!(std::fs::read_to_string(live.join("horizon-core.json")).unwrap().contains(r#""version":"1""#));
+    }
+    drop(running);
+    assert_eq!(e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/options.ini")).unwrap().tag, "2");
+    assert_played(&live);
+}
+
+#[test]
+fn an_update_of_a_core_that_was_cut_off_loses_nothing() {
+    let e = Env::new();
+    let live = played_core(&e);
+    // the power went between setting the old copy aside and putting the new one in its place
+    std::fs::rename(&live, live.with_file_name("previous.part")).unwrap();
+    assert_eq!(e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/new.txt")).unwrap().tag, "2");
+    assert_played(&live);
+    assert!(live.join("new.txt").is_file() && !live.with_file_name("previous.part").exists());
+}
+
+#[test]
+fn an_update_keeps_the_saves_set_aside_when_the_port_began_to_share_them() {
+    let e = Env::new();
+    let live = played_core(&e);
+    std::fs::create_dir_all(live.join("data.hz-before-7")).unwrap();
+    std::fs::write(live.join("data.hz-before-7/slot"), "older game").unwrap();
+    // installed before there was a list of shipped files
+    std::fs::remove_file(e.root.join("ports/zip-core/shipped.json")).unwrap();
+    e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/new.txt")).unwrap();
+    assert_played(&live);
+    assert_eq!(std::fs::read(live.join("data.hz-before-7/slot")).unwrap(), b"older game");
+}
+
 #[test]
 fn a_core_from_a_zip_gets_a_folder_of_its_own_and_an_update_drops_only_what_the_old_one_shipped() {
     let e = Env::new();
-    let zip = |version: &str, extra: &str| {
-        let manifest = format!(r#"{{"api":1,"id":"zip-core","name":"Zip core","version":"{version}","engine":"z.exe"}}"#);
-        let path = e.scratch.path().join(format!("{version}.zip"));
-        std::fs::write(&path, zip_of(&[("Zip/horizon-core.json", manifest.as_bytes()), ("Zip/z.exe", b"x"), (extra, b"s")])).unwrap();
-        path.display().to_string()
-    };
-    e.b.ports_use_folder("", &zip("1", "Zip/shaders/old.dxil")).unwrap();
+    e.b.ports_use_folder("", &core_zip(&e, "1", "Zip/shaders/old.dxil")).unwrap();
     let live = e.root.join("ports/zip-core/current");
     std::fs::write(live.join("progress.dat"), b"mine").unwrap();
-    let done = e.b.ports_use_folder("", &zip("2", "Zip/shaders/new.dxil")).unwrap();
+    let done = e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/shaders/new.dxil")).unwrap();
     assert_eq!(done.tag, "2");
     assert!(live.join("shaders/new.dxil").is_file() && !live.join("shaders/old.dxil").exists());
     assert_eq!(std::fs::read(live.join("progress.dat")).unwrap(), b"mine");

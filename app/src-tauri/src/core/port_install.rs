@@ -329,6 +329,55 @@ fn is_users(rel: &std::path::Path) -> bool {
         || rel.components().any(|c| matches!(c.as_os_str().to_str(), Some(n) if n.eq_ignore_ascii_case("saves") || n.eq_ignore_ascii_case("save")))
 }
 
+fn is_program(rel: &std::path::Path) -> bool {
+    rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("dll"))
+}
+
+/// What larp and its forks write in their package; it goes from one version to the next whole.
+const KEPT: [&str; 9] = ["data", "cache", "logs", "options.ini", "game-dir.txt", "bindings.ini", "bin/dlss", "bin/streamline", "bin/fsr"];
+
+/// One of those, or saves that were set aside in the package when it began to use the shared ones (`port_store`).
+fn is_kept(rel: &std::path::Path) -> bool {
+    KEPT.iter().any(|k| rel.starts_with(k)) || rel.to_string_lossy().starts_with("data.hz-before-")
+}
+
+/// Takes the new package's own copy of what the old one kept out of the way.
+fn clear_kept(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
+    for keep in KEPT.iter().filter(|k| old.join(k).exists()) {
+        let new = new.join(keep);
+        if new.is_dir() {
+            std::fs::remove_dir_all(&new)?;
+        } else if new.exists() {
+            std::fs::remove_file(&new)?;
+        }
+    }
+    Ok(())
+}
+
+/// Puts the files of `old` that `wanted` picks into `new` too. `old` is only read, so this can stop anywhere without a loss. A
+/// file gets a second name where the disk allows it, as caches can be many gigabytes, and is copied elsewhere. Links are not followed.
+fn share_written(old: &std::path::Path, new: &std::path::Path, rel: &std::path::Path, wanted: &dyn Fn(&std::path::Path, &std::path::Path) -> bool) -> std::io::Result<()> {
+    for e in std::fs::read_dir(old.join(rel))? {
+        let e = e?;
+        let (rel, kind) = (rel.join(e.file_name()), e.file_type()?);
+        let to = new.join(&rel);
+        if kind.is_dir() {
+            share_written(old, new, &rel, wanted)?;
+        } else if kind.is_file() && wanted(&rel, &to) {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            if to.exists() {
+                std::fs::remove_file(&to)?;
+            }
+            if std::fs::hard_link(e.path(), &to).is_err() {
+                std::fs::copy(e.path(), &to)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Moves what was written in a port's folder (saves, settings, screenshots) to `new`, for the files `wanted` picks, and says
 /// how many. Program files stay behind. Links are not followed.
 /// shortcut: on update, told apart by name; a port that keeps edited settings in another kind of file gets the new release's copy.
@@ -340,9 +389,8 @@ pub(super) fn move_written(old: &std::path::Path, new: &std::path::Path, rel: &s
         if kind.is_dir() {
             moved += move_written(old, new, &rel, wanted)?;
         } else if kind.is_file() {
-            let program = rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("dll"));
             let to = new.join(&rel);
-            if !program && wanted(&rel, &to) {
+            if !is_program(&rel) && wanted(&rel, &to) {
                 if let Some(parent) = to.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -441,30 +489,42 @@ impl Backend {
             let inside = |rel: &str| std::path::Path::new("current").join(rel).to_string_lossy().into_owned();
             let ships: Stamps = stamps(&fresh)?.into_iter().map(|(rel, s)| (inside(&rel), s)).collect();
             let shipped: Option<Stamps> = std::fs::read(base.join(SHIPPED)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-            // what the old copy wrote (saves, shader cache, settings, downloaded libraries) moves over; the package's own files are replaced
-            for keep in ["data", "cache", "logs", "options.ini", "game-dir.txt", "bindings.ini", "bin/dlss", "bin/streamline", "bin/fsr"] {
-                let (old, new) = (live.join(keep), fresh.join(keep));
-                if old.exists() {
-                    let _ = if new.is_dir() { std::fs::remove_dir_all(&new) } else { std::fs::remove_file(&new) };
-                    if let Some(p) = new.parent() {
-                        std::fs::create_dir_all(p)?;
-                    }
-                    std::fs::rename(&old, &new).map_err(|_| invalid("The installed copy is in use. Close it and try again."))?;
+            let previous = base.join("previous.part");
+            if live.exists() {
+                // left from an update that finished: all that was written in it is in the current copy
+                super::port_store::strip_links(&previous);
+                let _ = std::fs::remove_dir_all(&previous);
+            } else if previous.is_dir() {
+                std::fs::rename(&previous, &live)?; // an update was cut off before the new copy was in place
+            }
+            if live.is_dir() {
+                // what the old copy wrote (saves, shader cache, settings, downloaded libraries) goes into the new one as well; the
+                // package's own files are replaced. The old copy stays whole until the new one stands in its place.
+                let shared = clear_kept(&live, &fresh).and_then(|()| {
+                    share_written(&live, &fresh, std::path::Path::new(""), &|rel, to| {
+                        if is_kept(rel) {
+                            return true;
+                        }
+                        let written = shipped.as_ref().is_none_or(|s| s.get(&inside(&rel.to_string_lossy())) != stamp(&live.join(rel)).as_ref());
+                        !is_program(rel) && written && (is_users(rel) || (shipped.is_some() && !to.exists()))
+                    })
+                });
+                if let Err(e) = shared {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(invalid(format!("Your saves and settings could not be taken over, so nothing was changed: {}", hz_kernel::io_message(&e))));
+                }
+                if std::fs::rename(&live, &previous).is_err() {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(invalid("The installed copy is in use. Close it and try again."));
                 }
             }
-            super::port_store::strip_links(&live);
-            if live.is_dir() {
-                move_written(&live, &fresh, std::path::Path::new(""), &|rel, to| {
-                    let written = shipped.as_ref().is_none_or(|s| s.get(&inside(&rel.to_string_lossy())) != stamp(&live.join(rel)).as_ref());
-                    written && (is_users(rel) || (shipped.is_some() && !to.exists()))
-                })
-                .map_err(|_| invalid("The installed copy is in use. Close it and try again."))?;
-            }
-            if live.exists() && std::fs::remove_dir_all(&live).is_err() {
+            if let Err(e) = std::fs::rename(&fresh, &live) {
+                let _ = std::fs::rename(&previous, &live);
                 let _ = std::fs::remove_dir_all(&staged);
-                return Err(invalid("The installed copy is in use. Close it and try again."));
+                return Err(e.into());
             }
-            std::fs::rename(&fresh, &live)?;
+            super::port_store::strip_links(&previous); // a linked `data` or `cache` is linked again when the port is registered
+            let _ = std::fs::remove_dir_all(&previous);
             write_atomic(&base.join(SHIPPED), &serde_json::to_vec(&ships).map_err(|e| invalid(e.to_string()))?)?;
             let _ = std::fs::remove_dir_all(&staged);
             unpacked = live;
