@@ -13,12 +13,12 @@ use std::time::{Duration, Instant};
 
 const MAX_SCAN_FILES: usize = 20_000;
 const MAX_SCAN_DEPTH: usize = 16;
-const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
+const MAX_UPLOAD: u64 = 75 * 1024 * 1024;
 
-/// A pack for the platform may weigh 100 MiB at most (the server reads it whole to check it). Said when it is built, not at the end.
+/// A pack for the platform may weigh 75 MiB at most (the server reads it whole to check it). Said when it is built, not at the end.
 pub(crate) fn check_pack_size(bytes: u64) -> Res<()> {
     if bytes > MAX_UPLOAD {
-        return Err(invalid(format!("This pack is {} MiB. A mod for the platform may weigh 100 MiB at most: leave out what players do not need, or compress the textures.", bytes.div_ceil(1024 * 1024))));
+        return Err(invalid(format!("This pack is {} MiB. A mod for the platform may weigh 75 MiB at most: leave out what players do not need, or compress the textures.", bytes.div_ceil(1024 * 1024))));
     }
     Ok(())
 }

@@ -1848,10 +1848,10 @@ fn a_copy_the_person_installed_themselves_is_used_in_place_and_left_alone() {
 }
 
 #[test]
-fn a_pack_over_100_mib_is_refused_when_it_is_built_and_says_how_big_it_is() {
-    assert!(super::workshop::check_pack_size(100 * 1024 * 1024).is_ok());
-    let e = super::workshop::check_pack_size(100 * 1024 * 1024 + 1).unwrap_err();
-    assert!(crate::error::user_message(&e).contains("101 MiB"));
+fn a_pack_over_75_mib_is_refused_when_it_is_built_and_says_how_big_it_is() {
+    assert!(super::workshop::check_pack_size(75 * 1024 * 1024).is_ok());
+    let e = super::workshop::check_pack_size(75 * 1024 * 1024 + 1).unwrap_err();
+    assert!(crate::error::user_message(&e).contains("76 MiB"));
 }
 
 #[test]
