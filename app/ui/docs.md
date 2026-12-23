@@ -145,7 +145,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_installed` | |
 | ports | `hz_ports_activate` | `{ id }` (switch the port in use; saves carry over, needs the game closed) |
 | ports | `hz_ports_uninstall` | `{ id, removeShaders, ownSaves }` (saves always stay; shaders only when asked; `ownSaves` puts back the saves set aside when it was added) |
-| ports | `hz_ports_use_folder` | `{ name, folder }` (a port handed around as a folder, larp or a fork of it: started in place through its `bin\launch.ps1`) |
+| ports | `hz_ports_use_folder` | `{ name, folder }` (a core as a folder or .zip: any with a `horizon-core.json`, see `core_api.rs`, or larp and its forks, started through their `bin\launch.ps1`; `name` may be empty) |
 | ports | `hz_ports_followed` | |
 | ports | `hz_ports_follow` | `{ name, url }` |
 | ports | `hz_ports_unfollow` | `{ url }` |

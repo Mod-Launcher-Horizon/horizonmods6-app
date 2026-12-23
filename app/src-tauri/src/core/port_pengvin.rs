@@ -123,7 +123,7 @@ impl Backend {
             own_folder: false,
         })?;
         let launcher = self.launcher_get();
-        Ok(PortInstalled { folder: data_home.join("PengVIn").display().to_string(), tag: "signed release".into(), launcher, note: "PengVIn updates itself through Radicle; open it from your application menu to set it up.".into() })
+        Ok(PortInstalled { name: "PengVIn".into(), folder: data_home.join("PengVIn").display().to_string(), tag: "signed release".into(), launcher, note: "PengVIn updates itself through Radicle; open it from your application menu to set it up.".into() })
     }
 }
 

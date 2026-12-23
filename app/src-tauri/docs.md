@@ -72,6 +72,10 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   (catalog packs of class hook). No loader is bundled or hardcoded.
 - `hz_ports_list` returns the short hand-picked list (larp; Windows only, no network call) and the adapter names
   from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
+- Cores (`core_api.rs`) are separate programs, some under the GPL, and are only reached through the core API of the public repository
+  `horizonmods6-core-api`: the `horizon-core.json` of the package, `<engine> horizon-core check|run` with a JSON request, and a file of
+  events. Never copy or link a core's code, or that repository's helper crate, into the app: its own client is all it needs. A core
+  with the feature `plugins` gets the plugin list in the request; for every other port the `xinput1_4.dll` proxy goes beside the engine.
 - PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program), then sets `~/.local/share/PengVIn/current/pengvin gui` as the launcher. No other Radicle address is ever installed.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org APIs (no token) and the UI shows

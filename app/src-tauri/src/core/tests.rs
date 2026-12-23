@@ -94,6 +94,15 @@ struct FakeSpawner {
     args: Mutex<Vec<Vec<String>>>,
     /// The launcher stays open while this program, the game, runs.
     plays: Mutex<Option<(Arc<Procs>, String)>>,
+    /// What a core answers to a check, and what it writes into the events file of its request while it runs.
+    core: Mutex<(String, String)>,
+    requests: Mutex<Vec<serde_json::Value>>,
+}
+
+impl FakeSpawner {
+    fn request(plan: &hz_locate::LaunchPlan) -> Option<serde_json::Value> {
+        serde_json::from_slice(&std::fs::read(plan.env.get("HORIZON_CORE_REQUEST")?).ok()?).ok()
+    }
 }
 
 struct FakeProc(bool, Option<(Arc<Procs>, String)>);
@@ -113,8 +122,17 @@ impl Spawner for FakeSpawner {
     fn spawn(&self, plan: &hz_locate::LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
         lock(&self.started).push(plan.exe.clone());
         lock(&self.args).push(plan.args.clone());
+        if let Some(request) = Self::request(plan) {
+            std::fs::write(request["events"].as_str().unwrap(), &lock(&self.core).1)?;
+            lock(&self.requests).push(request);
+        }
         let crash = lock(&self.crash_when_exists).as_ref().is_some_and(|f| plan.cwd.join(f).exists());
         Ok(Box::new(FakeProc(!crash, lock(&self.plays).clone())))
+    }
+
+    fn ask(&self, plan: &hz_locate::LaunchPlan, _: std::time::Duration) -> std::io::Result<Vec<u8>> {
+        assert!(plan.args == ["horizon-core", "check"] && Self::request(plan).is_some());
+        Ok(lock(&self.core).0.clone().into_bytes())
     }
 }
 
@@ -166,7 +184,7 @@ impl Env {
         let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
-        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default(), plays: Mutex::default() });
+        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default(), plays: Mutex::default(), core: Mutex::default(), requests: Mutex::default() });
         let clock = Arc::new(FakeClock::new(1_800_000_000));
         let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
         b.rescan().unwrap();
@@ -414,22 +432,156 @@ fn a_fork_of_the_cnf_port_with_its_own_launcher_gets_the_plugins_beside_its_engi
     wait_idle(&e.b);
     *lock(&e.spawner.plays) = None;
     assert!(!lock(&e.rec.0).iter().any(|(_, p)| p.to_string().contains("Waiting for the game")));
-    // an update brings an engine that loads the plugins itself: the list is enough, and our proxy goes
-    std::fs::write(bin.join("larp.exe"), b"engine horizon-plugins-list-v1").unwrap();
+    assert!(!list.exists());
+}
+
+/// A package of a core that is on no list, as a folder.
+fn core_package(e: &Env, start: &str) -> PathBuf {
+    let dir = e.scratch.path().join("other-core");
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(dir.join("bin/other.exe"), b"engine").unwrap();
+    std::fs::write(dir.join("Own.exe"), b"launcher").unwrap();
+    let manifest = format!(r#"{{"api":1,"id":"other-core","name":"Other core","version":"2.1","engine":"bin/other.exe","features":["plugins"]{start}}}"#);
+    std::fs::write(dir.join("horizon-core.json"), manifest).unwrap();
+    dir
+}
+
+#[test]
+fn any_core_that_speaks_the_api_is_added_checked_and_given_the_plugins_in_a_request() {
+    let e = Env::new();
+    let dir = core_package(&e, "");
+    let done = e.b.ports_use_folder("", dir.to_str().unwrap()).unwrap();
+    assert_eq!((done.name.as_str(), done.tag.as_str(), done.note.as_str()), ("Other core", "2.1", ""));
+    assert_eq!(done.launcher.args, "horizon-core run");
+    assert_eq!(e.b.active_port().as_deref(), Some("other-core"));
+    assert!(!dir.join("data").exists(), "where it keeps its saves is its own affair");
+    *lock(&e.procs.0) = vec!["other.exe".into()];
+    assert!(e.b.is_game_running(), "its engine is the game");
+    lock(&e.procs.0).clear();
+
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    let placed = e.game.join("horizon").join("plugins").join("ann").join("plug").join("p.dll");
+
+    // a core that cannot run the game here says why, before anything in the game folder changes
+    *lock(&e.spawner.core) = (r#"{"api":1,"ok":false,"problems":["No such card."]}"#.into(), String::new());
+    let err = crate::error::user_message(&e.b.launch(LaunchMode::Modded).unwrap_err());
+    assert!(err.contains("Other core") && err.contains("No such card."), "{err}");
+    assert!(!placed.exists() && lock(&e.spawner.started).is_empty());
+
+    let events = "{\"event\":\"plugin\",\"mod\":\"ann/plug\",\"ok\":false,\"error\":\"bad image\"}\n{\"event\":\"started\",\"game\":\"/elsewhere/game.exe\"}\n";
+    *lock(&e.spawner.core) = (r#"{"api":1,"ok":true,"problems":[]}"#.into(), events.into());
+    *lock(&e.spawner.plays) = Some((e.procs.clone(), "other.exe".into()));
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
-    assert!(!bin.join("xinput1_4.dll").exists());
-    assert!(std::fs::read_to_string(&list).unwrap().ends_with("\nhorizon/plugins/ann/plug/p.dll"));
-    // somebody else's proxy beside such an engine is neither in the way nor touched
-    std::fs::write(bin.join("xinput1_4.dll"), b"theirs").unwrap();
-    std::fs::remove_file(&list).unwrap();
-    e.b.launch(LaunchMode::Modded).unwrap();
-    wait_idle(&e.b);
-    assert!(list.is_file());
+    let request = lock(&e.spawner.requests).last().cloned().unwrap();
+    assert_eq!(request["plugins"], serde_json::json!([{ "mod": "ann/plug", "file": placed }]));
+    assert_eq!(request["game"]["dir"], serde_json::json!(e.game));
+    assert!(placed.is_file() && !dir.join("bin/xinput1_4.dll").exists() && !e.game.join("xinput1_4.dll").exists(), "nothing but the mods is put anywhere");
+    let told = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).collect::<String>();
+    assert!(told.contains("bad image") && told.contains("/elsewhere/game.exe"), "{told}");
+
     e.b.launch(LaunchMode::Stock).unwrap();
     wait_idle(&e.b);
-    assert!(!list.exists());
-    assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
+    assert_eq!(lock(&e.spawner.requests).last().unwrap()["plugins"], serde_json::json!([]));
+    assert!(!placed.exists());
+}
+
+#[test]
+fn a_core_that_cannot_start_the_game_says_why_and_its_own_launcher_is_used_when_it_has_one() {
+    let e = Env::new();
+    let dir = core_package(&e, r#","family":"larp","start":{"program":"Own.exe","args":["--play"]}"#);
+    let done = e.b.ports_use_folder("ignored", dir.to_str().unwrap()).unwrap();
+    assert!(done.launcher.exe.ends_with("Own.exe") && done.launcher.args == "--play" && !done.note.is_empty());
+    assert_eq!(e.b.active_port().as_deref(), Some("larp"), "a mod made for larp fits it");
+    *lock(&e.spawner.core) = (r#"{"api":1,"ok":true}"#.into(), "{\"event\":\"error\",\"message\":\"No memory left.\"}\n".into());
+    e.b.launch(LaunchMode::Stock).unwrap();
+    wait_idle(&e.b);
+    let state = e.b.launch_state();
+    assert!(state.message.contains("Other core could not start the game. No memory left."), "{}", state.message);
+}
+
+/// A core's .zip with its program and one more file.
+fn core_zip(e: &Env, version: &str, extra: &str) -> String {
+    let manifest = format!(r#"{{"api":1,"id":"zip-core","name":"Zip core","version":"{version}","engine":"z.exe"}}"#);
+    let path = e.scratch.path().join(format!("{version}.zip"));
+    std::fs::write(&path, zip_of(&[("Zip/horizon-core.json", manifest.as_bytes()), ("Zip/z.exe", b"x"), (extra, b"s")])).unwrap();
+    path.display().to_string()
+}
+
+/// A core installed from a .zip, with saves and settings it wrote since.
+fn played_core(e: &Env) -> std::path::PathBuf {
+    e.b.ports_use_folder("", &core_zip(e, "1", "Zip/options.ini")).unwrap();
+    let live = e.root.join("ports/zip-core/current");
+    for (rel, text) in [("data/slot1", "chapter 3"), ("saves/deep/slot2.sav", "chapter 4"), ("options.ini", "mine"), ("bin/dlss/nvngx.dll", "fetched")] {
+        std::fs::create_dir_all(live.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(live.join(rel), text).unwrap();
+    }
+    live
+}
+
+fn assert_played(live: &std::path::Path) {
+    let read = |rel: &str| std::fs::read_to_string(live.join(rel)).unwrap_or_default();
+    assert_eq!([read("data/slot1"), read("saves/deep/slot2.sav"), read("options.ini"), read("bin/dlss/nvngx.dll")], ["chapter 3", "chapter 4", "mine", "fetched"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn an_update_of_a_core_that_is_in_use_changes_nothing_and_works_once_it_is_closed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    let live = played_core(&e);
+    let running = std::fs::OpenOptions::new().read(true).share_mode(1).open(live.join("z.exe")).unwrap();
+    for _ in 0..2 {
+        assert!(e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/options.ini")).is_err());
+        assert_played(&live);
+        assert!(std::fs::read_to_string(live.join("horizon-core.json")).unwrap().contains(r#""version":"1""#));
+    }
+    drop(running);
+    assert_eq!(e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/options.ini")).unwrap().tag, "2");
+    assert_played(&live);
+}
+
+#[test]
+fn an_update_of_a_core_that_was_cut_off_loses_nothing() {
+    let e = Env::new();
+    let live = played_core(&e);
+    // the power went between setting the old copy aside and putting the new one in its place
+    std::fs::rename(&live, live.with_file_name("previous.part")).unwrap();
+    assert_eq!(e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/new.txt")).unwrap().tag, "2");
+    assert_played(&live);
+    assert!(live.join("new.txt").is_file() && !live.with_file_name("previous.part").exists());
+}
+
+#[test]
+fn an_update_keeps_the_saves_set_aside_when_the_port_began_to_share_them() {
+    let e = Env::new();
+    let live = played_core(&e);
+    std::fs::create_dir_all(live.join("data.hz-before-7")).unwrap();
+    std::fs::write(live.join("data.hz-before-7/slot"), "older game").unwrap();
+    // installed before there was a list of shipped files
+    std::fs::remove_file(e.root.join("ports/zip-core/shipped.json")).unwrap();
+    e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/new.txt")).unwrap();
+    assert_played(&live);
+    assert_eq!(std::fs::read(live.join("data.hz-before-7/slot")).unwrap(), b"older game");
+}
+
+#[test]
+fn a_core_from_a_zip_gets_a_folder_of_its_own_and_an_update_drops_only_what_the_old_one_shipped() {
+    let e = Env::new();
+    e.b.ports_use_folder("", &core_zip(&e, "1", "Zip/shaders/old.dxil")).unwrap();
+    let live = e.root.join("ports/zip-core/current");
+    std::fs::write(live.join("progress.dat"), b"mine").unwrap();
+    let done = e.b.ports_use_folder("", &core_zip(&e, "2", "Zip/shaders/new.dxil")).unwrap();
+    assert_eq!(done.tag, "2");
+    assert!(live.join("shaders/new.dxil").is_file() && !live.join("shaders/old.dxil").exists());
+    assert_eq!(std::fs::read(live.join("progress.dat")).unwrap(), b"mine");
+    assert_eq!(e.b.ports_installed().len(), 1);
+    // a package that is none leaves everything as it is
+    let bad = e.scratch.path().join("bad.zip");
+    std::fs::write(&bad, zip_of(&[("a.txt", b"x")])).unwrap();
+    assert!(e.b.ports_use_folder("", bad.to_str().unwrap()).is_err() && live.join("z.exe").is_file());
 }
 
 #[test]

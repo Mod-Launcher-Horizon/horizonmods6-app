@@ -26,6 +26,18 @@ describe("a port the person installed themselves", () => {
   });
 });
 
+describe("another core", () => {
+  it("is added from its folder under the name its package gives", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.system, "pickFolder").mockResolvedValue("D:\\other-core");
+    const { user } = shown(() => <GamePorts />, backend);
+    await user.click(await screen.findByText("Use another core"));
+    await user.click(screen.getByRole("button", { name: "Use the folder of another core" }));
+    expect(await screen.findByText(/Other core is installed and set as your launcher/)).toBeInTheDocument();
+    expect((await backend.launcher.get()).args).toBe("horizon-core run");
+  });
+});
+
 describe("PengVIn", () => {
   it("shows the folder its mods go in, once it is installed", async () => {
     const backend = new MockBackend({ simulate: false });

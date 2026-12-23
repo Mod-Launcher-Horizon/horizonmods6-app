@@ -34,6 +34,7 @@ pub struct PortPlan {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PortInstalled {
+    pub name: String,
     pub folder: String,
     pub tag: String,
     /// The installed program, now the launcher.
@@ -317,7 +318,7 @@ impl Backend {
         }
         // an installed port is followed from now on, so the start-up check can tell when it has a newer release
         let _ = self.ports_follow(display, url);
-        Ok(PortInstalled { folder: target.display().to_string(), tag: f.tag, launcher, note: String::new() })
+        Ok(PortInstalled { name: display.to_owned(), folder: target.display().to_string(), tag: f.tag, launcher, note: String::new() })
     }
 }
 
@@ -326,6 +327,55 @@ fn is_users(rel: &std::path::Path) -> bool {
     let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     matches!(ext.as_str(), "ini" | "cfg" | "toml" | "sav")
         || rel.components().any(|c| matches!(c.as_os_str().to_str(), Some(n) if n.eq_ignore_ascii_case("saves") || n.eq_ignore_ascii_case("save")))
+}
+
+fn is_program(rel: &std::path::Path) -> bool {
+    rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("dll"))
+}
+
+/// What larp and its forks write in their package; it goes from one version to the next whole.
+const KEPT: [&str; 9] = ["data", "cache", "logs", "options.ini", "game-dir.txt", "bindings.ini", "bin/dlss", "bin/streamline", "bin/fsr"];
+
+/// One of those, or saves that were set aside in the package when it began to use the shared ones (`port_store`).
+fn is_kept(rel: &std::path::Path) -> bool {
+    KEPT.iter().any(|k| rel.starts_with(k)) || rel.to_string_lossy().starts_with("data.hz-before-")
+}
+
+/// Takes the new package's own copy of what the old one kept out of the way.
+fn clear_kept(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
+    for keep in KEPT.iter().filter(|k| old.join(k).exists()) {
+        let new = new.join(keep);
+        if new.is_dir() {
+            std::fs::remove_dir_all(&new)?;
+        } else if new.exists() {
+            std::fs::remove_file(&new)?;
+        }
+    }
+    Ok(())
+}
+
+/// Puts the files of `old` that `wanted` picks into `new` too. `old` is only read, so this can stop anywhere without a loss. A
+/// file gets a second name where the disk allows it, as caches can be many gigabytes, and is copied elsewhere. Links are not followed.
+fn share_written(old: &std::path::Path, new: &std::path::Path, rel: &std::path::Path, wanted: &dyn Fn(&std::path::Path, &std::path::Path) -> bool) -> std::io::Result<()> {
+    for e in std::fs::read_dir(old.join(rel))? {
+        let e = e?;
+        let (rel, kind) = (rel.join(e.file_name()), e.file_type()?);
+        let to = new.join(&rel);
+        if kind.is_dir() {
+            share_written(old, new, &rel, wanted)?;
+        } else if kind.is_file() && wanted(&rel, &to) {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            if to.exists() {
+                std::fs::remove_file(&to)?;
+            }
+            if std::fs::hard_link(e.path(), &to).is_err() {
+                std::fs::copy(e.path(), &to)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Moves what was written in a port's folder (saves, settings, screenshots) to `new`, for the files `wanted` picks, and says
@@ -339,9 +389,8 @@ pub(super) fn move_written(old: &std::path::Path, new: &std::path::Path, rel: &s
         if kind.is_dir() {
             moved += move_written(old, new, &rel, wanted)?;
         } else if kind.is_file() {
-            let program = rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe") || x.eq_ignore_ascii_case("dll"));
             let to = new.join(&rel);
-            if !program && wanted(&rel, &to) {
+            if !is_program(&rel) && wanted(&rel, &to) {
                 if let Some(parent) = to.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -382,27 +431,36 @@ fn stamps(root: &std::path::Path) -> std::io::Result<Stamps> {
     Ok(out)
 }
 
-/// The larp package: `bin\\larp.exe` with `bin\\launch.ps1`, which reads `options.ini` and starts the game. Returns the PowerShell arguments that run it.
-pub(crate) fn larp_args(folder: &std::path::Path) -> Res<String> {
+/// Windows PowerShell, and the arguments that make it run this script.
+pub(crate) fn powershell(script: &std::path::Path) -> (PathBuf, String) {
+    let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    (shell, format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"", script.display()))
+}
+
+/// The larp package: `bin\\larp.exe` with `bin\\launch.ps1`, which reads `options.ini` and starts the game. Returns the program and
+/// arguments that run it.
+fn larp_command(folder: &std::path::Path) -> Res<(PathBuf, String)> {
     let script = folder.join("bin").join("launch.ps1");
     if !folder.join("bin").join("larp.exe").is_file() || !script.is_file() {
-        return Err(invalid("This is not the folder of larp or a port made from it: it has no bin\\larp.exe and bin\\launch.ps1. Choose the folder that holds bin. If the port starts with a program of its own instead, choose that program as the launcher in Settings."));
+        return Err(invalid("This is not the folder of a core: it has no horizon-core.json, and no bin\\larp.exe and bin\\launch.ps1 as larp and its forks do. Choose the top folder of the package. If the port starts with a program of its own, you can choose that program as the launcher in Settings instead."));
     }
-    Ok(format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"", script.display()))
+    Ok(powershell(&script))
 }
 
 /// The folder inside an unpacked archive that holds the package: the top, or the one folder below it.
 fn find_package(root: &std::path::Path) -> Res<PathBuf> {
-    let has = |d: &std::path::Path| d.join("bin").join("larp.exe").is_file();
+    let has = |d: &std::path::Path| d.join(super::core_api::FILE).is_file() || d.join("bin").join("larp.exe").is_file();
     if has(root) {
         return Ok(PathBuf::new());
     }
-    std::fs::read_dir(root).into_iter().flatten().flatten().find(|e| has(&e.path())).map(|e| PathBuf::from(e.file_name())).ok_or_else(|| invalid("This is not the larp package: it has no bin\\larp.exe."))
+    std::fs::read_dir(root).into_iter().flatten().flatten().find(|e| has(&e.path())).map(|e| PathBuf::from(e.file_name())).ok_or_else(|| invalid("This archive holds no core: it has no horizon-core.json and no bin\\larp.exe."))
 }
 
 impl Backend {
-    /// Uses a port the person already has (larp), as an unpacked folder or as the .zip it came in. A folder is started in place, so its
-    /// settings, saves and cache stay there; a .zip is unpacked into the app's ports folder, keeping what an older copy had written.
+    /// Uses a core the person already has, as an unpacked folder or as the .zip it came in: any package with a `horizon-core.json`,
+    /// or larp and its forks without one. A folder is started in place, so its settings, saves and cache stay there; a .zip is
+    /// unpacked into the app's ports folder, keeping what an older copy had written. `display` names a package that does not name
+    /// itself.
     pub fn ports_use_folder(&self, display: &str, folder: &str) -> Res<PortInstalled> {
         let given = std::path::Path::new(folder.trim());
         if !given.is_absolute() {
@@ -410,31 +468,64 @@ impl Backend {
         }
         let unpacked;
         let dir: &std::path::Path = if given.is_file() && given.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
-            let base = self.dirs.root.join("ports").join("larp");
-            let staged = base.join("unpack.part");
+            let ports = self.dirs.root.join("ports");
+            let staged = ports.join("unpack.part");
             let _ = std::fs::remove_dir_all(&staged);
-            let rel = unpack_zip(given, &staged).and_then(|()| find_package(&staged)).inspect_err(|_| {
-                let _ = std::fs::remove_dir_all(&staged);
-            })?;
+            // read before anything of an older copy is touched, so a bad package changes nothing
+            let (rel, id) = unpack_zip(given, &staged)
+                .and_then(|()| find_package(&staged))
+                .and_then(|rel| {
+                    let core = super::core_api::read(&staged.join(&rel))?;
+                    Ok((rel, core.map_or_else(|| "larp".to_owned(), |c| c.id)))
+                })
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_dir_all(&staged);
+                })?;
             let fresh = staged.join(&rel);
+            let base = ports.join(&id);
             let live = base.join("current");
-            // what the old copy wrote (saves, shader cache, settings, downloaded libraries) moves over; the package's own files are replaced
-            for keep in ["data", "cache", "logs", "options.ini", "game-dir.txt", "bindings.ini", "bin/dlss", "bin/streamline", "bin/fsr"] {
-                let (old, new) = (live.join(keep), fresh.join(keep));
-                if old.exists() {
-                    let _ = if new.is_dir() { std::fs::remove_dir_all(&new) } else { std::fs::remove_file(&new) };
-                    if let Some(p) = new.parent() {
-                        std::fs::create_dir_all(p)?;
-                    }
-                    std::fs::rename(&old, &new).map_err(|_| invalid("The installed copy is in use. Close it and try again."))?;
+            std::fs::create_dir_all(&base)?;
+            // what this package brings and what the older one brought, to tell both from what is written later
+            let inside = |rel: &str| std::path::Path::new("current").join(rel).to_string_lossy().into_owned();
+            let ships: Stamps = stamps(&fresh)?.into_iter().map(|(rel, s)| (inside(&rel), s)).collect();
+            let shipped: Option<Stamps> = std::fs::read(base.join(SHIPPED)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+            let previous = base.join("previous.part");
+            if live.exists() {
+                // left from an update that finished: all that was written in it is in the current copy
+                super::port_store::strip_links(&previous);
+                let _ = std::fs::remove_dir_all(&previous);
+            } else if previous.is_dir() {
+                std::fs::rename(&previous, &live)?; // an update was cut off before the new copy was in place
+            }
+            if live.is_dir() {
+                // what the old copy wrote (saves, shader cache, settings, downloaded libraries) goes into the new one as well; the
+                // package's own files are replaced. The old copy stays whole until the new one stands in its place.
+                let shared = clear_kept(&live, &fresh).and_then(|()| {
+                    share_written(&live, &fresh, std::path::Path::new(""), &|rel, to| {
+                        if is_kept(rel) {
+                            return true;
+                        }
+                        let written = shipped.as_ref().is_none_or(|s| s.get(&inside(&rel.to_string_lossy())) != stamp(&live.join(rel)).as_ref());
+                        !is_program(rel) && written && (is_users(rel) || (shipped.is_some() && !to.exists()))
+                    })
+                });
+                if let Err(e) = shared {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(invalid(format!("Your saves and settings could not be taken over, so nothing was changed: {}", hz_kernel::io_message(&e))));
+                }
+                if std::fs::rename(&live, &previous).is_err() {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(invalid("The installed copy is in use. Close it and try again."));
                 }
             }
-            super::port_store::strip_links(&live);
-            if live.exists() && std::fs::remove_dir_all(&live).is_err() {
+            if let Err(e) = std::fs::rename(&fresh, &live) {
+                let _ = std::fs::rename(&previous, &live);
                 let _ = std::fs::remove_dir_all(&staged);
-                return Err(invalid("The installed copy is in use. Close it and try again."));
+                return Err(e.into());
             }
-            std::fs::rename(&fresh, &live)?;
+            super::port_store::strip_links(&previous); // a linked `data` or `cache` is linked again when the port is registered
+            let _ = std::fs::remove_dir_all(&previous);
+            write_atomic(&base.join(SHIPPED), &serde_json::to_vec(&ships).map_err(|e| invalid(e.to_string()))?)?;
             let _ = std::fs::remove_dir_all(&staged);
             unpacked = live;
             &unpacked
@@ -443,23 +534,29 @@ impl Backend {
         } else {
             return Err(invalid("Choose the folder or the .zip of the port."));
         };
-        let args = larp_args(dir)?;
-        let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        let core = super::core_api::read(dir)?;
+        let (exe, args) = core.as_ref().map_or_else(|| larp_command(dir), super::core_api::Core::command)?;
         let zipped = given.is_file();
+        let id = core.as_ref().map_or_else(|| "larp".to_owned(), |c| c.id.clone());
+        let name = core.as_ref().map_or_else(|| if display.trim().is_empty() { "larp".to_owned() } else { display.to_owned() }, |c| c.name.clone());
+        // larp's family keeps its saves in `data` in the package, which its ports share; where another core keeps its own is its affair
+        let larp = core.as_ref().is_none_or(|c| c.family == "larp");
         self.register_port(super::port_store::InstalledPort {
-            id: "larp".into(),
-            name: display.to_owned(),
+            id: id.clone(),
+            name: name.clone(),
             url: String::new(),
-            exe: shell.display().to_string(),
+            exe: exe.display().to_string(),
             args,
             standalone: true,
-            folder: if zipped { self.dirs.root.join("ports").join("larp").display().to_string() } else { String::new() },
-            home: dir.display().to_string(),
+            folder: if zipped { self.dirs.root.join("ports").join(&id).display().to_string() } else { String::new() },
+            home: if larp { dir.display().to_string() } else { String::new() },
             own_folder: !zipped,
         })?;
         let launcher = self.launcher_get();
-        let note = super::cnf::game_dir_note(dir);
-        Ok(PortInstalled { folder: dir.display().to_string(), tag: "local".into(), launcher, note })
+        // started with its own launcher or script, the package has to know the game's folder; an engine is told it in the request
+        let note = if larp && core.as_ref().is_none_or(|c| c.start.is_some()) { super::cnf::game_dir_note(dir) } else { String::new() };
+        let tag = core.map(|c| c.version).filter(|v| !v.is_empty()).unwrap_or_else(|| "local".into());
+        Ok(PortInstalled { name, folder: dir.display().to_string(), tag, launcher, note })
     }
 }
 
@@ -593,7 +690,7 @@ impl Backend {
         })?;
         let _ = self.ports_follow(display, url);
         let launcher = self.launcher_get();
-        Ok(PortInstalled { folder: exe.parent().map(|p| p.display().to_string()).unwrap_or_default(), tag: "local".into(), launcher, note: String::new() })
+        Ok(PortInstalled { name: display.to_owned(), folder: exe.parent().map(|p| p.display().to_string()).unwrap_or_default(), tag: "local".into(), launcher, note: String::new() })
     }
 }
 

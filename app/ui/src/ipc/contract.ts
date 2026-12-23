@@ -198,7 +198,8 @@ export type FollowedPort = { name: string; url: string; seen: string };
 /** What Install would download. `verified`: a checksum for the file is known, so the download will be checked. */
 export type PortPlan = { asset: string; size: number; tag: string; verified: boolean; source: boolean };
 /** `launcher` is the installed program, now the launcher. */
-export type PortInstalled = { folder: string; tag: string; launcher: Launcher; note: string };
+/** `name`: what the package calls itself, or the listed port's name. */
+export type PortInstalled = { name: string; folder: string; tag: string; launcher: Launcher; note: string };
 /** A port the person has installed. `sharesSaves`: its saves are the shared ones. `cacheBytes`: the shader cache HorizonMods keeps for it (null: it keeps its own). `keepsFiles`: its folder belongs to the person and is never deleted. `ownSaves`: where the saves that folder had before are set aside. */
 export type InstalledPort = { id: string; name: string; active: boolean; sharesSaves: boolean; cacheBytes: number | null; folder: string; keepsFiles: boolean; ownSaves?: string | null };
 export type PortUpdate = { name: string; url: string; installable: boolean };
@@ -446,7 +447,7 @@ export interface Backend {
      * HorizonMods folder and sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
      */
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
-    /** A port the person already has, as an unpacked folder or the .zip it came in (larp). A folder is started in place; a .zip is unpacked into the app's ports folder. */
+    /** A core the person already has, as an unpacked folder or the .zip it came in: any with a horizon-core.json, or larp and its forks. A folder is started in place; a .zip is unpacked into the app's ports folder. `name` is for a package that does not name itself; it may be empty. */
     useFolder(name: string, path: string): Promise<PortInstalled>;
     /** Looks for a copy of a port that can be installed here which the person installed themselves; its program's path, or null. */
     detect(url: string): Promise<string | null>;
