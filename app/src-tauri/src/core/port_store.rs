@@ -257,6 +257,7 @@ impl Backend {
 
     /// Switches to another installed port. Its `data` is linked to the shared saves first, so the story carries over.
     pub fn ports_activate(&self, id: &str) -> Res<Launcher> {
+        let _one = self.one_port_at_a_time()?;
         self.require_game_stopped_for("switching ports")?;
         let p = self.port_list().into_iter().find(|p| p.id == id).ok_or_else(|| invalid("That port is not installed."))?;
         if !Path::new(&p.exe).is_file() {

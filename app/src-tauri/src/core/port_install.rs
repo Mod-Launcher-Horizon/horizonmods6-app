@@ -676,6 +676,7 @@ impl Backend {
     /// Uses a copy of an installable port that the person installed themselves, in place: it keeps its own settings, shaders, pipelines and
     /// saves, HorizonMods does not move or delete anything there. `path` is the program or the folder that holds it.
     pub fn ports_use_existing(&self, display: &str, url: &str, path: &str) -> Res<PortInstalled> {
+        let _one = self.one_port_at_a_time()?;
         let r = parse_repo(url).ok_or_else(|| invalid("HorizonMods does not know this port."))?;
         let given = std::path::Path::new(path.trim());
         if !given.is_absolute() {

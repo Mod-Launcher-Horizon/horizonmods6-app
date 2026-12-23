@@ -389,10 +389,10 @@ fn stays_inside(git: &Path) -> bool {
     }
     ["config", "config.worktree"].iter().all(|name| match std::fs::read(git.join(name)) {
         Ok(bytes) => {
-            // as git reads it: a backslash at the end joins two lines, and quotes can stand anywhere in a value
-            let text = String::from_utf8_lossy(&bytes).to_lowercase().replace("\\\r\n", "").replace("\\\n", "").replace('"', "");
-            let network = |v: &str| v.trim_start().starts_with("//") || v.trim_start().starts_with("/\\") || v.trim_start().starts_with('\\');
-            !text.contains("[include") && !text.lines().any(|l| l.split_once('=').is_some_and(|(_, v)| network(v)))
+            // Not parsed: git's rules for quotes, comments and joined lines have too many corners to copy. Two slashes in a row anywhere
+            // but in "https://" are refused, however written; a harmless file refused this way only costs the list of commits.
+            let text = String::from_utf8_lossy(&bytes).to_lowercase().replace('"', "").replace("://", "");
+            !["[include", "//", "/\\", "\\\\", "??"].iter().any(|bad| text.contains(bad))
         }
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     })
@@ -404,9 +404,9 @@ fn stays_inside(git: &Path) -> bool {
 fn git_log(folder: &Path, args: &[&str]) -> Option<Command> {
     let root = repo_root(folder, home_dir().as_deref()).filter(|r| stays_inside(&r.join(".git")))?;
     let mut cmd = Command::new("git");
-    // the repository just looked at, not one further up when git finds this one broken
-    cmd.env("GIT_CEILING_DIRECTORIES", root.parent().unwrap_or(&root));
-    cmd.arg("-C").arg(folder).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    // exactly the repository just looked at: git does not search for one, nor move to a `core.worktree`
+    cmd.env("GIT_DIR", ".git").env("GIT_WORK_TREE", ".");
+    cmd.arg("-C").arg(root).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
     cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
     no_window(&mut cmd);
     Some(cmd)
@@ -1080,7 +1080,7 @@ mod tests {
             git_log(t.path(), &[]).is_some()
         };
         std::fs::create_dir_all(git.join("objects/info")).unwrap();
-        assert!(asked("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/ann/mod.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[user]\n\tname = Ann // Bee\n"));
+        assert!(asked("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/ann/mod.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[user]\n\tname = Ann / Bee\n"));
         for bad in [
             "[include]\npath = x",
             "[InClude] path = //evil.example/s/x",
@@ -1090,6 +1090,12 @@ mod tests {
             "[core]\nexcludesFile = \"/\"/evil.example/s",
             "[mailmap]\nfile = /\\\n/evil.example/s",
             "[mailmap] file =\t/\\\\evil.example/s",
+            "[mailmap]\nfile = :(optional)//evil.example/s",
+            "[x \"=\"][mailmap] file = //evil.example/s",
+            "[mailmap]\nx = a\\\\\nfile = //evil.example/s",
+            "[mailmap]\n# a = b\\\nfile = //evil.example/s",
+            "[core]\nrepositoryformatversion = 1\n[extensions]\nrefStorage = files:////evil.example/s",
+            "[mailmap]\nfile = /??/UNC/evil.example/s",
         ] {
             assert!(!asked(bad), "{bad}");
         }
@@ -1106,6 +1112,21 @@ mod tests {
         std::fs::remove_dir_all(&git).unwrap();
         std::fs::write(&git, "gitdir: //evil.example/s").unwrap();
         assert!(git_log(t.path(), &[]).is_none());
+    }
+
+    /// The `.git` that was looked at is the one git reads, also when git finds it broken and there is another one further up.
+    #[test]
+    fn git_never_falls_back_to_a_repository_further_up() {
+        let t = tempfile::tempdir().unwrap();
+        let outer = t.path().join("p;a");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(inner.join(".git")).unwrap();
+        let git = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&outer).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).status().unwrap().success());
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "outer"]);
+        std::fs::create_dir_all(outer.join("sub")).unwrap();
+        assert_eq!(recent_commits(&outer.join("sub")), ["outer"]);
+        assert!(recent_commits(&inner).is_empty());
     }
 
     #[test]
