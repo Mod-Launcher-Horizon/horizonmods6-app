@@ -380,12 +380,32 @@ fn no_window(cmd: &mut Command) {
     let _ = cmd;
 }
 
+/// Whether nothing in this `.git` folder leads out of it. Its files may come from anyone, git opens the paths they name, and opening
+/// a network path (`//server/share`) makes Windows sign in to that server. Includes are refused whatever they name.
+fn stays_inside(git: &Path) -> bool {
+    let linked = |dir: &Path| std::fs::read_dir(dir).is_ok_and(|rd| rd.flatten().any(|e| e.file_type().map_or(true, |t| t.is_symlink())));
+    if !git.is_dir() || git.join("commondir").exists() || git.join("objects/info/alternates").exists() || ["", "objects", "refs"].iter().any(|d| linked(&git.join(d))) {
+        return false;
+    }
+    ["config", "config.worktree"].iter().all(|name| match std::fs::read(git.join(name)) {
+        Ok(bytes) => {
+            // as git reads it: a backslash at the end joins two lines, and quotes can stand anywhere in a value
+            let text = String::from_utf8_lossy(&bytes).to_lowercase().replace("\\\r\n", "").replace("\\\n", "").replace('"', "");
+            let network = |v: &str| v.trim_start().starts_with("//") || v.trim_start().starts_with("/\\") || v.trim_start().starts_with('\\');
+            !text.contains("[include") && !text.lines().any(|l| l.split_once('=').is_some_and(|(_, v)| network(v)))
+        }
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    })
+}
+
 /// `git log` of a folder the person picked. Its `.git/config` may come from anyone, so nothing it names gets to run: no
 /// signature check (`gpg.program`), no fetch of missing objects (`core.sshCommand`, remote helpers), and the settings above.
 /// None when the folder is in no repository below the home folder (a `.git` there or above it is not the creator's mod).
 fn git_log(folder: &Path, args: &[&str]) -> Option<Command> {
-    repo_root(folder, home_dir().as_deref())?;
+    let root = repo_root(folder, home_dir().as_deref()).filter(|r| stays_inside(&r.join(".git")))?;
     let mut cmd = Command::new("git");
+    // the repository just looked at, not one further up when git finds this one broken
+    cmd.env("GIT_CEILING_DIRECTORIES", root.parent().unwrap_or(&root));
     cmd.arg("-C").arg(folder).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
     cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
     no_window(&mut cmd);
@@ -1048,6 +1068,44 @@ mod tests {
         std::fs::create_dir_all(&loose).unwrap();
         assert_eq!(repo_root(&loose, Some(&home)), None);
         assert_eq!(repo_root(&loose, None), Some(home.clone()));
+    }
+
+    /// On Windows a network path makes the PC sign in to that server, so git is not started for a repository that could name one.
+    #[test]
+    fn a_repository_that_points_outside_its_own_folder_is_not_read() {
+        let t = tempfile::tempdir().unwrap();
+        let git = t.path().join(".git");
+        let asked = |config: &str| {
+            std::fs::write(git.join("config"), config).unwrap();
+            git_log(t.path(), &[]).is_some()
+        };
+        std::fs::create_dir_all(git.join("objects/info")).unwrap();
+        assert!(asked("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/ann/mod.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[user]\n\tname = Ann // Bee\n"));
+        for bad in [
+            "[include]\npath = x",
+            "[InClude] path = //evil.example/s/x",
+            "[includeIf \"gitdir:**\"]\npath = x",
+            "[core]\nworktree = //evil.example/s",
+            "[core]\nattributesFile = \"\\\\\\\\evil.example\\\\s\"",
+            "[core]\nexcludesFile = \"/\"/evil.example/s",
+            "[mailmap]\nfile = /\\\n/evil.example/s",
+            "[mailmap] file =\t/\\\\evil.example/s",
+        ] {
+            assert!(!asked(bad), "{bad}");
+        }
+        assert!(asked("[core]\nbare = false"));
+        std::fs::write(git.join("config.worktree"), "[include]\npath = //evil.example/s").unwrap();
+        assert!(!asked(""));
+        std::fs::remove_file(git.join("config.worktree")).unwrap();
+        for file in ["commondir", "objects/info/alternates"] {
+            std::fs::write(git.join(file), "//evil.example/s").unwrap();
+            assert!(!asked(""), "{file}");
+            std::fs::remove_file(git.join(file)).unwrap();
+        }
+        assert!(asked(""));
+        std::fs::remove_dir_all(&git).unwrap();
+        std::fs::write(&git, "gitdir: //evil.example/s").unwrap();
+        assert!(git_log(t.path(), &[]).is_none());
     }
 
     #[test]
