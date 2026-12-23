@@ -266,6 +266,34 @@ impl Vault {
         Ok(self.conn.query_row("SELECT value FROM settings WHERE key=?", [key], |r| r.get(0)).optional()?)
     }
 
+    /// Deletes every setting whose key starts with `prefix` (a cache that must not outlive a sign-in). Returns how many.
+    pub fn clear_settings_prefix(&self, prefix: &str) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1", [prefix])?)
+    }
+
+    // ---- secrets: settings sealed for the signed-in Windows user (see secret.rs)
+    /// Stores a secret sealed; "" clears it. What it replaces is overwritten on disk too (freed space zeroed, the WAL file
+    /// emptied), so an old token does not linger in vault.db.
+    pub fn set_secret(&self, key: &str, value: &str) -> Result<()> {
+        let stored = if value.is_empty() { String::new() } else { crate::secret::seal(value)? };
+        self.conn.pragma_update(None, "secure_delete", true)?;
+        self.set_setting(key, &stored)?;
+        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    /// A secret stored with `set_secret`. One an older version kept in plain text is returned once and sealed in its place.
+    pub fn secret(&self, key: &str) -> Result<Option<String>> {
+        let Some(stored) = self.setting(key)?.filter(|s| !s.is_empty()) else { return Ok(None) };
+        match crate::secret::open(&stored)? {
+            crate::secret::Opened::Current(s) => Ok(Some(s)),
+            crate::secret::Opened::Legacy(s) => {
+                self.set_secret(key, &s)?;
+                Ok(Some(s))
+            }
+        }
+    }
+
     // ---- notices
     pub fn add_notice(&self, kind: &str, body: &str, now: i64) -> Result<i64> {
         self.conn.execute("INSERT INTO notices(kind,body,created_at) VALUES (?,?,?)", params![kind, body, now])?;
@@ -417,5 +445,55 @@ mod tests {
         v.mark_notice_read(n).unwrap();
         assert!(v.notices(true).unwrap().is_empty());
         assert_eq!(v.notices(false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_prefix_clears_only_its_own_settings() {
+        let (v, _) = vault();
+        for k in ["cache.discover", "cache.detail.ann/x", "cache", "cachet", "account.handle"] {
+            v.set_setting(k, "1").unwrap();
+        }
+        assert_eq!(v.clear_settings_prefix("cache.").unwrap(), 2);
+        assert_eq!(v.setting("cache.discover").unwrap(), None);
+        assert!(["cache", "cachet", "account.handle"].iter().all(|k| v.setting(k).unwrap().is_some()));
+    }
+
+    #[test]
+    fn a_secret_is_sealed_and_a_plain_one_from_before_is_sealed_on_first_read() {
+        let (v, _) = vault();
+        v.set_secret("account.token", "tok-abc").unwrap();
+        assert_eq!(v.secret("account.token").unwrap().as_deref(), Some("tok-abc"));
+        let raw = v.setting("account.token").unwrap().unwrap();
+        assert!(raw.starts_with(if cfg!(windows) { "dpapi:" } else { "plain:" }), "{raw}");
+
+        v.set_setting("account.token", "old-plain").unwrap(); // as an older version left it
+        assert_eq!(v.secret("account.token").unwrap().as_deref(), Some("old-plain"));
+        let raw = v.setting("account.token").unwrap().unwrap();
+        assert_ne!(raw, "old-plain");
+        assert_eq!(v.secret("account.token").unwrap().as_deref(), Some("old-plain"));
+
+        v.set_secret("account.token", "").unwrap();
+        assert_eq!(v.secret("account.token").unwrap(), None);
+    }
+
+    #[test]
+    fn a_cleared_secret_leaves_no_copy_in_the_database_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("v.db");
+        let v = Vault::open(&p).unwrap();
+        let secret = "SECRET-TOKEN-4f1c9a7e2b";
+        let on_disk = || [p.clone(), p.with_extension("db-wal")].iter().any(|f| std::fs::read(f).is_ok_and(|b| b.windows(secret.len()).any(|w| w == secret.as_bytes())));
+        // an older version stored it in plain text, and it reached the database file
+        v.set_setting("account.token", secret).unwrap();
+        v.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        assert!(on_disk(), "the test needs the plain token on disk first");
+        v.set_secret("account.token", "").unwrap();
+        assert!(!on_disk(), "signing out must not leave the token in vault.db or its WAL");
+
+        // the same when it is sealed on first read instead
+        v.set_setting("account.token", secret).unwrap();
+        v.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        assert_eq!(v.secret("account.token").unwrap().as_deref(), Some(secret));
+        assert_eq!(on_disk(), cfg!(not(windows)), "on Windows only the sealed form is left");
     }
 }

@@ -17,7 +17,9 @@ Two envelopes around the same payload (`index`, which must say `"kind": "horizon
   A signature proves which workflow signed, not that anyone approved: branch protection on the index repository's
   `main` is what makes that workflow trustworthy.
 - **Development and tests:** `{ index, keyId, signature }`, ed25519 with a key from `keys.rs`. The table is empty in
-  release builds, so release builds accept keyless signatures only. `tests/golden-index.json` is signed with the
+  release builds, so release builds accept keyless signatures only. The one exception is the cargo feature
+  `dev-index-key`, for the SDK's test launchers: `hz-app` compiles with it only under an `app.horizonmods.sdk.*`
+  identifier. `tests/golden-index.json` is signed with the
   public dev seed (32 bytes of 0x49); the index repository's signer must reproduce it.
 
 **Sigstore's trusted root** (`trust`, feature `tuf`): refreshed through Sigstore's TUF repository at start, hourly, and

@@ -544,7 +544,7 @@ export class MockBackend implements Backend {
       this.sessions = this.sessions.filter((s) => s.id !== id || s.current);
     },
     // in the mock the person "confirms in the browser" as soon as the code is handed out
-    confirmCode: async () => { this.confirmed = true; return "mock-confirm-code"; },
+    confirmCode: async () => { this.confirmed = true; return { code: "mock-confirm-code", match: "12 34" }; },
     age: async () => (this.acct.kind === "guest" ? { adult: false, birthSet: true } : { ...this.born }),
     setBirth: async (year, month) => {
       if (this.born.birthSet) throw new Error("Your date of birth is already set; ask an admin to change it.");

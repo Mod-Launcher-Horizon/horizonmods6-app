@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SecurityInfo } from "../ipc/contract";
-import { useBackend } from "../state/store";
+import { useApp, useBackend } from "../state/store";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 const device = (ua: string) => (/HorizonMods|Tauri/i.test(ua) ? "HorizonMods app" : /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Unknown device");
@@ -80,17 +80,31 @@ function DeleteAccount({ handle, onDelete }: { handle: string; onDelete: (typed:
   );
 }
 
-/** Shown above the tabs when an action needs the passkey: the website checks it, then the action is tried again. */
-export function ConfirmBanner({ onOpen, onRetry, onCancel }: { onOpen: () => void; onRetry: () => void; onCancel: () => void }) {
+/**
+ * Shown above the tabs when an action needs the passkey: the website (`site`) checks it, then the action is tried again. The website shows
+ * a short number for the request, and so does this banner, so the person can tell the page is confirming this request.
+ */
+export function ConfirmBanner({ site, onRetry, onCancel }: { site: string; onRetry: () => void; onCancel: () => void }) {
+  const backend = useBackend();
+  const toast = useApp((s) => s.toast);
   const [opened, setOpened] = useState(false);
+  const [match, setMatch] = useState<string | null>(null);
+  const open = () => {
+    setOpened(true);
+    setMatch(null);
+    void backend.account.confirmCode()
+      .then((c) => { setMatch(c.match); return backend.system.openUrl(`${site}/stepup?code=${encodeURIComponent(c.code)}`); })
+      .catch((e: unknown) => toast("error", e instanceof Error ? e.message : String(e)));
+  };
   return (
     <div className="sec-confirm" role="alert">
       <div>
         <strong>This needs your passkey</strong>
         <p className="small">Your account is on Maximum. Confirm in your browser, then come back and continue. The confirmation lasts five minutes.</p>
+        {match && <p className="sec-confirm-match">Check that the website shows this number: <strong>{match}</strong>. If it shows another one, do not confirm there.</p>}
       </div>
       <div className="sec-confirm-actions">
-        <button type="button" className="btn btn-primary" onClick={() => { setOpened(true); onOpen(); }}>Confirm in the browser</button>
+        <button type="button" className="btn btn-primary" onClick={open}>Confirm in the browser</button>
         <button type="button" className="btn" disabled={!opened} onClick={onRetry}>I confirmed, continue</button>
         <button type="button" className="linkish" onClick={onCancel}>Cancel</button>
       </div>

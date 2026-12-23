@@ -329,7 +329,9 @@ fn a_loader_placed_by_an_older_version_is_still_ours_after_an_update() {
     e.b.library_set_enabled("ann/plug", true).unwrap();
     for (folder, port) in [(e.game.clone(), false), (bin.clone(), true)] {
         if port {
-            e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+            // a registered port: the proxy never goes beside a launcher picked by hand
+            let args = format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display());
+            e.b.register_port(super::port_store::InstalledPort { id: "larp".into(), name: "larp".into(), url: String::new(), exe: shell.display().to_string(), args, standalone: true, folder: String::new(), home: String::new(), own_folder: true }).unwrap();
         }
         e.b.launch(LaunchMode::Modded).unwrap();
         wait_idle(&e.b);
@@ -356,7 +358,9 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
     std::fs::write(bin.join("launch.ps1"), b"# go").unwrap();
     let shell = e.scratch.path().join("powershell.exe");
     std::fs::write(&shell, b"x").unwrap();
-    e.b.launcher_set(shell.to_str().unwrap(), &format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display()), true).unwrap();
+    // a registered port (here one in a folder the person owns), not a launcher picked by hand
+    let args = format!("-NoProfile -File \"{}\"", bin.join("launch.ps1").display());
+    e.b.register_port(super::port_store::InstalledPort { id: "larp".into(), name: "larp".into(), url: String::new(), exe: shell.display().to_string(), args, standalone: true, folder: String::new(), home: String::new(), own_folder: true }).unwrap();
     let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
     e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
     e.b.library_set_enabled("ann/plug", true).unwrap();
@@ -374,6 +378,25 @@ fn a_port_that_runs_from_its_own_folder_gets_the_proxy_there_and_stock_launch_ta
     e.b.launch(LaunchMode::Modded).unwrap();
     wait_idle(&e.b);
     assert_eq!(std::fs::read(bin.join("xinput1_4.dll")).unwrap(), b"theirs");
+}
+
+#[test]
+#[cfg(windows)]
+fn the_proxy_never_goes_beside_a_launcher_the_person_chose_and_plugin_mods_then_say_why() {
+    let e = Env::new();
+    let own = e.scratch.path().join("tools");
+    std::fs::create_dir_all(&own).unwrap();
+    let tool = own.join("my-launcher.exe");
+    std::fs::write(&tool, b"x").unwrap();
+    e.b.launcher_set(tool.to_str().unwrap(), "", true).unwrap();
+    let plug = PackFolder::new("ann/plug", "1.0.0").file("p.dll", b"MZ").place("p.dll", Some("game:/horizon/plugins/ann/plug/p.dll")).plugin("p.dll");
+    e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    // refused before anything is placed, like the other launches that cannot start
+    let err = e.b.launch(LaunchMode::Modded).unwrap_err();
+    let message = crate::error::user_message(&err);
+    assert!(message.contains("my-launcher.exe") && message.contains("Game ports"), "{message}");
+    assert!(!own.join("xinput1_4.dll").exists() && !own.join("horizon").exists(), "nothing of ours beside their launcher");
 }
 
 #[test]
@@ -1091,6 +1114,18 @@ fn download_tickets_must_point_at_our_server() {
 }
 
 #[test]
+fn a_version_the_server_names_is_checked_before_it_becomes_a_file_name() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    // a mod the reviewed list does not know: its newest version comes from the server's own details
+    e.api.on("mods/ann/two", Ok(json!({"versions": [{"rev": "../../../x", "status": "published"}]}).to_string()));
+    let err = e.b.catalog_install("ann/two", None).unwrap_err();
+    assert!(err.message.contains("not a valid version"), "{err}");
+    assert!(e.b.transfers_list().is_empty());
+}
+
+#[test]
 fn offline_catalog_serves_the_cache_and_says_so() {
     let e = Env::new();
     assert!(e.b.catalog_discover().is_err(), "nothing cached yet");
@@ -1103,6 +1138,65 @@ fn offline_catalog_serves_the_cache_and_says_so() {
     assert!(e.events("online").iter().any(|v| v == &json!(false)));
     assert!(e.b.catalog_search(json!({"q": "x"})).is_err(), "search has no cache");
     assert!(e.b.catalog_search(json!({"class": "evil"})).is_err());
+}
+
+#[test]
+fn cached_catalog_pages_go_with_the_account_and_18_plus_ones_are_kept_apart() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let nsfw = |on: bool| e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(on), ..Default::default() }).unwrap();
+    nsfw(true);
+    e.api.on("discover", Ok(json!({"sections": ["adult"]}).to_string()));
+    e.api.on("mods/ann/spicy", Ok(json!({"ident": "ann/spicy", "nsfw": true}).to_string()));
+    e.b.catalog_discover().unwrap();
+    e.b.catalog_detail("ann/spicy").unwrap();
+    e.api.on("discover", Err(offline("down")));
+    e.api.on("mods/ann/spicy", Err(offline("down")));
+    assert_eq!(e.b.catalog_discover().unwrap(), json!({"sections": ["adult"]}));
+    // with 18+ off, the offline copies are not the 18+ ones
+    nsfw(false);
+    assert!(e.b.catalog_discover().is_err() && e.b.catalog_detail("ann/spicy").is_err());
+    // an 18+ page that comes while 18+ is off is shown, but not kept
+    e.api.on("mods/ann/spicy", Ok(json!({"ident": "ann/spicy", "nsfw": true}).to_string()));
+    e.b.catalog_detail("ann/spicy").unwrap();
+    e.api.on("mods/ann/spicy", Err(offline("down")));
+    assert!(e.b.catalog_detail("ann/spicy").is_err());
+    // signing out takes every cached page with it, so the next person on this PC sees none of them offline
+    e.b.account_sign_out().unwrap();
+    nsfw(true);
+    assert!(e.b.catalog_discover().is_err() && e.b.catalog_detail("ann/spicy").is_err());
+    assert!(e.b.kv("cache.discover.18").is_none() && e.b.kv("cache.detail.18.ann/spicy").is_none());
+}
+
+#[test]
+fn offline_discover_shows_the_pages_browsed_earlier_and_says_plainly_what_it_cant() {
+    let e = Env::new();
+    let page = |n: u64| json!({"items": [{"ident": format!("ann/p{n}")}], "total": 2, "facets": {"class": [], "topic": []}});
+    let trending = json!({"sort": "trending", "page": 1});
+    e.api.on("mods?sort=trending&page=1", Ok(page(1).to_string()));
+    e.api.on("mods?sort=trending&page=2", Ok(page(2).to_string()));
+    e.api.on("mods?q=", Ok(page(3).to_string()));
+    assert_eq!(e.b.catalog_search(trending.clone()).unwrap(), page(1));
+    assert_eq!(e.b.catalog_search(json!({"sort": "trending", "page": 2})).unwrap(), page(2));
+    e.b.catalog_search(json!({"q": "night", "sort": "trending", "page": 1})).unwrap();
+
+    e.api.on("mods", Err(offline("down")));
+    assert_eq!(e.b.catalog_search(trending).unwrap(), page(1), "what was browsed comes back");
+    assert_eq!(e.b.catalog_search(json!({"sort": "trending", "page": 2})).unwrap(), page(2));
+    let typed = e.b.catalog_search(json!({"q": "night", "sort": "trending", "page": 1})).unwrap_err();
+    assert!(typed.message.starts_with("Searching needs the HorizonMods server") && crate::error::is_offline(&typed), "{}", typed.message);
+    let never = crate::error::user_message(&e.b.catalog_search(json!({"sort": "new", "page": 1})).unwrap_err());
+    assert!(never.contains("not loaded earlier") && !never.contains("mods?"), "{never}");
+
+    // a page with 18+ mods is kept apart: only a request for 18+ mods gets it back
+    e.api.on("nsfw=1", Ok(json!({"items": [{"ident": "ann/adult"}], "total": 1, "facets": {"class": [], "topic": []}}).to_string()));
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+    e.b.catalog_search(json!({"sort": "rating", "page": 1})).unwrap();
+    e.api.on("mods", Err(offline("down")));
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(false), ..Default::default() }).unwrap();
+    assert!(e.b.catalog_search(json!({"sort": "rating", "page": 1})).is_err());
 }
 
 #[test]
@@ -1553,6 +1647,24 @@ fn only_pushed_commits_are_offered_to_publish_from() {
 }
 
 #[test]
+fn an_imported_repository_is_never_handed_to_git() {
+    let e = Env::new();
+    // what an import leaves behind is someone else's files: even a whole repository there is not read
+    let dir = e.b.dirs.imports.join("theirs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().ok().filter(|o| o.status.success());
+    if git(&["init", "-q"]).is_none() {
+        return; // no git on this machine: nothing to test
+    }
+    std::fs::write(dir.join("f.txt"), "x").unwrap();
+    git(&["add", "."]).unwrap();
+    git(&["commit", "-q", "-m", "Theirs"]).unwrap();
+    assert!(e.b.workshop_recent_commits(dir.to_str().unwrap()).unwrap().is_empty());
+    assert!(e.b.workshop_pushed_commits(dir.to_str().unwrap()).unwrap().is_empty());
+    assert!(e.b.workshop_scan_folder(dir.to_str().unwrap()).unwrap().repo.is_none());
+}
+
+#[test]
 fn withdrawing_sends_checked_names_and_a_reason() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
@@ -1690,8 +1802,15 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
     for bad in ["", "../x", "a/b", "a b", &"x".repeat(65)] {
         assert!(e.b.account_end_session(bad).is_err(), "{bad:?}");
     }
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time", "match": "12 34"}).to_string()));
+    let c = e.b.account_confirm_code().unwrap();
+    assert_eq!((c.code.as_str(), c.match_number.as_deref()), ("one-time", Some("12 34")));
+    assert_eq!(serde_json::to_value(&c).unwrap(), json!({"code": "one-time", "match": "12 34"}));
+    // an older server sends no number, and one that is not a short number is not shown
     e.api.on("me/stepup/begin", Ok(json!({"code": "one-time"}).to_string()));
-    assert_eq!(e.b.account_confirm_code().unwrap(), "one-time");
+    assert_eq!(e.b.account_confirm_code().unwrap().match_number, None);
+    e.api.on("me/stepup/begin", Ok(json!({"code": "one-time", "match": "<b>go to evil.example</b>"}).to_string()));
+    assert_eq!(e.b.account_confirm_code().unwrap().match_number, None);
     e.api.on("me/stepup/begin", Ok(json!({"nope": 1}).to_string()));
     assert!(e.b.account_confirm_code().is_err());
 }
@@ -1821,13 +1940,24 @@ fn browser_sign_in_only_accepts_the_link_this_installation_started() {
     let e = Env::new();
     assert!(e.b.account_complete_sign_in("code", "whatever").is_err(), "nothing was started");
     e.b.account_sign_in().unwrap();
-    let state = e.b.kv("auth.state").unwrap().split(' ').next().unwrap().to_owned();
+    let pending = e.b.kv("auth.state").unwrap();
+    let (state, verifier) = (pending.split(' ').next().unwrap().to_owned(), pending.split(' ').nth(2).unwrap().to_owned());
     assert!(state.len() >= 16);
+    // PKCE: the verifier is 32 random bytes as base64url, kept here; the exchange sends it, the browser only saw its hash
+    assert_eq!(verifier.len(), 43);
+    assert!(verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{verifier}");
     assert!(e.b.account_complete_sign_in("code", "someone-elses-state").is_err());
     e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
     let account = e.b.account_complete_sign_in("code", &state).unwrap();
     assert!(matches!(account, super::dto::Account::Member { ref handle, .. } if handle == "ann"));
+    let sent: serde_json::Value = serde_json::from_str(lock(&e.api.bodies).last().unwrap()).unwrap();
+    assert_eq!(sent, json!({ "code": "code", "state": &state, "verifier": &verifier }));
     assert!(e.b.account_complete_sign_in("code", &state).is_err(), "the pending sign-in is used up");
+    // the token is sealed in vault.db (DPAPI on Windows), never stored as it is, and signing out wipes it
+    assert_eq!(e.b.token().as_deref(), Some("tok"));
+    assert!(e.b.kv("account.token").is_some_and(|raw| raw != "tok" && raw.starts_with(if cfg!(windows) { "dpapi:" } else { "plain:" })));
+    e.b.account_sign_out().unwrap();
+    assert_eq!((e.b.token(), e.b.kv("account.token").as_deref()), (None, Some("")));
 }
 
 #[test]
@@ -1848,6 +1978,28 @@ fn a_mod_that_another_switched_on_mod_needs_cannot_be_switched_off_or_removed() 
     e.b.library_set_enabled("ann/app", false).unwrap();
     e.b.library_set_enabled("ann/lib", false).unwrap();
     e.b.library_uninstall("ann/lib").unwrap();
+}
+
+#[test]
+fn a_mod_without_one_it_needs_stops_the_launch() {
+    let e = Env::new();
+    let lib = PackFolder::new("ann/lib", "1.0.0").file("l.txt", b"l").place("l.txt", Some("game:/horizon/l.txt"));
+    let app = PackFolder::new("ann/app", "1.0.0").needs("ann/lib", "*").file("a.txt", b"a").place("a.txt", Some("game:/horizon/a.txt"));
+    e.b.library_install_from_file(e.pack(app, "ann_app-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/app", true).unwrap();
+    for mode in [LaunchMode::Modded, LaunchMode::Safe] {
+        for r in [e.b.apply_preview(mode).map(|_| ()), e.b.launch(mode)] {
+            let said = crate::error::user_message(&r.unwrap_err());
+            assert!(said.contains("ann/app needs ann/lib"), "{said}");
+        }
+    }
+    assert!(e.b.apply_preview(LaunchMode::Stock).is_ok());
+
+    // installed but off is just as missing
+    e.b.library_install_from_file(e.pack(lib, "ann_lib-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    assert!(e.b.apply_preview(LaunchMode::Modded).is_err());
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    assert!(e.b.apply_preview(LaunchMode::Modded).is_ok());
 }
 
 #[test]
@@ -2118,11 +2270,13 @@ fn release(e: &Env, rev: &str, pack: &std::path::Path) -> Value {
     json!({"rev": rev, "channel": "release", "builds": [], "archive": {"sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "at": "x"}, "files": index_files(e, pack)})
 }
 
-/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15.
+/// Serves a signed index with these mods at /v1/index. The fake clock is 2027-01-15. Issued 14 days before it expires, as the
+/// index workflow signs it (an index may be valid for at most 15 days).
 fn serve_index(e: &Env, seq: u64, mods: Value, expires: &str) {
     use base64::Engine;
     use ed25519_dalek::Signer;
-    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": "2027-01-01T00:00:00Z", "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
+    let issued = super::time::iso_utc(hz_index::time::parse_utc(expires).unwrap() - 14 * 86_400);
+    let index = json!({"kind": "horizon.index", "schema": 1, "seq": seq, "issuedAt": issued, "expiresAt": expires, "source": {"repo": "t", "run": "1"}, "mods": mods});
     let sig = ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).sign(hz_atlas::canon::canonical_json(&index).as_bytes());
     let raw = json!({"index": index, "keyId": "test-index", "signature": base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())});
     e.api.on("/v1/index", Ok(raw.to_string()));
@@ -2138,13 +2292,22 @@ const LIVE: &str = "2027-01-29T00:00:00Z";
 
 mod revoked;
 
+/// A build that can verify the reviewed list but has no copy yet blocks no launch, and vouches for nothing: every mod counts
+/// as unreviewed and code in it is warned about.
 #[test]
-fn without_an_index_everything_works_as_before() {
+fn without_an_index_nothing_is_blocked_and_nothing_counts_as_reviewed() {
     let e = Env::new();
     assert_eq!(e.b.index_status().state, "missing");
     assert!(e.b.index_refresh().is_err(), "no index served: the error is reported, nothing is blocked");
     e.mod_on("ann/one", "1.0.0", "a.cfg");
-    assert_eq!(e.b.library_list().unwrap()[0].review, "unknown");
+    assert_eq!(e.b.library_list().unwrap()[0].review, "unreviewed");
+    let q = PackFolder::new("bob/code", "1.0.0").file("x.asi", b"MZ").place("x.asi", Some("game:/horizon/x.asi"));
+    e.b.library_install_from_file(e.pack(q, "bob_code-1.0.0.hzpack").to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/code", true).unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap();
+    let warnings = e.b.unreviewed_code_warnings(&mods);
+    assert!(warnings.len() == 1 && warnings[0].starts_with("bob/code contains a DLL"), "{warnings:?}");
 }
 
 #[test]
@@ -2359,6 +2522,30 @@ fn a_changed_dll_of_a_reviewed_release_blocks_the_launch_and_unreviewed_code_is_
     std::fs::write(e.b.staged_dir("ann/plug", "1.0.0").join("native/plug.dll"), b"MZ swapped").unwrap();
     let err = e.b.verify_before_launch(&mods).unwrap_err();
     assert!(err.message.contains("native/plug.dll") && err.message.contains("no longer the reviewed file"), "{err}");
+}
+
+/// The launch check skips hashing files whose size and time are as at the last full check, but never for what can run: here a
+/// file with a harmless name that the pack places as a program, swapped for other bytes of the same length with its time put
+/// back.
+#[test]
+fn a_file_placed_under_a_program_name_is_hashed_again_at_every_launch() {
+    let e = Env::new();
+    let p = PackFolder::new("ann/hook", "1.0.0").file("data.bin", b"reviewed bytes").file("tex.dds", b"texture").place("data.bin", Some("game:/horizon/loader.exe")).place("tex.dds", Some("game:/horizon/tex.dds"));
+    let pack = e.pack(p, "ann_hook-1.0.0.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/hook", true).unwrap();
+    serve_index(&e, 1, json!([{"ident": "ann/hook", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let mods = e.b.enabled_plan_mods().unwrap();
+    e.b.verify_before_launch(&mods).unwrap(); // the full check, which records sizes and times
+    e.b.verify_before_launch(&mods).unwrap(); // and the quick one passes too
+
+    let file = e.b.staged_dir("ann/hook", "1.0.0").join("data.bin");
+    let when = std::fs::metadata(&file).unwrap().modified().unwrap();
+    std::fs::write(&file, b"swapped bytes!").unwrap();
+    std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(when).unwrap();
+    let err = e.b.verify_before_launch(&mods).unwrap_err();
+    assert!(err.message.contains("data.bin") && err.message.contains("no longer the reviewed file"), "{err}");
 }
 
 #[test]

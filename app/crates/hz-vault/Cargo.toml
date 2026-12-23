@@ -12,5 +12,10 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 hz-kernel = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+# DPAPI seals the account token for the signed-in Windows user (src/secret.rs).
+windows = { workspace = true, features = ["Win32_Security_Cryptography"] }
+base64 = { workspace = true }
+
 [dev-dependencies]
 tempfile = { workspace = true }

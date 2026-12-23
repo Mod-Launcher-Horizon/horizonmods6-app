@@ -24,3 +24,5 @@ base64.workspace = true
 [features]
 # Refresh Sigstore's trusted root through its TUF repository (network; the app enables it).
 tuf = ["sigstore-trust-root/tuf", "sigstore-trust-root/rustls", "dep:tokio"]
+# Trust the public development key in a release build too. Only for the SDK's test launchers, through hz-app's feature.
+dev-index-key = []

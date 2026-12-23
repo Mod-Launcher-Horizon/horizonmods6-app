@@ -36,7 +36,7 @@ fn compat_dto(c: AtlasCompat) -> Compat {
 }
 
 /// Checks an option change against what the pack declared; returns the value to store.
-fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Value> {
+pub(crate) fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Value> {
     let t = m.tunables.iter().find(|t| t.key == key).ok_or_else(|| invalid(format!("This mod has no option called \"{key}\".")))?;
     let bad = || invalid(format!("That value is not allowed for \"{}\".", t.label));
     match &t.kind {
@@ -180,7 +180,9 @@ impl Backend {
                     TunableKind::Choice { default, .. } => ("choice", json!(default)),
                 };
                 let choices = if let TunableKind::Choice { choices, .. } = &t.kind { choices.clone() } else { vec![] };
-                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value: e.tunables.get(&t.key).cloned().unwrap_or(default), choices }
+                // checked again here, where the Garage and the options file read it: a stored value the pack does not allow is never used
+                let value = e.tunables.get(&t.key).cloned().and_then(|v| check_tunable(&m, &t.key, v).ok()).unwrap_or(default);
+                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value, choices }
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();
@@ -236,8 +238,11 @@ impl Backend {
         if let Some(reason) = self.revocation_reason(&manifest.ident, &manifest.rev) {
             return Err(invalid(format!("{} {} {}, so it is not installed.", manifest.ident, manifest.rev, revoked_text(&reason))));
         }
-        let staged = hz_apply::stage(&path, &self.dirs.staging, None)?;
+        // The hash recorded below must be of the files that are staged: a copy of this version unpacked from another file, or
+        // changed on disk, is replaced by this file's, never reused under its hash.
+        let staged = hz_apply::stage_exact(&path, &self.dirs.staging)?;
         self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
+        let _ = self.set_kv(&super::index::code_changed_key(&manifest.ident, &manifest.rev), "0"); // a fresh copy; the next launch checks it again
         self.register_installed(&staged, Source::Local, std::fs::metadata(&path)?.len())?;
         let ident = staged.manifest.ident;
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))

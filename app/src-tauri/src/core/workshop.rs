@@ -7,7 +7,7 @@ use crate::error::{invalid, not_found};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -231,9 +231,20 @@ pub(super) fn remote_ref(url: &str) -> Option<(&'static str, String)> {
     forge_path(u)
 }
 
+/// The person's home folder, resolved like the folders the UI hands over, so the two compare.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).and_then(|h| h.canonicalize().ok())
+}
+
+/// The repository `folder` is in: the nearest folder at or above it with a `.git`, at most 16 levels up and never the home folder
+/// or above it (a `.git` there, like versioned dotfiles, is not the creator's mod).
+fn repo_root(folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    folder.ancestors().take(16).take_while(|d| home.is_none_or(|h| !h.starts_with(d))).find(|d| d.join(".git").exists()).map(Path::to_path_buf)
+}
+
 /// Looks for a .git folder at or above `folder` and reads its remotes (no git needed). A GitHub, GitLab, Codeberg or Radicle remote makes the folder part of that repository.
-fn detect_repo(folder: &Path) -> Option<(RepoRef, std::path::PathBuf)> {
-    let root = folder.ancestors().take(16).find(|d| d.join(".git").is_dir())?;
+fn detect_repo(folder: &Path) -> Option<(RepoRef, PathBuf)> {
+    let root = repo_root(folder, home_dir().as_deref()).filter(|r| r.join(".git").is_dir())?;
     let config = std::fs::read_to_string(root.join(".git").join("config")).ok()?;
     let mut remotes: Vec<(String, String)> = Vec::new();
     let mut section = String::new();
@@ -246,10 +257,10 @@ fn detect_repo(folder: &Path) -> Option<(RepoRef, std::path::PathBuf)> {
     }
     remotes.sort_by_key(|(n, _)| n != "origin"); // origin first, stable otherwise
     let (kind, name) = remotes.iter().find_map(|(_, u)| remote_ref(u))?;
-    let rel = folder.strip_prefix(root).ok()?;
+    let rel = folder.strip_prefix(&root).ok()?;
     let prefix = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
     let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
-    Some((RepoRef { kind: kind.to_owned(), name, prefix }, root.to_path_buf()))
+    Some((RepoRef { kind: kind.to_owned(), name, prefix }, root))
 }
 
 const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
@@ -355,20 +366,36 @@ fn tree_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.metadata().map(|m| if m.is_dir() { tree_size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()).unwrap_or(0)
 }
 
-/// `git log` of a folder the person picked. Its `.git/config` may come from anyone, so nothing it names gets to run: no
-/// signature check (`gpg.program`) and no fetch of missing objects (`core.sshCommand`, remote helpers).
-fn git_log(folder: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(folder).args(["-c", "protocol.allow=never", "log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
-    cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
+/// Settings no repository may change when HorizonMods runs git, so nothing in a config file can start a program: a folder whose
+/// `.git` is gone is never read as a bare repository (whose `config` would be the folder's own file), and hooks, fsmonitor and
+/// signature checks (`gpg.program`) are off.
+const GIT_SAFE: [&str; 8] = ["-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=", "-c", "log.showSignature=false"];
+/// A clone fetches no Git LFS files: the LFS filter is not run, and what LFS keeps stays a small pointer file.
+const GIT_NO_LFS: [&str; 6] = ["-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false"];
+
+fn no_window(cmd: &mut Command) {
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
-    cmd
+    std::os::windows::process::CommandExt::creation_flags(cmd, 0x0800_0000); // no console window
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// `git log` of a folder the person picked. Its `.git/config` may come from anyone, so nothing it names gets to run: no
+/// signature check (`gpg.program`), no fetch of missing objects (`core.sshCommand`, remote helpers), and the settings above.
+/// None when the folder is in no repository below the home folder (a `.git` there or above it is not the creator's mod).
+fn git_log(folder: &Path, args: &[&str]) -> Option<Command> {
+    repo_root(folder, home_dir().as_deref())?;
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(folder).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
+    no_window(&mut cmd);
+    Some(cmd)
 }
 
 /// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
+/// Empty when git or the repository is missing.
 fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
-    let Ok(out) = git_log(folder, &["--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).output() else { return Vec::new() };
+    let Some(Ok(out)) = git_log(folder, &["--pretty=format:%H%x09%cI%x09%s", "@{upstream}", "--"]).map(|mut c| c.output()) else { return Vec::new() };
     if !out.status.success() {
         return Vec::new();
     }
@@ -388,26 +415,30 @@ fn is_commit_sha(s: &str) -> bool {
 
 /// The subjects of the latest commits of a local repository, newest first, to help write a changelog. Empty when git or the repository is missing.
 fn recent_commits(folder: &Path) -> Vec<String> {
-    match git_log(folder, &["--pretty=format:%s"]).output() {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().chars().take(120).collect::<String>()).filter(|l| !l.is_empty()).collect(),
+    match git_log(folder, &["--pretty=format:%s"]).map(|mut c| c.output()) {
+        Some(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().chars().take(120).collect::<String>()).filter(|l| !l.is_empty()).collect(),
         _ => Vec::new(),
     }
 }
 
 /// Shallow clone with the creator's own git credentials: a private repository stays private, and nothing is stored by HorizonMods.
+/// The system and global config stay in use (Git for Windows keeps its credential helper there); a fresh clone has no config of its
+/// own from the remote, and the settings above win over the rest.
 fn git_clone(remote: &str, dest: &Path) -> Res<()> {
     let mut cmd = Command::new("git");
     // Links are checked out as plain files, and local-path remotes are refused. Radicle is the exception: git-remote-rad reads the
     // local Radicle storage through git's file transport, and the remote is a validated rad:// id. Tests re-allow it for a throwaway repository.
     let file_proto = if cfg!(test) || remote.starts_with("rad://") { "protocol.file.allow=always" } else { "protocol.file.allow=never" };
-    cmd.args(["-c", "core.symlinks=false", "-c", file_proto, "clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--", remote])
+    cmd.args(GIT_SAFE)
+        .args(GIT_NO_LFS)
+        .args(["-c", "core.symlinks=false", "-c", file_proto, "clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags", "--", remote])
         .arg(dest)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_LFS_SKIP_SMUDGE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    no_window(&mut cmd);
     let mut child = cmd.spawn().map_err(|_| invalid("Git is not installed. Install Git (git-scm.com) and try again."))?;
     let stderr = child.stderr.take();
     let reader = std::thread::spawn(move || {
@@ -557,7 +588,7 @@ impl Backend {
             })
         });
         let images = files.iter().filter(|f| is_image_name(f)).take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
-        let repo = detect_repo(&folder).map(|(r, _)| r);
+        let repo = self.repo_of(&folder).map(|(r, _)| r);
         Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
     }
 
@@ -725,14 +756,28 @@ impl Backend {
         Ok(scan)
     }
 
+    /// Whether `folder` (from `existing_dir`) is an imported repository or inside one. Its files came from someone else's repository
+    /// and its history is gone, so git is never run there: with no `.git`, git would read the folder itself as a bare repository,
+    /// with that repository's own `config`.
+    fn in_imports(&self, folder: &Path) -> bool {
+        self.dirs.imports.canonicalize().is_ok_and(|imports| folder.starts_with(imports))
+    }
+
+    /// The repository a chosen folder belongs to; never one for an imported folder, which has no history (import_from names its repository).
+    fn repo_of(&self, folder: &Path) -> Option<(RepoRef, PathBuf)> {
+        if self.in_imports(folder) { None } else { detect_repo(folder) }
+    }
+
     /// Recent commit subjects of the chosen folder's repository, as raw material for the changelog.
     pub fn workshop_recent_commits(&self, raw: &str) -> Res<Vec<String>> {
-        Ok(recent_commits(&existing_dir(raw)?))
+        let folder = existing_dir(raw)?;
+        Ok(if self.in_imports(&folder) { Vec::new() } else { recent_commits(&folder) })
     }
 
     /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.
     pub fn workshop_pushed_commits(&self, raw: &str) -> Res<Vec<PushedCommit>> {
-        Ok(pushed_commits(&existing_dir(raw)?))
+        let folder = existing_dir(raw)?;
+        Ok(if self.in_imports(&folder) { Vec::new() } else { pushed_commits(&folder) })
     }
 
     /// One image of the chosen folder for the screenshot picker: PNG or JPEG by its first bytes, up to 2 MiB, inside the folder.
@@ -789,7 +834,7 @@ impl Backend {
         let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
         write_atomic(&out, &bytes)?;
         // In a local repository the pack is also saved there, so only commit and push are left.
-        let repo_path = detect_repo(&folder).and_then(|(_, root)| {
+        let repo_path = self.repo_of(&folder).and_then(|(_, root)| {
             let name = format!("{slug}-{}.hzpack", m.rev);
             std::fs::create_dir_all(root.join("packs")).ok()?;
             write_atomic(&root.join("packs").join(&name), &bytes).ok()?;
@@ -987,6 +1032,34 @@ mod tests {
         for (url, want) in cases {
             assert_eq!(remote_ref(url).as_ref().map(|(k, n)| (*k, n.as_str())), want, "{url}");
         }
+    }
+
+    #[test]
+    fn a_folder_belongs_to_the_nearest_repository_below_the_home_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let repo = home.join("mods").join("tide");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("assets").join("deep")).unwrap();
+        assert_eq!(repo_root(&repo.join("assets").join("deep"), Some(&home)), Some(repo.clone()));
+        // a .git in the home folder itself (versioned dotfiles) is not the creator's repository
+        std::fs::create_dir_all(home.join(".git")).unwrap();
+        let loose = home.join("loose");
+        std::fs::create_dir_all(&loose).unwrap();
+        assert_eq!(repo_root(&loose, Some(&home)), None);
+        assert_eq!(repo_root(&loose, None), Some(home.clone()));
+    }
+
+    #[test]
+    fn git_reads_history_with_settings_no_repository_can_change() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join(".git")).unwrap();
+        let cmd = git_log(t.path(), &["--pretty=format:%s"]).unwrap();
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        for setting in ["protocol.allow=never", "safe.bareRepository=explicit", "core.fsmonitor=false", "core.hooksPath=", "log.showSignature=false"] {
+            assert!(args.windows(2).any(|w| w[0] == "-c" && w[1] == setting), "{setting}: {args:?}");
+        }
+        assert!(args.iter().any(|a| a == "--no-show-signature"), "{args:?}");
     }
 
     #[test]

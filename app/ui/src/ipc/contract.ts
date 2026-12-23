@@ -57,7 +57,7 @@ export type LibraryMod = {
   startsWith?: string | null;
   /** The kept files are gone or unreadable; `library.repair` downloads them again. */
   damaged: boolean;
-  /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one; "unknown": the index is not in use. */
+  /** "reviewed": exactly a release moderators approved (signed index); "unreviewed": not one, or no verified index loaded yet; "unknown": this build does without the index. */
   review?: "reviewed" | "unreviewed" | "unknown";
   /** Why moderators revoked this release. A revoked mod stays switched off. */
   revoked?: string | null;
@@ -149,6 +149,11 @@ export type RepoKind = Forge | "radicle";
 export type OwnershipProof = { kind: RepoKind; ref: string; as: string };
 export type StaffLevel = "" | "modder" | "admin" | "owner";
 export type CreatorStatus = { role: "user" | "creator" | "staff"; level: StaffLevel; /** Every repository the account proved it owns. */ repos: OwnershipProof[]; request: { status: "pending" | "approved" | "rejected"; message: string; link: string; verified: OwnershipProof | null } | null };
+/**
+ * What the website's confirm page needs. `match` is a short number (like "12 34") the page shows too: the person continues there only if
+ * both show the same, so a confirm link someone else sent is not mistaken for this one. null when the server sends none.
+ */
+export type ConfirmCode = { code: string; match: string | null };
 /** adult: 18 or older by the month the account gave. birthSet: it has been given. */
 export type SecurityInfo = {
   level: "standard" | "maximum"; downgradeAt: string | null; recoveryCodesLeft: number; confirmedUntil: string | null;
@@ -363,7 +368,7 @@ export interface Backend {
     /** Ends one of the other sign-ins of this account. */
     endSession(id: string): Promise<void>;
     /** A one-time code for the website's confirm page: the passkey is checked there and this app's sign-in then counts as confirmed for 5 minutes. */
-    confirmCode(): Promise<string>;
+    confirmCode(): Promise<ConfirmCode>;
     /** The one line on the public profile (up to 160 characters); returns what was saved. */
     setBio(bio: string): Promise<string>;
     /** How the profile looks to others, with the source each image uses. */

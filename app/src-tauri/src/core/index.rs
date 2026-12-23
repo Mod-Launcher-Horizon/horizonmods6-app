@@ -1,8 +1,9 @@
 //! The signed mod index (hz-index): which releases moderators approved, the hashes of their archives and files, and what
 //! was revoked. Installs and updates take their facts from it; revoked releases are switched off and stay off.
 //!
-//! The index is in use once a verified copy is cached. Before that (no keys in this build, or never fetched) everything
-//! works as before. An expired index (no refresh for its lifetime) pauses new installs and updates, never launches.
+//! A build with no keys does without it, as before. A build that can verify it needs a verified copy: until one is cached,
+//! installs from the catalog wait for it and no installed mod counts as reviewed (its code is warned about at launch). An
+//! expired index (no refresh for its lifetime) pauses new installs and updates, never launches.
 use super::dto::IndexStatus;
 use super::revoked::revoked_text;
 use super::time::iso_utc;
@@ -11,7 +12,7 @@ use crate::error::invalid;
 use hz_apply::PlanMod;
 use hz_index::{Index, IndexState, Release};
 use hz_kernel::{AppError, ErrorCode};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,10 +29,11 @@ const TRUST_AT: &str = "sigstore.root.at";
 /// The mods a revocation switched off, with the release it covered (ident to rev), so the player hears when it is lifted.
 const REVOKED_OFF: &str = "index.revoked_off";
 
-/// Files the game or a loader can run: these are re-hashed before every launch.
+/// Files the game, a loader or Windows can run, by name: the index workflow's list (a pack may hold them only as an entry or
+/// the launch program), and `.so` for Linux ports. These are hashed again before every launch.
 pub(crate) fn is_native_code(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
-    [".dll", ".asi", ".exe"].iter().any(|ext| p.ends_with(ext))
+    [".dll", ".asi", ".exe", ".sys", ".scr", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".so"].iter().any(|ext| p.ends_with(ext))
 }
 
 /// Whether a file on disk is code: by its name, or because it starts like a Windows or Linux program whatever it is called
@@ -43,6 +45,32 @@ fn is_code_file(path: &Path) -> bool {
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 4), &mut head));
     read.is_ok() && (head.starts_with(b"MZ") || head.starts_with(b"\x7fELF"))
+}
+
+/// The files of an unpacked pack that a launch hashes again even when their size and time are as they were, with the hash each
+/// has now. Taken just after a full check found every file to be the reviewed one, so `pack.json` can be trusted here:
+/// - `pack.json` itself, which says where every file goes and what is started;
+/// - its entries and its launch program;
+/// - a file placed under a name that runs (`data.bin` placed as `horizon/loader.exe`);
+/// - a file that is code by its own name, or that starts like a program.
+fn code_files<'a>(dir: &Path, files: impl Iterator<Item = &'a String>) -> BTreeMap<String, String> {
+    let manifest: serde_json::Value = std::fs::read(dir.join("pack.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut runs = BTreeSet::from(["pack.json".to_owned()]);
+    runs.extend(manifest["entry"].as_array().into_iter().flatten().filter_map(|e| e["file"].as_str()).map(str::to_owned));
+    runs.extend(manifest["launch"]["exe"].as_str().map(str::to_owned));
+    for rule in manifest["place"].as_array().into_iter().flatten() {
+        // A file placed into a folder keeps its own name; only a rule for one file can give it another.
+        if let (Some(src), Some(dest)) = (rule["src"].as_str(), rule["dest"].as_str())
+            && !dest.ends_with('/')
+            && is_native_code(dest)
+        {
+            runs.insert(src.trim_end_matches('/').to_owned());
+        }
+    }
+    files
+        .filter(|f| runs.contains(*f) || is_code_file(&dir.join(f)))
+        .filter_map(|f| Some((f.clone(), hz_pack::hash::sha256_file(&dir.join(f)).ok()?)))
+        .collect()
 }
 
 /// Whether an unpacked pack holds code. Remembered per copy, because every look at the Garage asks: a pack unpacked again has
@@ -362,7 +390,10 @@ impl Backend {
 
     /// "reviewed", "unreviewed" or "unknown" (index not in use) for an installed release.
     pub(crate) fn review_state(&self, ident: &str, rev: &str) -> &'static str {
-        let Some(c) = self.index_cached() else { return "unknown" };
+        let Some(c) = self.index_cached() else {
+            // A build that can verify the list but has no verified copy yet can't vouch for anything.
+            return if self.deps.index_verifier.enabled() { "unreviewed" } else { "unknown" };
+        };
         let ours = self.kv(&sha_key(ident, rev));
         match (c.index.find(ident, rev), ours) {
             (Some(r), Some(sha)) if r.archive.sha256.eq_ignore_ascii_case(&sha) => "reviewed",
@@ -388,8 +419,9 @@ impl Backend {
     }
 
     /// For a reviewed release: the first file on disk that is not exactly the reviewed one (changed, added or missing),
-    /// as the signed index lists them. A full check that passes records each file's size and time; later checks hash
-    /// again only when those changed, unless `deep` (Repair).
+    /// as the signed index lists them. A full check that passes records each file's size and time, and the hashes of the
+    /// files that can run (`code_files`); later checks hash everything again only when a size or time changed, unless
+    /// `deep` (Repair).
     pub(crate) fn changed_reviewed_files(&self, ident: &str, rev: &str, deep: bool) -> Option<String> {
         let c = self.index_cached()?;
         if self.review_state(ident, rev) != "reviewed" {
@@ -397,17 +429,23 @@ impl Backend {
         }
         let release = c.index.find(ident, rev)?;
         let dir = self.staged_dir(ident, rev);
-        let key = format!("staged.stat.{ident}@{rev}");
+        let (key, code_key) = (format!("staged.stat.{ident}@{rev}"), format!("staged.code.{ident}@{rev}"));
         let now = stat_files(&dir);
-        if !deep && self.kv_json::<BTreeMap<String, (u64, i64)>>(&key).is_some_and(|seen| seen == now) {
-            // Whoever changes a file can set its size and time back: code, which runs, is always hashed again.
-            return now.keys().filter(|p| is_native_code(p)).find(|path| {
-                let listed = release.files.iter().find(|f| &f.path == *path);
-                !listed.is_some_and(|f| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == f.sha256))
+        if !deep
+            && self.kv_json::<BTreeMap<String, (u64, i64)>>(&key).is_some_and(|seen| seen == now)
+            && let Some(code) = self.kv_json::<BTreeMap<String, String>>(&code_key)
+        {
+            // Whoever changes a file can set its size and time back: what can run is always hashed again, against the index
+            // or, for a file it lists only within one hash, against the full check. So is any file that starts like a
+            // program now, whatever it was then.
+            return now.keys().filter(|p| code.contains_key(*p) || is_code_file(&dir.join(p))).find(|path| {
+                let want = release.files.iter().find(|f| &f.path == *path).map(|f| f.sha256.as_str()).or_else(|| code.get(*path).map(String::as_str));
+                !want.is_some_and(|w| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == w))
             }).cloned();
         }
         match hz_index::check_release(&dir, release) {
             Ok(Ok(())) => {
+                let _ = self.set_kv_json(&code_key, &code_files(&dir, now.keys()));
                 let _ = self.set_kv_json(&key, &now);
                 None
             }
@@ -419,9 +457,10 @@ impl Backend {
         }
     }
 
-    /// Launch-preview warnings: switched-on mods with native code that moderators did not review.
+    /// Launch-preview warnings: switched-on mods with native code that moderators did not review. With no verified list
+    /// loaded yet that is every mod with code; only a build that does without the list warns about none.
     pub(crate) fn unreviewed_code_warnings(&self, mods: &[PlanMod]) -> Vec<String> {
-        if self.index_cached().is_none() {
+        if !self.deps.index_verifier.enabled() {
             return Vec::new();
         }
         mods.iter()

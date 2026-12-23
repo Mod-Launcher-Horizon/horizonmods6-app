@@ -4,7 +4,9 @@
 //! packs, wherever their `place` rules put them) in the person's Sequence order.
 //!
 //! The game ports run the game inside their own process and load XInput from their own folder first, so an `xinput1_4.dll` there is how a mod loader (this one) gets in; a `version.dll` is never looked at.
+use super::launcher::Launcher;
 use super::{Backend, Res};
+use crate::error::invalid;
 use hz_apply::{Plan, PlaceRule, PlanMod, SafePath};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -98,7 +100,7 @@ const PLACED_KEY: &str = "plugins.placed";
 
 /// The folder of the exe that runs the game: the port's own folder when a launcher is set (for a core or a CNF port the folder of
 /// its engine, whatever starts it), otherwise the game's own.
-fn runner_dir(launcher: &super::launcher::Launcher, core: Option<&super::core_api::Core>, game: &Path) -> PathBuf {
+fn runner_dir(launcher: &Launcher, core: Option<&super::core_api::Core>, game: &Path) -> PathBuf {
     if let Some(dir) = core.and_then(|c| c.engine.parent()) {
         return dir.to_path_buf();
     }
@@ -106,15 +108,29 @@ fn runner_dir(launcher: &super::launcher::Launcher, core: Option<&super::core_ap
 }
 
 impl Backend {
-    /// Takes our proxy and list back out of the port folder they were put in (the game folder is the Ledger's, not ours).
+    /// Takes our proxy and list back out of the port folder they were put in (the game folder is the Ledger's, not ours). The folder
+    /// stays remembered until the proxy is really gone (a running game holds it open), so the next call tries again.
     pub(crate) fn runner_proxy_remove(&self) {
         let Some(dir) = self.kv_json::<String>(RUNNER_KEY).filter(|d| !d.is_empty()).map(PathBuf::from) else { return };
         let placed = self.placed_loaders();
-        if std::fs::read(dir.join(FILE)).is_ok_and(|b| digest(&b) == digest(LOADER) || placed.contains(&digest(&b))) {
+        // this version's loader, or one an older version placed
+        let ours = || std::fs::read(dir.join(FILE)).is_ok_and(|b| digest(&b) == digest(LOADER) || placed.contains(&digest(&b)));
+        if ours() {
             let _ = std::fs::remove_file(dir.join(FILE));
         }
         let _ = std::fs::remove_file(dir.join("horizon").join(LIST));
-        let _ = self.set_kv_json(RUNNER_KEY, &String::new());
+        if !ours() {
+            let _ = self.set_kv_json(RUNNER_KEY, &String::new());
+        }
+    }
+
+    /// The proxy only goes beside a program HorizonMods installed (under `<data>/ports`) or a game port it registered, never beside a
+    /// launcher the person picked themselves: that would leave a DLL of ours in someone else's program folder. A CNF engine is a game
+    /// port wherever it stands, so it counts as one.
+    fn proxy_may_go_beside(&self, launcher: &Launcher, runner: &Path) -> bool {
+        let ports = self.dirs.root.join("ports").canonicalize().ok();
+        let installed_here = runner.canonicalize().ok().zip(ports).is_some_and(|(dir, ports)| dir.starts_with(&ports) && dir != ports);
+        installed_here || runner.join(super::cnf::ENGINE).is_file() || self.port_list().iter().any(|p| !p.exe.is_empty() && p.exe == launcher.exe && p.args == launcher.args)
     }
 
     fn placed_loaders(&self) -> Vec<String> {
@@ -148,7 +164,8 @@ impl Backend {
             return Ok(None);
         }
         let plan = hz_apply::plan(mods)?;
-        let runner = runner_dir(&self.launcher_get(), core, game);
+        let launcher = self.launcher_get();
+        let runner = runner_dir(&launcher, core, game);
         let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER, &self.placed_loaders())?;
         if !matches!(decided, LoaderPlan::Runner(_)) {
             self.runner_proxy_remove();
@@ -159,6 +176,10 @@ impl Backend {
         match decided {
             LoaderPlan::Runner(list) => {
                 self.runner_proxy_remove();
+                if !self.proxy_may_go_beside(&launcher, &runner) {
+                    let name = Path::new(&launcher.exe).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| launcher.exe.clone());
+                    return Err(invalid(format!("Plugin mods need the HorizonMods plugin loader beside the program that runs the game, and HorizonMods only puts it beside the game or a game port installed in Settings > Game ports, not beside a launcher you chose yourself ({name}). Switch the plugin mods off, install the port in Settings > Game ports, or remove the launcher in Settings.")));
+                }
                 self.runner_proxy_put(&runner, game, &list)?;
                 Ok(None)
             }

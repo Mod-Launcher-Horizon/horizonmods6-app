@@ -1,6 +1,6 @@
 //! The IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
-    Account, ApplyPreview, BuiltPack, FileHash, FolderScan, LocalNotice, ScanResult, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    Account, ApplyPreview, BuiltPack, ConfirmCode, FileHash, FolderScan, LocalNotice, ScanResult, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
 };
 use crate::core::Backend;
@@ -118,7 +118,7 @@ commands! {
     hz_account_decisions() -> Value = |b| b.account_decisions();
     hz_account_appeal(kind: String, reference: String, text: String) -> () = |b| b.account_appeal(&kind, &reference, &text);
     hz_account_end_session(id: String) -> () = |b| b.account_end_session(&id);
-    hz_account_confirm_code() -> String = |b| b.account_confirm_code();
+    hz_account_confirm_code() -> ConfirmCode = |b| b.account_confirm_code();
     hz_account_age() -> Value = |b| b.account_age();
     hz_account_set_birth(year: i32, month: u32) -> Value = |b| b.account_set_birth(year, month);
 

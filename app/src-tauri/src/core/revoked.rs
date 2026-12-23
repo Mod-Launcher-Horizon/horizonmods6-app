@@ -126,6 +126,11 @@ impl Backend {
         }
     }
 
+    /// A signed-in player who is not known to be under 18 or without a date of birth: 18+ mods are not held for them.
+    pub(crate) fn may_use_adult_mods(&self) -> bool {
+        self.adult_block().is_none()
+    }
+
     fn for_adults_only(&self, ident: &str) -> bool {
         self.index_cached().is_some_and(|c| c.index.find_mod(ident).is_some_and(|m| m.adult))
     }

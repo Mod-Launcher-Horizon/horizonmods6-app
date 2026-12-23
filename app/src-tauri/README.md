@@ -45,7 +45,8 @@ A debug build shares its data folder with the installed app unless it runs with 
 
 Dev switches (environment variables):
 `HORIZON_GATEWAY_URL` (default: the production API, also in debug builds; set `http://localhost:8787/v1` to use a local gateway; https, or http on localhost only),
-`HORIZON_DEV_HANDLE` / `HORIZON_DEV_ROLE` (sign in through the gateway's dev session until a real provider exists).
+`HORIZON_DEV_HANDLE` / `HORIZON_DEV_ROLE` (sign in through the gateway's dev session instead of the browser).
+Both are read by debug builds only; a release build ignores them (it still reads the vault setting `gateway.url`).
 The game's store ids are placeholders in hz-locate; set the real ones as JSON in the vault setting `game.spec`.
 
 ## Command status

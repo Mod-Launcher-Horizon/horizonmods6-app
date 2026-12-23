@@ -99,6 +99,7 @@ impl Backend {
             warnings.push("Safe launch starts with about half of your mods and narrows down over several launches.".to_owned());
         }
         let plan_mods = self.enabled_plan_mods()?;
+        Self::refuse_missing_needs(&plan_mods)?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
         warnings.extend(self.unhooked_warnings(&plan_mods));
         let plan = hz_apply::plan(&plan_mods)?;
@@ -216,6 +217,7 @@ impl Backend {
                     }
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
+                Self::refuse_missing_needs(&mods)?;
                 self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
                 if let (Some(_), Some((id, _))) = (&custom, &loader) {

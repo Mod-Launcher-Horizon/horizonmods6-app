@@ -142,7 +142,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> installs</li></>}
         {me && <li>Joined {joinedOn(me.joined)}</li>}
       </ul>
-      {pending && <ConfirmBanner onOpen={() => void backend.account.confirmCode().then((code) => backend.system.openUrl(`${SITE}/stepup?code=${encodeURIComponent(code)}`)).catch((e: unknown) => toast("error", e instanceof Error ? e.message : String(e)))} onRetry={() => void run(pending.fn, pending.done)} onCancel={() => setPending(null)} />}
+      {pending && <ConfirmBanner site={SITE} onRetry={() => void run(pending.fn, pending.done)} onCancel={() => setPending(null)} />}
       <div className="profile-tabs" role="tablist" aria-label="Profile sections" onKeyDown={(e: KeyboardEvent) => {
         const to = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!to) return;
