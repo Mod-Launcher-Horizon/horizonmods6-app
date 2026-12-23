@@ -206,7 +206,7 @@ mod tests {
             let e = server_error(reqwest::StatusCode::UNAUTHORIZED, &json!({"error": {"code": code, "message": m}}).to_string());
             super::super::catalog::session_gone(&crate::error::user_message(&e))
         };
-        for m in ["invalid or expired token", "unknown user", "this session was ended, sign in again", "this account needs a new sign-in with a passkey"] {
+        for m in ["invalid or expired token", "unknown user", "this session was ended, sign in again", "this account needs a new sign-in with a passkey", "this account now uses Maximum security, sign in again"] {
             assert!(said("bad_token", m), "{m}");
         }
         assert!(!said("passkey_failed", "the passkey check did not pass"));

@@ -1016,6 +1016,18 @@ describe("a session the server ended", () => {
     expect(await screen.findByText(/You've been logged out/)).toBeInTheDocument();
   });
 
+  it("while it is open and nobody uses it: coming back to the window is enough to see it", async () => {
+    const backend = new MockBackend({ onboarded: true });
+    await backend.account.signIn();
+    render(<MemoryRouter initialEntries={["/sign-in"]}><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("button", { name: "Sign out everywhere" });
+    const notes = vi.spyOn(backend.catalog, "notes").mockImplementation(async () => { end(backend); throw new Error("Invalid or expired token."); });
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByText(/You've been logged out/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
+    expect(notes).toHaveBeenCalledTimes(1);
+  });
+
   it("while it is open: it says so at once, and only once", async () => {
     const backend = new MockBackend({ onboarded: true });
     await backend.account.signIn();

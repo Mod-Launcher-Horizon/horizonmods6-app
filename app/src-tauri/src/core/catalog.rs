@@ -25,7 +25,7 @@ const SEARCH_OFFLINE: &str = "Searching needs the HorizonMods server, which can'
 /// Maximum and needs a new sign-in with a passkey, or the account is gone (the database was cleared).
 pub(crate) fn session_gone(msg: &str) -> bool {
     let msg = msg.to_lowercase(); // shown messages start with a capital
-    ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey", "unknown user"].iter().any(|m| msg.contains(m))
+    ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey", "now uses maximum security", "unknown user"].iter().any(|m| msg.contains(m))
 }
 
 fn validate_gateway(raw: &str) -> Res<Url> {
