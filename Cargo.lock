@@ -2095,6 +2095,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hz-pengvin"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hz-probe"
 version = "0.1.0"
 

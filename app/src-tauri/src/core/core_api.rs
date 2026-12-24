@@ -271,6 +271,16 @@ mod tests {
     }
 
     #[test]
+    fn the_package_of_pengvin_core_is_one_this_launcher_takes() {
+        let t = package(include_str!("../../../crates/hz-pengvin/package/horizon-core.json"));
+        std::fs::write(t.path().join("pengvin-core"), b"x").unwrap();
+        let core = read(t.path()).unwrap().unwrap();
+        // the name mods made for this port use (`requires.ports`)
+        assert_eq!((core.id.as_str(), core.family.as_str()), ("pengvin", "pengvin"));
+        assert_eq!(core.command().unwrap(), (t.path().join("pengvin-core"), "horizon-core run".to_owned()));
+    }
+
+    #[test]
     fn a_cores_own_launcher_or_script_is_started_in_place_of_its_engine() {
         let with = |start: &str| package(&PLAIN.replace("\"new\":1", &format!("\"family\":\"larp\",\"start\":{start}")));
         let t = with(r#"{"program":"Own.exe","args":["--play","a b"]}"#);
