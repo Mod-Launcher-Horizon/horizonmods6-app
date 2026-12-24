@@ -182,12 +182,12 @@ impl PengVin {
 }
 
 /// HorizonMods can run as an AppImage, which points library and data paths at itself. PengVIn is not part of it and must
-/// get the system's own.
+/// get the system's own. (An empty part would mean the current folder.)
 fn without_appimage(command: &mut Command) {
     let Some(mount) = std::env::var("APPDIR").ok().filter(|d| d.len() > 1) else { return };
     for (key, value) in std::env::vars_os() {
         let Some(value) = value.to_str().filter(|v| v.contains(&mount)) else { continue };
-        let left: Vec<&str> = value.split(':').filter(|p| !p.starts_with(&mount)).collect();
+        let left: Vec<&str> = value.split(':').filter(|p| !p.is_empty() && !p.starts_with(&mount)).collect();
         if left.is_empty() { command.env_remove(key) } else { command.env(key, left.join(":")) };
     }
     command.env_remove("APPDIR").env_remove("APPIMAGE");

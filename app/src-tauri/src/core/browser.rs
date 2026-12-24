@@ -62,7 +62,7 @@ pub fn open(url: &str) -> Res<()> {
     #[cfg(not(windows))]
     let mut cmd = std::process::Command::new("xdg-open");
     #[cfg(not(windows))]
-    cmd.arg(&url);
+    hz_locate::launch::without_appimage(cmd.arg(&url));
     cmd.spawn()
         .map(|mut child| {
             // collected when it ends; it would stay listed as a dead process otherwise

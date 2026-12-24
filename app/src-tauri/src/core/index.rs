@@ -29,11 +29,12 @@ const TRUST_AT: &str = "sigstore.root.at";
 /// The mods a revocation switched off, with the release it covered (ident to rev), so the player hears when it is lifted.
 const REVOKED_OFF: &str = "index.revoked_off";
 
-/// Files the game, a loader or Windows can run, by name: the index workflow's list (a pack may hold them only as an entry or
-/// the launch program), and `.so` for Linux ports. These are hashed again before every launch.
+/// Files the game, a loader, Windows or Linux can run, by name: the index workflow's list (a pack may hold them only as an
+/// entry or the launch program). `libx.so.1` is a library too. These are hashed again before every launch.
 pub(crate) fn is_native_code(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
-    [".dll", ".asi", ".exe", ".sys", ".scr", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".so"].iter().any(|ext| p.ends_with(ext))
+    [".dll", ".asi", ".exe", ".sys", ".scr", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".so", ".sh", ".run", ".appimage", ".desktop"].iter().any(|ext| p.ends_with(ext))
+        || p.rsplit_once(".so.").is_some_and(|(_, v)| !v.is_empty() && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
 }
 
 /// Whether a file on disk is code: by its name, or because it starts like a Windows or Linux program whatever it is called
