@@ -20,6 +20,27 @@ const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::f
 /// inside itself looks the same, but stays open while the player plays.
 const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(30) };
 
+fn is_exe(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// The program of a mod loader, ready to be started.
+fn loader_exe(root: &std::path::Path, id: &str, l: &Launch) -> Res<std::path::PathBuf> {
+    let exe = l.exe.join_to(root);
+    if !exe.is_file() {
+        return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));
+    }
+    if !is_exe(l.exe.as_str()) {
+        super::port_install::make_runnable(&exe)?; // a pack does not say which files are programs
+    }
+    Ok(exe)
+}
+
+/// Why a program did not start. Our own words (from the spawner) are kept; the system's are put in English.
+pub(super) fn spawn_error(e: &std::io::Error) -> String {
+    if e.raw_os_error().is_none() && e.get_ref().is_some() { e.to_string() } else { hz_kernel::io_message(e) }
+}
+
 pub struct LaunchCtl {
     state: LaunchState,
     bisect: Option<Bisect>,
@@ -102,7 +123,7 @@ impl Backend {
         Self::refuse_missing_needs(&plan_mods)?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
         warnings.extend(self.unhooked_warnings(&plan_mods));
-        let plan = hz_apply::plan(&plan_mods)?;
+        let plan = hz_apply::plan_in(&install.raw.root, &plan_mods)?;
         // Files the last apply placed are the launcher's own: they are swapped, not backed up as the game's originals.
         let ours = self.deployer(&install).placed_files().unwrap_or_default();
         let existing = plan.files.iter().filter(|f| !ours.contains(&f.dest) && std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
@@ -224,7 +245,9 @@ impl Backend {
                 Self::refuse_missing_needs(&mods)?;
                 self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
-                if let (Some(_), Some((id, _))) = (&custom, &loader) {
+                // a loader that is a Windows program can itself be started through wine or the like
+                let through = |l: &Launch| cfg!(not(windows)) && core.is_none() && is_exe(l.exe.as_str()) && custom.as_ref().is_some_and(|(exe, _, standalone)| !standalone && !is_exe(&exe.to_string_lossy()));
+                if let (Some(_), Some((id, _))) = (&custom, loader.as_ref().filter(|(_, l)| !through(l))) {
                     return Err(invalid(format!("A launcher is set in Settings and the mod loader {id} is switched on. Use one: remove the launcher in Settings or switch the loader off.")));
                 }
                 if mode == LaunchMode::Safe {
@@ -249,24 +272,26 @@ impl Backend {
                 if let Some(own) = self.with_options(loader_files, &mods)? {
                     mods.push(own);
                 }
-                let plan = hz_apply::plan(&mods)?;
+                let plan = hz_apply::plan_in(&install.raw.root, &mods)?;
                 self.apply_plan(&deployer, &plan, mode)?;
             }
         }
         let handoff = custom.is_some() || loader.is_some();
         let plan = match (&custom, &loader) {
+            (Some((exe, args, false)), Some((id, l))) => {
+                let mut args = args.clone();
+                args.push(loader_exe(&install.raw.root, id, l)?.display().to_string());
+                args.extend(l.args.iter().cloned());
+                LaunchPlan::via_wrapper(&install.raw, exe.clone(), args)
+            }
             (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
             (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
             (None, None) if is_console_build(&install.raw.exe) => {
-                return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
+                return Err(invalid("This folder holds the Xbox Series build of the game, which cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
             }
             (None, None) => LaunchPlan::direct(&install.raw),
             (None, Some((id, l))) => {
-                let exe = l.exe.join_to(&install.raw.root);
-                if !exe.is_file() {
-                    return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));
-                }
-                LaunchPlan::via_wrapper(&install.raw, exe, l.args.clone())
+                LaunchPlan::via_wrapper(&install.raw, loader_exe(&install.raw.root, id, l)?, l.args.clone())
             }
         };
         // Wine-based ports keep their own xinput1_4.dll unless told to prefer the one beside the game
@@ -278,7 +303,7 @@ impl Backend {
         };
         let plan = if core.is_some() { super::core_api::with_request(plan, &self.core_request(&install.raw, &hosted)?) } else { plan };
         step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
-        let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {}", hz_kernel::io_message(&e))))?;
+        let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {}", spawn_error(&e))))?;
         Ok((proc, round, handoff))
     }
 

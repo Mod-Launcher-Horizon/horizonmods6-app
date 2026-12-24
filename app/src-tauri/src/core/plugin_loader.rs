@@ -59,8 +59,10 @@ pub(crate) fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<PluginFile> {
 /// What to do about the loader for this launch.
 #[derive(Debug)]
 pub(crate) enum LoaderPlan {
-    /// No plugin DLL is switched on, or this build cannot carry the loader.
+    /// No plugin DLL is switched on.
     NotNeeded,
+    /// This build does not carry the loader (it is built on Windows only).
+    Missing,
     /// Another `xinput1_4.dll` (another mod loader) is in the game folder; it is left alone and plugins will not load.
     Foreign,
     Place(PlanMod),
@@ -73,8 +75,11 @@ pub(crate) enum LoaderPlan {
 /// `runner` is the folder of the exe that runs the game.
 pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8], placed: &[String]) -> Res<LoaderPlan> {
     let files: Vec<_> = plugin_files(mods, plan).into_iter().filter(|f| f.is_one_of(&WINDOWS_PLUGINS)).collect();
-    if files.is_empty() || loader.is_empty() {
+    if files.is_empty() {
         return Ok(LoaderPlan::NotNeeded);
+    }
+    if loader.is_empty() {
+        return Ok(LoaderPlan::Missing);
     }
     let list: Vec<String> = files.into_iter().map(|f| f.dest).collect();
     if let Ok(existing) = std::fs::read(runner.join(FILE))
@@ -172,7 +177,7 @@ impl Backend {
             self.runner_proxy_remove();
             return Ok(None);
         }
-        let plan = hz_apply::plan(mods)?;
+        let plan = hz_apply::plan_in(game, mods)?;
         let launcher = self.launcher_get();
         let runner = runner_dir(&launcher, core, game);
         let decided = decide(&self.dirs.root, game, &runner, mods, &plan, LOADER, &self.placed_loaders())?;
@@ -195,6 +200,10 @@ impl Backend {
             LoaderPlan::Place(m) => Ok(Some(m)),
             LoaderPlan::Foreign => {
                 self.notice("loader", &format!("Another xinput1_4.dll (probably another mod loader) is in {}, so HorizonMods left it alone and its plugins will not load. Remove that file (or the mod loader it belongs to) and launch again.", runner.display()));
+                Ok(None)
+            }
+            LoaderPlan::Missing => {
+                self.notice("loader", "Plugin mods made for Windows (.dll and .asi) are switched on, but this version of HorizonMods has no plugin loader for them, so they will not load. The other mods are in place.");
                 Ok(None)
             }
             LoaderPlan::NotNeeded => Ok(None),
@@ -228,7 +237,7 @@ mod tests {
         let only_cfg = [cfg.clone()];
         assert!(matches!(decide(&root, &game, &game, &only_cfg, &plan_of(&only_cfg), b"L", &[]).unwrap(), LoaderPlan::NotNeeded));
         let both = [two.clone(), one.clone()];
-        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"", &[]).unwrap(), LoaderPlan::NotNeeded));
+        assert!(matches!(decide(&root, &game, &game, &both, &plan_of(&both), b"", &[]).unwrap(), LoaderPlan::Missing));
 
         let LoaderPlan::Place(m) = decide(&root, &game, &game, &both, &plan_of(&both), b"L", &[]).unwrap() else { panic!("loader expected") };
         assert_eq!(std::fs::read(m.staged.join(FILE)).unwrap(), b"L");

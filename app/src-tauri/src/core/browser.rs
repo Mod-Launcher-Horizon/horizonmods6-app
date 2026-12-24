@@ -64,7 +64,10 @@ pub fn open(url: &str) -> Res<()> {
     #[cfg(not(windows))]
     cmd.arg(&url);
     cmd.spawn()
-        .map(|_| ())
+        .map(|mut child| {
+            // collected when it ends; it would stay listed as a dead process otherwise
+            std::thread::spawn(move || child.wait());
+        })
         .map_err(|_| invalid("Could not open your browser. Open the HorizonMods website and sign in there."))
 }
 

@@ -6,6 +6,7 @@ fn pengvin(e: &Env) -> PathBuf {
     let data = e.scratch.path().join("xdg");
     std::fs::create_dir_all(data.join("PengVIn/current")).unwrap();
     std::fs::write(data.join("PengVIn/current/pengvin"), b"#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(data.join("PengVIn/current/pengvin"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     data
 }
 

@@ -51,7 +51,7 @@ export function Settings() {
       <section className="stack card-section"><h2>Game</h2>
         <div className="setting stack-s">
           {game?.installs.map((i) => (
-            <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span className="grow"><strong>Game</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small">{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span>
+            <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span className="grow"><strong>Game</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small" style={{ overflowWrap: "anywhere" }}>{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span>
                 {i.id !== game.activeId && <button type="button" className="btn btn-s" aria-label={`Use this one: ${i.store}`} onClick={() => void act(() => backend.game.selectInstall(i.id)).then(refresh)}>Use this one</button>}
                 {i.store === "manual" && <button type="button" className="btn btn-s btn-ghost" onClick={() => setRemoving(i)}>Remove from the list</button>}
             </div>

@@ -113,6 +113,13 @@ pub fn run() {
             // Installed builds register the scheme in the installer; development builds do it here.
             #[cfg(debug_assertions)]
             app.deep_link().register_all()?;
+            // an AppImage has no installer
+            #[cfg(all(target_os = "linux", not(debug_assertions)))]
+            if app.env().appimage.is_some()
+                && let Err(e) = app.deep_link().register_all()
+            {
+                eprintln!("horizon:// links could not be registered: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

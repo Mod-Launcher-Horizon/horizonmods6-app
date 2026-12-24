@@ -87,12 +87,14 @@ pub fn plan(mods: &[PlanMod]) -> Result<Plan> {
 
     let mut files: HashMap<String, PlannedFile> = HashMap::new();
     let mut conflicts: HashMap<String, Conflict> = HashMap::new();
+    let mut folders = HashMap::new();
     for ident in &order {
         let m = by_ident[ident.as_str()];
         for rule in &m.place {
             let Some(dest) = &rule.dest else { continue };
             for (d, src) in expand(m, rule, dest)? {
                 let key = d.fold_case();
+                let d = one_spelling(&d, &mut folders)?;
                 let new = PlannedFile { dest: d.clone(), src, ident: m.ident.clone() };
                 if let Some(prev) = files.insert(key.clone(), new)
                     && prev.ident != m.ident
@@ -114,6 +116,49 @@ pub fn plan(mods: &[PlanMod]) -> Result<Plan> {
     Ok(Plan { order, mods, files, conflicts })
 }
 
+/// `Textures/a` and `textures/b` are in one folder for the game, and for Windows; on Linux they would be two. The spelling met
+/// first is used for all.
+fn one_spelling(dest: &SafePath, folders: &mut HashMap<String, String>) -> Result<SafePath> {
+    let mut path = String::new();
+    let last = dest.as_str().matches('/').count();
+    for (i, part) in dest.as_str().split('/').enumerate() {
+        let joined = if i == 0 { part.to_owned() } else { format!("{path}/{part}") };
+        // the last part is the file, whose own spelling stays
+        path = if i == last { joined } else { folders.entry(joined.to_lowercase()).or_insert(joined).clone() };
+    }
+    SafePath::parse(&path)
+}
+
+/// The plan for the game in `root`: where a folder or file is there already under another case, its name on disk is used. Windows
+/// does that by itself; on Linux a mod's `data/Car.cfg` would otherwise lie beside the game's `Data/car.cfg` and do nothing.
+pub fn plan_in(root: &Path, mods: &[PlanMod]) -> Result<Plan> {
+    let mut plan = plan(mods)?;
+    if cfg!(not(windows)) {
+        let mut listed = HashMap::new();
+        for dest in plan.files.iter_mut().map(|f| &mut f.dest).chain(plan.conflicts.iter_mut().map(|c| &mut c.dest)) {
+            *dest = on_disk(root, dest, &mut listed)?;
+        }
+    }
+    Ok(plan)
+}
+
+fn on_disk(root: &Path, dest: &SafePath, listed: &mut HashMap<PathBuf, Vec<String>>) -> Result<SafePath> {
+    let mut dir = root.to_path_buf();
+    let mut out = Vec::new();
+    for part in dest.as_str().split('/') {
+        let names = listed.entry(dir.clone()).or_insert_with(|| {
+            let mut names: Vec<_> = fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        });
+        let folded = part.to_lowercase();
+        let name = if names.iter().any(|n| n == part) { part } else { names.iter().find(|n| n.to_lowercase() == folded).map_or(part, String::as_str) };
+        dir.push(name);
+        out.push(name.to_owned());
+    }
+    SafePath::parse(&out.join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +169,23 @@ mod tests {
         let d = dir.join(format!("p{}", fs::read_dir(dir).unwrap().count()));
         p.write_dir(&d);
         StagedPack::open(&d).unwrap().to_plan_mod()
+    }
+
+    #[test]
+    fn one_folder_has_one_spelling_and_the_one_on_disk_wins() {
+        let t = tempfile::tempdir().unwrap();
+        let staging = t.path().join("staged");
+        fs::create_dir_all(&staging).unwrap();
+        let a = staged(&staging, PackFolder::new("ann/one", "1.0.0").file("a", b"1").place("a", Some("game:/horizon/Textures/a.dds")));
+        let b = staged(&staging, PackFolder::new("bob/two", "1.0.0").file("b", b"2").place("b", Some("game:/horizon/textures/b.dds")));
+        let dests = |p: Plan| p.files.iter().map(|f| f.dest.as_str().to_owned()).collect::<Vec<_>>();
+        assert_eq!(dests(plan(&[a.clone(), b.clone()]).unwrap()), ["horizon/Textures/a.dds", "horizon/Textures/b.dds"]);
+        let game = t.path().join("game");
+        fs::create_dir_all(game.join("Horizon/TEXTURES")).unwrap();
+        fs::write(game.join("Horizon/TEXTURES/B.dds"), b"original").unwrap();
+        if cfg!(not(windows)) {
+            assert_eq!(dests(plan_in(&game, &[a, b]).unwrap()), ["Horizon/TEXTURES/a.dds", "Horizon/TEXTURES/B.dds"]);
+        }
     }
 
     #[test]

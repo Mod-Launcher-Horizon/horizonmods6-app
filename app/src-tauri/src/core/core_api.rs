@@ -233,7 +233,7 @@ impl Backend {
     /// The plugins of the switched-on mods the core can load, as the request lists them. The person hears of mods whose plugins
     /// are all of another kind: a mod made for Windows does nothing in a Linux core.
     pub(crate) fn core_plugins(&self, core: &Core, game: &Path, mods: &[PlanMod]) -> Res<Vec<(String, PathBuf)>> {
-        let plan = hz_apply::plan(mods)?;
+        let plan = hz_apply::plan_in(game, mods)?;
         let (fit, other): (Vec<_>, Vec<_>) = super::plugin_loader::plugin_files(mods, &plan).into_iter().partition(|p| p.is_one_of(&core.plugin_types));
         let mut left: Vec<&str> = other.iter().map(|p| p.ident.as_str()).filter(|id| !fit.iter().any(|p| p.ident == *id)).collect();
         left.dedup();

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useBackend } from "../state/store";
 import { Modal } from "./ui";
+import { onLinux } from "../lib/platform";
 
 /** What the author wrote, reduced to the 64 hex digits: spaces, case and a leading "SHA-256:" do not matter. */
 export function cleanHash(text: string): string {
@@ -63,10 +64,10 @@ export function CheckFile({ onClose }: { onClose(): void }) {
           <label className="field">Hash from the author
             <input className="input" value={expected} onChange={(e) => setExpected(e.target.value)} placeholder="Paste the SHA-256 here" spellCheck={false} autoComplete="off" />
           </label>
-          <p className="small muted">Two more checks. VirusTotal shows what dozens of antivirus programs say about this exact file, but only if someone has uploaded it there before; only its hash is sent, never the file. Windows Defender scans the file on this PC.</p>
+          <p className="small muted">{onLinux() ? "One more check." : "Two more checks."} VirusTotal shows what dozens of antivirus programs say about this exact file, but only if someone has uploaded it there before; only its hash is sent, never the file.{!onLinux() && " Windows Defender scans the file on this PC."}</p>
           <p className="row-end" style={{ justifyContent: "flex-start" }}>
             <button type="button" className="btn btn-ghost" onClick={() => void backend.system.openUrl(`https://www.virustotal.com/gui/file/${file.sha256}`)}>Look up on VirusTotal</button>
-            <button type="button" className="btn btn-ghost" disabled={scan === "running"} onClick={() => void runScan()}>Scan with Windows Defender</button>
+            {!onLinux() && <button type="button" className="btn btn-ghost" disabled={scan === "running"} onClick={() => void runScan()}>Scan with Windows Defender</button>}
           </p>
           {scan === "running" && <p className="muted" role="status">Scanning…</p>}
           {scan && scan !== "running" && <p role={scan.clean ? "status" : "alert"} className={scan.clean ? "status-ok" : "status-bad"}>{scan.detail}</p>}

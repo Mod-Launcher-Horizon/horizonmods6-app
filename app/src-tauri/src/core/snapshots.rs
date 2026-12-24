@@ -49,6 +49,7 @@ pub struct Saves {
 
 struct Scan {
     dirs: Vec<PathBuf>,
+    links: Vec<PathBuf>,
     files: Vec<(PathBuf, u64, i64)>,
     bytes: u64,
 }
@@ -57,18 +58,19 @@ fn io(what: &str, e: std::io::Error) -> AppError {
     AppError::new(hz_kernel::ErrorCode::Io, format!("{what}: {}", hz_kernel::io_message(&e)))
 }
 
-/// Walks `root` without following links. Errors out on a folder that is too big to be a save folder.
+/// Walks `root` without following links; they are kept as links. Errors out on a folder that is too big to be a save folder.
 fn scan(root: &Path) -> Res<Scan> {
-    let mut out = Scan { dirs: Vec::new(), files: Vec::new(), bytes: 0 };
+    let mut out = Scan { dirs: Vec::new(), links: Vec::new(), files: Vec::new(), bytes: 0 };
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
         for entry in fs::read_dir(root.join(&rel)).map_err(|e| io("Could not read the saves folder", e))? {
             let entry = entry.map_err(|e| io("Could not read the saves folder", e))?;
             let kind = entry.file_type().map_err(|e| io("Could not read the saves folder", e))?;
+            let path = rel.join(entry.file_name());
             if kind.is_symlink() {
+                out.links.push(path);
                 continue;
             }
-            let path = rel.join(entry.file_name());
             if kind.is_dir() {
                 out.dirs.push(path.clone());
                 stack.push(path);
@@ -96,6 +98,9 @@ fn fingerprint(s: &Scan) -> u64 {
             h = h.wrapping_mul(0x100000001b3);
         }
     };
+    for path in &s.links {
+        eat(path.to_string_lossy().as_bytes());
+    }
     for (path, len, mtime) in &s.files {
         eat(path.to_string_lossy().as_bytes());
         eat(&len.to_le_bytes());
@@ -108,6 +113,11 @@ fn copy_into(s: &Scan, from: &Path, to: &Path) -> Res<()> {
     fs::create_dir_all(to).map_err(|e| io("Could not create the copy", e))?;
     for d in &s.dirs {
         fs::create_dir_all(to.join(d)).map_err(|e| io("Could not create the copy", e))?;
+    }
+    #[cfg(unix)]
+    for l in &s.links {
+        let there = fs::read_link(from.join(l)).map_err(|e| io(&format!("Could not copy {}", l.display()), e))?;
+        std::os::unix::fs::symlink(there, to.join(l)).map_err(|e| io(&format!("Could not copy {}", l.display()), e))?;
     }
     for (f, _, _) in &s.files {
         fs::copy(from.join(f), to.join(f)).map_err(|e| io(&format!("Could not copy {}", f.display()), e))?;
@@ -142,13 +152,18 @@ impl Backend {
 
     /// The save folder a core names, as the one snapshots copy, unless the person ever chose one or switched copies off.
     pub(crate) fn saves_adopt_from_core(&self, dir: &Path) {
-        if self.kv(DIR_KEY).is_none() && self.save_folder(dir).is_ok() {
+        if self.kv(DIR_KEY).is_none()
+            && let Ok(dir) = self.save_folder(dir)
+        {
             let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
         }
     }
 
-    /// Whether this can be the folder snapshots copy, and put copies back in place of.
-    fn save_folder(&self, path: &Path) -> Res<()> {
+    /// Whether this can be the folder snapshots copy, and put copies back in place of. Returns
+    /// the real folder when a link was given: putting a copy back would otherwise replace the link.
+    fn save_folder(&self, path: &Path) -> Res<PathBuf> {
+        let real = if cfg!(windows) { None } else { path.canonicalize().ok().filter(|_| path.is_absolute()) };
+        let path = real.as_deref().unwrap_or(path);
         let meta = fs::symlink_metadata(path).map_err(|_| invalid("That folder does not exist."))?;
         if !path.is_absolute() || !meta.is_dir() || meta.file_type().is_symlink() {
             return Err(invalid("Choose a real folder."));
@@ -156,10 +171,12 @@ impl Backend {
         if path.parent().is_none() {
             return Err(invalid("Choose the folder that holds the saves, not a whole drive."));
         }
-        if self.dirs.root.starts_with(path) || path.starts_with(&self.dirs.root) {
+        let own = if cfg!(windows) { None } else { self.dirs.root.canonicalize().ok() };
+        let own = own.as_deref().unwrap_or(&self.dirs.root);
+        if own.starts_with(path) || path.starts_with(own) {
             return Err(invalid("That folder holds HorizonMods' own files. Choose the game's save folder."));
         }
-        scan(path).map(|_| ())
+        scan(path).map(|_| path.to_owned())
     }
 
     fn saves_dir(&self) -> Option<PathBuf> {
@@ -200,8 +217,8 @@ impl Backend {
         if dir.is_empty() {
             self.set_kv(DIR_KEY, "")?;
         } else {
-            self.save_folder(Path::new(dir))?;
-            self.set_kv(DIR_KEY, dir)?;
+            let dir = self.save_folder(Path::new(dir))?;
+            self.set_kv(DIR_KEY, &dir.to_string_lossy())?;
         }
         self.set_kv(KEEP_KEY, &keep.to_string())?;
         self.prune(None);

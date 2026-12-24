@@ -454,6 +454,9 @@ fn larp_command(folder: &std::path::Path) -> Res<(PathBuf, String)> {
     if !folder.join("bin").join("larp.exe").is_file() || !script.is_file() {
         return Err(invalid("This is not the folder of a core: it has no horizon-core.json, and no bin\\larp.exe and bin\\launch.ps1 as larp and its forks do. Choose the top folder of the package. If the port starts with a program of its own, you can choose that program as the launcher in Settings instead."));
     }
+    if cfg!(not(windows)) {
+        return Err(invalid("This port starts through Windows PowerShell, so it runs on Windows only."));
+    }
     Ok(powershell(&script))
 }
 
@@ -487,6 +490,9 @@ impl Backend {
                 .and_then(|()| find_package(&staged))
                 .and_then(|rel| {
                     let core = super::core_api::read(&staged.join(&rel))?;
+                    if core.is_none() {
+                        larp_command(&staged.join(&rel))?; // refused before an older copy is touched
+                    }
                     Ok((rel, core.map_or_else(|| "larp".to_owned(), |c| c.id)))
                 })
                 .inspect_err(|_| {

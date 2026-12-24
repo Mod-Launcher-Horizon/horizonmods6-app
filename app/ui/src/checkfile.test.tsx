@@ -34,6 +34,15 @@ describe("check a file", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("64 letters and digits");
   });
 
+  it("does not offer Windows Defender on Linux", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15");
+    const { user } = shown();
+    await user.click(screen.getByRole("button", { name: "Choose a file" }));
+    await screen.findByText(SUM);
+    expect(screen.queryByText(/Defender/)).toBeNull();
+    agent.mockRestore();
+  });
+
   it("looks the file up on VirusTotal by its hash only, and scans it with Windows Defender", async () => {
     const { backend, user } = shown();
     const open = vi.spyOn(backend.system, "openUrl").mockResolvedValue(undefined);

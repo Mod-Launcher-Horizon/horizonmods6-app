@@ -76,8 +76,13 @@ impl Backend {
             Launcher::default()
         } else {
             let path = std::path::Path::new(exe);
-            if !path.is_absolute() || !path.is_file() || (cfg!(windows) && !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))) {
-                return Err(invalid("Choose the launcher's .exe file."));
+            let is_exe = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+            if !path.is_absolute() || !path.is_file() || (cfg!(windows) && !is_exe) {
+                return Err(invalid(if cfg!(windows) { "Choose the launcher's .exe file." } else { "Choose the launcher's program file." }));
+            }
+            #[cfg(unix)]
+            if !is_exe && std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(path)?.permissions()) & 0o111 == 0 {
+                return Err(invalid("That file is not allowed to run as a program. Allow it in the file's properties (or with chmod +x), then choose it again."));
             }
             let parts = split_args(args);
             if parts.len() > 16 || parts.iter().any(|a| a.chars().count() > 200) {

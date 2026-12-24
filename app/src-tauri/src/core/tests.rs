@@ -954,6 +954,8 @@ fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
 
 mod saves_ports;
 #[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
 mod pengvin;
 
 #[test]
