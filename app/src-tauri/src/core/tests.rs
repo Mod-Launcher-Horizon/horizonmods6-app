@@ -1192,6 +1192,19 @@ reviewed(&e, "ann/one", "1.0.0", &pack);
     assert!(std::fs::read_dir(&e.b.dirs.downloads).unwrap().next().is_none(), "the pack file is removed after staging");
 }
 
+/// The queue can finish a small download before `queue_download` returns; its events must still reach the transfer.
+#[test]
+fn a_download_that_finishes_at_once_is_not_left_waiting() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    super::transfers::AFTER_SUBMIT.set(std::time::Duration::from_millis(100));
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.library_list().unwrap().len(), 1);
+}
+
 #[test]
 fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
     let e = Env::new();
