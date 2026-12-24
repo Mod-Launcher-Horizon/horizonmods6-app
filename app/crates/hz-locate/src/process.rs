@@ -11,7 +11,8 @@ pub fn is_game_running(list: &dyn ProcessList, exe_name: &str) -> bool {
 pub struct SystemProcesses;
 
 /// Linux: the game is a Windows program under Proton or Wine, so the name is the program in the command line (the kernel's
-/// own process name is cut at 15 characters). Processes of other users are skipped silently.
+/// own process name is cut at 15 characters). A native program, such as the engine of a Linux core, is known by the file it was
+/// started from. Processes of other users are skipped silently.
 #[cfg(target_os = "linux")]
 impl ProcessList for SystemProcesses {
     fn running_exes(&self) -> Vec<String> {
@@ -21,6 +22,10 @@ impl ProcessList for SystemProcesses {
                 continue;
             }
             let Ok(raw) = std::fs::read(entry.path().join("cmdline")) else { continue };
+            if let Some(file) = std::fs::read_link(entry.path().join("exe")).ok().and_then(|exe| exe.file_name().map(|n| n.to_string_lossy().into_owned())) {
+                // the kernel marks a program that was replaced (updated) while it runs
+                names.push(file.trim_end_matches(" (deleted)").to_owned());
+            }
             // every argument of Wine/Proton processes may hold the exe (wine game_scarlett_master.exe), so list them all by their file name
             for arg in raw.split(|b| *b == 0).filter(|a| !a.is_empty()) {
                 let arg = String::from_utf8_lossy(arg);
@@ -75,7 +80,7 @@ mod tests {
         assert!(!is_game_running(&l, "other.exe"));
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn system_list_contains_this_test_process() {
         let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();

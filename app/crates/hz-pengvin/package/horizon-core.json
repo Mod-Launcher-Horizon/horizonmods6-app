@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "id": "pengvin",
+  "name": "PengVIn",
+  "engine": "pengvin-core",
+  "features": ["plugins"],
+  "plugin_types": ["so"],
+  "family": "pengvin"
+}

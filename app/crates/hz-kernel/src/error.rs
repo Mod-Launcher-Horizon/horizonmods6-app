@@ -51,13 +51,18 @@ impl std::error::Error for AppError {}
 /// Windows: "Proces nie może uzyskać dostępu do pliku..."), but the app is English only.
 pub fn io_message(e: &std::io::Error) -> String {
     use std::io::ErrorKind::*;
-    // Windows: 32 and 33 are a sharing or lock violation, 5 is access denied, 112 and 39 are a full disk
-    let what = match (e.raw_os_error(), e.kind()) {
+    // Windows: 32 and 33 are a sharing or lock violation, 5 is access denied, 112 and 39 are a full disk. The same numbers mean
+    // other things elsewhere, where the kind says enough.
+    let what = match (e.raw_os_error().filter(|_| cfg!(windows)), e.kind()) {
         (Some(32 | 33), _) => "another program is using it (close it, or a window open in that folder, and try again)",
         (Some(5), _) | (_, PermissionDenied) => "access was denied",
         (Some(112 | 39), _) | (_, StorageFull) => "the disk is full",
         (_, NotFound) => "it was not found",
         (_, AlreadyExists) => "it already exists",
+        (_, ReadOnlyFilesystem) => "the disk or folder is read-only",
+        (_, DirectoryNotEmpty) => "the folder is not empty",
+        (_, ExecutableFileBusy) => "the program is running (close it and try again)",
+        (_, InvalidFilename) => "the name is too long or not allowed there",
         (_, TimedOut) => "it timed out",
         (_, InvalidInput | InvalidData) => "the data was not valid",
         _ => "an operating system error",
@@ -89,10 +94,18 @@ mod tests {
 
     #[test]
     fn file_system_errors_are_english_whatever_the_system_language() {
-        let busy = std::io::Error::from_raw_os_error(32);
-        assert_eq!(io_message(&busy), "another program is using it (close it, or a window open in that folder, and try again) (error 32)");
+        #[cfg(windows)]
+        {
+            let busy = std::io::Error::from_raw_os_error(32);
+            assert_eq!(io_message(&busy), "another program is using it (close it, or a window open in that folder, and try again) (error 32)");
+            assert!(AppError::from(busy).message.starts_with("another program is using it"));
+        }
+        // 39 is a full disk on Windows
+        #[cfg(target_os = "linux")]
+        for (n, text) in [(39, "the folder is not empty (error 39)"), (28, "the disk is full (error 28)"), (30, "the disk or folder is read-only (error 30)"), (5, "an operating system error (error 5)")] {
+            assert_eq!(io_message(&std::io::Error::from_raw_os_error(n)), text);
+        }
         assert_eq!(io_message(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)), "access was denied");
-        assert!(AppError::from(busy).message.starts_with("another program is using it"));
     }
 
     #[test]

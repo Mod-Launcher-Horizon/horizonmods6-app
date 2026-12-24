@@ -1,0 +1,18 @@
+[package]
+name = "hz-pengvin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "pengvin-core: lets HorizonMods run the game through PengVIn on Linux (core API, version 1)"
+publish = false
+
+[[bin]]
+name = "pengvin-core"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

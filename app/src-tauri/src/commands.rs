@@ -223,7 +223,9 @@ pub async fn hz_system_pick_file(app: AppHandle, filters: Vec<String>) -> CmdRes
         return Err(user_message(&invalid("That file type filter is not valid.")));
     }
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        let exts: Vec<&str> = filters.iter().map(String::as_str).collect();
+        // GTK tells MOD.ZIP and mod.zip apart
+        let upper: Vec<String> = filters.iter().map(|f| f.to_uppercase()).filter(|_| cfg!(target_os = "linux")).collect();
+        let exts: Vec<&str> = filters.iter().chain(&upper).map(String::as_str).collect();
         // no filter means any file
         let dialog = app.dialog().file();
         if exts.is_empty() { dialog } else { dialog.add_filter("Files", &exts) }.blocking_pick_file()

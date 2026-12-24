@@ -20,6 +20,27 @@ const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::f
 /// inside itself looks the same, but stays open while the player plays.
 const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(30) };
 
+fn is_exe(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// The program of a mod loader, ready to be started.
+fn loader_exe(root: &std::path::Path, id: &str, l: &Launch) -> Res<std::path::PathBuf> {
+    let exe = l.exe.join_to(root);
+    if !exe.is_file() {
+        return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));
+    }
+    if !is_exe(l.exe.as_str()) {
+        super::port_install::make_runnable(&exe)?; // a pack does not say which files are programs
+    }
+    Ok(exe)
+}
+
+/// Why a program did not start. Our own words (from the spawner) are kept; the system's are put in English.
+pub(super) fn spawn_error(e: &std::io::Error) -> String {
+    if e.raw_os_error().is_none() && e.get_ref().is_some() { e.to_string() } else { hz_kernel::io_message(e) }
+}
+
 pub struct LaunchCtl {
     state: LaunchState,
     bisect: Option<Bisect>,
@@ -96,13 +117,13 @@ impl Backend {
             return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
         }
         if mode == LaunchMode::Safe {
-            warnings.push("Safe launch starts with about half of your mods and narrows down over several launches.".to_owned());
+            warnings.push("The first Safe launch runs without any mods, to see if a mod is the cause at all. The next ones switch your mods on in groups.".to_owned());
         }
         let plan_mods = self.enabled_plan_mods()?;
         Self::refuse_missing_needs(&plan_mods)?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
         warnings.extend(self.unhooked_warnings(&plan_mods));
-        let plan = hz_apply::plan(&plan_mods)?;
+        let plan = hz_apply::plan_in(&install.raw.root, &plan_mods)?;
         // Files the last apply placed are the launcher's own: they are swapped, not backed up as the game's originals.
         let ours = self.deployer(&install).placed_files().unwrap_or_default();
         let existing = plan.files.iter().filter(|f| !ours.contains(&f.dest) && std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
@@ -183,17 +204,21 @@ impl Backend {
         let install = self.active_install()?;
         self.require_game_stopped()?;
         let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
+        self.pengvin_core_renew()?;
+        let custom = self.chosen_launcher()?;
+        let core = custom.as_ref().and_then(|_| super::core_api::of(&self.launcher_get()));
+        if let Some(core) = &core {
+            step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
+            let ready = self.core_check(core, &self.core_request(&install.raw, &[])?)?;
+            if let Some(saves) = &ready.saves {
+                self.saves_adopt_from_core(saves);
+            }
+        }
         if mode != LaunchMode::Stock {
             step(LaunchPhase::Applying, "Copying your saves");
             self.snapshot_before_launch();
         }
         step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
-        let custom = self.chosen_launcher()?;
-        let core = custom.as_ref().and_then(|_| super::core_api::of(&self.launcher_get()));
-        if let Some(core) = &core {
-            step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
-            self.core_check(core, &self.core_request(&install.raw, &[])?)?;
-        }
         let mut hosted = Vec::new();
         let deployer = self.deployer(&install);
         let mut round = None;
@@ -220,7 +245,9 @@ impl Backend {
                 Self::refuse_missing_needs(&mods)?;
                 self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
-                if let (Some(_), Some((id, _))) = (&custom, &loader) {
+                // a loader that is a Windows program can itself be started through wine or the like
+                let through = |l: &Launch| cfg!(not(windows)) && core.is_none() && is_exe(l.exe.as_str()) && custom.as_ref().is_some_and(|(exe, _, standalone)| !standalone && !is_exe(&exe.to_string_lossy()));
+                if let (Some(_), Some((id, _))) = (&custom, loader.as_ref().filter(|(_, l)| !through(l))) {
                     return Err(invalid(format!("A launcher is set in Settings and the mod loader {id} is switched on. Use one: remove the launcher in Settings or switch the loader off.")));
                 }
                 if mode == LaunchMode::Safe {
@@ -238,31 +265,33 @@ impl Backend {
                 }
                 // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
                 let loader_files = self.loader_for(&install.raw.root, core.as_ref(), &mods)?;
-                if core.as_ref().is_some_and(|c| c.plugins) {
-                    hosted = self.core_plugins(&install.raw.root, &mods)?;
+                if let Some(core) = core.as_ref().filter(|c| c.plugins) {
+                    hosted = self.core_plugins(core, &install.raw.root, &mods)?;
                 }
                 plugins = loader_files.is_some();
                 if let Some(own) = self.with_options(loader_files, &mods)? {
                     mods.push(own);
                 }
-                let plan = hz_apply::plan(&mods)?;
+                let plan = hz_apply::plan_in(&install.raw.root, &mods)?;
                 self.apply_plan(&deployer, &plan, mode)?;
             }
         }
         let handoff = custom.is_some() || loader.is_some();
         let plan = match (&custom, &loader) {
+            (Some((exe, args, false)), Some((id, l))) => {
+                let mut args = args.clone();
+                args.push(loader_exe(&install.raw.root, id, l)?.display().to_string());
+                args.extend(l.args.iter().cloned());
+                LaunchPlan::via_wrapper(&install.raw, exe.clone(), args)
+            }
             (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
             (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
             (None, None) if is_console_build(&install.raw.exe) => {
-                return Err(invalid("This folder holds the Xbox Series build of the game, which Windows cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
+                return Err(invalid("This folder holds the Xbox Series build of the game, which cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
             }
             (None, None) => LaunchPlan::direct(&install.raw),
             (None, Some((id, l))) => {
-                let exe = l.exe.join_to(&install.raw.root);
-                if !exe.is_file() {
-                    return Err(invalid(format!("The mod loader {id} is missing its file {}. Reinstall it from the Garage.", l.exe.as_str())));
-                }
-                LaunchPlan::via_wrapper(&install.raw, exe, l.args.clone())
+                LaunchPlan::via_wrapper(&install.raw, loader_exe(&install.raw.root, id, l)?, l.args.clone())
             }
         };
         // Wine-based ports keep their own xinput1_4.dll unless told to prefer the one beside the game
@@ -274,7 +303,7 @@ impl Backend {
         };
         let plan = if core.is_some() { super::core_api::with_request(plan, &self.core_request(&install.raw, &hosted)?) } else { plan };
         step(LaunchPhase::Starting, &loader.as_ref().map_or_else(|| "Starting the game".to_owned(), |(id, _)| format!("Starting the game through {id}")));
-        let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {}", hz_kernel::io_message(&e))))?;
+        let proc = self.deps.spawner.spawn(&plan).map_err(|e| AppError::new(hz_kernel::ErrorCode::Io, format!("Could not start the game: {}", spawn_error(&e))))?;
         Ok((proc, round, handoff))
     }
 
@@ -316,13 +345,18 @@ impl Backend {
     /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
     fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let began = std::time::Instant::now();
-        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut()) } else { (proc.wait_success(), false) };
+        let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
+        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut(), core.as_ref().map(|c| c.name.as_str())) } else { (proc.wait_success(), false) };
         let quick = began.elapsed() < LAUNCHER_QUICK;
         // a core that said why it cannot start the game: there is none to wait for, and no mod is the cause
-        let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
-        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c)) {
+        let report = core.as_ref().map(|_| self.core_report()).unwrap_or_default();
+        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c, &report)) {
             return self.launch_came_to_nothing(mode, why);
         }
+        // an engine started directly ends when its game does, so once it reported the start its end is the game's own; unless the
+        // game is still there, because the engine only started it
+        let own_end = report.started.is_some() && core.as_ref().is_some_and(|c| c.start.is_none()) && !self.is_game_running();
+        let handoff = handoff && !own_end;
         // a launcher that stayed open for the whole game (a CNF port's script does) hands nothing off: there is no game to wait for
         let over = played && !quick && !self.is_game_running();
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
@@ -341,7 +375,8 @@ impl Backend {
             self.notice("launch", message);
             LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message: message.to_owned(), suspect: None }
         } else {
-            LaunchState::idle("The game was closed.")
+            let mods = core.as_ref().map(|c| report.summary(&c.name)).unwrap_or_default();
+            LaunchState::idle(format!("The game was closed. {mods}").trim_end())
         };
         self.set_launch(state);
         self.send_session_playtime();
@@ -357,18 +392,31 @@ impl Backend {
         }
     }
 
-    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile.
-    fn wait_for_launcher(&self, proc: &mut dyn GameProcess) -> (bool, bool) {
+    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile. What a
+    /// core reports is shown as it comes: what it is doing until the game starts (preparing shaders can take many minutes), then
+    /// how the mods loaded.
+    fn wait_for_launcher(&self, proc: &mut dyn GameProcess, core: Option<&str>) -> (bool, bool) {
         let gone = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|s| {
             let look = s.spawn(|| {
-                while !gone.load(std::sync::atomic::Ordering::Relaxed) {
-                    if self.is_game_running() {
-                        return true;
+                let before = self.launch_state();
+                let (mut played, mut shown) = (false, before.message.clone());
+                while !gone.load(std::sync::atomic::Ordering::Relaxed) && (core.is_some() || !played) {
+                    played = played || self.is_game_running();
+                    if let Some(core) = core {
+                        let report = self.core_report();
+                        let now = match &report.status {
+                            Some(status) if report.started.is_none() => status.clone(),
+                            _ => format!("{} {}", before.message, report.summary(core)).trim_end().to_owned(),
+                        };
+                        if now != shown {
+                            self.set_launch(LaunchState { message: now.clone(), ..before.clone() });
+                            shown = now;
+                        }
                     }
                     std::thread::sleep(HANDOFF_POLL);
                 }
-                false
+                played
             });
             let ok = proc.wait_success();
             gone.store(true, std::sync::atomic::Ordering::Relaxed);

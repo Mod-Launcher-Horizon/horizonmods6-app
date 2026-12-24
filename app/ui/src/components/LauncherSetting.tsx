@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { onLinux } from "../lib/platform";
 import { useApp, useBackend } from "../state/store";
 
 /** Starts the game through a program of the person's choice, for games that need a runtime or compatibility layer. */
@@ -13,7 +14,7 @@ export function LauncherSetting({ onSaved }: { onSaved?(): void } = {}) {
     backend.launcher.get().then((l) => { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); }, () => undefined);
   }, [backend]);
 
-  const pick = async () => { const p = await backend.system.pickFile(["exe"]); if (p) setExe(p); };
+  const pick = async () => { const p = await backend.system.pickFile(onLinux() ? [] : ["exe"]); if (p) setExe(p); };
   const save = async (e: string, a: string, s: boolean) => {
     const l = await act(() => backend.launcher.set(e, a, s), e.trim() ? "Launcher saved" : "Launcher removed");
     if (l) { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); onSaved?.(); }
@@ -25,7 +26,7 @@ export function LauncherSetting({ onSaved }: { onSaved?(): void } = {}) {
       <strong>Launcher</strong>
       <span className="muted small">Some games need a program to start them, such as a compatibility runtime. Choose it here and HorizonMods starts the game through it every time, with the game&apos;s file added after your arguments, unless the program starts the game by itself (tick the box below). Leave empty to start the game directly.</span>
       <div className="row-between">
-        <input className="input grow" aria-label="Launcher program" placeholder="Path to the launcher .exe" value={exe} onChange={(e) => setExe(e.target.value)} />
+        <input className="input grow" aria-label="Launcher program" placeholder={onLinux() ? "Path to the program, for example /usr/bin/wine" : "Path to the launcher .exe"} value={exe} onChange={(e) => setExe(e.target.value)} />
         <button type="button" className="btn" onClick={() => void pick()}>Browse</button>
       </div>
       <input className="input" aria-label="Launcher arguments" placeholder="Arguments, for example: launch" value={args} onChange={(e) => setArgs(e.target.value)} />

@@ -9,6 +9,7 @@ use crate::error::invalid;
 use hz_apply::PlanMod;
 use hz_locate::LaunchPlan;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -29,6 +30,7 @@ struct Manifest {
     version: String,
     #[serde(default)]
     features: Vec<String>,
+    plugin_types: Option<Vec<String>>,
     family: Option<String>,
     start: Option<Start>,
 }
@@ -50,6 +52,8 @@ pub(crate) struct Core {
     pub engine: PathBuf,
     /// The engine loads the plugins of the request itself.
     pub plugins: bool,
+    /// The endings of the files it can load as plugins, lower case and without the dot.
+    pub plugin_types: Vec<String>,
     pub family: String,
     /// The core's own launcher and its arguments, started in place of the engine.
     pub start: Option<(PathBuf, Vec<String>)>,
@@ -98,6 +102,7 @@ pub(crate) fn read(package: &Path) -> Res<Option<Core>> {
     Ok(Some(Core {
         engine: inside(package, &m.engine)?,
         plugins: m.features.iter().any(|f| f == "plugins"),
+        plugin_types: m.plugin_types.map_or_else(|| super::plugin_loader::WINDOWS_PLUGINS.map(str::to_owned).to_vec(), |t| t.iter().map(|t| t.trim_start_matches('.').to_ascii_lowercase()).collect()),
         name: m.name.trim().to_owned(),
         version: m.version.trim().to_owned(),
         id: m.id,
@@ -152,11 +157,36 @@ impl Core {
 /// What the core reported while it ran.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Report {
+    pub loaded: Vec<String>,
     /// Mod and reason.
     pub failed: Vec<(String, String)>,
     /// The copy of the game that ran.
     pub started: Option<PathBuf>,
     pub error: Option<String>,
+    /// The newest word on what the core is doing.
+    pub status: Option<String>,
+}
+
+impl Report {
+    /// How the mods went, in one or two sentences; empty when the core said nothing about any.
+    pub(crate) fn summary(&self, core: &str) -> String {
+        // a mod with several plugins counts once, and as failed when one of them failed
+        let failed: BTreeSet<&str> = self.failed.iter().map(|(id, _)| id.as_str()).collect();
+        let loaded = self.loaded.iter().map(String::as_str).collect::<BTreeSet<_>>().difference(&failed).count();
+        let all = loaded + failed.len();
+        match (all, self.failed.first()) {
+            (0, _) => String::new(),
+            (_, None) => format!("{core} loaded {loaded} of {all} mod{}.", if all == 1 { "" } else { "s" }),
+            (_, Some((id, why))) => format!("{core} loaded {loaded} of {all} mod{}. {id} did not load: {why}", if all == 1 { "" } else { "s" }),
+        }
+    }
+}
+
+/// What a core answers to a check when the game can run.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ready {
+    /// The folder it keeps the saves in.
+    pub saves: Option<PathBuf>,
 }
 
 /// Text a core wrote, cut to a length that fits a message.
@@ -169,7 +199,9 @@ fn read_report(text: &[u8]) -> Report {
     for e in text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok()) {
         match e["event"].as_str() {
             Some("plugin") if e["ok"].as_bool() == Some(false) => r.failed.push((short(&e["mod"]), short(&e["error"]))),
+            Some("plugin") if e["ok"].as_bool() == Some(true) => r.loaded.push(short(&e["mod"])),
             Some("started") => r.started = e["game"].as_str().map(PathBuf::from),
+            Some("status") => r.status = Some(short(&e["message"])),
             Some("error") => r.error = Some(short(&e["message"])),
             _ => {}
         }
@@ -177,8 +209,9 @@ fn read_report(text: &[u8]) -> Report {
     r
 }
 
-/// Reads the answer to a check, the last line of what the engine printed: the problems, none when the game can run.
-fn read_answer(name: &str, out: &[u8]) -> Res<Vec<String>> {
+/// Reads the answer to a check, the last line of what the engine printed: the problems, none when the game can run,
+/// and what else it says.
+fn read_answer(name: &str, out: &[u8]) -> Res<(Vec<String>, Ready)> {
     let line = out.trim_ascii_end().rsplit(|b| *b == b'\n').next().unwrap_or_default();
     let v: serde_json::Value = serde_json::from_slice(line).map_err(|_| invalid(format!("{name} did not answer HorizonMods, so the game was not started. Install the core again, or a newer version of it.")))?;
     let mut problems: Vec<String> = v["problems"].as_array().into_iter().flatten().take(10).map(short).collect();
@@ -187,7 +220,7 @@ fn read_answer(name: &str, out: &[u8]) -> Res<Vec<String>> {
         _ if problems.is_empty() => problems.push("It gave no reason.".to_owned()),
         _ => {}
     }
-    Ok(problems)
+    Ok((problems, Ready { saves: v["saves"].as_str().map(PathBuf::from) }))
 }
 
 impl Backend {
@@ -208,22 +241,34 @@ impl Backend {
     }
 
     /// Asks the core whether it can run the game here, before anything in the game folder changes.
-    pub(crate) fn core_check(&self, core: &Core, request: &Path) -> Res<()> {
+    pub(crate) fn core_check(&self, core: &Core, request: &Path) -> Res<Ready> {
         let plan = with_request(LaunchPlan::standalone(core.engine.clone(), vec![COMMAND.into(), "check".into()]), request);
         let out = self.deps.spawner.ask(&plan, CHECK_WAIT).map_err(|e| invalid(format!("{} could not be asked whether it can run the game: {}", core.name, hz_kernel::io_message(&e))))?;
-        let problems = read_answer(&core.name, &out)?;
-        if problems.is_empty() { Ok(()) } else { Err(invalid(format!("{} cannot run the game. {}", core.name, problems.join(" ")))) }
+        let (problems, ready) = read_answer(&core.name, &out)?;
+        if problems.is_empty() { Ok(ready) } else { Err(invalid(format!("{} cannot run the game. {}", core.name, problems.join(" ")))) }
     }
 
-    /// The plugins of the switched-on mods, as the request lists them.
-    pub(crate) fn core_plugins(&self, game: &Path, mods: &[PlanMod]) -> Res<Vec<(String, PathBuf)>> {
-        let plan = hz_apply::plan(mods)?;
-        Ok(super::plugin_loader::plugin_files(mods, &plan).into_iter().map(|p| (p.ident, p.dest.split('/').fold(game.to_path_buf(), |d, part| d.join(part)))).collect())
+    /// The plugins of the switched-on mods the core can load, as the request lists them. The person hears of mods whose plugins
+    /// are all of another kind: a mod made for Windows does nothing in a Linux core.
+    pub(crate) fn core_plugins(&self, core: &Core, game: &Path, mods: &[PlanMod]) -> Res<Vec<(String, PathBuf)>> {
+        let plan = hz_apply::plan_in(game, mods)?;
+        let (fit, other): (Vec<_>, Vec<_>) = super::plugin_loader::plugin_files(mods, &plan).into_iter().partition(|p| p.is_one_of(&core.plugin_types));
+        let mut left: Vec<&str> = other.iter().map(|p| p.ident.as_str()).filter(|id| !fit.iter().any(|p| p.ident == *id)).collect();
+        left.dedup();
+        if !left.is_empty() {
+            let kinds = core.plugin_types.iter().map(|t| format!(".{t}")).collect::<Vec<_>>().join(" and ");
+            self.notice("loader", &format!("{} loads only {kinds} plugins, so these mods will not work with it: {}. Look for a version made for {}, or switch them off.", core.name, left.join(", "), core.name));
+        }
+        Ok(fit.into_iter().map(|p| (p.ident, p.dest.split('/').fold(game.to_path_buf(), |d, part| d.join(part)))).collect())
+    }
+
+    /// What the core has reported so far.
+    pub(crate) fn core_report(&self) -> Report {
+        read_report(&read_up_to(&self.core_dir().join("events.jsonl"), MAX_EVENTS).unwrap_or_default())
     }
 
     /// Tells the person what the core reported. Returns why the game never started, if the core said so.
-    pub(crate) fn core_tell(&self, core: &Core) -> Option<String> {
-        let report = read_report(&read_up_to(&self.core_dir().join("events.jsonl"), MAX_EVENTS).unwrap_or_default());
+    pub(crate) fn core_tell(&self, core: &Core, report: &Report) -> Option<String> {
         for (id, why) in &report.failed {
             self.notice("loader", &format!("{} could not load the plugin of {id}: {why}", core.name));
         }
@@ -232,7 +277,7 @@ impl Backend {
         {
             self.notice("loader", &format!("{} ran the game from {}, but your mods are in {}. Choose the same folder in both.", core.name, ran.display(), install.raw.root.display()));
         }
-        report.error.filter(|_| report.started.is_none()).map(|why| format!("{} could not start the game. {why}", core.name))
+        report.error.as_ref().filter(|_| report.started.is_none()).map(|why| format!("{} could not start the game. {why}", core.name))
     }
 }
 
@@ -271,6 +316,17 @@ mod tests {
     }
 
     #[test]
+    fn the_package_of_pengvin_core_is_one_this_launcher_takes() {
+        let t = package(include_str!("../../../crates/hz-pengvin/package/horizon-core.json"));
+        std::fs::write(t.path().join("pengvin-core"), b"x").unwrap();
+        let core = read(t.path()).unwrap().unwrap();
+        // the name mods made for this port use (`requires.ports`)
+        assert_eq!((core.id.as_str(), core.family.as_str()), ("pengvin", "pengvin"));
+        assert!(core.plugins && core.plugin_types == ["so"]);
+        assert_eq!(core.command().unwrap(), (t.path().join("pengvin-core"), "horizon-core run".to_owned()));
+    }
+
+    #[test]
     fn a_cores_own_launcher_or_script_is_started_in_place_of_its_engine() {
         let with = |start: &str| package(&PLAIN.replace("\"new\":1", &format!("\"family\":\"larp\",\"start\":{start}")));
         let t = with(r#"{"program":"Own.exe","args":["--play","a b"]}"#);
@@ -297,11 +353,14 @@ mod tests {
 
     #[test]
     fn reports_and_answers_are_read_and_nonsense_is_not_an_answer() {
-        let r = read_report(b"{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":true}\nnot json\n{\"event\":\"plugin\",\"mod\":\"c/d\",\"ok\":false,\"error\":\"no\"}\n{\"event\":\"new\"}\n{\"event\":\"started\",\"game\":\"/g\"}\n");
-        assert_eq!(r, Report { failed: vec![("c/d".into(), "no".into())], started: Some("/g".into()), error: None });
-        assert_eq!(read_answer("X", b"a banner of the core\r\n{\"api\":1,\"ok\":true,\"problems\":[]}\r\n").unwrap(), Vec::<String>::new());
-        assert_eq!(read_answer("X", br#"{"api":1,"ok":false,"problems":["No card."]}"#).unwrap(), ["No card."]);
-        assert_eq!(read_answer("X", br#"{"api":1}"#).unwrap().len(), 1);
+        let r = read_report(b"{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":true}\nnot json\n{\"event\":\"plugin\",\"mod\":\"c/d\",\"ok\":false,\"error\":\"no\"}\n{\"event\":\"status\",\"message\":\"50%\"}\n{\"event\":\"new\"}\n{\"event\":\"started\",\"game\":\"/g\"}\n");
+        assert_eq!(r.summary("X"), "X loaded 1 of 2 mods. c/d did not load: no");
+        assert_eq!(Report::default().summary("X"), "");
+        assert_eq!(r, Report { loaded: vec!["a/b".into()], failed: vec![("c/d".into(), "no".into())], started: Some("/g".into()), error: None, status: Some("50%".into()) });
+        assert_eq!(read_answer("X", b"a banner of the core\r\n{\"api\":1,\"ok\":true,\"problems\":[]}\r\n").unwrap(), (vec![], Ready::default()));
+        assert_eq!(read_answer("X", br#"{"api":1,"ok":true,"saves":"/s"}"#).unwrap().1.saves.as_deref(), Some(Path::new("/s")));
+        assert_eq!(read_answer("X", br#"{"api":1,"ok":false,"problems":["No card."]}"#).unwrap().0, ["No card."]);
+        assert_eq!(read_answer("X", br#"{"api":1}"#).unwrap().0.len(), 1);
         assert!(read_answer("X", b"usage: engine").is_err());
     }
 }

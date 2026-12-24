@@ -75,8 +75,10 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Cores (`core_api.rs`) are separate programs, some under the GPL, and are only reached through the core API of the public repository
   `horizonmods6-core-api`: the `horizon-core.json` of the package, `<engine> horizon-core check|run` with a JSON request, and a file of
   events. Never copy or link a core's code, or that repository's helper crate, into the app: its own client is all it needs. A core
-  with the feature `plugins` gets the plugin list in the request; for every other port the `xinput1_4.dll` proxy goes beside the engine.
-- PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program), then sets `~/.local/share/PengVIn/current/pengvin gui` as the launcher. No other Radicle address is ever installed.
+  with the feature `plugins` gets the plugins it can load (`plugin_types`) in the request; for every other port the `xinput1_4.dll` proxy goes beside the engine.
+- PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program). `hz_ports_detect` and `hz_ports_use_existing` find a PengVIn the person installed themselves (`~/.local/share/PengVIn/current/pengvin`). No other Radicle address is ever installed.
+- `pengvin-core` (crate `hz-pengvin`, built by `build.rs` and carried in the app like the plugin loader) is the core that runs the game through PengVIn. It is written to `<data>/cores/pengvin` when the port is added and renewed before a launch. It gives PengVIn a mods folder of its own (`<data>/cores/pengvin/mods`), with the switched-on `.so` plugins copied in; mods' settings stay in its `.pengvin`.
+- A core's check may name its save folder: snapshots then copy that one, unless the person ever chose a folder or switched copies off.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org APIs (no token) and the UI shows
   "Port update is ready". Other hosts are refused. Any commit counts as an update.
@@ -85,6 +87,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   smaller file). The SHA-256 is the one GitHub shows for the file, else the release checksum file; with neither, install only with the person's explicit `allowUnverified`.
   Streamed to disk, kept as `<data>/ports/<owner>__<repo>/<tag>/<file>.exe`, set as a standalone Launcher, and the port is followed. Nothing is run by HorizonMods; the checksum
   proves integrity, not trust, so the person confirms first. shortcut: zip ports, `.cmd` launchers and installers are not handled (open the repository instead).
+- Linux: a folder or file that is on disk under another letter case keeps its name there (`hz_apply::plan_in`), a game or save folder picked through a link is taken by its real path, and a mod loader that is an `.exe` is started through the launcher (wine) with the game after it.
 - Hand-off: when a launcher or mod loader starts the game, its process may end while the game goes on. The launch then stays `running` until the game exe has appeared (up to 25 s) and gone again, so play time is counted and "closed" is not shown early.
 - Dependents: `library_set_enabled(false)` and `library_uninstall` refuse while a switched-on mod `needs` that mod, naming it, instead of failing at the next launch.
 - Launcher `standalone`: ports ship their own launcher that finds the game by itself and rejects extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument. Ports installed by `hz_ports_install` are standalone; a launcher saved before the option existed inside `<data>/ports` counts as standalone.

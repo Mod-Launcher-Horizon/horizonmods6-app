@@ -1,6 +1,7 @@
 fn main() {
     dev_index_key();
     plugin_loader();
+    pengvin_core();
     // generate_context! needs frontendDist to exist; keep `cargo build`/`cargo test` working before the UI is built.
     let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/dist");
     if let Err(e) = std::fs::create_dir_all(&dist) {
@@ -29,28 +30,38 @@ fn dev_index_key() {
 /// Builds the plugin loader (`hz-loader`, an xinput1_4.dll) into OUT_DIR so the app can carry it inside its own exe.
 /// Only Windows games need it; on other systems an empty file stands in and plugins are reported as unavailable.
 fn plugin_loader() {
+    carry("hz-loader", "xinput1_4.dll", "windows");
+}
+
+/// The same for `pengvin-core` (`hz-pengvin`), the program that runs the game through PengVIn on Linux.
+fn pengvin_core() {
+    carry("hz-pengvin", "pengvin-core", "linux");
+}
+
+/// Builds `file` of the crate `package` for the app to carry; an empty file on any system but `os`.
+fn carry(package: &str, file: &str, os: &str) {
     use std::path::PathBuf;
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    let dll = out.join("xinput1_4.dll");
-    println!("cargo:rerun-if-changed=../crates/hz-loader");
-    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os != "windows") {
-        std::fs::write(&dll, []).expect("write the empty loader");
+    let carried = out.join(file);
+    println!("cargo:rerun-if-changed=../crates/{package}");
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|target| target != os) {
+        std::fs::write(&carried, []).expect("write the empty stand-in");
         return;
     }
     let target = out.join("loader-target");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let ok = std::process::Command::new(cargo)
-        .args(["build", "-p", "hz-loader", "--release", "--manifest-path", concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"), "--target-dir"])
+        .args(["build", "-p", package, "--release", "--manifest-path", concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"), "--target-dir"])
         .arg(&target)
-        // a lint run (clippy) of the app must not lint or skip the loader build
+        // a lint run (clippy) of the app must not lint or skip this build
         .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .status()
         .is_ok_and(|s| s.success());
-    let built = target.join("release").join("xinput1_4.dll");
-    if ok && std::fs::copy(&built, &dll).is_ok() {
+    let built = target.join("release").join(file);
+    if ok && std::fs::copy(&built, &carried).is_ok() {
         return;
     }
-    assert!(std::env::var("PROFILE").is_ok_and(|p| p != "release"), "the plugin loader (hz-loader) did not build");
-    println!("cargo:warning=hz-loader did not build; this debug build cannot load plugins");
-    std::fs::write(&dll, []).expect("write the empty loader");
+    assert!(std::env::var("PROFILE").is_ok_and(|p| p != "release"), "{package} did not build");
+    println!("cargo:warning={package} did not build; this debug build does without it");
+    std::fs::write(&carried, []).expect("write the empty stand-in");
 }

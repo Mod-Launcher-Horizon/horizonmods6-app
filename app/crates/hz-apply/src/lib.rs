@@ -14,7 +14,7 @@ pub use fsops::{Fs, RealFs};
 #[cfg(windows)]
 pub use fsops::make_junction;
 pub use ledger::{LEDGER_FILE, Record};
-pub use plan::{Conflict, PlanMod, Plan, PlannedFile, plan};
+pub use plan::{Conflict, PlanMod, Plan, PlannedFile, plan, plan_in};
 pub use safe::SafePath;
 pub use stage::{Launch, Manifest, PlaceRule, StagedPack, stage, stage_exact};
 

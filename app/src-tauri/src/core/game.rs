@@ -219,6 +219,12 @@ impl Backend {
         } else {
             (given, self.spec.exe_name.clone())
         };
+        // one game has one path: under a second one, through a link, it would get a second record of the same files, and each would
+        // take the other's mods for originals (Windows gives such paths a prefix that programs do not expect)
+        let real = if cfg!(windows) { None } else { root.canonicalize().ok() };
+        let listed = real.as_ref().and_then(|r| lock(&self.game).installs.iter().map(|i| std::path::PathBuf::from(&i.dto.path)).find(|p| p.canonicalize().is_ok_and(|p| p == *r)));
+        let real = listed.or(real);
+        let root = real.as_deref().unwrap_or(root);
         let folder = &root.display().to_string();
         if !self.deps.probe.is_file(&root.join(&exe_name)) {
             return Err(invalid("The game was not found in that folder. Pick the game's folder."));

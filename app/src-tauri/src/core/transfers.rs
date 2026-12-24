@@ -18,6 +18,12 @@ fn replaced_path(dir: &std::path::Path) -> std::path::PathBuf {
     dir.with_file_name(format!("{REPLACED}{}", dir.file_name().unwrap_or_default().to_string_lossy()))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How long `queue_download` waits after submitting, so a test can let the download finish first.
+    pub(crate) static AFTER_SUBMIT: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+}
+
 pub struct Xfer {
     vault_id: i64,
     wire: Option<TransferId>,
@@ -128,8 +134,11 @@ impl Backend {
         }
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
-        let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
+        // Taken before submit: a worker starts at once, and on_wire_event drops an event whose transfer is not in the book yet.
         let mut book = lock(&self.book);
+        let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
+        #[cfg(test)]
+        std::thread::sleep(AFTER_SUBMIT.get());
         let x = Xfer {
             vault_id: row.id,
             wire: Some(wire),

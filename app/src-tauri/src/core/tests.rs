@@ -945,13 +945,18 @@ fn pengvin_is_cloned_built_by_its_own_script_and_becomes_the_launcher() {
     let err = e.b.pengvin_install_with(&home, &data, &e.scratch.path().join("empty").display().to_string()).unwrap_err();
     assert!(crate::error::user_message(&err).contains("Radicle"));
     let done = e.b.pengvin_install_with(&home, &data, &format!("{}:/usr/bin:/bin", tools.display())).unwrap();
-    assert!(done.launcher.exe.ends_with("PengVIn/current/pengvin") && done.launcher.args == "gui" && done.launcher.standalone);
+    assert!(done.launcher.exe.ends_with("cores/pengvin/pengvin-core") && done.launcher.args == "horizon-core run" && done.launcher.standalone);
+    assert_eq!(e.b.active_port().as_deref(), Some("pengvin"));
     assert_eq!(e.b.launcher_get(), done.launcher);
     // the same address only; anything else is not this port
     assert!(e.b.ports_plan("https://radicle.network/nodes/x/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b").unwrap().source);
 }
 
 mod saves_ports;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod pengvin;
 
 #[test]
 fn installed_ports_share_the_saves_keep_their_own_shaders_and_take_the_shaders_off_only_when_asked() {
@@ -1185,6 +1190,19 @@ reviewed(&e, "ann/one", "1.0.0", &pack);
     assert!(!lib[0].enabled, "installing never switches a mod on");
     assert!(!e.events("transfers").is_empty());
     assert!(std::fs::read_dir(&e.b.dirs.downloads).unwrap().next().is_none(), "the pack file is removed after staging");
+}
+
+/// The queue can finish a small download before `queue_download` returns; its events must still reach the transfer.
+#[test]
+fn a_download_that_finishes_at_once_is_not_left_waiting() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    super::transfers::AFTER_SUBMIT.set(std::time::Duration::from_millis(100));
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.library_list().unwrap().len(), 1);
 }
 
 #[test]
