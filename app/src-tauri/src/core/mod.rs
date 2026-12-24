@@ -12,6 +12,7 @@ pub mod deeplink;
 pub mod demo;
 pub mod dto;
 pub mod game;
+pub mod keyring;
 pub mod index;
 pub mod launcher;
 pub mod library;
@@ -145,6 +146,8 @@ pub struct Deps {
     pub verifier: Verifier,
     /// Keys of the signed mod index; empty in release builds until the production key exists (the index is then off).
     pub index_verifier: hz_index::IndexVerifier,
+    /// Where the key of the saved sign-in is kept (Linux).
+    pub keys: Arc<dyn keyring::KeyStore>,
 }
 
 impl Deps {
@@ -159,6 +162,7 @@ impl Deps {
             spawner: Arc::new(StdSpawner),
             verifier: Verifier::embedded()?,
             index_verifier: hz_index::IndexVerifier::embedded()?,
+            keys: keyring::system(),
         })
     }
 }
@@ -169,6 +173,7 @@ pub struct Backend {
     pub(crate) deps: Deps,
     pub(crate) spec: GameSpec,
     pub(crate) index: hz_index::IndexCache,
+    pub(crate) seal_key: keyring::KeyCell,
     pub(crate) game: Mutex<game::GameCache>,
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
@@ -221,6 +226,7 @@ impl Backend {
             deps,
             spec,
             index: hz_index::IndexCache::default(),
+            seal_key: keyring::KeyCell::default(),
             game: Mutex::default(),
             launch: Mutex::default(),
             queue,
@@ -294,6 +300,13 @@ impl Backend {
     /// Background work that must not block the window: game scan, Atlas refresh, Workshop polling.
     pub fn start_background(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
+        let me = Weak::clone(&weak);
+        // on its own: it may wait for the person to unlock their password store
+        std::thread::spawn(move || {
+            if let Some(b) = me.upgrade() {
+                b.unlock_saved_sign_in(account::TOKEN_KEY);
+            }
+        });
         std::thread::spawn(move || {
             if let Some(b) = weak.upgrade() {
                 let _ = b.refresh_atlas();

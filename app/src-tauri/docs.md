@@ -52,8 +52,12 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
 - **Tokens**: the session token is sealed with Windows DPAPI for the signed-in Windows user (`hz_vault` `set_secret`, stored as
   `dpapi:<base64>`), so a copy of vault.db is no use on another account or PC. A plain token left by an older version is sealed the
-  first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. Builds
-  for other systems have no DPAPI and keep it as `plain:<token>`.
+  first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. On
+  Linux it is sealed with AES-256-GCM (`keyring:<base64>`) under a random key kept in the desktop's password store through the
+  Secret Service (`core/keyring.rs`): KWallet, GNOME Keyring, KeePassXC. The store is asked on a thread of its own, since it may
+  show its password window. Without a store, or with one that stays locked, signing in still works: the token is kept as
+  `plain:<token>`, the person is told, and it is sealed at a later start. Neither DPAPI nor the password store stops a program
+  that runs as the same person while the store is open, which includes mods with native code.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
 - Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.

@@ -166,6 +166,7 @@ fn open_with_clock(root: &std::path::Path, scratch: &std::path::Path, rec: &Arc<
         spawner: spawner.clone(),
         verifier: Verifier::embedded().unwrap(),
         index_verifier: hz_index::IndexVerifier::new(&[("test-index", ed25519_dalek::SigningKey::from_bytes(&TEST_INDEX_SEED).verifying_key().to_bytes())]).unwrap(),
+        keys: Arc::new(super::keyring::NoKeyStore), // never the real one of whoever runs the tests
     };
     let b = Backend::open(root, deps).unwrap();
     // the fakes answer on the local development address, not the production default
@@ -1913,6 +1914,7 @@ fn deleting_a_project_never_sent_removes_it_at_once_without_asking_the_server() 
 }
 
 mod account_links;
+mod keyring;
 
 #[test]
 fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
