@@ -548,6 +548,12 @@ impl Backend {
         let core = super::core_api::read(dir)?;
         let (exe, args) = core.as_ref().map_or_else(|| larp_command(dir), super::core_api::Core::command)?;
         let zipped = given.is_file();
+        if let Some(core) = core.as_ref().filter(|_| zipped) {
+            // an archive made on Windows does not say which files are programs
+            for program in [Some(&core.engine), core.start.as_ref().map(|(p, _)| p)].into_iter().flatten() {
+                make_runnable(program)?;
+            }
+        }
         let id = core.as_ref().map_or_else(|| "larp".to_owned(), |c| c.id.clone());
         let name = core.as_ref().map_or_else(|| if display.trim().is_empty() { "larp".to_owned() } else { display.to_owned() }, |c| c.name.clone());
         // larp's family keeps its saves in `data` in the package, which its ports share; where another core keeps its own is its affair
@@ -569,6 +575,20 @@ impl Backend {
         let tag = core.map(|c| c.version).filter(|v| !v.is_empty()).unwrap_or_else(|| "local".into());
         Ok(PortInstalled { name, folder: dir.display().to_string(), tag, launcher, note })
     }
+}
+
+/// Lets a program be started; Windows needs nothing for that.
+pub(crate) fn make_runnable(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)?.permissions().mode();
+        if mode & 0o100 == 0 {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o755))?;
+        }
+    }
+    let _ = path;
+    Ok(())
 }
 
 /// Unpacks a portable archive into `dest`. Every name must stay inside `dest`; links, drive letters and stream names are refused.
@@ -603,6 +623,9 @@ fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
             return Err(invalid("The archive unpacks to more than the allowed size."));
         }
         left -= n;
+        if entry.unix_mode().is_some_and(|m| m & 0o111 != 0) {
+            make_runnable(&out)?;
+        }
     }
     Ok(())
 }
@@ -669,6 +692,9 @@ fn in_install_spots(want: &str, spots: &[PathBuf]) -> Option<PathBuf> {
 impl Backend {
     /// The copy of this port the person already has on the PC, if one can be found. Nothing is started or changed.
     pub fn ports_detect(&self, url: &str) -> Option<String> {
+        if super::port_pengvin::is_pengvin(url) {
+            return super::port_pengvin::installed().map(|p| p.display().to_string());
+        }
         let r = parse_repo(url)?;
         find_existing(&r.name, &self.dirs.root.join("ports")).map(|p| p.display().to_string())
     }
@@ -677,6 +703,9 @@ impl Backend {
     /// saves, HorizonMods does not move or delete anything there. `path` is the program or the folder that holds it.
     pub fn ports_use_existing(&self, display: &str, url: &str, path: &str) -> Res<PortInstalled> {
         let _one = self.one_port_at_a_time()?;
+        if super::port_pengvin::is_pengvin(url) {
+            return self.pengvin_use_installed(); // it is always in one place, so `path` says nothing new
+        }
         let r = parse_repo(url).ok_or_else(|| invalid("HorizonMods does not know this port."))?;
         let given = std::path::Path::new(path.trim());
         if !given.is_absolute() {

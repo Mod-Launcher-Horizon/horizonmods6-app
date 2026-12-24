@@ -23,13 +23,22 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// A plugin DLL of a switched-on mod and the game-relative path the plan installs it at.
+/// The endings of Windows plugins (`.asi` files are DLLs under another name): what our loader takes, and a core that names none.
+pub(crate) const WINDOWS_PLUGINS: [&str; 2] = ["dll", "asi"];
+
+/// A plugin library of a switched-on mod and the game-relative path the plan installs it at.
 pub(crate) struct PluginFile {
     pub ident: String,
     pub dest: String,
 }
 
-/// The plugin DLLs of the switched-on mods (`.asi` files are DLLs under another name), in Sequence order.
+impl PluginFile {
+    pub(crate) fn is_one_of<S: AsRef<str>>(&self, endings: &[S]) -> bool {
+        self.dest.rsplit_once('.').is_some_and(|(_, e)| endings.iter().any(|t| e.eq_ignore_ascii_case(t.as_ref())))
+    }
+}
+
+/// The plugin libraries of the switched-on mods, for Windows and Linux alike, in Sequence order.
 pub(crate) fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<PluginFile> {
     let placed: HashMap<&PathBuf, &str> = plan.files.iter().map(|f| (&f.src, f.dest.as_str())).collect();
     let by_ident: HashMap<&str, &PlanMod> = mods.iter().map(|m| (m.ident.as_str(), m)).collect();
@@ -37,7 +46,7 @@ pub(crate) fn plugin_files(mods: &[PlanMod], plan: &Plan) -> Vec<PluginFile> {
     for m in plan.order.iter().filter_map(|i| by_ident.get(i.as_str())) {
         let Ok(text) = std::fs::read_to_string(m.staged.join("pack.json")) else { continue };
         let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-        for file in manifest["entry"].as_array().into_iter().flatten().filter_map(|e| e["file"].as_str()).filter(|f| [".dll", ".asi"].iter().any(|e| f.to_ascii_lowercase().ends_with(e))) {
+        for file in manifest["entry"].as_array().into_iter().flatten().filter_map(|e| e["file"].as_str()).filter(|f| [".dll", ".asi", ".so"].iter().any(|e| f.to_ascii_lowercase().ends_with(e))) {
             let src = m.staged.join(file);
             if let Some(dest) = placed.get(&src) {
                 out.push(PluginFile { ident: m.ident.clone(), dest: (*dest).to_owned() });
@@ -63,7 +72,7 @@ pub(crate) enum LoaderPlan {
 /// `plan` is the plan of the switched-on mods without the loader.
 /// `runner` is the folder of the exe that runs the game.
 pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], plan: &Plan, loader: &[u8], placed: &[String]) -> Res<LoaderPlan> {
-    let files = plugin_files(mods, plan);
+    let files: Vec<_> = plugin_files(mods, plan).into_iter().filter(|f| f.is_one_of(&WINDOWS_PLUGINS)).collect();
     if files.is_empty() || loader.is_empty() {
         return Ok(LoaderPlan::NotNeeded);
     }

@@ -140,6 +140,28 @@ impl Backend {
         }
     }
 
+    /// The save folder a core names, as the one snapshots copy, unless the person ever chose one or switched copies off.
+    pub(crate) fn saves_adopt_from_core(&self, dir: &Path) {
+        if self.kv(DIR_KEY).is_none() && self.save_folder(dir).is_ok() {
+            let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
+        }
+    }
+
+    /// Whether this can be the folder snapshots copy, and put copies back in place of.
+    fn save_folder(&self, path: &Path) -> Res<()> {
+        let meta = fs::symlink_metadata(path).map_err(|_| invalid("That folder does not exist."))?;
+        if !path.is_absolute() || !meta.is_dir() || meta.file_type().is_symlink() {
+            return Err(invalid("Choose a real folder."));
+        }
+        if path.parent().is_none() {
+            return Err(invalid("Choose the folder that holds the saves, not a whole drive."));
+        }
+        if self.dirs.root.starts_with(path) || path.starts_with(&self.dirs.root) {
+            return Err(invalid("That folder holds HorizonMods' own files. Choose the game's save folder."));
+        }
+        scan(path).map(|_| ())
+    }
+
     fn saves_dir(&self) -> Option<PathBuf> {
         self.kv(DIR_KEY).filter(|d| !d.is_empty()).map(PathBuf::from)
     }
@@ -178,18 +200,7 @@ impl Backend {
         if dir.is_empty() {
             self.set_kv(DIR_KEY, "")?;
         } else {
-            let path = Path::new(dir);
-            let meta = fs::symlink_metadata(path).map_err(|_| invalid("That folder does not exist."))?;
-            if !path.is_absolute() || !meta.is_dir() || meta.file_type().is_symlink() {
-                return Err(invalid("Choose a real folder."));
-            }
-            if path.parent().is_none() {
-                return Err(invalid("Choose the folder that holds the saves, not a whole drive."));
-            }
-            if self.dirs.root.starts_with(path) || path.starts_with(&self.dirs.root) {
-                return Err(invalid("That folder holds HorizonMods' own files. Choose the game's save folder."));
-            }
-            scan(path)?;
+            self.save_folder(Path::new(dir))?;
             self.set_kv(DIR_KEY, dir)?;
         }
         self.set_kv(KEEP_KEY, &keep.to_string())?;

@@ -183,17 +183,21 @@ impl Backend {
         let install = self.active_install()?;
         self.require_game_stopped()?;
         let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
+        self.pengvin_core_renew()?;
+        let custom = self.chosen_launcher()?;
+        let core = custom.as_ref().and_then(|_| super::core_api::of(&self.launcher_get()));
+        if let Some(core) = &core {
+            step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
+            let ready = self.core_check(core, &self.core_request(&install.raw, &[])?)?;
+            if let Some(saves) = &ready.saves {
+                self.saves_adopt_from_core(saves);
+            }
+        }
         if mode != LaunchMode::Stock {
             step(LaunchPhase::Applying, "Copying your saves");
             self.snapshot_before_launch();
         }
         step(LaunchPhase::Applying, if mode == LaunchMode::Stock { "Restoring original files" } else { "Applying mods" });
-        let custom = self.chosen_launcher()?;
-        let core = custom.as_ref().and_then(|_| super::core_api::of(&self.launcher_get()));
-        if let Some(core) = &core {
-            step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
-            self.core_check(core, &self.core_request(&install.raw, &[])?)?;
-        }
         let mut hosted = Vec::new();
         let deployer = self.deployer(&install);
         let mut round = None;
@@ -238,8 +242,8 @@ impl Backend {
                 }
                 // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
                 let loader_files = self.loader_for(&install.raw.root, core.as_ref(), &mods)?;
-                if core.as_ref().is_some_and(|c| c.plugins) {
-                    hosted = self.core_plugins(&install.raw.root, &mods)?;
+                if let Some(core) = core.as_ref().filter(|c| c.plugins) {
+                    hosted = self.core_plugins(core, &install.raw.root, &mods)?;
                 }
                 plugins = loader_files.is_some();
                 if let Some(own) = self.with_options(loader_files, &mods)? {
@@ -316,13 +320,18 @@ impl Backend {
     /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
     fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let began = std::time::Instant::now();
-        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut()) } else { (proc.wait_success(), false) };
+        let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
+        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut(), core.is_some()) } else { (proc.wait_success(), false) };
         let quick = began.elapsed() < LAUNCHER_QUICK;
         // a core that said why it cannot start the game: there is none to wait for, and no mod is the cause
-        let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
-        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c)) {
+        let report = core.as_ref().map(|_| self.core_report()).unwrap_or_default();
+        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c, &report)) {
             return self.launch_came_to_nothing(mode, why);
         }
+        // an engine started directly ends when its game does, so once it reported the start its end is the game's own; unless the
+        // game is still there, because the engine only started it
+        let own_end = report.started.is_some() && core.as_ref().is_some_and(|c| c.start.is_none()) && !self.is_game_running();
+        let handoff = handoff && !own_end;
         // a launcher that stayed open for the whole game (a CNF port's script does) hands nothing off: there is no game to wait for
         let over = played && !quick && !self.is_game_running();
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
@@ -357,18 +366,28 @@ impl Backend {
         }
     }
 
-    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile.
-    fn wait_for_launcher(&self, proc: &mut dyn GameProcess) -> (bool, bool) {
+    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile. Until a
+    /// core reports that the game starts, what it is doing is shown (preparing shaders can take many minutes).
+    fn wait_for_launcher(&self, proc: &mut dyn GameProcess, core: bool) -> (bool, bool) {
         let gone = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|s| {
             let look = s.spawn(|| {
-                while !gone.load(std::sync::atomic::Ordering::Relaxed) {
-                    if self.is_game_running() {
-                        return true;
+                let before = self.launch_state();
+                let (mut played, mut starting, mut shown) = (false, core, None);
+                while !gone.load(std::sync::atomic::Ordering::Relaxed) && (starting || !played) {
+                    played = played || self.is_game_running();
+                    if starting {
+                        let report = self.core_report();
+                        starting = report.started.is_none();
+                        let now = report.status.filter(|_| starting);
+                        if now != shown {
+                            self.set_launch(LaunchState { message: now.clone().unwrap_or_else(|| before.message.clone()), ..before.clone() });
+                            shown = now;
+                        }
                     }
                     std::thread::sleep(HANDOFF_POLL);
                 }
-                false
+                played
             });
             let ok = proc.wait_success();
             gone.store(true, std::sync::atomic::Ordering::Relaxed);

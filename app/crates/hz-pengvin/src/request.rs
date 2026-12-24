@@ -9,12 +9,21 @@ const REQUEST_VAR: &str = "HORIZON_CORE_REQUEST";
 #[derive(Debug, Deserialize)]
 pub struct Request {
     pub game: Game,
+    #[serde(default)]
+    pub plugins: Vec<Plugin>,
     events: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Game {
     pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Plugin {
+    #[serde(rename = "mod")]
+    pub mod_id: String,
+    pub file: PathBuf,
 }
 
 impl Request {
@@ -32,6 +41,20 @@ impl Request {
             return Err(format!("the launcher speaks core API {}, this core speaks {API}", value["api"]));
         }
         serde_json::from_value(value).map_err(|e| e.to_string())
+    }
+
+    /// What is going on while the player waits for the game.
+    pub fn status(&self, message: &str) {
+        self.report(&serde_json::json!({ "event": "status", "message": message }));
+    }
+
+    /// Whether a plugin loaded, and if not, why.
+    pub fn plugin(&self, mod_id: &str, result: &Result<(), String>) {
+        let mut event = serde_json::json!({ "event": "plugin", "mod": mod_id, "ok": result.is_ok() });
+        if let Err(why) = result {
+            event["error"] = why.as_str().into();
+        }
+        self.report(&event);
     }
 
     /// The game is about to run, and which copy of it.

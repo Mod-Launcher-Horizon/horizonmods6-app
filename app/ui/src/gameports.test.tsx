@@ -39,13 +39,13 @@ describe("another core", () => {
 });
 
 describe("PengVIn", () => {
-  it("shows the folder its mods go in, once it is installed", async () => {
+  it("says which mods load with it, once it is installed", async () => {
     const backend = new MockBackend({ simulate: false });
     await backend.ports.useExisting("PengVIn", "https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b", "/home/me/PengVIn/current/pengvin");
     const store = createAppStore(backend);
     await store.getState().refresh();
     render(<StoreContext.Provider value={{ store, backend }}><GamePorts /></StoreContext.Provider>);
-    expect(await screen.findByText("C:/Games/Steam/steamapps/common/Game/horizon/plugins")).toBeInTheDocument();
+    expect(await screen.findByText(/must be made for Linux/)).toBeInTheDocument();
   });
 
   it("says nothing about it when PengVIn is not installed", async () => {

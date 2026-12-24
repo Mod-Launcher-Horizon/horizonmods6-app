@@ -2,6 +2,9 @@
 //! checks the release signature, builds and installs under `~/.local/share/PengVIn`). Only this one repository id is accepted:
 //! HorizonMods never runs an install script for any other address. The script is told there is no screen, so it does not open
 //! PengVIn by itself, and the person confirms first.
+//!
+//! The game is run through `pengvin-core` (the crate `hz-pengvin`), a small core of ours that this app carries and keeps in
+//! `cores/pengvin`. It drives whichever PengVIn is installed there, so one the person installed themselves works the same.
 use super::port_install::{PortInstalled, PortPlan};
 use super::{Backend, Res};
 use crate::error::invalid;
@@ -10,6 +13,13 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const RID: &str = "z2K8fticzSEZb5PF9YDFk2GHY3V3b";
+/// `pengvin-core`, built by `build.rs`; empty where PengVIn does not run.
+const CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pengvin-core"));
+const CORE_NAME: &str = "pengvin-core";
+const CORE_FILE: &str = include_str!("../../../crates/hz-pengvin/package/horizon-core.json");
+const ID: &str = "pengvin";
+/// Where PengVIn's installer puts the build in use, below the person's data folder. `pengvin-core` looks there too.
+const PROGRAM: &str = "PengVIn/current/pengvin";
 /// A build from source takes a while on a slow PC; past this the script is stopped.
 const BUDGET: Duration = Duration::from_secs(90 * 60);
 
@@ -40,7 +50,111 @@ pub(crate) fn missing_tools(path: &str) -> Vec<&'static str> {
     need.iter().filter(|(names, _)| names.iter().all(|n| find_tool(n, path).is_none())).map(|(_, what)| *what).collect()
 }
 
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+fn data_home() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".local/share"))
+}
+
+/// The PengVIn on this PC, whoever installed it.
+pub(crate) fn installed() -> Option<PathBuf> {
+    installed_in(&data_home())
+}
+
+fn installed_in(data_home: &Path) -> Option<PathBuf> {
+    Some(data_home.join(PROGRAM)).filter(|p| cfg!(target_os = "linux") && p.is_file())
+}
+
+/// Writes a program of ours, or leaves it when it is the same. The new one takes the old one's place whole, so this also works
+/// while the old one runs.
+fn put_program(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if std::fs::read(path).is_ok_and(|b| b == bytes) {
+        return super::port_install::make_runnable(path);
+    }
+    let part = path.with_extension("part");
+    std::fs::write(&part, bytes)?;
+    super::port_install::make_runnable(&part)?;
+    std::fs::rename(&part, path)
+}
+
 impl Backend {
+    fn pengvin_core_dir(&self) -> PathBuf {
+        self.dirs.root.join("cores").join(ID)
+    }
+
+    fn pengvin_core_put(&self) -> Res<PathBuf> {
+        if CORE.is_empty() {
+            return Err(invalid("This build of HorizonMods cannot run the game through PengVIn."));
+        }
+        let dir = self.pengvin_core_dir();
+        std::fs::create_dir_all(&dir)?;
+        let exe = dir.join(CORE_NAME);
+        put_program(&exe, CORE)?;
+        super::paths::write_atomic(&dir.join(super::core_api::FILE), CORE_FILE.as_bytes())?;
+        Ok(exe)
+    }
+
+    /// Before a launch: brings `pengvin-core` to this app's version, and moves a PengVIn that was added before there was one
+    /// (its own window was the launcher) over to it.
+    pub(crate) fn pengvin_core_renew(&self) -> Res<()> {
+        let launcher = self.launcher_get();
+        let Some(port) = self.port_list().into_iter().find(|p| p.id == ID && p.exe == launcher.exe && p.args == launcher.args) else { return Ok(()) };
+        if CORE.is_empty() {
+            return Ok(());
+        }
+        if Path::new(&port.exe).starts_with(self.pengvin_core_dir()) {
+            return self.pengvin_core_put().map(|_| ());
+        }
+        if port.args != "gui" {
+            return Ok(());
+        }
+        self.pengvin_register()?;
+        // the checkout that install made; PengVIn keeps its own
+        let _ = std::fs::remove_dir_all(self.dirs.root.join("ports").join(ID));
+        Ok(())
+    }
+
+    /// Makes PengVIn, through `pengvin-core`, the port in use. PengVIn itself is the person's: taking the port off leaves it.
+    fn pengvin_register(&self) -> Res<()> {
+        let exe = self.pengvin_core_put()?;
+        self.register_port(super::port_store::InstalledPort {
+            id: ID.into(),
+            name: "PengVIn".into(),
+            url: format!("rad:{RID}"),
+            exe: exe.display().to_string(),
+            args: "horizon-core run".into(),
+            standalone: true,
+            folder: String::new(),
+            home: String::new(),
+            own_folder: true,
+        })
+    }
+
+    fn pengvin_added(&self, data_home: &Path, tag: &str) -> Res<PortInstalled> {
+        self.pengvin_register()?;
+        Ok(PortInstalled {
+            name: "PengVIn".into(),
+            folder: data_home.join("PengVIn").display().to_string(),
+            tag: tag.into(),
+            launcher: self.launcher_get(),
+            note: "Launch starts the game through it, with your mods. For its graphics driver, settings and updates, open PengVIn Launcher from your application menu.".into(),
+        })
+    }
+
+    /// Uses the PengVIn that is on this PC already.
+    pub(crate) fn pengvin_use_installed(&self) -> Res<PortInstalled> {
+        self.pengvin_use_installed_in(&data_home())
+    }
+
+    pub(crate) fn pengvin_use_installed_in(&self, data_home: &Path) -> Res<PortInstalled> {
+        if installed_in(data_home).is_none() {
+            return Err(invalid(format!("PengVIn is not installed: there is no {}. Install it here, or with its own installer.", data_home.join(PROGRAM).display())));
+        }
+        self.pengvin_added(data_home, "local")
+    }
+
     pub(crate) fn pengvin_plan(&self) -> Res<PortPlan> {
         if !cfg!(target_os = "linux") {
             return Err(invalid("PengVIn runs on Linux only."));
@@ -50,12 +164,7 @@ impl Backend {
 
     /// Clones the repository with Radicle, runs the author's installer, then makes the installed program the launcher.
     pub(crate) fn pengvin_install(&self) -> Res<PortInstalled> {
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        let data_home = match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
-            Some(d) => d,
-            None => home.join(".local/share"),
-        };
-        self.pengvin_install_with(&home, &data_home, &std::env::var("PATH").unwrap_or_default())
+        self.pengvin_install_with(&home(), &data_home(), &std::env::var("PATH").unwrap_or_default())
     }
 
     pub(crate) fn pengvin_install_with(&self, home: &Path, data_home: &Path, path_var: &str) -> Res<PortInstalled> {
@@ -107,23 +216,12 @@ impl Backend {
             run(Command::new(find_tool("rad", &path).unwrap_or_else(|| "rad".into())).args(["clone", "--scope", "followed", "--timeout", "90s", "--signed-refs-feature-level", "parent", &format!("rad:{RID}")]).arg(&clone))?;
         }
         run(Command::new("bash").arg(clone.join("install.sh")).current_dir(&clone))?;
-        let exe = data_home.join("PengVIn/current/pengvin");
-        if !exe.is_file() {
+        if installed_in(data_home).is_none() {
             return Err(invalid("The installer finished but PengVIn is not where it should be."));
         }
-        self.register_port(super::port_store::InstalledPort {
-            id: "pengvin".into(),
-            name: "PengVIn".into(),
-            url: format!("rad:{RID}"),
-            exe: exe.display().to_string(),
-            args: "gui".into(),
-            standalone: true,
-            folder: base.display().to_string(),
-            home: String::new(),
-            own_folder: false,
-        })?;
-        let launcher = self.launcher_get();
-        Ok(PortInstalled { name: "PengVIn".into(), folder: data_home.join("PengVIn").display().to_string(), tag: "signed release".into(), launcher, note: "PengVIn updates itself through Radicle; open it from your application menu to set it up.".into() })
+        // its installer keeps a checkout of its own; only a failed install needs this one again
+        let _ = std::fs::remove_dir_all(&clone);
+        self.pengvin_added(data_home, "signed release")
     }
 }
 
