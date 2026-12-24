@@ -1,7 +1,34 @@
 use crate::spec::GameInstall;
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
+
+/// The variables that lead into an AppImage mounted at `mount`, and what is left of each without it (None: nothing).
+fn outside(mount: &str, vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, Option<String>)> {
+    vars.filter_map(|(key, value)| {
+        let value = value.to_str().filter(|v| v.contains(mount))?;
+        // An empty part goes too: AppImage's start program leaves one at the end, and to the loader of libraries it means the
+        // current folder, whatever lies in it.
+        let left: Vec<&str> = value.split(':').filter(|p| !p.is_empty() && !p.starts_with(mount)).collect();
+        Some((key, (!left.is_empty()).then(|| left.join(":"))))
+    })
+    .collect()
+}
+
+/// HorizonMods can run as an AppImage, whose start program points the paths of libraries, Python, GTK and more at the AppImage.
+/// Programs that are not part of it (wine, git, the browser) must get the system's own, not a mix of both. Set anything the
+/// program needs after this. Does nothing when HorizonMods is not an AppImage.
+pub fn without_appimage(command: &mut Command) {
+    let Some(mount) = std::env::var("APPDIR").ok().filter(|d| d.len() > 1) else { return };
+    for (key, left) in outside(&mount, std::env::vars_os()) {
+        match left {
+            Some(v) => command.env(key, v),
+            None => command.env_remove(key),
+        };
+    }
+    command.env_remove("APPDIR").env_remove("APPIMAGE");
+}
 
 /// A launch described as data: the app never hardcodes any launcher or loader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +70,7 @@ impl LaunchPlan {
 
     pub fn to_command(&self) -> Command {
         let mut c = Command::new(&self.exe);
+        without_appimage(&mut c);
         c.args(&self.args).envs(&self.env).current_dir(&self.cwd);
         c
     }
@@ -55,6 +83,16 @@ mod tests {
 
     fn install() -> GameInstall {
         GameInstall { store: Store::Steam, root: "/g".into(), exe: "/g/Game.exe".into() }
+    }
+
+    #[test]
+    fn what_leads_into_the_appimage_is_left_out() {
+        let vars = [("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/lib/:/tmp/.mount_x/lib/:"), ("PATH", "/tmp/.mount_x/usr/bin/:/home/a/bin::/usr/bin"), ("PYTHONHOME", "/tmp/.mount_x/usr/"), ("HOME", "/home/a"), ("EMPTY", "")];
+        let left = outside("/tmp/.mount_x", vars.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
+        let of = |k: &str| left.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_deref());
+        assert_eq!((of("LD_LIBRARY_PATH"), of("PYTHONHOME")), (Some(None), Some(None)), "an empty part would mean the current folder");
+        assert_eq!(of("PATH"), Some(Some("/home/a/bin:/usr/bin")));
+        assert_eq!((of("HOME"), of("EMPTY")), (None, None), "the rest stays as it is");
     }
 
     #[test]

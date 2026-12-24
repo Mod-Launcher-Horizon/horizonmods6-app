@@ -182,6 +182,7 @@ impl Backend {
         let log = base.join("install.log");
         let run = |cmd: &mut Command| -> Res<()> {
             let out = std::fs::File::create(&log)?;
+            hz_locate::launch::without_appimage(cmd);
             let mut child = cmd
                 .env("PATH", &path)
                 .env("XDG_DATA_HOME", data_home)

@@ -404,6 +404,7 @@ fn stays_inside(git: &Path) -> bool {
 fn git_log(folder: &Path, args: &[&str]) -> Option<Command> {
     let root = repo_root(folder, home_dir().as_deref()).filter(|r| stays_inside(&r.join(".git")))?;
     let mut cmd = Command::new("git");
+    hz_locate::launch::without_appimage(&mut cmd);
     // exactly the repository just looked at: git does not search for one, nor move to a `core.worktree`
     cmd.env("GIT_DIR", ".git").env("GIT_WORK_TREE", ".");
     cmd.arg("-C").arg(root).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
@@ -446,6 +447,7 @@ fn recent_commits(folder: &Path) -> Vec<String> {
 /// own from the remote, and the settings above win over the rest.
 fn git_clone(remote: &str, dest: &Path) -> Res<()> {
     let mut cmd = Command::new("git");
+    hz_locate::launch::without_appimage(&mut cmd);
     // Links are checked out as plain files, and local-path remotes are refused. Radicle is the exception: git-remote-rad reads the
     // local Radicle storage through git's file transport, and the remote is a validated rad:// id. Tests re-allow it for a throwaway repository.
     let file_proto = if cfg!(test) || remote.starts_with("rad://") { "protocol.file.allow=always" } else { "protocol.file.allow=never" };

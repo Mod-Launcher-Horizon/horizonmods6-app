@@ -9,6 +9,16 @@ fn put(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
 }
 
 #[test]
+fn code_is_known_by_name_on_linux_too() {
+    for name in ["a.so", "x/liba.so.1", "liba.SO.1.2", "a.sh", "a.run", "A.AppImage", "a.desktop", "a.dll"] {
+        assert!(super::super::index::is_native_code(name), "{name}");
+    }
+    for name in ["a.so.txt", "a.so.", "a.so.1.", "also", "a.sofa", "a.png"] {
+        assert!(!super::super::index::is_native_code(name), "{name}");
+    }
+}
+
+#[test]
 fn an_update_with_the_first_code_and_a_pinned_mod_wait_for_a_yes() {
     let e = Env::new();
     if cfg!(windows) {

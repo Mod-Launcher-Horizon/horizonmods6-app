@@ -148,7 +148,8 @@ impl Backend {
             let _ = stream.set_nonblocking(false);
             let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
             let mut line = String::new();
-            let _ = BufReader::new(&stream).read_line(&mut line);
+            // any program on this PC can connect: a line without an end must not fill the memory
+            let _ = BufReader::new(std::io::Read::take(&stream, 8 * 1024)).read_line(&mut line);
             let target = line.split_whitespace().nth(1).unwrap_or("/");
             let url = url::Url::parse(&format!("http://127.0.0.1{target}")).ok();
             let pair = |k: &str| url.as_ref().and_then(|u| u.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()));
