@@ -29,11 +29,18 @@ const TRUST_AT: &str = "sigstore.root.at";
 /// The mods a revocation switched off, with the release it covered (ident to rev), so the player hears when it is lifted.
 const REVOKED_OFF: &str = "index.revoked_off";
 
+/// The endings of what Windows or Linux runs, installs or loads: the same list as in the index's checks and the gateway.
+const CODE: [&str; 33] = [
+    ".dll", ".asi", ".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".hta", ".msi", ".msp", ".lnk", ".reg", ".jar", ".cpl", ".sys",
+    ".py", ".pyw", ".so", ".sh", ".run", ".appimage", ".desktop", ".appx", ".msix",
+];
+
 /// Files the game, a loader, Windows or Linux can run, by name: the index workflow's list (a pack may hold them only as an
 /// entry or the launch program). `libx.so.1` is a library too. These are hashed again before every launch.
 pub(crate) fn is_native_code(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
-    [".dll", ".asi", ".exe", ".sys", ".scr", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".so", ".sh", ".run", ".appimage", ".desktop"].iter().any(|ext| p.ends_with(ext))
+    CODE.iter().any(|ext| p.ends_with(ext))
         || p.rsplit_once(".so.").is_some_and(|(_, v)| !v.is_empty() && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
 }
 
