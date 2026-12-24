@@ -23,8 +23,8 @@ struct SessionUser {
 
 const SUSPENDED_KEY: &str = "account.suspended";
 
-/// Sealed for the signed-in Windows user (hz_vault `set_secret`), never stored as it is.
-const TOKEN_KEY: &str = "account.token";
+/// Sealed for the signed-in person (hz_vault `set_secret`): by DPAPI on Windows, with a key from the password store on Linux.
+pub(crate) const TOKEN_KEY: &str = "account.token";
 
 /// The handle for a dev-gateway session. Debug builds only: a release build always signs in through the browser.
 fn dev_handle() -> Option<String> {
@@ -61,13 +61,17 @@ fn html_text(s: &str) -> String {
 }
 
 impl Backend {
-    /// The session token. One an older version stored in plain text is sealed the first time it is read.
+    /// The session token. On Windows one an older version stored in plain text is sealed the first time it is read, on Linux at
+    /// start (keyring.rs).
     pub(crate) fn token(&self) -> Option<String> {
-        self.vault().secret(TOKEN_KEY).ok().flatten()
+        // before the vault is locked: it can take a while
+        let key = self.key_to_read(TOKEN_KEY);
+        self.vault().secret(TOKEN_KEY, key.as_ref()).ok().flatten()
     }
 
     fn keep_session(&self, s: &Session) -> Res<()> {
-        self.vault().set_secret(TOKEN_KEY, &s.token)?;
+        let key = self.key_to_seal();
+        self.vault().set_secret(TOKEN_KEY, &s.token, key.as_ref())?;
         self.set_kv("account.handle", &s.user.handle)?;
         self.set_kv(SUSPENDED_KEY, "")?;
         self.set_kv("account.verified", &self.now().to_string())?;
@@ -79,7 +83,7 @@ impl Backend {
     /// only marked deleted. What the server showed this account (catalog pages, 18+ ones too, and the Workshop list) is cached
     /// under `cache.`, and goes with it.
     fn forget_session(&self) -> Res<()> {
-        let mut done: Res<()> = self.vault().set_secret(TOKEN_KEY, "").map_err(Into::into);
+        let mut done: Res<()> = self.vault().set_secret(TOKEN_KEY, "", None).map_err(Into::into);
         for k in ["account.handle", "account.verified", SUSPENDED_KEY] {
             done = done.and(self.set_kv(k, ""));
         }
