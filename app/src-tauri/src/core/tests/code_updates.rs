@@ -10,10 +10,10 @@ fn put(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
 
 #[test]
 fn code_is_known_by_name_on_linux_too() {
-    for name in ["a.so", "x/liba.so.1", "liba.SO.1.2", "a.sh", "a.run", "A.AppImage", "a.desktop", "a.dll"] {
+    for name in ["a.so", "x/liba.so.1", "liba.SO.1.2", "a.sh", "a.run", "A.AppImage", "a.desktop", "a.dll", "a.msi", "a.js", "a.HTA", "a.lnk", "a.py"] {
         assert!(super::super::index::is_native_code(name), "{name}");
     }
-    for name in ["a.so.txt", "a.so.", "a.so.1.", "also", "a.sofa", "a.png"] {
+    for name in ["a.so.txt", "a.so.", "a.so.1.", "also", "a.sofa", "a.png", "a.json", "apy"] {
         assert!(!super::super::index::is_native_code(name), "{name}");
     }
 }
