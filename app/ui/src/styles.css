@@ -404,8 +404,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-proj-head h2 { margin: 0; font-size: 1.2rem; }
 .ws-proj-head .cover { width: 84px; height: 54px; flex: none; border-radius: 10px; overflow: hidden; }
 .ws-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--hz-line); display: flex; flex-direction: column; gap: 14px; }
-.ws-timeline li { position: relative; display: flex; flex-direction: column; gap: 2px; }
-.ws-timeline li::before { content: ""; position: absolute; left: -21px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--hz-accent); box-shadow: 0 0 0 3px var(--hz-panel); }
+.ws-timeline > li { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.ws-timeline > li::before { content: ""; position: absolute; left: -21px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--hz-accent); box-shadow: 0 0 0 3px var(--hz-panel); }
 .ws-timeline p { margin: 0; }
 .ws-ver { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ws-note { padding: 8px 12px; border-radius: var(--hz-radius-s); background: var(--hz-panel-2); border-left: 3px solid var(--hz-amber); }
