@@ -9,6 +9,7 @@ use crate::error::invalid;
 use hz_apply::PlanMod;
 use hz_locate::LaunchPlan;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -156,6 +157,7 @@ impl Core {
 /// What the core reported while it ran.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Report {
+    pub loaded: Vec<String>,
     /// Mod and reason.
     pub failed: Vec<(String, String)>,
     /// The copy of the game that ran.
@@ -163,6 +165,21 @@ pub(crate) struct Report {
     pub error: Option<String>,
     /// The newest word on what the core is doing.
     pub status: Option<String>,
+}
+
+impl Report {
+    /// How the mods went, in one or two sentences; empty when the core said nothing about any.
+    pub(crate) fn summary(&self, core: &str) -> String {
+        // a mod with several plugins counts once, and as failed when one of them failed
+        let failed: BTreeSet<&str> = self.failed.iter().map(|(id, _)| id.as_str()).collect();
+        let loaded = self.loaded.iter().map(String::as_str).collect::<BTreeSet<_>>().difference(&failed).count();
+        let all = loaded + failed.len();
+        match (all, self.failed.first()) {
+            (0, _) => String::new(),
+            (_, None) => format!("{core} loaded {loaded} of {all} mod{}.", if all == 1 { "" } else { "s" }),
+            (_, Some((id, why))) => format!("{core} loaded {loaded} of {all} mod{}. {id} did not load: {why}", if all == 1 { "" } else { "s" }),
+        }
+    }
 }
 
 /// What a core answers to a check when the game can run.
@@ -182,6 +199,7 @@ fn read_report(text: &[u8]) -> Report {
     for e in text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok()) {
         match e["event"].as_str() {
             Some("plugin") if e["ok"].as_bool() == Some(false) => r.failed.push((short(&e["mod"]), short(&e["error"]))),
+            Some("plugin") if e["ok"].as_bool() == Some(true) => r.loaded.push(short(&e["mod"])),
             Some("started") => r.started = e["game"].as_str().map(PathBuf::from),
             Some("status") => r.status = Some(short(&e["message"])),
             Some("error") => r.error = Some(short(&e["message"])),
@@ -336,7 +354,9 @@ mod tests {
     #[test]
     fn reports_and_answers_are_read_and_nonsense_is_not_an_answer() {
         let r = read_report(b"{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":true}\nnot json\n{\"event\":\"plugin\",\"mod\":\"c/d\",\"ok\":false,\"error\":\"no\"}\n{\"event\":\"status\",\"message\":\"50%\"}\n{\"event\":\"new\"}\n{\"event\":\"started\",\"game\":\"/g\"}\n");
-        assert_eq!(r, Report { failed: vec![("c/d".into(), "no".into())], started: Some("/g".into()), error: None, status: Some("50%".into()) });
+        assert_eq!(r.summary("X"), "X loaded 1 of 2 mods. c/d did not load: no");
+        assert_eq!(Report::default().summary("X"), "");
+        assert_eq!(r, Report { loaded: vec!["a/b".into()], failed: vec![("c/d".into(), "no".into())], started: Some("/g".into()), error: None, status: Some("50%".into()) });
         assert_eq!(read_answer("X", b"a banner of the core\r\n{\"api\":1,\"ok\":true,\"problems\":[]}\r\n").unwrap(), (vec![], Ready::default()));
         assert_eq!(read_answer("X", br#"{"api":1,"ok":true,"saves":"/s"}"#).unwrap().1.saves.as_deref(), Some(Path::new("/s")));
         assert_eq!(read_answer("X", br#"{"api":1,"ok":false,"problems":["No card."]}"#).unwrap().0, ["No card."]);

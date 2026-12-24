@@ -84,15 +84,20 @@ impl Mods {
         &self.root
     }
 
+    /// Whether PengVIn has loaded the mods of this run: it writes its record, whole, after the last one.
+    pub fn are_loaded(&self) -> bool {
+        self.root.join(LAST_LOAD).exists()
+    }
+
     /// Each plugin's mod and how it went, once the game has been started.
-    pub fn outcome(self) -> Vec<(String, Result<(), String>)> {
+    pub fn outcome(&self) -> Vec<(String, Result<(), String>)> {
         let text = fs::read(self.root.join(LAST_LOAD)).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
         let loads = text.as_deref().map(read_loads);
         let of = |name: &str| match &loads {
             None => Err("The game ended before PengVIn had loaded its mods.".to_owned()),
             Some(loads) => loads.get(name).cloned().unwrap_or_else(|| Err("PengVIn left it out: its mod.toml is not valid, or a mod it requires is not switched on.".to_owned())),
         };
-        self.placed.into_iter().map(|(id, name)| (id, name.and_then(|n| of(&n)))).collect()
+        self.placed.iter().map(|(id, name)| (id.clone(), name.as_ref().map_err(Clone::clone).and_then(|n| of(n)))).collect()
     }
 }
 

@@ -79,6 +79,9 @@ fn its_progress_is_shown_and_a_crash_after_the_start_is_the_games() {
     wait_until("the progress", || e.b.launch_state().message == "Shaders: 40%");
     std::fs::write(lock(&e.spawner.requests)[0]["events"].as_str().unwrap(), STARTED).unwrap();
     wait_until("the start", || e.b.launch_state().message == "Game is running.");
+    let mods = "{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":true}\n{\"event\":\"plugin\",\"mod\":\"a/c\",\"ok\":false,\"error\":\"Bad file.\"}\n";
+    std::fs::write(lock(&e.spawner.requests)[0]["events"].as_str().unwrap(), format!("{STARTED}{mods}")).unwrap();
+    wait_until("the mods", || e.b.launch_state().message == "Game is running. PengVIn loaded 1 of 2 mods. a/c did not load: Bad file.");
     wait_idle(&e.b);
 
     *lock(&e.spawner.core) = (ok.into(), STARTED.into());

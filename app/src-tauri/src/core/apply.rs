@@ -117,7 +117,7 @@ impl Backend {
             return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
         }
         if mode == LaunchMode::Safe {
-            warnings.push("Safe launch starts with about half of your mods and narrows down over several launches.".to_owned());
+            warnings.push("The first Safe launch runs without any mods, to see if a mod is the cause at all. The next ones switch your mods on in groups.".to_owned());
         }
         let plan_mods = self.enabled_plan_mods()?;
         Self::refuse_missing_needs(&plan_mods)?;
@@ -346,7 +346,7 @@ impl Backend {
     fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let began = std::time::Instant::now();
         let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
-        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut(), core.is_some()) } else { (proc.wait_success(), false) };
+        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut(), core.as_ref().map(|c| c.name.as_str())) } else { (proc.wait_success(), false) };
         let quick = began.elapsed() < LAUNCHER_QUICK;
         // a core that said why it cannot start the game: there is none to wait for, and no mod is the cause
         let report = core.as_ref().map(|_| self.core_report()).unwrap_or_default();
@@ -375,7 +375,8 @@ impl Backend {
             self.notice("launch", message);
             LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message: message.to_owned(), suspect: None }
         } else {
-            LaunchState::idle("The game was closed.")
+            let mods = core.as_ref().map(|c| report.summary(&c.name)).unwrap_or_default();
+            LaunchState::idle(format!("The game was closed. {mods}").trim_end())
         };
         self.set_launch(state);
         self.send_session_playtime();
@@ -391,22 +392,25 @@ impl Backend {
         }
     }
 
-    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile. Until a
-    /// core reports that the game starts, what it is doing is shown (preparing shaders can take many minutes).
-    fn wait_for_launcher(&self, proc: &mut dyn GameProcess, core: bool) -> (bool, bool) {
+    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile. What a
+    /// core reports is shown as it comes: what it is doing until the game starts (preparing shaders can take many minutes), then
+    /// how the mods loaded.
+    fn wait_for_launcher(&self, proc: &mut dyn GameProcess, core: Option<&str>) -> (bool, bool) {
         let gone = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|s| {
             let look = s.spawn(|| {
                 let before = self.launch_state();
-                let (mut played, mut starting, mut shown) = (false, core, None);
-                while !gone.load(std::sync::atomic::Ordering::Relaxed) && (starting || !played) {
+                let (mut played, mut shown) = (false, before.message.clone());
+                while !gone.load(std::sync::atomic::Ordering::Relaxed) && (core.is_some() || !played) {
                     played = played || self.is_game_running();
-                    if starting {
+                    if let Some(core) = core {
                         let report = self.core_report();
-                        starting = report.started.is_none();
-                        let now = report.status.filter(|_| starting);
+                        let now = match &report.status {
+                            Some(status) if report.started.is_none() => status.clone(),
+                            _ => format!("{} {}", before.message, report.summary(core)).trim_end().to_owned(),
+                        };
                         if now != shown {
-                            self.set_launch(LaunchState { message: now.clone().unwrap_or_else(|| before.message.clone()), ..before.clone() });
+                            self.set_launch(LaunchState { message: now.clone(), ..before.clone() });
                             shown = now;
                         }
                     }

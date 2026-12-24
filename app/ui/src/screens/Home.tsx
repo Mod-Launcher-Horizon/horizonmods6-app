@@ -151,8 +151,9 @@ export function Home() {
             <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
             <button type="button" className="btn btn-ghost" onClick={() => void resetToStock()}>Reset to stock</button>
           </div>
-          <span role="status" className="sr-only">{launch.message}</span>
         </section>
+        <div role="status" className={(launch.phase === "running" || launch.phase === "idle") && launch.message ? "note note-info" : "sr-only"}>{launch.message}</div>
+        {mode === "safe" && !busy && !running && <p className="muted small">Safe launch finds the mod that makes the game crash. The first launch runs without any mods; launch Safe again to test your mods in groups. To play with your mods, choose Modded.</p>}
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {install && game?.atlas === "unknown-build" && game.atlasIssuedAt && (
           <div className="note note-warn" role="note"><strong>HorizonMods does not know your game build{install.build ? ` (${install.build})` : ""} yet.</strong>

@@ -5,6 +5,7 @@ use serde::Deserialize;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The game's program, by the name PengVIn looks for.
@@ -135,35 +136,46 @@ impl PengVin {
         let mut child = self.start(command)?;
         let out = child.stdout.take().ok_or("PengVIn's events cannot be read.")?;
         let (mut started, mut refused, mut log, mut percent) = (false, None, None, None);
-        for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
-            match serde_json::from_slice(&line) {
-                // PengVIn can start the game again in the same run; the launcher hears of the first start only
-                Ok(Event::Phase { phase, state }) if phase == "title" && state == "started" && !started => {
-                    started = true;
-                    request.started(&game.join(GAME));
-                }
-                Ok(Event::Shaders { done, total }) if !started => {
-                    let now = (done * 100).checked_div(total).unwrap_or(100);
-                    if percent != Some(now) {
-                        percent = Some(now);
-                        request.status(&format!("PengVIn is preparing the shaders: {now}%. The first time takes a while."));
+        let over = AtomicBool::new(false);
+        let status = std::thread::scope(|s| {
+            for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
+                match serde_json::from_slice(&line) {
+                    // PengVIn can start the game again in the same run; the launcher hears of the first start only
+                    Ok(Event::Phase { phase, state }) if phase == "title" && state == "started" && !started => {
+                        started = true;
+                        request.started(&game.join(GAME));
+                        // the player hears how the mods went when they load, not when the game is over
+                        s.spawn(|| {
+                            while !mods.are_loaded() && !over.load(Ordering::Relaxed) {
+                                std::thread::sleep(Duration::from_millis(100));
+                            }
+                            for (mod_id, result) in mods.outcome() {
+                                request.plugin(&mod_id, &result);
+                            }
+                        });
                     }
+                    Ok(Event::Shaders { done, total }) if !started => {
+                        let now = (done * 100).checked_div(total).unwrap_or(100);
+                        if percent != Some(now) {
+                            percent = Some(now);
+                            request.status(&format!("PengVIn is preparing the shaders: {now}%. The first time takes a while."));
+                        }
+                    }
+                    Ok(Event::Refused { message }) => refused = refused.take().or(Some(message)),
+                    Ok(Event::Started { log: l }) => log = l,
+                    _ => {}
                 }
-                Ok(Event::Refused { message }) => refused = refused.or(Some(message)),
-                Ok(Event::Started { log: l }) => log = l,
-                _ => {}
             }
-        }
-        let status = wait(&mut child)?;
+            let status = wait(&mut child);
+            over.store(true, Ordering::Relaxed);
+            status
+        })?;
         if !started {
             let why = refused.map(|m| for_player(&m)).unwrap_or_else(|| {
                 let log = log.map(|l: PathBuf| format!(" Its log is {}.", l.display())).unwrap_or_default();
                 format!("PengVIn stopped before the game started ({status}).{log}")
             });
             return Err(why);
-        }
-        for (mod_id, result) in mods.outcome() {
-            request.plugin(&mod_id, &result);
         }
         Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(1))
     }

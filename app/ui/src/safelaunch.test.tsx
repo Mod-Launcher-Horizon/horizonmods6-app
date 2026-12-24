@@ -13,3 +13,16 @@ it("shows what a Safe launch round found, and the next round can be started", as
   expect(await screen.findByText(message, { selector: ".note" })).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Launch with mods" }).some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
 });
+
+it("shows how the mods loaded while the game runs, and says that Safe starts without mods", async () => {
+  const backend = new MockBackend({ simulate: false });
+  render(<MemoryRouter><App backend={backend} /></MemoryRouter>);
+  await screen.findAllByRole("button", { name: "Launch with mods" });
+  const message = "Game is running. PengVIn loaded 1 of 1 mod.";
+  act(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("launch", { phase: "running", mode: "modded", message, suspect: null }));
+  expect(await screen.findByText(message, { selector: ".note" })).toBeInTheDocument();
+  act(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("launch", { phase: "idle", mode: null, message: "", suspect: null }));
+  expect(screen.queryByText(/first launch runs without any mods/)).toBeNull();
+  act(() => screen.getByRole("radio", { name: "Safe" }).click());
+  expect(await screen.findByText(/first launch runs without any mods/)).toBeInTheDocument();
+});

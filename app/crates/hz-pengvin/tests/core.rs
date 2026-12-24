@@ -100,8 +100,11 @@ fn the_plugins_are_there_and_on_when_pengvin_starts_and_each_is_reported() {
 echo '{{"event":"shaders","done":1,"total":4,"compiled":1,"cached":0,"failed":0,"seconds":1}}'
 echo '{{"event":"shaders","done":1,"total":4,"compiled":1,"cached":0,"failed":0,"seconds":2}}'
 echo '{{"event":"phase","phase":"title","state":"started","code":null}}'
-printf 'loaded\t1\tspeed.so\n' > .last-load"#,
-        s.path("mods").display()
+printf 'loaded\t1\tspeed.so\n' > .part && mv .part .last-load
+i=0; until grep -q '"plugin"' '{}' || [ $i -gt 50 ]; do sleep 0.1; i=$((i+1)); done; cp '{}' ../while-it-ran"#,
+        s.path("mods").display(),
+        s.path("events").display(),
+        s.path("events").display()
     );
     let bin = s.path("data/PengVIn/current");
     std::fs::create_dir_all(&bin).unwrap();
@@ -114,6 +117,7 @@ printf 'loaded\t1\tspeed.so\n' > .last-load"#,
 
     assert_eq!(s.call(&["horizon-core", "run"]).status.code(), Some(0));
     assert_eq!(std::fs::read_to_string(s.path("seen")).unwrap(), "library\n[enabled]\n\"speed\" = true\n");
+    assert!(std::fs::read_to_string(s.path("while-it-ran")).unwrap().contains("bob/speed"), "told while the game runs");
     let events = s.events();
     assert_eq!(events.iter().map(|e| e["event"].as_str().unwrap()).collect::<Vec<_>>(), ["status", "started", "plugin", "plugin"]);
     assert!(events[0]["message"].as_str().unwrap().contains("25%"));
