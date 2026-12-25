@@ -91,7 +91,8 @@ pub(crate) fn read(package: &Path) -> Res<Option<Core>> {
     let bad = |e: serde_json::Error| invalid(format!("{} is not understood: {e}", file.display()));
     let value: serde_json::Value = serde_json::from_slice(&read_up_to(&file, MAX_FILE)?).map_err(bad)?;
     if value["api"].as_u64() != Some(API.into()) {
-        return Err(invalid(format!("This core was made for another version of HorizonMods (core API {}, this one speaks {API}).", value["api"])));
+        let what = if value["api"].as_u64() > Some(API.into()) { "Update HorizonMods to use it." } else { "Get a newer version of the core." };
+        return Err(invalid(format!("This core was made for another version of HorizonMods (core API {}, this one speaks {API}). {what}", value["api"])));
     }
     let m: Manifest = serde_json::from_value(value).map_err(bad)?;
     let family = m.family.unwrap_or_else(|| m.id.clone());
@@ -120,13 +121,21 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// The core the person's launcher belongs to: what it starts is the engine or the own launcher of the package it lies in.
 pub(crate) fn of(launcher: &Launcher) -> Option<Core> {
-    let started = launcher.started()?;
-    started
-        .ancestors()
-        .skip(1)
-        .take(3)
-        .filter_map(|dir| read(dir).ok().flatten())
-        .find(|c| same_file(&started, &c.engine) || c.start.as_ref().is_some_and(|(p, _)| same_file(&started, p)))
+    find(launcher).ok().flatten()
+}
+
+/// The same, or why the core's file beside the program cannot be used: started without its request, a core does nothing useful.
+pub(crate) fn find(launcher: &Launcher) -> Res<Option<Core>> {
+    let Some(started) = launcher.started() else { return Ok(None) };
+    let mut unusable = None;
+    for dir in started.ancestors().skip(1).take(3) {
+        match read(dir) {
+            Ok(Some(c)) if same_file(&started, &c.engine) || c.start.as_ref().is_some_and(|(p, _)| same_file(&started, p)) => return Ok(Some(c)),
+            Ok(_) => {}
+            Err(e) => unusable = unusable.or(Some(e)),
+        }
+    }
+    unusable.map_or(Ok(None), Err)
 }
 
 fn quoted(arg: &str) -> Res<String> {
@@ -165,6 +174,8 @@ pub(crate) struct Report {
     pub error: Option<String>,
     /// The newest word on what the core is doing.
     pub status: Option<String>,
+    /// The mod whose plugin was being loaded when the last line was written.
+    pub loading: Option<String>,
 }
 
 impl Report {
@@ -197,10 +208,14 @@ fn short(v: &serde_json::Value) -> String {
 fn read_report(text: &[u8]) -> Report {
     let mut r = Report::default();
     for e in text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok()) {
+        if e["event"] == "plugin" {
+            r.loading = None;
+        }
         match e["event"].as_str() {
             Some("plugin") if e["ok"].as_bool() == Some(false) => r.failed.push((short(&e["mod"]), short(&e["error"]))),
             Some("plugin") if e["ok"].as_bool() == Some(true) => r.loaded.push(short(&e["mod"])),
             Some("started") => r.started = e["game"].as_str().map(PathBuf::from),
+            Some("loading") => r.loading = Some(short(&e["mod"])),
             Some("status") => r.status = Some(short(&e["message"])),
             Some("error") => r.error = Some(short(&e["message"])),
             _ => {}
@@ -356,7 +371,7 @@ mod tests {
         let r = read_report(b"{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":true}\nnot json\n{\"event\":\"plugin\",\"mod\":\"c/d\",\"ok\":false,\"error\":\"no\"}\n{\"event\":\"status\",\"message\":\"50%\"}\n{\"event\":\"new\"}\n{\"event\":\"started\",\"game\":\"/g\"}\n");
         assert_eq!(r.summary("X"), "X loaded 1 of 2 mods. c/d did not load: no");
         assert_eq!(Report::default().summary("X"), "");
-        assert_eq!(r, Report { loaded: vec!["a/b".into()], failed: vec![("c/d".into(), "no".into())], started: Some("/g".into()), error: None, status: Some("50%".into()) });
+        assert_eq!(r, Report { loaded: vec!["a/b".into()], failed: vec![("c/d".into(), "no".into())], started: Some("/g".into()), error: None, status: Some("50%".into()), loading: None });
         assert_eq!(read_answer("X", b"a banner of the core\r\n{\"api\":1,\"ok\":true,\"problems\":[]}\r\n").unwrap(), (vec![], Ready::default()));
         assert_eq!(read_answer("X", br#"{"api":1,"ok":true,"saves":"/s"}"#).unwrap().1.saves.as_deref(), Some(Path::new("/s")));
         assert_eq!(read_answer("X", br#"{"api":1,"ok":false,"problems":["No card."]}"#).unwrap().0, ["No card."]);
