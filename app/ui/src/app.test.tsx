@@ -46,11 +46,13 @@ describe("Game ports in Settings", () => {
 });
 
 describe("Donating", () => {
-  it("opens the donate page of the website from Settings, in the browser", async () => {
+  it("opens the donate page and the public ledger from Settings, in the browser", async () => {
     const { user, backend } = setup("/settings", { onboarded: true });
     const open = vi.spyOn(backend.system, "openUrl");
-    await user.click(await screen.findByRole("button", { name: "Donate on the website" }));
-    expect(open).toHaveBeenCalledWith("https://horizonmods.horizon-gateway.workers.dev/donate");
+    await user.click(await screen.findByRole("button", { name: "Donate" }));
+    expect(open).toHaveBeenLastCalledWith("https://horizonmods.horizon-gateway.workers.dev/donate");
+    await user.click(screen.getByRole("button", { name: "See where the money goes" }));
+    expect(open).toHaveBeenLastCalledWith("https://opencollective.com/horizonmods");
   });
 });
 

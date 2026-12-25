@@ -25,6 +25,7 @@ export function Settings() {
   const [askBirth, setAskBirth] = useState(false);
   const [theme, setTheme] = useState<Theme>(getTheme);
   if (!settings) return null;
+  const open = (url: string) => void act(() => backend.system.openUrl(url).then(() => true));
   const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
   );
@@ -100,8 +101,10 @@ export function Settings() {
         <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
       </section>
       <section className="stack card-section"><h2>Support HorizonMods</h2>
-        <p className="muted small">Donations pay for the domain, code signing and servers. They are voluntary and do not unlock anything.</p>
-        <div><button type="button" className="btn" onClick={() => void act(() => backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/donate").then(() => true))}>Donate on the website</button></div>
+        <div className="support-us"><img src="/logo.png" width="56" height="56" alt="" />
+          <p className="muted small">HorizonMods is free and made by volunteers. Donations pay for the domain, code signing and servers. They are voluntary and do not unlock anything.</p></div>
+        <div className="row"><button type="button" className="btn" onClick={() => open("https://horizonmods.horizon-gateway.workers.dev/donate")}>Donate</button>
+          <button type="button" className="btn btn-ghost" onClick={() => open("https://opencollective.com/horizonmods")}>See where the money goes</button></div>
       </section>
     </div>
   );
