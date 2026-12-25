@@ -2778,6 +2778,15 @@ fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
     assert!(e.game.join("horizon/b.cfg").exists());
 }
 
+/// An update runs the installer by itself after the launcher closed: a question there leaves the player with neither. And the launcher
+/// says it is the version Cargo knows, while the release and the updater go by the one in tauri.conf.json.
+#[test]
+fn an_update_asks_nothing_and_shows_its_own_version() {
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    assert_eq!(conf["bundle"]["windows"]["nsis"]["displayLanguageSelector"], false, "the installer would ask for a language in the middle of an update");
+    assert_eq!(conf["version"], env!("CARGO_PKG_VERSION"), "change the version in Cargo.toml and tauri.conf.json together");
+}
+
 /// The index, the Atlas and the app updater each have their own key: a leak of one never lets anyone sign for another.
 /// This fails if a production index key is ever pasted in as a copy of the updater's or the Atlas's.
 #[test]
