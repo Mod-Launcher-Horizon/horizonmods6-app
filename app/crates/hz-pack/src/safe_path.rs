@@ -1,12 +1,12 @@
 use hz_kernel::{AppError, ErrorCode};
 use std::path::{Path, PathBuf};
 
-/// Mirrors `isSafeRelPath` in contracts/pack.ts: one optional trailing slash marks a directory.
+/// Mirrors `isSafeRelPath` in contracts/pack.ts: one optional trailing slash marks a directory, and every name is one Windows can store.
 pub fn is_safe_rel_path(raw: &str) -> bool {
     let p = raw.strip_suffix('/').unwrap_or(raw);
     let drive = p.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && p.as_bytes().get(1) == Some(&b':');
     !(p.is_empty() || p.starts_with('/') || p.contains('\\') || p.contains('\0') || drive)
-        && p.split('/').all(|seg| seg != ".." && !seg.is_empty())
+        && p.split('/').all(|seg| !seg.is_empty() && (seg == "." || !is_windows_unsafe_segment(seg)))
 }
 
 /// A name Windows treats specially: a device (`NUL`, `CONIN$`, `COM1`, `LPT²`), a trailing dot or space, or a character files
@@ -18,7 +18,7 @@ pub fn is_windows_unsafe_segment(seg: &str) -> bool {
         let mut n = stem[3..].chars();
         matches!((n.next(), n.next()), (Some(c), None) if c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
     };
-    seg.ends_with(['.', ' ']) || seg.contains(['<', '>', ':', '"', '|', '?', '*']) || numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+    seg.contains(char::is_control) || seg.ends_with(['.', ' ']) || seg.contains(['<', '>', ':', '"', '|', '?', '*']) || numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
 }
 
 /// A pack-supplied relative path that is safe to join onto a root.
