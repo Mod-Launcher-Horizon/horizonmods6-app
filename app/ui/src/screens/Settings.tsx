@@ -99,6 +99,10 @@ export function Settings() {
       <section className="stack card-section"><h2>Keyboard</h2>
         <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
       </section>
+      <section className="stack card-section"><h2>Support HorizonMods</h2>
+        <p className="muted small">Donations pay for the domain, code signing and servers. They are voluntary and do not unlock anything.</p>
+        <div><button type="button" className="btn" onClick={() => void act(() => backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/donate").then(() => true))}>Donate on the website</button></div>
+      </section>
     </div>
   );
 }

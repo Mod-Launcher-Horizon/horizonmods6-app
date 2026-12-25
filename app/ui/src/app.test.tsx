@@ -45,6 +45,15 @@ describe("Game ports in Settings", () => {
   });
 });
 
+describe("Donating", () => {
+  it("opens the donate page of the website from Settings, in the browser", async () => {
+    const { user, backend } = setup("/settings", { onboarded: true });
+    const open = vi.spyOn(backend.system, "openUrl");
+    await user.click(await screen.findByRole("button", { name: "Donate on the website" }));
+    expect(open).toHaveBeenCalledWith("https://horizonmods.horizon-gateway.workers.dev/donate");
+  });
+});
+
 describe("Save snapshots in Settings", () => {
   it("is off until a folder is chosen, then lists copies and asks before putting one back", async () => {
     const { user, backend } = setup("/settings", { onboarded: true });
