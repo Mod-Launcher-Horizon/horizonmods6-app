@@ -504,6 +504,50 @@ fn a_core_that_cannot_start_the_game_says_why_and_its_own_launcher_is_used_when_
     assert!(state.message.contains("Other core could not start the game. No memory left."), "{}", state.message);
 }
 
+#[test]
+fn a_core_of_another_api_version_stops_the_launch_and_says_what_to_update() {
+    let e = Env::new();
+    let dir = core_package(&e, "");
+    e.b.ports_use_folder("", dir.to_str().unwrap()).unwrap();
+    let file = dir.join("horizon-core.json");
+    let ours = std::fs::read_to_string(&file).unwrap();
+    for (api, what) in [("2", "Update HorizonMods"), ("0", "Get a newer version of the core")] {
+        std::fs::write(&file, ours.replace(r#""api":1"#, &format!(r#""api":{api}"#))).unwrap();
+        for mode in [LaunchMode::Stock, LaunchMode::Modded] {
+            let err = crate::error::user_message(&e.b.launch(mode).unwrap_err());
+            assert!(err.contains(what), "{err}");
+            assert!(e.b.launch_state().message.contains(what));
+        }
+    }
+    assert!(lock(&e.spawner.started).is_empty(), "the engine is not started without its request");
+}
+
+#[test]
+fn a_plugin_that_ends_the_game_while_it_loads_is_named() {
+    // started by the launcher itself, and through the core's own launcher; the game is seen running or gone too fast for that
+    for (start, seen) in [("", true), ("", false), (r#","start":{"program":"Own.exe"}"#, true), (r#","start":{"program":"Own.exe"}"#, false)] {
+        let e = Env::new();
+        e.b.ports_use_folder("", core_package(&e, start).to_str().unwrap()).unwrap();
+        for id in ["ann/fine", "ann/boom"] {
+            let plug = PackFolder::new(id, "1.0.0").file("p.dll", b"MZ").place("p.dll", Some(&format!("game:/horizon/plugins/{id}/p.dll"))).plugin("p.dll");
+            e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+            e.b.library_set_enabled(id, true).unwrap();
+        }
+        let fine = "{\"event\":\"loading\",\"mod\":\"ann/fine\"}\n{\"event\":\"plugin\",\"mod\":\"ann/fine\",\"ok\":true}\n{\"event\":\"loading\",\"mod\":\"ann/boom\"}\n";
+        *lock(&e.spawner.core) = (r#"{"api":1,"ok":true}"#.into(), fine.into());
+        *lock(&e.spawner.crash_when_exists) = Some(".".into());
+        *lock(&e.spawner.plays) = seen.then(|| (e.procs.clone(), "other.exe".into()));
+        for mode in [LaunchMode::Modded, LaunchMode::Safe] {
+            e.b.launch(mode).unwrap();
+            wait_idle(&e.b);
+            let state = e.b.launch_state();
+            assert!(matches!(state.phase, LaunchPhase::Failed) && state.message.contains("ann/boom") && !state.message.contains("ann/fine"), "{start} {seen} {state:?}");
+        }
+        let told = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).collect::<String>();
+        assert!(told.contains("ann/boom"), "{told}");
+    }
+}
+
 /// A core's .zip with its program and one more file.
 fn core_zip(e: &Env, version: &str, extra: &str) -> String {
     let manifest = format!(r#"{{"api":1,"id":"zip-core","name":"Zip core","version":"{version}","engine":"z.exe"}}"#);

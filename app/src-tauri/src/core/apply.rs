@@ -206,7 +206,7 @@ impl Backend {
         let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
         self.pengvin_core_renew()?;
         let custom = self.chosen_launcher()?;
-        let core = custom.as_ref().and_then(|_| super::core_api::of(&self.launcher_get()));
+        let core = custom.as_ref().map(|_| super::core_api::find(&self.launcher_get())).transpose()?.flatten();
         if let Some(core) = &core {
             step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
             let ready = self.core_check(core, &self.core_request(&install.raw, &[])?)?;
@@ -359,8 +359,16 @@ impl Backend {
         let handoff = handoff && !own_end;
         // a launcher that stayed open for the whole game (a CNF port's script does) hands nothing off: there is no game to wait for
         let over = played && !quick && !self.is_game_running();
+        // read again after the wait: a core's own launcher can close long before the engine loads the plugins
+        let crashed_loading = || self.core_report().loading.filter(|_| core.is_some() && !self.is_game_running());
+        let mut culprit = crashed_loading();
+        let followed = culprit.is_some() || !handoff || over || self.follow_handoff();
+        culprit = culprit.or_else(crashed_loading);
+        if let Some(id) = culprit {
+            return self.plugin_ended_the_game(mode, &id);
+        }
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
-        if handoff && !over && !self.follow_handoff() && quick && (ok || mode != LaunchMode::Safe) {
+        if !followed && quick && (ok || mode != LaunchMode::Safe) {
             return self.launcher_did_nothing(mode);
         }
         let state = if mode == LaunchMode::Safe {
@@ -454,6 +462,12 @@ impl Backend {
             None => "The mod loader closed and the game did not show up. If the game never started, check the mod loader in the Garage for an update, or switch it off.".to_owned(),
         };
         self.launch_came_to_nothing(mode, message);
+    }
+
+    /// The game ended while a plugin was being loaded. That names the mod, so a Safe launch has nothing left to look for.
+    fn plugin_ended_the_game(&self, mode: LaunchMode, id: &str) {
+        lock(&self.launch).bisect = None;
+        self.launch_came_to_nothing(mode, format!("The game stopped while the plugin of {id} was loading, so {id} most likely made it crash. Switch it off in the Garage, or check whether an update is available."));
     }
 
     /// The game never ran: in Safe launch, this trial says nothing about its mods.
