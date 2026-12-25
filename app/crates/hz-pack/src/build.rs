@@ -78,7 +78,7 @@ fn secret_reason(rel: &str, path: &Path) -> Option<&'static str> {
 }
 
 /// Like `build_pack`, but the files and folders named in `exclude` (paths inside the folder) stay out of the pack. `pack.json` cannot be left out,
-/// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` is kept.
+/// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` and the launch program are in the pack.
 pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
     for e in exclude {
         SafePath::parse(e.trim_end_matches('/'))?;
@@ -107,6 +107,10 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         if left_out.iter().any(|(n, _)| *n == e.file) {
             return Err(AppError::new(ErrorCode::Invalid, format!("{} is the code this mod runs and cannot be left out", e.file)).with("path", e.file.clone()));
         }
+    }
+    // A repository usually holds the source, not the built file: without this the pack would install and do nothing.
+    if let Some(code) = parsed.entry.iter().map(|e| &e.file).chain(parsed.launch.iter().map(|l| &l.exe)).find(|f| !files.iter().any(|(n, _)| n == *f)) {
+        return Err(AppError::new(ErrorCode::Invalid, format!("{code} is not in the folder. It is the code this mod runs: build it, copy it there and try again")).with("path", code.clone()));
     }
     // A repository folder can hold secrets that are not part of the mod. Rather than publish a private key or token
     // by accident, refuse the build and name the file; the creator removes it or leaves it out of the build on purpose.
@@ -205,6 +209,24 @@ mod tests {
         assert!(err.message.contains("d/"), "{}", err.message);
         // one file of the folder may go as long as the rule still has something to install
         assert!(build_pack_excluding(t.path(), &["d/a.txt".to_owned()]).is_ok());
+    }
+
+    #[test]
+    fn a_plugin_whose_code_is_not_in_the_folder_is_refused() {
+        let t = folder();
+        let sha = "a".repeat(64);
+        let plugin = format!(
+            r#""schema":2,"class":"plugin","permissions":["memory.read"],"entry":[{{"file":"d/p.dll","kind":"pulse"}}],"source":{{"repo":"https://github.com/x/y","commit":"{}",
+            "build":{{"toolchain":"rustc","command":"cargo build","reproducible":true,"outputs":[{{"file":"d/p.dll","sha256":"{sha}"}}]}}}}"#,
+            "b".repeat(40)
+        );
+        let text = MANIFEST.replace(r#""class":"asset""#, &plugin);
+        assert!(validate(&serde_json::from_str(&text).unwrap()).is_ok());
+        fs::write(t.path().join("pack.json"), text).unwrap();
+        let err = build_pack(t.path()).unwrap_err();
+        assert!(err.message.contains("d/p.dll is not in the folder"), "{}", err.message);
+        fs::write(t.path().join("d/p.dll"), "MZ").unwrap();
+        assert!(build_pack(t.path()).is_ok());
     }
 
     #[test]

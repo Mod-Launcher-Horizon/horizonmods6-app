@@ -10,8 +10,8 @@ afterEach(cleanup);
 const FILES = ["README.md", ".github/ci.yml", "assets/a.cfg", "assets/b.cfg", "src/main.rs", "src/lib.rs", "plugin/tide.dll"];
 
 describe("what is left out", () => {
-  it("starts with hidden files and the readme, and says it in the shortest way", () => {
-    expect(defaultLeftOut(FILES).sort()).toEqual([".github/ci.yml", "README.md"]);
+  it("starts with hidden files, the readme and source code, and says it in the shortest way", () => {
+    expect(defaultLeftOut(FILES).sort()).toEqual([".github/ci.yml", "README.md", "src/lib.rs", "src/main.rs"]);
     expect(defaultLeftOut(["docs/README.md", "LICENSE", "assets/license-notes.txt"])).toEqual(["LICENSE"]);
     expect(collapse(FILES, new Set(["src/main.rs", "src/lib.rs", ".github/ci.yml", "assets/a.cfg"])).sort()).toEqual([".github/", "assets/a.cfg", "src/"]);
     expect(collapse(FILES, new Set())).toEqual([]);
@@ -29,11 +29,19 @@ function Harness({ onOut }: { onOut(o: Set<string>): void }) {
   return <FilePicker files={FILES} out={out} onChange={(n) => { setOut(n); onOut(n); }} />;
 }
 
+it("a plugin's repository starts with only what players need", () => {
+  const code = ["Cargo.lock", "Cargo.toml", "src/lib.rs", "native/CMakeLists.txt", "native/hook.cpp", "native/hook.h", "Tide.sln", "Tide/Tide.csproj", "Tide/Main.cs"];
+  expect(defaultLeftOut([...code, "tide.dll", "libtide.so", "mod.toml", "pack.json", "src/sky.dds", "assets/a.cfg"])).toEqual(code);
+});
+
 describe("the file picker", () => {
   it("leaves a whole folder out with one click, a single file with another, and goes back to the suggestion", async () => {
     let now = new Set<string>();
     const user = userEvent.setup();
     render(<Harness onOut={(o) => (now = o)} />);
+    expect(screen.getByText("3 of 7")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Include src/" }));
+    expect([...now].sort()).toEqual([".github/ci.yml", "README.md"]);
     expect(screen.getByText("5 of 7")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Include src/" }));
     expect([...now].sort()).toEqual([".github/ci.yml", "README.md", "src/lib.rs", "src/main.rs"]);
@@ -44,7 +52,7 @@ describe("the file picker", () => {
     await user.click(screen.getByRole("button", { name: "Include all" }));
     expect(now.size).toBe(0);
     await user.click(screen.getByRole("button", { name: "Back to the suggestion" }));
-    expect([...now].sort()).toEqual([".github/ci.yml", "README.md"]);
+    expect([...now].sort()).toEqual([".github/ci.yml", "README.md", "src/lib.rs", "src/main.rs"]);
   });
 });
 

@@ -284,6 +284,9 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
   const builds = (v.json?.target as { builds?: string[] } | undefined)?.builds ?? [];
   const topics = (v.json?.topics as string[] | undefined) ?? [];
+  const launchExe = (v.json?.launch as { exe?: string } | undefined)?.exe;
+  const entries = Array.isArray(v.json?.entry) ? (v.json.entry as ({ file?: unknown } | null)[]) : [];
+  const code = [...entries.map((e) => e?.file), launchExe].find((f): f is string => typeof f === "string" && f !== "" && !files.includes(f));
   const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
   const matches = sameRepo(repo, repos);
   /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
@@ -388,6 +391,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
             </form>
             <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
+            {folder && code && <p className="status-warn small"><span className="mono">{code}</span> is not in this folder, so the pack can't be built. It is the code your mod runs: build it, copy it here and choose the folder again.</p>}
             {files.length > 0 && <FilePicker files={files} out={out} onChange={(next) => { setOut(next); setBuilt(null); }} />}
             {files.length > 0 && (
               <p className="ws-files small">
