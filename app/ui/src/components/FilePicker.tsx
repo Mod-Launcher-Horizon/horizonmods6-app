@@ -7,13 +7,16 @@ const KEY_FILE = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?(\.pub)?|.+\.(pem|key|p12|pf
 const PRIVATE_WORD = /(^|[^a-z])(secrets?|passwords?|passwd|tokens?|private)([^a-z]|$)/i;
 const TEXT_LIKE = /(\.(txt|md|json|env|ya?ml|ini|cfg|conf|toml|csv|log)|^[^.]+)$/i;
 
-/** What starts out left off: hidden files, the readme and licence, and anything that looks like a key, password or private
+/** Source code of a plugin and the files that build it: players get the built .dll or .so. */
+const SOURCE = /(\.(rs|c|cc|cpp|cxx|h|hh|hpp|hxx|cs|go|zig|asm|sln|csproj|vcxproj)|(^|\/)(cargo\.(toml|lock)|cmakelists\.txt|makefile))$/i;
+
+/** What starts out left off: hidden files, the readme and licence, source code, and anything that looks like a key, password or private
  *  note, so nothing private is shipped by accident. */
 export function defaultLeftOut(files: string[]): string[] {
   return files.filter((f) => {
     const parts = f.split("/");
     const name = parts[parts.length - 1]!;
-    return parts.some((s) => s.startsWith(".")) || /^(readme|licen[sc]e)(\.|$)/i.test(f) || KEY_FILE.test(name) || (TEXT_LIKE.test(name) && PRIVATE_WORD.test(name));
+    return parts.some((s) => s.startsWith(".")) || /^(readme|licen[sc]e)(\.|$)/i.test(f) || SOURCE.test(f) || KEY_FILE.test(name) || (TEXT_LIKE.test(name) && PRIVATE_WORD.test(name));
   });
 }
 
@@ -97,7 +100,7 @@ export function FilePicker({ files, out, onChange }: { files: string[]; out: Set
   return (
     <details className="fp">
       <summary>Choose the files that go into the pack <span className="muted small">{kept} of {files.length}</span></summary>
-      <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files, the readme, and anything named like a key, password or private note start out left off. Everyone who installs the mod gets every ticked file.</p>
+      <p className="ws-hint">Tick what belongs to the mod. A repository also holds source code, notes and tool settings that players do not need. Hidden files, the readme and licence, source code, and anything named like a key, password or private note start out left off. Everyone who installs the mod gets every ticked file.</p>
       <div className="toolbar">
         <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set())}>Include all</button>
         <button type="button" className="btn btn-s btn-ghost" onClick={() => onChange(new Set([...defaultLeftOut(files), ...junkFiles(files)]))}>Back to the suggestion</button>

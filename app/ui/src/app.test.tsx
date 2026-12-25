@@ -510,6 +510,24 @@ describe("Workshop mod page text", () => {
 });
 
 describe("Workshop publish from a repository", () => {
+  it("says right away when the plugin itself is not in the folder", async () => {
+    const { backend, user } = setup("/workshop");
+    const scan = await backend.workshop.scanFolder("C:/mods/tide-lines");
+    const say = (_: string, el: Element | null) => el?.tagName === "P" && (el.textContent ?? "").startsWith("plugin/tide.dll is not in this folder");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await screen.findByText("3 files found");
+    expect(screen.queryByText(say)).toBeNull();
+    vi.spyOn(backend.workshop, "scanFolder").mockResolvedValue({ ...scan, files: ["src/lib.rs", "README.md"] });
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText(say)).toBeInTheDocument();
+    // a pack.json written by hand can hold anything: the validator reports it, the screen stays
+    vi.spyOn(backend.system, "pickFolder").mockResolvedValue("C:/mods/odd"); // no saved draft for this one
+    vi.spyOn(backend.workshop, "scanFolder").mockResolvedValue({ ...scan, files: ["a.dll", "b.dll"], draft: { ...(scan.draft as object), entry: { file: "a.dll" } } });
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText("2 files found")).toBeInTheDocument();
+  });
+
   it("publishes from a chosen pushed commit and shows the automatic checks while it waits", async () => {
     const { backend, user } = setup("/workshop");
     const fromRepo = vi.spyOn(backend.workshop, "publishFromRepo");
