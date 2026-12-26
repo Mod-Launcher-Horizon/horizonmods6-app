@@ -32,8 +32,21 @@ describe("theme", () => {
       expect(getTheme()).toBe(t.id);
     }
     store.set("hz.theme", "nonsense");
-    expect(getTheme()).toBe("violet");
+    expect(getTheme()).toBe("black");
+    // "violet" was saved on every start before the new look, so it was never a choice; a picked theme stays
+    store.set("hz.theme", "violet");
+    expect(getTheme()).toBe("black");
+    store.set("hz.theme", "midnight");
+    expect(getTheme()).toBe("midnight");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("theme setting", () => {
+  it("offers the new look first and the former one as OG", async () => {
+    render(<MemoryRouter initialEntries={["/settings"]}><App backend={new MockBackend()} /></MemoryRouter>);
+    const group = await screen.findByRole("radiogroup", { name: "Theme" });
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Black", "OG", "Midnight", "Dusk"]);
   });
 });
 

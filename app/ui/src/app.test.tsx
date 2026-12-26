@@ -308,7 +308,7 @@ describe("Home", () => {
   it("shows game status, the load horizon summary and a Launch button", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Loadout health: .*on · \d+ clash/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Loadout health: \d+ fine/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Launch with mods" })).toBeEnabled();
   });
 

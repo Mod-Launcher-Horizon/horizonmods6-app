@@ -1,4 +1,5 @@
 import type { Clash, LibraryMod } from "../ipc/contract";
+import { modStatus } from "./status";
 
 export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return [...list];
@@ -78,15 +79,16 @@ export function computeClashes(order: string[], mods: LibraryMod[]): Clash[] {
   return clashes;
 }
 
-export type Segment = "ok" | "warn" | "off";
+export type Segment = "ok" | "clash" | "warn" | "off";
 
-/** One segment per mod in sequence order for the "Load horizon" strip. */
+/** One segment per mod in sequence order for the "Your loadout" strip on Home. */
 export function horizonSegments(order: string[], mods: LibraryMod[], clashes: Clash[]): Segment[] {
   const byIdent = new Map(mods.map((m) => [m.ident, m]));
   const flagged = new Set(clashes.flatMap((c) => c.idents));
   return order.map((id) => {
     const m = byIdent.get(id);
     if (!m?.enabled) return "off";
-    return flagged.has(id) || m.compat === "incompatible" || m.compat === "needs-update" ? "warn" : "ok";
+    if (flagged.has(id)) return "clash";
+    return modStatus(m, false).tone === "ok" ? "ok" : "warn";
   });
 }

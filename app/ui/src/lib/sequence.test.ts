@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LibraryMod } from "../ipc/contract";
+import type { Clash, LibraryMod } from "../ipc/contract";
 import { autoSort, computeClashes, horizonSegments, moveFree, moveItem } from "./sequence";
 
 const mod = (ident: string, extra: Partial<LibraryMod> = {}) =>
@@ -30,6 +30,7 @@ describe("sequence", () => {
   it("builds the load horizon", () => {
     const mods = [mod("a"), mod("b", { enabled: false }), mod("c", { compat: "needs-update" })];
     expect(horizonSegments(["a", "b", "c"], mods, [])).toEqual(["ok", "off", "warn"]);
+    expect(horizonSegments(["a", "b", "c"], mods, [{ idents: ["a", "c"] } as Clash])).toEqual(["clash", "off", "clash"]);
   });
 });
 

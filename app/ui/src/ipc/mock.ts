@@ -216,7 +216,7 @@ export class MockBackend implements Backend {
       const r: SearchResult = { items, total: items.length, facets: { class: count(base.map((m) => m.class)), topic: count(base.flatMap((m) => m.topics)) } };
       return r;
     },
-    gallery: async () => [SAMPLE_SHOT, SAMPLE_SHOT],
+    gallery: async (_ident, max) => (max === 1 ? [] : [SAMPLE_SHOT, SAMPLE_SHOT]), // small covers show the generated art, not the sample
     rating: async (ident) => {
       const s = CATALOG.find((m) => m.ident === ident);
       const signed = this.acct.kind === "member";

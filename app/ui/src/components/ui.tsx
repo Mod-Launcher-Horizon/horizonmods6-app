@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { coverArt } from "@horizon/ui";
 import { Icon } from "./icons";
@@ -6,6 +6,10 @@ import { type Tone } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { useShot } from "../lib/shots";
 
+/** One of the 16 ring pictures, picked the same way as on the website, so a mod looks alike in both. */
+const ringCover = (ident: string) => `url(/covers/${([...ident].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 16) + 1}.webp)`;
+
+// The Black theme shows --art in place of the drawn city (styles.css).
 // A mod's first published screenshot when it has one, else generated art (shape data from @horizon/ui) as inline SVG: unique and stable per ident.
 export function Cover({ ident, size = "card" }: { ident: string; size?: "card" | "thumb" | "panel" }) {
   const uid = useId().replace(/:/g, "");
@@ -14,7 +18,7 @@ export function Cover({ ident, size = "card" }: { ident: string; size?: "card" |
   if (shot && shot !== bad) return <img className={`cover cover-${size} cover-img`} src={shot} alt="" loading="lazy" decoding="async" onError={() => setBad(shot)} />;
   const { top, mid, glow, planet: p, stars, back, front, windows } = coverArt(ident);
   return (
-    <span className={`cover cover-${size}`} aria-hidden="true">
+    <span className={`cover cover-${size}`} style={{ "--art": ringCover(ident) } as CSSProperties} aria-hidden="true">
       <svg viewBox="0 0 200 102.4" preserveAspectRatio="xMidYMax slice" width="100%" height="100%">
         <defs>
           <linearGradient id={`s${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={top} /><stop offset=".7" stopColor={mid} /><stop offset="1" stopColor={glow} stopOpacity=".55" /></linearGradient>

@@ -12,7 +12,7 @@ type Step = { side?: "right"; target?: string; route?: string; title: string; te
 const MAIN_STEPS: Step[] = [
   { route: "/", title: "Welcome to HorizonMods", text: "A two-minute tour of the places you will use most. Nothing here changes your game files, and you can leave at any time with Esc." },
   { side: "right", target: ".game-entry", title: "Your game", text: "HorizonMods finds the game from the folder you chose. To change it, use “Add or change game” below this card." },
-  { route: "/", target: ".hero-art, .hero", title: "Home", text: "Your starting point: what is ready, which loadout is active and how many mods are on, with the load horizon bar and the list of your mods below." },
+  { route: "/", target: ".hero-art, .hero", title: "Home", text: "Your starting point: what is ready, which loadout is active and how many mods are on, with a bar that shows the state of each one and the list of your mods below." },
   { route: "/discover", target: ".discover", title: "Discover", text: "Browse mods from the community, filter by category on the left and press Get. They land in your Garage, ready to switch on." },
   { route: "/garage", target: ".table-wrap", title: "Garage", text: "Everything you have installed. Switch mods on or off, pin a version, change options or uninstall. You can also drop a .hzpack file on the window." },
   { route: "/sequence", target: ".main", title: "Sequence", text: "When two mods change the same file, the one lower in the list wins. Sequence shows clashes in plain words and lets you pick the winner." },
