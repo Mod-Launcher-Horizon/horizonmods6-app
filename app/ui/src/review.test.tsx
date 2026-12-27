@@ -400,3 +400,22 @@ describe("third review", () => {
     expect(screen.queryByText("Your saves are not copied yet.")).toBeNull();
   });
 });
+
+it("the preview tabs of the Workshop answer to the arrow keys, and a long list of versions starts short", async () => {
+  localStorage.clear();
+  const backend = new MockBackend({ simulate: false });
+  const list = backend.workshop.projects.bind(backend.workshop);
+  vi.spyOn(backend.workshop, "projects").mockImplementation(async () => (await list()).map((p) => ({ ...p, versions: Array.from({ length: 5 }, (_, n) => ({ ...p.versions[0]!, rev: `1.0.${9 - n}` })) })));
+  const { user } = setup("/workshop", backend);
+  await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+  expect(await screen.findByText("1.0.9")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("1.0.5")).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Show all 5 versions" }));
+  expect(screen.getByText("1.0.5")).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("tab", { name: "Mod page" }));
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Discover card" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "Discover card" })).toHaveFocus();
+});

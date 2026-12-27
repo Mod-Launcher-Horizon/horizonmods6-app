@@ -89,6 +89,7 @@ export function Settings() {
       <section className="stack card-section"><h2>Help</h2>
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
+        <p className="muted small">Removing HorizonMods from this PC? Use Reset to stock on Home first. Otherwise mod files stay in the game folder.</p>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
         <p className="muted small">No usage statistics or crash reports are sent. While you are signed in, the server gets how many minutes you played with each mod, which decides whether you can rate it. As a guest nothing is counted.</p>

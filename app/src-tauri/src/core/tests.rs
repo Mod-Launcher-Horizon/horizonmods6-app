@@ -1306,6 +1306,29 @@ fn a_download_that_finishes_at_once_is_not_left_waiting() {
 }
 
 #[test]
+fn a_download_cut_off_by_closing_the_app_goes_on_at_the_next_start_and_a_paused_one_waits() {
+    use hz_vault::TransferState as Db;
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    for (ident, state) in [("ann/one", Db::Running), ("ann/two", Db::Paused)] {
+        let dest = e.b.dirs.downloads.join(format!("{}@1.0.0.hzpack", ident.replace('/', "__")));
+        let row = e.b.vault().add_transfer("https://x.test/f", dest.to_str().unwrap(), Some(ident), 1).unwrap();
+        e.b.vault().update_transfer(row.id, state, 5, Some(9), None).unwrap();
+    }
+    e.b.load_transfer_history();
+    e.b.continue_downloads();
+    wait_until("the download", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    let seen: Vec<_> = e.b.transfers_list().iter().map(|t| (t.ident.clone(), t.state)).collect();
+    assert_eq!(seen, [("ann/two".to_owned(), TransferState::Failed), ("ann/one".to_owned(), TransferState::Done)]);
+    // the row that was taken over does not come back
+    *lock(&e.b.book) = Default::default();
+    e.b.load_transfer_history();
+    assert_eq!(e.b.transfers_list().len(), 2);
+}
+
+#[test]
 fn repair_downloads_a_damaged_platform_mod_again_and_refuses_the_rest() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");

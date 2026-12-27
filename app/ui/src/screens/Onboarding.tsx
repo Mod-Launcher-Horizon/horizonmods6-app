@@ -42,6 +42,7 @@ export function Onboarding() {
         {step === 0 && (
           <div className="stack">
             <p>HorizonMods installs mods for your game and always keeps your original files safe. You do not need an account.</p>
+            <p className="muted small">Mods in Discover are scanned for viruses and approved by a moderator first. HorizonMods is an unofficial project made by volunteers.</p>
             {account.kind === "guest"
               ? <button type="button" className="btn" onClick={() => void act(() => backend.account.signIn()).then(refresh)}>Sign in (optional)</button>
               : <p className="status-ok">Signed in as {account.handle}.</p>}

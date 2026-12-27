@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.horizonmods.launcher</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>HorizonMods</name>
+  <summary>Mod launcher for a single-player PC game</summary>
+  <description>
+    <p>HorizonMods installs, orders and updates mods, switches between sets of mods and puts the original game files back with one button. It is an unofficial community project.</p>
+    <p>Before you remove HorizonMods, use Reset to stock in the app. Otherwise mod files stay in the game folder.</p>
+  </description>
+  <launchable type="desktop-id">HorizonMods.desktop</launchable>
+  <url type="homepage">https://horizonmods.horizon-gateway.workers.dev/</url>
+  <url type="vcs-browser">https://github.com/Mod-Launcher-Horizon/horizonmods6-app</url>
+  <developer id="app.horizonmods">
+    <name>HorizonMods</name>
+  </developer>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <provides>
+    <binary>hz-app</binary>
+    <mediatype>x-scheme-handler/horizon</mediatype>
+  </provides>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-info">mild</content_attribute>
+  </content_rating>
+</component>

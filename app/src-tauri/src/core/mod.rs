@@ -178,6 +178,8 @@ pub struct Backend {
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
     pub(crate) book: Mutex<transfers::Book>,
+    /// Downloads that were running when the app closed: row, mod and version. They go on once the index is read.
+    pub(crate) unfinished: Mutex<Vec<(i64, String, String)>>,
     /// Held while a port is installed, updated or taken off: these share folders.
     pub(crate) ports: Mutex<()>,
     /// The person asked to stop the port download that is running.
@@ -235,6 +237,7 @@ impl Backend {
             launch: Mutex::default(),
             queue,
             book: Mutex::default(),
+            unfinished: Mutex::default(),
             ports: Mutex::default(),
             port_cancel: AtomicBool::new(false),
             online: AtomicBool::new(true),
@@ -321,6 +324,7 @@ impl Backend {
                 let _ = b.rescan();
                 b.take_out_revoked();
                 b.hold_adult_mods();
+                b.continue_downloads();
             }
             loop {
                 std::thread::sleep(Duration::from_secs(30));

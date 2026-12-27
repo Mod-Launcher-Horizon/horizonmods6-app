@@ -36,6 +36,12 @@
     "longDescription": "Installs, orders and updates mods for a single-player PC game, switches between sets of mods and puts the original files back with one button. An unofficial community project.",
     "publisher": "HorizonMods",
     "license": "MIT",
+    "homepage": "https://horizonmods.horizon-gateway.workers.dev/",
+    "linux": {
+      "deb": { "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml", "/usr/share/licenses/horizon-mods/LICENSE": "../../LICENSE" } },
+      "rpm": { "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml", "/usr/share/licenses/horizon-mods/LICENSE": "../../LICENSE" } },
+      "appimage": { "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml" } }
+    },
     "targets": ["nsis"],
     "createUpdaterArtifacts": false,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],

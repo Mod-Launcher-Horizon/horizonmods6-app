@@ -1,5 +1,6 @@
 import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
+import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
@@ -214,6 +215,8 @@ type Place = { folder: string; step: number; built: BuiltPack | null; repoPath: 
 /** One per backend, so one session never sees the place of another. */
 const placesOf = new WeakMap<object, Map<string, Place>>();
 
+/** How many versions of a project are listed before "Show all". */
+const FEW = 3;
 const DEST = "game:/horizon/";
 /** Whether installing the pack would put any file in the game. A bundle is a list of other mods, so it need not. */
 export const installsNothing = (json: Record<string, unknown> | null) => !!json && json.class !== "bundle" && listOf(json.place, isPlaced).length === 0;
@@ -253,8 +256,8 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const [tab, setTab] = useState<"page" | "card">("page");
   const [big, setBig] = useState(false);
   const tabs = (
-    <div className="ws-tabs" role="tablist" aria-label="Preview">
-      {(["page", "card"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t === "page" ? "Mod page" : "Discover card"}</button>)}
+    <div className="ws-tabs" role="tablist" aria-label="Preview" onKeyDown={tabKeys}>
+      {(["page", "card"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t === "page" ? "Mod page" : "Discover card"}</button>)}
     </div>
   );
   return (
@@ -861,6 +864,7 @@ export function Workshop() {
     if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined);
   }, [member, backend, store]);
   const [again, setAgain] = useState(0);
+  const [allFor, setAllFor] = useState<string | null>(null); // the project whose older versions are shown too
   useEffect(() => {
     if (member) backend.workshop.creatorStatus().then((c) => { setCreator(c); setCreatorFailed(false); }, () => { setCreator(null); setCreatorFailed(true); });
   }, [member, backend, again]);
@@ -920,7 +924,7 @@ export function Workshop() {
                   <button type="button" className="ws-proj" aria-pressed={p.id === project?.id} onClick={() => setSel(p.id)}>
                     <Cover ident={p.ident} size="thumb" />
                     <span className="ws-proj-text"><strong>{p.title}</strong><span className="mono">{p.ident}</span></span>
-                    {st && <span className={`status status-${TONE[st]}`} title={STATUS_LABEL[st]}><span aria-hidden="true">●</span></span>}
+                    {st && <span className={`status status-${TONE[st]}`} title={STATUS_LABEL[st]}><span aria-hidden="true">●</span><span className="sr-only">{STATUS_LABEL[st]}</span></span>}
                   </button>
                 </li>
               );
@@ -929,6 +933,11 @@ export function Workshop() {
 
           {project && (
             <div className="ws-main">
+              {!former && <nav className="ws-jump" aria-label="Parts of this project">
+                {([["New version", ".ws-steps"], ["Page text", ".ws-pagetext"], ["Versions", ".ws-timeline"]] as const).filter(([, at]) => at !== ".ws-timeline" || project.versions.length > 0).map(([label, at]) => (
+                  <button key={at} type="button" className="btn btn-s" onClick={(e) => { const part = e.currentTarget.closest(".ws-main")?.querySelector<HTMLElement>(at); part?.scrollIntoView?.({ block: "center" }); part?.querySelector<HTMLElement>("button, textarea, input")?.focus({ preventScroll: true }); }}>{label}</button>
+                ))}
+              </nav>}
               <section aria-label="Versions" className="ws-card ws-versions">
                 <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
                 {project.deletion?.status === "requested" && (
@@ -960,7 +969,7 @@ export function Workshop() {
                 {project.versions.length === 0 ? (
                   <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />
                 ) : (
-                  <ul className="ws-timeline">{project.versions.map((v) => (
+                  <ul className="ws-timeline">{project.versions.slice(0, allFor === project.id ? undefined : FEW).map((v) => (
                     <li key={v.rev}>
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
@@ -997,7 +1006,8 @@ export function Workshop() {
                         </form>
                       )}
                     </li>
-                  ))}</ul>
+                  ))}
+                  {project.versions.length > FEW && allFor !== project.id && <li><button type="button" className="btn btn-s btn-ghost" onClick={() => setAllFor(project.id)}>Show all {project.versions.length} versions</button></li>}</ul>
                 )}
               </section>
               {!former && <PageText key={`text-${project.id}`} project={project} />}
