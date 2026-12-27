@@ -172,9 +172,30 @@ impl Backend {
         }
     }
 
+    /// A copy of a loadout made while 18+ mods are held is held too, so the next adult gets them back in both.
+    pub(crate) fn hold_in_copy(&self, from: i64, to: i64) -> Res<()> {
+        let mut held: BTreeSet<(i64, String)> = self.kv_json(HELD).unwrap_or_default();
+        let copied: Vec<(i64, String)> = held.iter().filter(|(l, _)| *l == from).map(|(_, i)| (to, i.clone())).collect();
+        if copied.is_empty() {
+            return Ok(());
+        }
+        held.extend(copied);
+        self.set_kv_json(HELD, &held)
+    }
+
+    /// The database gives the number of a deleted loadout out again, so nothing may stay under it.
+    pub(crate) fn forget_held(&self, loadout: i64) -> Res<()> {
+        let mut held: BTreeSet<(i64, String)> = self.kv_json(HELD).unwrap_or_default();
+        held.retain(|(l, _)| *l != loadout);
+        self.set_kv_json(HELD, &held)
+    }
+
     /// The mods this switched off and on. What it switched off is remembered by loadout, so a mod the player had off
     /// already stays off for them.
     fn sync_adult_mods(&self, blocked: bool) -> Res<(Vec<String>, Vec<String>)> {
+        if blocked && self.index_cached().is_none() {
+            return Ok((vec![], vec![])); // nothing says which mods are 18+ now: what is off for that stays off
+        }
         let held: BTreeSet<(i64, String)> = self.kv_json(HELD).unwrap_or_default();
         let installed = self.installed_revs()?;
         let clashes: Vec<(String, Vec<String>)> = if held.is_empty() { vec![] } else { self.library_list().unwrap_or_default().into_iter().map(|m| (m.ident, m.clashes)).collect() };

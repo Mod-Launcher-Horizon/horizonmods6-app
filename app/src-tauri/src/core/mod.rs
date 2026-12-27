@@ -188,16 +188,18 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Opens the database; a damaged file is moved aside so the app (and Reset to stock) keeps working.
+/// Opens the database; a damaged file (not one that is only out of reach now) is moved aside so the app (and Reset to stock) keeps working.
 fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
     Ok(match Vault::open(path) {
         Ok(v) => (v, None),
         Err(e @ VaultError::TooNew { .. }) => (Vault::open_in_memory()?, Some(format!("{e}. Using a temporary library for this session."))),
+        Err(e) if e.is_out_of_reach() => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Nothing in it was changed. Using a temporary library for this session: close HorizonMods, make sure the disk is not full and nothing else uses the file, then start it again."))),
         Err(e) => {
             let aside = path.with_extension(format!("corrupt-{now}.db"));
             let moved = std::fs::rename(path, &aside).is_ok();
             for ext in ["db-wal", "db-shm"] {
-                let _ = std::fs::remove_file(path.with_extension(ext));
+                // what was written last may be in these, so they stay with the old file
+                let _ = std::fs::rename(path.with_extension(ext), aside.with_extension(ext));
             }
             match (moved, Vault::open(path)) {
                 (true, Ok(v)) => (v, Some(format!("The library database was damaged ({e}); a fresh one was created and the old file kept as {}.", aside.display()))),

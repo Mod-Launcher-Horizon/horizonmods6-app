@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const KEY: &str = "ports.installed";
-/// Port id to the folder its own saves were set aside in, because the shared ones already held something.
 /// Ports installed by HorizonMods record what they shipped here.
 use super::port_install::{move_written, stamp, Stamps, SHIPPED};
+/// Port id to the folder its own saves were set aside in, because the shared ones already held something.
 const ASIDE: &str = "ports.saves_aside";
 /// The launcher the person had set themselves, from before a port took its place.
 const OWN_LAUNCHER: &str = "launcher.before_ports";

@@ -214,7 +214,8 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
             Record::Place { dest } => {
                 let p = dest.join_to(&game_root);
                 let held = held_by_dest.get(dest);
-                let original_back = held.is_some_and(|h| !h.exists());
+                // `symlink_metadata`, not `exists`: an original that is itself a link may lead nowhere from the backup folder
+                let original_back = held.is_some_and(|h| fs::symlink_metadata(h).is_err());
                 if !original_back && fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
                     plain_parents(&game_root, dest)?;
                     // Without a `Placed` record the apply stopped halfway through this very file: it is ours.
@@ -231,12 +232,12 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
             }
             Record::Backup { dest, backup, .. } => {
                 let (orig, held) = (dest.join_to(&game_root), backup.join_to(&game_root));
-                if held.exists() {
+                if fs::symlink_metadata(&held).is_ok() {
                     // A junction swapped in on either side would bring back a file from elsewhere, or put the original there.
                     plain_parents(&game_root, backup)?;
                     plain_parents(&game_root, dest)?;
                     // The ledger owns this path: whatever sits there now is not the user's original.
-                    if fs::symlink_metadata(&orig).is_ok_and(|m| m.is_file()) {
+                    if fs::symlink_metadata(&orig).is_ok_and(|m| !m.is_dir()) {
                         fs_.remove_file(&orig).ctx(|| format!("remove {}", orig.display()))?;
                     }
                     fs_.rename(&held, &orig).ctx(|| format!("restore {}", orig.display()))?;

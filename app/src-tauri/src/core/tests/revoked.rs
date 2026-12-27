@@ -231,3 +231,41 @@ fn a_loadout_shared_by_an_adult_does_not_switch_18_plus_mods_on_for_someone_unde
     e.b.loadouts_activate(&imported.id).unwrap();
     assert_eq!(on(&e), ["ann/one", "cid/three"]);
 }
+
+#[test]
+fn without_a_readable_index_18_plus_mods_stay_off_for_a_guest() {
+    let e = Env::new();
+    let rel = installed(&e, "ann/one", "1.0.0");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "nsfw": true, "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.b.account_sign_out().unwrap();
+    assert!(!e.b.library_list().unwrap()[0].enabled);
+    // the list that says which mods are 18+ is gone (damaged, or its signature cannot be checked now)
+    std::fs::write(e.root.join("index.json"), b"damaged").unwrap();
+    e.b.index.forget();
+    assert!(e.b.index_cached().is_none());
+    e.b.hold_adult_mods();
+    assert!(!e.b.library_list().unwrap()[0].enabled, "a guest does not get it back");
+    serve_index(&e, 2, json!([{"ident": "ann/one", "nsfw": true, "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    assert!(e.b.library_list().unwrap()[0].enabled, "and the adult still does");
+}
+
+#[test]
+fn a_copy_of_a_loadout_made_while_18_plus_mods_are_held_gets_them_back_too() {
+    let e = Env::new();
+    let rel = installed(&e, "ann/one", "1.0.0");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "nsfw": true, "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.b.account_sign_out().unwrap();
+    let first = e.b.loadouts_list().unwrap()[0].id.clone();
+    let copy = e.b.loadouts_duplicate(&first).unwrap();
+    sign_in(&e, "ann", json!({"adult": true, "birthSet": true}));
+    let on = e.b.vault().entries(copy.id.parse().unwrap()).unwrap();
+    assert!(on.iter().all(|x| x.enabled), "{on:?}");
+}

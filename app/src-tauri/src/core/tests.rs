@@ -1110,6 +1110,30 @@ fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     assert!(root.read_dir().unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("corrupt")), "the damaged file is kept");
 }
 
+/// A lock, a read error or missing rights say nothing about the file: it must not be set aside as damaged.
+#[cfg(unix)]
+#[test]
+fn a_library_that_cannot_be_opened_right_now_is_left_where_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Env::new();
+    e.b.set_kv("mine", "kept").unwrap();
+    let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let db = root.join("vault.db");
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&db).is_ok() {
+        return; // run as root: nothing can be made unreadable
+    }
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(b.vault().notices(false).unwrap().iter().any(|n| n.kind == "database"));
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert_eq!(b.kv("mine").as_deref(), Some("kept"));
+}
+
 #[test]
 fn nothing_changes_while_the_game_runs() {
     let e = Env::new();

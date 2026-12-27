@@ -404,3 +404,20 @@ fn a_junction_as_the_backup_folder_is_not_followed() {
     assert_eq!(held, [b"ORIGINAL-A".to_vec()], "the original stays where it is");
     assert_eq!(f.t.read("horizon/lib/a.dll"), None);
 }
+
+/// A game file can be a link (a shared install): moved into the backup folder a relative one leads nowhere for a while.
+#[cfg(unix)]
+#[test]
+fn an_original_that_is_a_link_is_put_back() {
+    let f = fixture();
+    let target = f.plan.files.iter().map(|p| p.dest.join_to(&f.t.root)).find(|p| p.is_file()).expect("the plan replaces an original");
+    let real = target.with_file_name("the-real-file");
+    std::fs::rename(&target, &real).unwrap();
+    std::os::unix::fs::symlink("the-real-file", &target).unwrap();
+    let before = std::fs::read(&target).unwrap();
+    apply(&deployer(&f, None), &f).unwrap();
+    assert!(!std::fs::symlink_metadata(&target).unwrap().is_symlink(), "the mod's file is in place");
+    deployer(&f, None).reset_to_stock().unwrap();
+    assert!(std::fs::symlink_metadata(&target).unwrap().is_symlink(), "the link is back");
+    assert_eq!(std::fs::read(&target).unwrap(), before);
+}

@@ -9,7 +9,6 @@ use hz_kernel::{AppError, CancelToken, EventSink, Progress};
 use hz_locate::LaunchPlan;
 use std::sync::Arc;
 
-/// The running game process, and for Safe launch (round, mods switched on).
 /// The started process, the Safe round, and whether a launcher or loader started it (it may end while the game goes on).
 type Started = (Box<dyn GameProcess>, Option<(u32, usize)>, bool);
 
@@ -172,9 +171,15 @@ impl Backend {
 
     /// Applies (or reverts) the mods and starts the game. Returns once the game process is running.
     pub fn launch(self: &Arc<Self>, mode: LaunchMode) -> Res<()> {
-        if lock(&self.launch).busy() {
-            return Err(invalid("A launch is already in progress."));
+        {
+            // looked at and taken under one lock, so two clicks cannot both start a launch
+            let mut lc = lock(&self.launch);
+            if lc.busy() {
+                return Err(invalid("A launch is already in progress."));
+            }
+            lc.state = LaunchState { phase: LaunchPhase::Applying, mode: Some(mode), message: "Getting ready".into(), suspect: None };
         }
+        self.emit("launch", &self.launch_state());
         let result = self.prepare_and_spawn(mode);
         match result {
             Ok((proc, round, handoff)) => {
@@ -316,7 +321,6 @@ impl Backend {
         Ok(())
     }
 
-    /// Idents to keep for this Safe trial, and (round, count).
     /// The one switched-on pack that declares how to start the game (a mod loader), if any.
     fn the_loader(mods: &[PlanMod]) -> Res<Option<(String, Launch)>> {
         let mut found: Vec<(String, Launch)> = mods
@@ -330,6 +334,7 @@ impl Backend {
         Ok(found.pop())
     }
 
+    /// Idents to keep for this Safe trial, and (round, count).
     fn next_safe_trial(&self, enabled: &[PlanMod]) -> Res<(Vec<String>, (u32, usize))> {
         let order = hz_apply::plan(enabled)?.order;
         let mut lc = lock(&self.launch);

@@ -683,8 +683,6 @@ impl Backend {
         Ok(())
     }
 
-    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
-    /// The reason is shown to players and kept in the team's log.
     /// Deletes a version that is still in review or was sent back for changes: the server removes the stored pack (a file
     /// uploaded by mistake isn't kept) and the version number can be used again. Published versions are withdrawn instead.
     pub fn workshop_delete_version(&self, ident: &str, rev: &str) -> Res<()> {
@@ -697,6 +695,8 @@ impl Backend {
         Ok(())
     }
 
+    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
+    /// The reason is shown to players and kept in the team's log.
     pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         check_rev(rev)?;
