@@ -50,6 +50,7 @@
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/header.bmp",
         "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh",
         "installMode": "currentUser",
         "displayLanguageSelector": false,
         "languages": ["English", "Polish"]

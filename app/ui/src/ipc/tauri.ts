@@ -158,6 +158,7 @@ export const tauriBackend: Backend = {
   saves: {
     get: () => call("hz_saves_get"),
     set: (dir, keep) => call("hz_saves_set", { dir, keep }),
+    find: () => call("hz_saves_find"),
     snapshot: () => call("hz_saves_snapshot"),
     restore: (id) => call("hz_saves_restore", { id }),
     delete: (id) => call("hz_saves_delete", { id }),

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Saves } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
+import { FindSaves } from "./FindSaves";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -30,12 +31,13 @@ export function SavesSetting() {
   return (
     <div className="setting stack-s">
       <strong>Save snapshots</strong>
-      <span className="muted small">Before a launch with mods, HorizonMods copies your save folder, so a mod that breaks a save can be undone. The game keeps its saves in no fixed place, so choose the folder once. Nothing is copied until you do.</span>
+      <span className="muted small">Before a launch with mods, HorizonMods copies your save folder, so a mod that breaks a save can be undone. The game keeps its saves in no fixed place, so choose the folder once, or let HorizonMods look for it. Nothing is copied until you do.</span>
       <div className="row-between">
         <span className="mono muted small grow sv-path">{on ? (hide ? "hidden in streamer mode" : saves.dir) : "No folder chosen"}</span>
         <button type="button" className="btn" onClick={() => void choose()}>{on ? "Change folder" : "Choose save folder"}</button>
         {on && <button type="button" className="btn btn-ghost" onClick={() => void run(() => backend.saves.set("", saves.keep), "Snapshots are off")}>Turn off</button>}
       </div>
+      {!on && <FindSaves onChoose={(dir) => run(() => backend.saves.set(dir, saves.keep), "Save folder chosen")} />}
       {on && (
         <>
           <div className="row-between">

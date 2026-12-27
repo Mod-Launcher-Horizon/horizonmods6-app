@@ -10,6 +10,7 @@ import type { Clash } from "./ipc/contract";
 import { MockBackend } from "./ipc/mock";
 import { isSettled, settle } from "./lib/settled";
 import { compareRev } from "./lib/version";
+import { MoreFields } from "./components/MoreFields";
 import { installsNothing, repoLink, rulesFromLayout, slug, splitRoot } from "./screens/Workshop";
 import { createAppStore, StoreContext } from "./state/store";
 
@@ -525,4 +526,37 @@ it("Escape closes a dialog also after the focus has left it", async () => {
   expect(dialog.contains(document.activeElement)).toBe(false);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("offers the folders that just changed as the save folder", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const set = vi.spyOn(backend.saves, "set");
+  const { user } = setup("/", backend);
+  await user.click(await screen.findByRole("button", { name: "Find it for me" }));
+  await user.click(await screen.findByRole("button", { name: /^Use C:/ }));
+  await waitFor(() => expect(set).toHaveBeenCalledWith(expect.stringContaining("Saves"), 5));
+});
+
+it("settings, people and other work are filled in without writing pack.json by hand", async () => {
+  let json: Record<string, unknown> = { credits: [{ who: "Ann", role: "author" }] };
+  const { rerender } = render(<div />);
+  const draw = () => rerender(<MoreFields json={json} locked={false} err={() => undefined} onChange={(j) => { json = j; draw(); }} />);
+  draw();
+  const user = userEvent.setup();
+  await user.click(screen.getByText(/^More:/));
+  await user.click(screen.getByRole("button", { name: "Add a setting" }));
+  await user.type(screen.getByLabelText("Setting 1: name"), "Fog strength");
+  await user.selectOptions(screen.getByLabelText("Setting 1: kind"), "number");
+  expect(json.tunables).toEqual([{ key: "fog_strength", label: "Fog strength", kind: "number", default: 0, min: 0, max: 100 }]);
+  await user.selectOptions(screen.getByLabelText("Setting 1: kind"), "choice");
+  const box = screen.getByLabelText("Setting 1: choices");
+  await user.clear(box); await user.type(box, "off, thick"); await user.tab();
+  expect(json.tunables).toEqual([{ key: "fog_strength", label: "Fog strength", kind: "choice", choices: ["off", "thick"], default: "off" }]);
+  await user.click(screen.getByRole("button", { name: "Remove setting 1" }));
+  expect(json).not.toHaveProperty("tunables");
+  await user.click(screen.getByRole("button", { name: "Add a person" }));
+  await user.type(screen.getByLabelText("Person 1: name"), "Bo");
+  expect(json.credits).toEqual([{ who: "Ann", role: "author" }, { who: "Bo", role: "" }]);
+  await user.click(screen.getByRole("button", { name: "Add a work" }));
+  expect(json.schema).toBe(2);
 });

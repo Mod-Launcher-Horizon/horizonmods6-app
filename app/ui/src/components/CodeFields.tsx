@@ -96,7 +96,7 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
         )}
         {err("entry") && <span className="ws-hint ws-err">{err("entry")}</span>}
       </div>
-      {json.class === "hook" && <p className="ws-hint">A hook also needs <span className="mono">launch</span> or <span className="mono">provides</span>. Write those under Advanced; the Docs on the website explain them.</p>}
+      {json.class === "hook" && <p className="ws-hint">A hook also needs <span className="mono">launch</span> or <span className="mono">provides</span>. They are under More, below.</p>}
       {json.schema !== 2 ? (
         <div className="note note-warn"><strong>The source is missing.</strong> pack.json does not say where the code comes from, so the server can refuse this version.{" "}
           <button type="button" className="btn btn-s" onClick={() => void complete(json)}>Add the source</button></div>

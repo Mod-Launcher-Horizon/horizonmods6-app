@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { TOUR_KEY } from "../components/Tour";
 import { ChooseGameFolder, Cover, GameIcon } from "../components/ui";
 import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
+import { FindSaves } from "../components/FindSaves";
 import { useApp, useBackend } from "../state/store";
 
 const STEPS = ["Welcome", "Your game", "Your saves", "How launching works"] as const;
@@ -17,8 +18,8 @@ export function Onboarding() {
   const [step, setStep] = useState(0);
   const [saves, setSaves] = useState("");
   useEffect(() => { backend.saves.get().then((s) => setSaves(s.dir), () => undefined); }, [backend]);
-  const chooseSaves = async () => {
-    const dir = await backend.system.pickFolder();
+  const chooseSaves = async (found?: string) => {
+    const dir = found ?? (await backend.system.pickFolder());
     if (!dir) return;
     const s = await act(async () => backend.saves.set(dir, (await backend.saves.get()).keep), "Save folder chosen");
     if (s) setSaves(s.dir);
@@ -67,6 +68,7 @@ export function Onboarding() {
           <div className="stack">
             <p>A mod can break a save. Choose the folder with your saves and HorizonMods copies it before every launch with mods, so you can go back.</p>
             <div className="row-end start"><button type="button" className="btn" onClick={() => void chooseSaves()}>{saves ? "Choose another folder" : "Choose save folder"}</button></div>
+            {!saves && <FindSaves onChoose={chooseSaves} />}
             {saves ? <p className="status-ok">Copies are on for <span className="mono small">{saves}</span></p> : <p className="muted small">Not sure where they are? Skip this and choose it later in Settings.</p>}
           </div>
         )}

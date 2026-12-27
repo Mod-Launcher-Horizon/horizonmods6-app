@@ -39,6 +39,47 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+  windows-installer:
+    # what the installer leaves on the computer when HorizonMods is removed: the game must be as it was
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Fetch the shared submodule
+        run: git submodule update --init --recursive
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: 1.100.1 } # the version in rust-toolchain.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: pnpm install --frozen-lockfile
+      - name: Build the installer (not signed for updates)
+        working-directory: app/src-tauri
+        shell: bash
+        run: pnpm exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Install, put a mod in a game, remove HorizonMods, look at the game
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          $setup = (Get-Item target/release/bundle/nsis/*_x64-setup.exe).FullName
+          $app = "$env:LOCALAPPDATA/HorizonMods"
+          $data = "$env:APPDATA/app.horizonmods.launcher"
+          $game = "$env:RUNNER_TEMP/game"
+          function Remove-App {
+            # _? keeps the uninstaller where it is, so it can be waited for
+            Start-Process "$app/uninstall.exe" -ArgumentList "/S", "_?=$($app.Replace('/', '\'))" -Wait
+            if (Test-Path "$app/hz-app.exe") { throw "HorizonMods was not removed" }
+          }
+          Start-Process $setup -ArgumentList "/S" -Wait
+          if (!(Test-Path "$app/hz-app.exe")) { Get-ChildItem $env:LOCALAPPDATA; throw "HorizonMods was not installed" }
+          cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
+          Remove-App
+          cargo run -q -p hz-apply --example modded_game -- stock "$data/state" $game
+          # an update removes nothing from the game
+          Start-Process $setup -ArgumentList "/S" -Wait
+          cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
+          Start-Process $setup -ArgumentList "/S", "/UPDATE" -Wait
+          if ((Get-Content "$game/horizon/a.txt") -ne "mod") { throw "an update took the mods out" }
   rust-linux:
     runs-on: ubuntu-latest
     steps:

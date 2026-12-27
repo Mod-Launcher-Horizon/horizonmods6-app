@@ -831,3 +831,9 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .ws-jump { display: flex; flex-wrap: wrap; gap: 8px; }
 .home-main { max-width: 1500px; margin-inline: auto; }
 .input::placeholder, textarea::placeholder { color: var(--hz-muted); opacity: 1; }
+
+.ws-rows { border: 0; margin: 0; padding: 0; min-width: 0; gap: 8px; }
+.ws-rows legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+.ws-rowitem { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px; padding: 10px 12px; background: var(--hz-panel-2, var(--hz-panel)); border-radius: var(--hz-radius-m); }
+.ws-rowitem > .btn { justify-self: end; grid-column: 2; }
+.ws-num { width: 90px; display: inline-block; }

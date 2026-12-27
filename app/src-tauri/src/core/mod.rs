@@ -27,6 +27,7 @@ pub mod port_store;
 pub mod ports;
 pub mod sequence;
 pub mod settings;
+pub mod saves_find;
 pub mod snapshots;
 pub mod social;
 pub mod revoked;

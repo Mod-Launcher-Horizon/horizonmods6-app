@@ -90,6 +90,45 @@ fn could_not_start(app: &AppHandle, root: &std::path::Path, why: &str) {
     app.dialog().message(text).title("HorizonMods could not start").kind(tauri_plugin_dialog::MessageDialogKind::Error).show(move |_| handle.exit(1));
 }
 
+/// The app's data folder, for a start without a window. The same one Tauri gives (`app_data_dir`).
+fn data_root() -> Option<std::path::PathBuf> {
+    let set = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from).filter(|p| p.is_absolute());
+    let base = if cfg!(windows) { set("APPDATA") } else { set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share"))) };
+    Some(base?.join("app.horizonmods.launcher"))
+}
+
+struct Silent;
+impl core::Notifier for Silent {
+    fn emit(&self, _: &str, _: serde_json::Value) {}
+}
+
+/// Takes every mod file out of the game, for the uninstaller. 0: the game is stock (or was never changed). 1: it did not
+/// work, for example because the game is running. 2: some files are still there; the app says which.
+pub fn reset_to_stock() -> i32 {
+    match data_root() {
+        Some(root) if root.join("state").is_dir() => reset_in(&root),
+        _ => 0,
+    }
+}
+
+fn reset_in(root: &std::path::Path) -> i32 {
+    let done = Deps::system(Arc::new(Silent)).and_then(|d| Backend::open(root, d)).and_then(|b| {
+        b.game_status(); // finds the game, so a running one is noticed whatever its program is called
+        b.reset_to_stock()
+    });
+    match done {
+        Ok(left) if left.is_empty() => 0,
+        Ok(left) => {
+            eprintln!("{}", left.join("\n"));
+            2
+        }
+        Err(e) => {
+            eprintln!("{}", error::user_message(&e));
+            1
+        }
+    }
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
@@ -283,6 +322,7 @@ pub fn run() {
             commands::hz_saves_get,
             commands::hz_saves_set,
             commands::hz_saves_snapshot,
+            commands::hz_saves_find,
             commands::hz_saves_restore,
             commands::hz_saves_delete,
             commands::hz_system_is_online,

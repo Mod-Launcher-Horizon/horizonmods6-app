@@ -2,5 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // the Windows uninstaller asks for this: no window, only the exit code
+    if std::env::args().nth(1).as_deref() == Some("--reset-to-stock") {
+        std::process::exit(hz_app_lib::reset_to_stock());
+    }
     hz_app_lib::run();
 }

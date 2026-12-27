@@ -489,6 +489,8 @@ export interface Backend {
     get(): Promise<Saves>;
     /** An empty `dir` turns snapshots off. `keep` is 1 to 20. Refuses a missing folder, a drive root, or HorizonMods' own data. */
     set(dir: string, keep: number): Promise<Saves>;
+    /** Folders that look like saves and changed in the last half hour, newest first. Nothing is chosen. */
+    find(): Promise<{ dir: string; changedAt: number }[]>;
     /** Copies the folder now. */
     snapshot(): Promise<Saves>;
     /** Needs the game closed. Copies the current saves first and changes nothing if that fails. */

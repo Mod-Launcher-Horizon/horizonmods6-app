@@ -478,6 +478,7 @@ export class MockBackend implements Backend {
 
   readonly saves: Backend["saves"] = {
     get: async () => this.savesView(),
+    find: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 60 }],
     set: async (dir, keep) => {
       if (keep < 1 || keep > 20) throw new Error("Keep between 1 and 20 copies.");
       if (dir.trim() && !/^[a-z]:[\\/].+/i.test(dir.trim())) throw new Error("Choose a real folder.");

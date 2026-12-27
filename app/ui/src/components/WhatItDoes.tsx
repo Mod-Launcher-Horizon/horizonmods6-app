@@ -42,7 +42,7 @@ export function WhatItDoes({ licence, permissions, features, source }: {
       )}
       <p className="muted">
         {licence && <>Licence <span className="mono">{licence}</span></>}
-        {source && <> · Source <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(source.repo))}>{source.repo.replace(/^https:\/\//, "")}</button> at <span className="mono">{source.commit.slice(0, 8)}</span></>}
+        {source && <>{licence && " · "}Source <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(source.repo))}>{source.repo.replace(/^https:\/\//, "")}</button> at <span className="mono">{source.commit.slice(0, 8)}</span></>}
       </p>
     </section>
   );

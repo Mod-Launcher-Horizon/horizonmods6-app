@@ -178,7 +178,7 @@ impl Backend {
 
     /// Whether this can be the folder snapshots copy, and put copies back in place of. Returns
     /// the real folder when a link was given: putting a copy back would otherwise replace the link.
-    fn save_folder(&self, path: &Path) -> Res<PathBuf> {
+    pub(crate) fn save_folder(&self, path: &Path) -> Res<PathBuf> {
         let real = if cfg!(windows) { None } else { path.canonicalize().ok().filter(|_| path.is_absolute()) };
         let path = real.as_deref().unwrap_or(path);
         let meta = fs::symlink_metadata(path).map_err(|_| invalid("That folder does not exist."))?;

@@ -168,6 +168,7 @@ commands! {
     hz_launcher_set(exe: String, args: String, standalone: bool) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args, standalone);
     hz_saves_get() -> crate::core::snapshots::Saves = |b| b.saves_get();
     hz_saves_set(dir: String, keep: u32) -> crate::core::snapshots::Saves = |b| b.saves_set(&dir, keep);
+    hz_saves_find() -> Vec<crate::core::saves_find::Found> = |b| Ok(b.saves_find());
     hz_saves_snapshot() -> crate::core::snapshots::Saves = |b| b.snapshot_now();
     hz_saves_restore(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_restore(&id);
     hz_saves_delete(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_delete(&id);

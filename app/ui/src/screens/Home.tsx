@@ -9,6 +9,7 @@ import { horizonSegments } from "../lib/sequence";
 import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
+import { FindSaves } from "../components/FindSaves";
 import { useApp, useBackend } from "../state/store";
 
 /** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
@@ -81,8 +82,8 @@ function SavesReminder() {
   const backend = useBackend();
   const [off, setOff] = useState(false);
   const act = useApp((s) => s.act);
-  const choose = async () => {
-    const dir = await backend.system.pickFolder();
+  const choose = async (found?: string) => {
+    const dir = found ?? (await backend.system.pickFolder());
     if (dir && (await act(() => backend.saves.set(dir, 5), "Save folder chosen"))) setOff(false);
   };
   useEffect(() => {
@@ -95,7 +96,8 @@ function SavesReminder() {
   return (
     <section className="notice" aria-label="Save copies">
       <strong>Your saves are not copied yet.</strong>
-      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods. To find it, save in the game and look for the folder whose files have just changed.</p>
+      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p>
+      <FindSaves onChoose={choose} />
       <span className="ws-row"><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
         <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></span>
     </section>

@@ -1,3 +1,5 @@
+import { MoreFields } from "../components/MoreFields";
+import { WhatItDoes } from "../components/WhatItDoes";
 import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
@@ -106,11 +108,16 @@ const SAY: [RegExp, string][] = [
   [/^title$/, "Give the mod a title of up to 60 characters."],
   [/^rev$/, "Use three numbers with dots, like 1.0.0."],
   [/^blurb$/, "Write one or two sentences, up to 160 characters."],
-  [/^credits/, "Name the author."],
+  [/^credits(\.0(\.|$)|$)/, "Name the author."],
+  [/^credits/, "Each person needs a name and what they did; a link is a full https address."],
   [/^licence$/, "Choose a licence."],
   [/^class$/, "Choose a type."],
   [/^target/, "Write at least one game version as numbers with dots, like 1.0.2.1."],
   [/^topics/, "Use lowercase letters, digits and dashes, 2 to 24 characters each, 12 topics at most."],
+  [/^tunables/, "Each setting needs a name, a key of lowercase letters, digits and _, and a value inside its range."],
+  [/^reuses/, "Each work needs its name, who made it, a full https address and its licence."],
+  [/^launch/, "Give the path of the program inside the pack."],
+  [/^clashes/, "Write each mod as author/name."],
   [/^place/, "Each file or folder needs a place below game:/horizon/, for example game:/horizon/tex/."],
   [/^needs/, "Write each mod as author/name, or author/name@^1.2.0 for certain versions."],
   [/^source\.repo$/, "Give the public https address of the repository on GitHub, GitLab or Codeberg, or a rad: id."],
@@ -265,6 +272,9 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const place = listOf(j.place, isPlaced);
   const look: ModLook = { ident: id, title: String(j.title ?? "").trim() || "Untitled mod", blurb: String(j.blurb ?? ""), class: String(j.class ?? ""), nsfw: adult, owner: author ?? "", rev: String(j.rev ?? ""),
     builds: listOf(part(j.target, "builds"), isText), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest), cover: sources[0] ?? null };
+  const flags = Object.fromEntries(["menu", "spawns", "playerState", "economy", "network"].map((f) => [f, part(j.features, f) === true]));
+  const repo = part(j.source, "repo"), commit = part(j.source, "commit");
+  const does = <WhatItDoes permissions={listOf(j.permissions, isText)} features={flags} source={isText(repo) && isText(commit) && repo ? { repo, commit } : undefined} />;
   const [tab, setTab] = useState<"page" | "card">("page");
   const [big, setBig] = useState(false);
   const tabs = (
@@ -283,10 +293,10 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
       ) : (
         <>
           <button type="button" className="btn btn-s btn-ghost ws-bigbtn" onClick={() => setBig(true)}>Open as a window</button>
-          <ModView mod={look} sources={sources} emptyAbout={EMPTY_ABOUT} />
+          <ModView mod={look} sources={sources} emptyAbout={EMPTY_ABOUT}>{does}</ModView>
         </>
       )}
-      {big && <Modal title="Preview of the mod page" wide onClose={() => setBig(false)}><ModView mod={look} sources={sources} emptyAbout={EMPTY_ABOUT} /></Modal>}
+      {big && <Modal title="Preview of the mod page" wide onClose={() => setBig(false)}><ModView mod={look} sources={sources} emptyAbout={EMPTY_ABOUT}>{does}</ModView></Modal>}
     </section>
   );
 }
@@ -499,7 +509,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   };
   /** The first problem the validator found for a field (its own path or anything below it). */
   const err = (p: string) => (p === "rev" && taken ? used.includes(rev) ? `Version ${rev} was already sent. Raise the number for a new one.` : `Version ${rev} is lower than one you already sent. Use a higher number.` : undefined) ?? v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
-  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics", "requires.ports", "needs", ...(hasCode(v.json) ? ["entry", "permissions", ...(v.json?.schema === 2 ? ["source.repo", "source.commit", "source.build"] : [])] : [])];
+  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics", "requires.ports", "needs", "clashes", "tunables", "reuses", ...(v.json?.class === "hook" ? ["launch", "provides"] : []), ...(hasCode(v.json) ? ["entry", "permissions", ...(v.json?.schema === 2 ? ["source.repo", "source.commit", "source.build"] : [])] : [])];
   const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
   const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number, locked = false) => {
     const e = err(k), val = String(v.json?.[k] ?? "");
@@ -600,7 +610,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   {!v.json?.class && <option value="">Choose a type</option>}
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label><span id="ws-class" className={err("class") ? "ws-hint ws-err" : "ws-hint"}>{err("class") ?? "Asset: files only. Plugin: a program the game loads. Hook: a mod loader. Bundle: a list of other mods."}</span></div>
                 {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
-                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people in pack.json."}</span></div>
+                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people under More."}</span></div>
                 <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)} /></label>
                   <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /></datalist>
                   <span className={err("licence") ? "ws-hint ws-err" : "ws-hint"}>{err("licence") ?? "What others may do with your files. Pick one or type its SPDX name."}</span></div>
@@ -620,7 +630,10 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
               </div>
               <ListField label="Needs these mods" hint="Optional. Write author/name, or author/name@^1.2.0 for certain versions, separated by commas. They are downloaded and switched on with yours." error={err("needs")} value={needs} placeholder="author/name"
                 onChange={(n) => setJson("needs", n.length ? n.map((x) => { const [id = "", r] = x.split("@"); return { ident: id.trim(), range: r?.trim() || "*" }; }) : undefined)} />
+              <ListField label="Does not work with" hint="Optional. Mods that break together with yours, as author/name, separated by commas. Players are warned." error={err("clashes")} value={listOf(v.json?.clashes, isText)} placeholder="author/name"
+                onChange={(c) => setJson("clashes", c.length ? c : undefined)} />
               {folder && v.json && hasCode(v.json) && <CodeFields json={v.json} files={files.filter((f) => !out.has(f))} folder={folder} repo={repo} err={err} place={(f) => rulesFromLayout([f], new Set())} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
+              {v.json && <MoreFields json={v.json} locked={noSource} err={err} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
               <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
               <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>

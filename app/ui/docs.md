@@ -162,6 +162,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
 | saves | `hz_saves_get` | |
 | saves | `hz_saves_set` | `{ dir, keep }` |
+| saves | `hz_saves_find` | (folders that look like saves and changed in the last half hour) |
 | saves | `hz_saves_snapshot` | |
 | saves | `hz_saves_restore` | `{ id }` |
 | saves | `hz_saves_delete` | `{ id }` |
