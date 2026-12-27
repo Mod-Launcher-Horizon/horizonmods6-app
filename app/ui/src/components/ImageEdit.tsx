@@ -177,8 +177,8 @@ function Cropper({ file, kind, onCancel, onApply }: { file: File; kind: Kind; on
       let type = "image/webp";
       for (let q = 0.9; q > 0.3; q -= 0.1) {
         let blob = await encode(type, q);
-        // A web view that cannot write WebP hands back a PNG, which has no quality to lower and is too large for a banner.
-        if (blob && type === "image/webp" && blob.type !== type) { type = "image/jpeg"; blob = await encode(type, q); }
+        // A web view that cannot write WebP hands back a PNG, whose size no quality lowers: when it is too large, the picture goes out as a JPEG.
+        if (blob && blob.size > spec.max && blob.type === "image/png") { type = "image/jpeg"; blob = await encode(type, q); }
         if (blob && blob.size <= spec.max) {
           let bin = "";
           for (const b of new Uint8Array(await blob.arrayBuffer())) bin += String.fromCharCode(b);
