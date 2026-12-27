@@ -2,6 +2,7 @@ import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
 import { PORTS_EVENT } from "../components/GamePorts";
+import { LAUNCHER_EVENT } from "../components/LauncherSetting";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode, Note } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
@@ -115,7 +116,12 @@ export function Home() {
   // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
   const [launcherSet, setLauncherSet] = useState(true);
   const [portOffered, setPortOffered] = useState(false); // a port found on the PC is on offer, so "install a port" would only confuse
-  useEffect(() => { backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined); }, [backend, install?.id]);
+  useEffect(() => {
+    const look = () => void backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined);
+    look();
+    window.addEventListener(LAUNCHER_EVENT, look);
+    return () => window.removeEventListener(LAUNCHER_EVENT, look);
+  }, [backend, install?.id]);
   const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;

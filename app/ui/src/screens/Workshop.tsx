@@ -57,11 +57,14 @@ function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const { ident, pendingDescription: pending, descriptionRejected: rejected } = project;
-  const [approved, setApproved] = useState("");
+  /** The text players read now; null while it is not known, and then a change cannot be withdrawn: that would send an empty text, which clears the page. */
+  const [known, setApproved] = useState<string | null>(project.description ?? null);
+  const approved = known ?? "";
   const [text, setText] = useState(pending ?? "");
   // the last text saved from here: a project not sent yet keeps it locally, with nothing waiting on the server
   const [last, setLast] = useState<string | null>(null);
   useEffect(() => { backend.catalog.detail(ident).then((d) => { setApproved(d.description); setText((t) => t || pending || d.description); }, () => undefined); }, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (project.description !== undefined && project.description !== null) setApproved(project.description); }, [project.description]);
   // what the server holds for this project: the waiting text, or else the approved one
   const current = (pending ?? last ?? approved).trim();
   return (
@@ -72,7 +75,7 @@ function PageText({ project }: { project: WorkshopProject }) {
       {!pending && rejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down your last text: {rejected}</p>}
       <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
       <div className="row-end">
-        {pending && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
+        {pending && <button type="button" className="btn btn-s btn-ghost" disabled={known === null} title={known === null ? "The approved text could not be loaded, so there is nothing to go back to yet" : undefined} onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
         <button type="button" className="btn btn-s" disabled={text.trim() === current}
           onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setLast(text.trim()); return true; }, text.trim() && text.trim() !== approved.trim() ? "Sent for review" : "Page text saved")}>{text.trim() && text.trim() !== approved.trim() ? "Send for review" : "Save text"}</button>
       </div>
@@ -102,6 +105,14 @@ export function validateManifest(text: string): { json: Record<string, unknown> 
   const c = checkPack(json);
   return { json: json as Record<string, unknown>, issues: c.ok ? [] : c.issues };
 }
+
+/** Reads a list out of a manifest somebody may have edited by hand: whatever is not a list of the wanted kind counts as left out (the validator names it). */
+const listOf = <T,>(v: unknown, fits: (x: unknown) => x is T): T[] => (Array.isArray(v) ? v.filter(fits) : []);
+const isText = (x: unknown): x is string => typeof x === "string";
+const part = (o: unknown, key: string): unknown => (typeof o === "object" && o !== null ? (o as Record<string, unknown>)[key] : undefined);
+const isCredit = (x: unknown): x is { who: string; role: string } => isText(part(x, "who"));
+const isNeed = (x: unknown): x is { ident: string; range: string } => isText(part(x, "ident")) && isText(part(x, "range"));
+const isPlaced = (x: unknown): x is { src: string; dest: string } => isText(part(x, "dest")) && part(x, "dest") !== "";
 
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
@@ -193,12 +204,12 @@ const EMPTY_ABOUT = "Your mod page text goes here. Write it in the Mod page text
 function ModPreview({ json, description, sources, adult, ident }: { json: Record<string, unknown> | null; description: string; sources: string[]; adult: boolean; ident: string }) {
   const j = json ?? {};
   const id = String(j.ident ?? "") || ident;
-  const author = (j.credits as { who: string }[] | undefined)?.[0]?.who || id.split("/")[0];
-  const topics = (j.topics as string[] | undefined) ?? [];
-  const needs = (j.needs as { ident: string; range: string }[] | undefined) ?? [];
-  const place = ((j.place as { src: string; dest: string | null }[] | undefined) ?? []).filter((p) => p.dest);
+  const author = listOf(j.credits, isCredit)[0]?.who || id.split("/")[0];
+  const topics = listOf(j.topics, isText);
+  const needs = listOf(j.needs, isNeed);
+  const place = listOf(j.place, isPlaced);
   const look: ModLook = { ident: id, title: String(j.title ?? "").trim() || "Untitled mod", blurb: String(j.blurb ?? ""), class: String(j.class ?? ""), nsfw: adult, owner: author ?? "", rev: String(j.rev ?? ""),
-    builds: ((j.target as { builds?: string[] } | undefined)?.builds ?? []), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest as string), cover: sources[0] ?? null };
+    builds: listOf(part(j.target, "builds"), isText), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest), cover: sources[0] ?? null };
   const [tab, setTab] = useState<"page" | "card">("page");
   const [big, setBig] = useState(false);
   const tabs = (
@@ -267,7 +278,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   /** The game ports the creator can say the mod works with: the ones HorizonMods lists, plus any the manifest already names. */
   const [portNames, setPortNames] = useState<{ id: string; label: string }[]>([]);
   useEffect(() => { void backend.ports.list().then((p) => setPortNames(p.supportedNames.map((n) => ({ id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: n }))), () => undefined); }, [backend]);
-  const chosenPorts = (v.json?.requires as { ports?: string[] } | undefined)?.ports ?? [];
+  const chosenPorts = listOf(part(v.json?.requires, "ports"), isText);
   const setPorts = (ports: string[]) => {
     const { ports: _old, ...rest } = (v.json?.requires as Record<string, unknown> | undefined) ?? {};
     const next = ports.length ? { ...rest, ports } : rest;
@@ -281,9 +292,9 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     setText(JSON.stringify({ ...(v.json ?? {}), credits: [{ who, role: "author" }, ...credits.slice(1)], ...(untouched ? { blurb: who ? `By ${who}. ` : "" } : {}) }, null, 2));
     setBuilt(null);
   };
-  const credits = (v.json?.credits as { who: string; role: string }[] | undefined) ?? [];
-  const builds = (v.json?.target as { builds?: string[] } | undefined)?.builds ?? [];
-  const topics = (v.json?.topics as string[] | undefined) ?? [];
+  const credits = listOf(v.json?.credits, isCredit);
+  const builds = listOf(part(v.json?.target, "builds"), isText);
+  const topics = listOf(v.json?.topics, isText);
   const launchExe = (v.json?.launch as { exe?: string } | undefined)?.exe;
   const entries = Array.isArray(v.json?.entry) ? (v.json.entry as ({ file?: unknown } | null)[]) : [];
   const code = [...entries.map((e) => e?.file), launchExe].find((f): f is string => typeof f === "string" && f !== "" && !files.includes(f));

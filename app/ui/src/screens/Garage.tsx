@@ -28,7 +28,8 @@ export function Garage() {
   const [q, setQ] = useState("");
   const [compat, setCompat] = useState<Compat | "all">("all");
   const [sort, setSort] = useState<SortKey>("title");
-  const [checked, setChecked] = useState<string[]>([]);
+  const [ticked, setChecked] = useState<string[]>([]);
+  const checked = ticked.filter((id) => mods.some((m) => m.ident === id)); // one can be uninstalled from the panel meanwhile
   const [confirm, setConfirm] = useState(false);
   const [check, setCheck] = useState(false);
   const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));

@@ -220,6 +220,8 @@ export type WorkshopProject = {
   id: string; ident: string; title: string; folder: string | null; versions: WorkshopVersion[]; adult: boolean; hidden: boolean;
   /** A new mod page text waiting for a moderator; players still read the approved one. */
   pendingDescription: string | null;
+  /** The approved mod page text players read now; absent when the server did not say. */
+  description?: string | null;
   /** Why a moderator turned down the last text sent, until a new one is sent. */
   descriptionRejected: string | null;
   /** Published at some point, even if withdrawn since: deleting it goes through a moderator. */
@@ -487,7 +489,7 @@ export interface Backend {
     /** True once after a setup in which the person asked to choose a mod loader. */
     loaderWanted(): Promise<boolean>;
     /** The horizon:// link that started the app, once; null when it was started normally or the link was already taken. */
-    pendingLink(): Promise<{ kind: string; ident?: string } | null>;
+    pendingLink(): Promise<{ kind: string; ident?: string; code?: string } | null>;
     /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
     /** Scans one file with Windows Defender on this PC. Nothing is uploaded or removed. */

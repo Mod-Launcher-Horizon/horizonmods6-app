@@ -3,7 +3,7 @@ import type { FollowedPort, Port, PortInstalled, PortList, PortPlan } from "../i
 import { useApp, useBackend } from "../state/store";
 import { InstalledPorts } from "./InstalledPorts";
 import { Installing } from "./Installing";
-import { LauncherSetting } from "./LauncherSetting";
+import { LAUNCHER_EVENT, LauncherSetting } from "./LauncherSetting";
 import { Confirm, Modal } from "./ui";
 
 export const PORTS_EVENT = "hz:ports";
@@ -15,6 +15,7 @@ export const PORTS_EVENT = "hz:ports";
 export function GamePorts() {
   const backend = useBackend();
   const act = useApp((s) => s.act);
+  const toast = useApp((s) => s.toast);
   const [ports, setPorts] = useState<PortList | null>(null);
   const [all, setAll] = useState(false);
   const [followed, setFollowed] = useState<FollowedPort[]>([]);
@@ -42,7 +43,7 @@ export function GamePorts() {
   const useMine = (p: Port, path: string | null) => void act(async () => {
     const chosen = path ?? await backend.system.pickFolder();
     return chosen ? await backend.ports.useExisting(p.name, p.url, chosen) : null;
-  }, `${p.name} is set as your launcher, from where it is`).then((result) => { if (!result) return; setDone({ name: p.name, result }); bump(); });
+  }).then((result) => { if (!result) return; toast("ok", `${p.name} is set as your launcher, from where it is`); setDone({ name: p.name, result }); bump(); });
 
   /** A core from a .zip or a folder. It names itself when its package says what it is; `name` is for one that does not. */
   const useCopy = (name: string, kind: "zip" | "folder") => void act(async () => {
@@ -54,7 +55,7 @@ export function GamePorts() {
 
   return (
     <div className="stack">
-      <InstalledPorts version={version} onList={(l) => setInstalledNames(l.map((p) => p.name))} />
+      <InstalledPorts version={version} onList={(l) => { setInstalledNames(l.map((p) => p.name)); window.dispatchEvent(new Event(LAUNCHER_EVENT)); }} />
       {ownLauncher && <p className="note note-info" role="note"><span>You have set your own launcher (<code>{ownLauncher.split(/[\\/]/).pop()}</code>). A port you add here takes its place, and your own comes back when you remove the port.</span></p>}
       {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => useCopy(p.name, kind)} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (

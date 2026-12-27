@@ -53,6 +53,7 @@ const joinedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { mo
 function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; onSignOut: () => void; onSignOutEverywhere: () => void }) {
   const backend = useBackend();
   const navigate = useNavigate();
+  const act = useApp((s) => s.act);
   const [status, setStatus] = useState<CreatorStatus | null>(null);
   const [me, setMe] = useState<CreatorProfile | null>(null);
   const [following, setFollowing] = useState<string[] | null>(null);
@@ -99,7 +100,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
   const can = role !== "user";
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
-  const unfollow = (h: string) => void backend.catalog.unfollow(h).then(() => setFollowing((l) => (l ?? []).filter((x) => x !== h)), () => undefined);
+  const unfollow = (h: string) => void act(async () => { await backend.catalog.unfollow(h); return true; }).then((ok) => { if (ok) setFollowing((l) => (l ?? []).filter((x) => x !== h)); });
   const mods = me?.mods ?? [];
   const locked = look?.locked;
   return (

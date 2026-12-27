@@ -3236,6 +3236,7 @@ fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
     // the UI reads them as camelCase
     let v = serde_json::to_value(get("ann/waiting")).unwrap();
     assert_eq!(v["pendingDescription"], json!("New text."));
+    assert_eq!(v["description"], json!("Old.")); // what players read, needed to take the change back
 
     // sending a text refreshes the projects, so the Workshop shows it as waiting at once
     let before = e.events("workshop").len();
