@@ -126,13 +126,13 @@ pub(crate) fn host_os() -> &'static str {
     }
 }
 
-/// A short sentence when this computer is not what the pack was made for; None when it fits or we cannot tell.
-/// `port` is the short name of the game port in use (None when none is set or it is not a listed one: no guess, like an unknown card).
 /// The short lower-case name a pack uses for a port: `PengVIn` is `pengvin`.
 fn slug(name: &str) -> String {
     name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
 }
 
+/// A short sentence when this computer is not what the pack was made for; None when it fits or we cannot tell.
+/// `port` is the short name of the game port in use (None when none is set or it is not a listed one: no guess, like an unknown card).
 pub(crate) fn host_note(req: &Requires, gpu: &Gpu, os: &str, port: Option<&str>) -> Option<String> {
     let mut notes = Vec::new();
     let label = |g: &str| if g == "nvidia" { "NVIDIA" } else { "AMD" };
@@ -195,7 +195,7 @@ pub(crate) fn newest_commit_url(repo: &str) -> Option<String> {
 /// The address of the latest release, on the hosts that have one. A repository without releases answers 404.
 pub(crate) fn latest_release_url(repo: &str) -> Option<String> {
     let commits = newest_commit_url(repo)?;
-    let base = commits.split("/commits").next()?;
+    let base = commits.rsplit_once("/commits?")?.0;
     Some(format!("{base}/releases/latest"))
 }
 
@@ -303,6 +303,7 @@ mod tests {
     fn the_release_address_follows_the_host() {
         assert_eq!(latest_release_url("https://github.com/a/b").unwrap(), "https://api.github.com/repos/a/b/releases/latest");
         assert_eq!(latest_release_url("https://codeberg.org/a/b").unwrap(), "https://codeberg.org/api/v1/repos/a/b/releases/latest");
+        assert_eq!(latest_release_url("https://github.com/commits/b").unwrap(), "https://api.github.com/repos/commits/b/releases/latest");
         assert!(latest_release_url("https://evil.example/a/b").is_none());
     }
 

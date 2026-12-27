@@ -27,8 +27,9 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   const game = useApp((s) => s.game);
   const [confirm, setConfirm] = useState(false);
   const gameHero = useGameHero(backend, game?.activeId ?? undefined);
-  const [, bump] = useState(0);
   const refresh = useApp((s) => s.refresh);
+  /** Saves an option and reads the library again, which is what the switches and fields show. */
+  const tune = (ident: string, key: string, value: boolean | number | string) => void act(() => backend.library.setTunable(ident, key, value)).then(() => refresh()).catch(() => undefined);
 
   if (!mod) {
     const g = game?.installs.find((i) => i.id === game.activeId);
@@ -100,17 +101,21 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
             <fieldset className="field"><legend>Options</legend>
               {mod.tunables.map((t) => t.kind === "toggle" ? (
                 <label key={t.key} className="row-between">{t.label}
-                  <Switch label={t.label} checked={t.value === true} onChange={(v) => void act(() => backend.library.setTunable(mod.ident, t.key, v)).then(() => bump((n) => n + 1))} />
+                  <Switch label={t.label} checked={t.value === true} onChange={(v) => tune(mod.ident, t.key, v)} />
                 </label>
               ) : t.kind === "choice" ? (
                 <label key={t.key} className="row-between">{t.label}
-                  <select value={String(t.value)} onChange={(e) => void act(() => backend.library.setTunable(mod.ident, t.key, e.target.value)).then(() => refresh())}>
+                  <select value={String(t.value)} onChange={(e) => tune(mod.ident, t.key, e.target.value)}>
                     {(t.choices ?? [String(t.value)]).map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </label>
               ) : (
                 <label key={t.key} className="row-between">{t.label}
-                  <input className="input input-s" type="number" defaultValue={Number(t.value)} onBlur={(e) => void act(() => backend.library.setTunable(mod.ident, t.key, Number(e.target.value)))} />
+                  <input className="input input-s" type="number" key={String(t.value)} defaultValue={Number(t.value)} onBlur={(e) => {
+                    const n = e.target.valueAsNumber;
+                    if (Number.isNaN(n)) e.target.value = String(t.value); // left empty: keep the value it had
+                    else if (n !== Number(t.value)) tune(mod.ident, t.key, n);
+                  }} />
                 </label>
               ))}
             </fieldset>

@@ -52,6 +52,9 @@ impl Control {
     pub fn cancel(&self) {
         self.0.store(CANCEL, Ordering::SeqCst);
     }
+    pub(crate) fn is_paused(&self) -> bool {
+        self.get() == PAUSE
+    }
     fn get(&self) -> u8 {
         self.0.load(Ordering::SeqCst)
     }

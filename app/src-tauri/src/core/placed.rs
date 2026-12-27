@@ -123,8 +123,9 @@ impl Backend {
             return Ok(());
         }
         self.verify_before_launch(&mods)?;
-        if let Some(loader) = self.loader_for(root, super::core_api::of(&self.launcher_get()).as_ref(), &mods)? {
-            mods.push(loader);
+        let loader = self.loader_for(root, super::core_api::of(&self.launcher_get()).as_ref(), &mods)?;
+        if let Some(own) = self.with_options(loader, &mods)? {
+            mods.push(own);
         }
         d.apply(&hz_apply::plan_in(root, &mods)?, &Quiet, &CancelToken::new())?;
         Ok(())

@@ -16,6 +16,9 @@ export function Creator() {
   const navigate = useNavigate();
   const account = useApp((s) => s.account);
   const [p, setP] = useState<CreatorProfile | null | "missing">(null);
+  const [failed, setFailed] = useState("");
+  const [retry, setRetry] = useState(0);
+  const act = useApp((s) => s.act);
   const [following, setFollowing] = useState<boolean | null>(null);
   const [tab, setTab] = useState<"mods" | "about">("mods");
   const [badAvatar, setBadAvatar] = useState(false);
@@ -25,17 +28,24 @@ export function Creator() {
     if (me === handle) { navigate("/sign-in", { replace: true }); return; }
     let live = true;
     setP(null);
+    setFailed("");
+    setBadAvatar(false);
     setFollowing(null); // do not show the last person's Follow state on the next profile
-    void backend.catalog.creator(handle).then((x) => live && setP(x), () => live && setP("missing"));
+    void backend.catalog.creator(handle).then((x) => live && setP(x), (e: Error) => {
+      if (!live) return;
+      if (/no such|not found/i.test(e.message)) setP("missing");
+      else setFailed(e.message);
+    });
     if (me) void backend.catalog.following().then((f) => live && setFollowing(f.creators.includes(handle)), () => live && setFollowing(false));
     return () => { live = false; };
-  }, [backend, handle, me, navigate]);
+  }, [backend, handle, me, navigate, retry]);
 
+  if (failed) return <div className="signin"><div className="note signin-note" role="alert"><h2>Could not load this profile</h2><p className="small">{failed}</p><button type="button" className="btn" onClick={() => setRetry((n) => n + 1)}>Try again</button></div></div>;
   if (p === null) return <div className="signin"><div className="signin-card profile" aria-busy="true"><div className="skel-row" /></div></div>;
   if (p === "missing") return <div className="signin"><div className="note signin-note"><h2>No such person</h2><p className="small">There is no profile for @{handle}.</p><button type="button" className="btn" onClick={() => navigate(-1)}>Back</button></div></div>;
 
   const can = p.role !== "user";
-  const toggle = () => void (following ? backend.catalog.unfollow(handle) : backend.catalog.follow(handle)).then(() => setFollowing(!following), () => undefined);
+  const toggle = () => void act(async () => { await (following ? backend.catalog.unfollow(handle) : backend.catalog.follow(handle)); return true; }).then((ok) => { if (ok) setFollowing(!following); });
   return (
     <div className="signin">
       <div className="signin-card profile">

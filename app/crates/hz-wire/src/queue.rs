@@ -196,6 +196,11 @@ fn worker(s: &Shared) {
                 st.state = TransferState::Done;
                 st.done = st.total;
             }),
+            // resumed after the worker had seen the pause: it goes on, as the person asked last
+            Ok(Outcome::Paused) if !ctl.is_paused() && !g.shutdown => {
+                g.waiting.push_back(id);
+                s.set(&mut g, id, |st| st.state = TransferState::Queued);
+            }
             Ok(Outcome::Paused) => s.set(&mut g, id, |st| st.state = TransferState::Paused),
             Err(WireError::Cancelled) => s.set(&mut g, id, |st| st.state = TransferState::Cancelled),
             Err(e) => s.set(&mut g, id, |st| {

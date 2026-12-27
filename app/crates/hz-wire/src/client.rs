@@ -26,6 +26,8 @@ fn https_only_redirects() -> reqwest::redirect::Policy {
 }
 
 const STALL: Duration = Duration::from_secs(30);
+/// How long a server may take to begin its answer, redirects included.
+const ANSWER: Duration = Duration::from_secs(60);
 
 /// A body read on its own thread, so a server that goes silent ends the attempt after `STALL` instead of blocking it forever.
 /// shortcut: the reader thread of a stalled connection lives until the socket closes; fine for a few downloads at a time.
@@ -81,6 +83,7 @@ impl Read for Watched {
 
 pub struct ReqwestClient {
     inner: reqwest::blocking::Client,
+    answer: Duration,
 }
 
 impl ReqwestClient {
@@ -92,7 +95,7 @@ impl ReqwestClient {
             .redirect(https_only_redirects())
             .build()
             .map_err(|e| WireError::Network(e.to_string()))?;
-        Ok(Self { inner })
+        Ok(Self { inner, answer: ANSWER })
     }
 }
 
@@ -102,7 +105,12 @@ impl HttpClient for ReqwestClient {
         if range_from > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={range_from}-"));
         }
-        let resp = req.send().map_err(|e| WireError::Network(e.to_string()))?;
+        // sent on its own thread, as the client has no limit for a server that takes the connection and then says nothing
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = tx.send(req.send());
+        });
+        let resp = rx.recv_timeout(self.answer).map_err(|_| WireError::Network("the server did not answer".into()))?.map_err(|e| WireError::Network(e.to_string()))?;
         Ok(HttpResponse { status: resp.status().as_u16(), body: Box::new(Watched::new(resp)) })
     }
 }
@@ -117,5 +125,14 @@ mod tests {
         let mut got = Vec::new();
         Watched::new(std::io::Cursor::new(data.clone())).read_to_end(&mut got).unwrap();
         assert_eq!(got, data);
+    }
+
+    #[test]
+    fn a_server_that_takes_the_connection_and_says_nothing_ends_the_attempt() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = ReqwestClient::new().unwrap();
+        client.answer = Duration::from_millis(200);
+        let got = client.get(&format!("http://{}/pack", server.local_addr().unwrap()), 0);
+        assert!(matches!(got, Err(WireError::Network(_))));
     }
 }

@@ -26,6 +26,14 @@ pub enum VaultError {
     TooNew { found: u32, supported: u32 },
 }
 
+impl VaultError {
+    /// The database could not be read just now (locked, no rights, a full or failing disk): that says nothing about what is in it.
+    pub fn is_out_of_reach(&self) -> bool {
+        use rusqlite::ErrorCode as E;
+        matches!(self, Self::Sqlite(rusqlite::Error::SqliteFailure(f, _)) if matches!(f.code, E::DatabaseBusy | E::DatabaseLocked | E::CannotOpen | E::PermissionDenied | E::ReadOnly | E::SystemIoFailure | E::DiskFull | E::OutOfMemory))
+    }
+}
+
 pub type Result<T> = std::result::Result<T, VaultError>;
 
 pub struct Vault {

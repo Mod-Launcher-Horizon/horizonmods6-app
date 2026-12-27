@@ -119,10 +119,12 @@ export function Discover() {
   const [loading, setLoading] = useState(false);
   const query = useRef("");
   const [error, setError] = useState<string | null>(null);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState<string | null>(params.get("mod"));
   const linked = params.get("mod");
   useEffect(() => { if (linked) setOpen(linked); }, [linked]);
+  // the address lets go of the mod too, or following the same link again would change nothing
+  const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); return p; }, { replace: true }); };
   const [retry, setRetry] = useState(0);
   const navigate = useNavigate();
   const shared = bundleCode(q);
@@ -206,7 +208,7 @@ export function Discover() {
           </section>
         ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling.</Empty>)}
       </section>
-      {open && <Detail ident={open} onClose={() => setOpen(null)} />}
+      {open && <Detail key={open} ident={open} onClose={close} />}
     </div>
   );
 }

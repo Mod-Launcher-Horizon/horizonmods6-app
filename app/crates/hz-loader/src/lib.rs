@@ -116,7 +116,8 @@ pub fn load_list(dir: &Path) -> usize {
             log(dir, &format!("refused {line}"));
             continue;
         }
-        let p = game.join(line);
+        // LoadLibrary wants backslashes: with others it may not find the plugin's own libraries beside it
+        let p = game.join(line.replace('/', "\\"));
         let h = unsafe { LoadLibraryExW(wide(&p).as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
         if h.is_null() {
             log(dir, &format!("failed  {line} (error {})", std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));

@@ -30,7 +30,7 @@ export function cover(ident: string): { sky: string; sun: string } {
 export function formatBytes(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(n / 1e3))} kB`;
+  return n <= 0 ? "0 kB" : `${Math.max(1, Math.round(n / 1e3))} kB`;
 }
 
 export function eta(done: number, total: number, perSec: number): string {

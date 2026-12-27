@@ -129,13 +129,14 @@ impl Backend {
     }
 
     pub(crate) fn queue_download(&self, ident: &str, rev: &str, url: &str, size: u64, sha256: &str) -> Res<Transfer> {
-        if let Some(open) = lock(&self.book).items.iter().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
+        // Held until the transfer is in the book: two clicks at once must not download to one file, and a worker starts at once
+        // while on_wire_event drops an event whose transfer is not in the book yet.
+        let mut book = lock(&self.book);
+        if let Some(open) = book.items.iter().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
             return Ok(open.dto());
         }
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
-        // Taken before submit: a worker starts at once, and on_wire_event drops an event whose transfer is not in the book yet.
-        let mut book = lock(&self.book);
         let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
         #[cfg(test)]
         std::thread::sleep(AFTER_SUBMIT.get());

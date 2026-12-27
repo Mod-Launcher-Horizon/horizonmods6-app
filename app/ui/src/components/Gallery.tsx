@@ -70,12 +70,12 @@ export function Carousel({ sources, label = "Screenshots" }: { sources: string[]
   );
 }
 
-/** The picture as large as the window allows. Arrow keys step, Esc or a click outside closes (and only this, not the window under it). */
 /** In place of a screenshot that could not be loaded. */
 function Missing({ text }: { text: string }) {
   return <div className="gallery-missing" role="img" aria-label={text}><span aria-hidden="true">This screenshot couldn't be loaded.</span></div>;
 }
 
+/** The picture as large as the window allows. Arrow keys step, Esc or a click outside closes (and only this, not the window under it). */
 function Lightbox({ sources, at, go, onClose, label, broken, fail, failed }: { sources: string[]; at: number; go(d: number): void; onClose(): void; label: string; broken: ReadonlySet<string>; fail(src: string): void; failed(src: string): (el: HTMLImageElement | null) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);

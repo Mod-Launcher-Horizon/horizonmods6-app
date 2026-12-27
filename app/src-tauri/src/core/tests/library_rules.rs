@@ -121,3 +121,24 @@ fn an_installed_pack_with_another_game_name_still_works_but_a_new_file_needs_the
     let err = e.b.library_install_from_file(file.to_str().unwrap()).unwrap_err().message;
     assert!(err.contains("requires.gpu") && err.contains("nvidia"), "{err}");
 }
+
+#[test]
+fn a_new_loadout_does_not_inherit_the_locks_of_a_deleted_one() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let first = e.b.loadouts_list().unwrap()[0].id.clone();
+    let gone = e.b.loadouts_create("Gone").unwrap();
+    e.b.loadouts_activate(&gone.id).unwrap();
+    e.b.sequence_set(&["ann/one".into()], &["ann/one".into()]).unwrap();
+    e.b.loadouts_activate(&first).unwrap();
+    e.b.loadouts_remove(&gone.id).unwrap();
+    let new = e.b.loadouts_create("New").unwrap();
+    assert_eq!(new.id, gone.id, "the database gives the number out again");
+    e.b.loadouts_activate(&new.id).unwrap();
+    assert!(e.b.sequence_get().unwrap().locked.is_empty());
+    // a copy keeps what was locked in the original
+    e.b.sequence_set(&["ann/one".into()], &["ann/one".into()]).unwrap();
+    let copy = e.b.loadouts_duplicate(&new.id).unwrap();
+    e.b.loadouts_activate(&copy.id).unwrap();
+    assert_eq!(e.b.sequence_get().unwrap().locked, ["ann/one"]);
+}

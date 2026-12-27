@@ -79,7 +79,11 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
-      toast: (kind, text, sticky) => set((s) => ({ toasts: [...s.toasts.slice(-3), { id: nextToast++, kind, text, sticky }] })),
+      // Only passing messages make room for a new one: a sticky one stays until the person closes it.
+      toast: (kind, text, sticky) => set((s) => {
+        const passing = s.toasts.filter((t) => !t.sticky).slice(-3);
+        return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t)), { id: nextToast++, kind, text, sticky }] };
+      }),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
       refresh: async () => {
@@ -117,7 +121,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     s.setState({ transfers });
     if (finished) {
       s.getState().toast("ok", "Download finished");
-      void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }));
+      void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }), () => undefined);
     }
   });
   backend.on("game", (game) => {

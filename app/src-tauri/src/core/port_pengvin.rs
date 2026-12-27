@@ -79,6 +79,15 @@ fn put_program(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&part, path)
 }
 
+/// Stops a program that leads a process group, and what it started.
+fn stop(child: &mut std::process::Child) {
+    if cfg!(unix) {
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).stderr(Stdio::null()).status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 impl Backend {
     fn pengvin_core_dir(&self) -> PathBuf {
         self.dirs.root.join("cores").join(ID)
@@ -183,6 +192,9 @@ impl Backend {
         let run = |cmd: &mut Command| -> Res<()> {
             let out = std::fs::File::create(&log)?;
             hz_locate::launch::without_appimage(cmd);
+            // a group of its own, so that stopping it also stops the build it runs
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(cmd, 0);
             let mut child = cmd
                 .env("PATH", &path)
                 .env("XDG_DATA_HOME", data_home)
@@ -199,8 +211,7 @@ impl Backend {
                     break s;
                 }
                 if start.elapsed() > BUDGET {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop(&mut child);
                     return Err(invalid("The installation took too long and was stopped. Try again."));
                 }
                 std::thread::sleep(Duration::from_millis(200));
@@ -208,7 +219,7 @@ impl Backend {
             if status.success() {
                 return Ok(());
             }
-            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            let text = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
             let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it stopped without a message");
             Err(invalid(format!("PengVIn could not be installed: {}. The full log is {}.", last.chars().take(200).collect::<String>(), log.display())))
         };

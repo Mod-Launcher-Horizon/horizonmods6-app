@@ -8,10 +8,14 @@ export function Loadouts() {
   const { loadouts, act, refresh, activate, toast } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout), toast: useApp((s) => s.toast) };
   const [name, setName] = useState("");
   const [del, setDel] = useState<Loadout | null>(null);
-  const run = async (fn: () => Promise<unknown>, ok?: string) => { if ((await act(fn, ok)) !== undefined) await refresh(); };
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    const done = (await act(async () => { await fn(); return true; }, ok)) === true;
+    if (done) await refresh();
+    return done;
+  };
   const exportOne = async (l: Loadout) => {
     const dir = await backend.system.pickFolder();
-    if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${l.name}.hzloadout`), "Loadout exported");
+    if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported");
   };
   const importOne = async () => {
     const path = await backend.system.pickFile(["hzloadout"]);
@@ -27,7 +31,7 @@ export function Loadouts() {
     <div className="page wide">
       <div className="row-between"><h1>Loadouts</h1><button type="button" className="btn" onClick={() => void importOne()}>Import loadout</button></div>
       <p className="muted small">A loadout remembers which mods are on, their order, options and pinned versions.</p>
-      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.create(name), "Loadout created").then(() => setName("")); }}>
+      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.create(name), "Loadout created").then((ok) => { if (ok) setName(""); }); }}>
         <label className="grow"><span className="sr-only">New loadout name</span><input className="input" placeholder="New loadout name" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <button type="submit" className="btn btn-primary" disabled={!name.trim()}>Create</button>
       </form>
@@ -50,6 +54,12 @@ export function Loadouts() {
       {del && <Confirm title={`Delete “${del.name}”?`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={() => void run(() => backend.loadouts.remove(del.id), "Loadout deleted")}><p>Your installed mods are not touched.</p></Confirm>}
     </div>
   );
+}
+
+/** A loadout's name as a file name: without the characters a folder path or Windows gives a meaning. */
+export function fileName(name: string): string {
+  const safe = name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").replace(/^[. ]+|[. ]+$/g, "");
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe) ? `_${safe}` : safe || "loadout";
 }
 
 /** What the player should know about a loadout they just imported. */

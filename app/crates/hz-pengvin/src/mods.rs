@@ -101,16 +101,19 @@ impl Mods {
     }
 }
 
-/// By the name in the mods folder.
+/// By the name in the mods folder. A package with several libraries has a line for each: it failed when one of them did.
 fn read_loads(text: &str) -> BTreeMap<&str, Result<(), String>> {
-    text.lines()
-        .filter_map(|line| {
-            let mut fields = line.splitn(4, '\t');
-            let (how, _, file) = (fields.next()?, fields.next()?, fields.next()?);
-            let result = if how == "loaded" { Ok(()) } else { Err(fields.next().unwrap_or("PengVIn gave no reason.").to_owned()) };
-            Some((file.split('/').next()?, result))
-        })
-        .collect()
+    let mut loads = BTreeMap::new();
+    for line in text.lines() {
+        let mut fields = line.splitn(4, '\t');
+        let (Some(how), Some(_), Some(file)) = (fields.next(), fields.next(), fields.next()) else { continue };
+        let result = if how == "loaded" { Ok(()) } else { Err(fields.next().unwrap_or("PengVIn gave no reason.").to_owned()) };
+        let load = loads.entry(file.split('/').next().unwrap_or(file)).or_insert(Ok(()));
+        if load.is_ok() {
+            *load = result;
+        }
+    }
+    loads
 }
 
 /// Copies a plugin in, unless the copy of an earlier run is still the same.
@@ -178,6 +181,13 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_with_one_library_that_failed_has_failed() {
+        for text in ["failed\t1\tpack/a.so\tbad\nloaded\t2\tpack/b.so\n", "loaded\t1\tpack/a.so\nfailed\t2\tpack/b.so\tbad\n"] {
+            assert_eq!(read_loads(text).get("pack"), Some(&Err("bad".to_owned())));
+        }
+    }
 
     struct Game(tempfile::TempDir);
 

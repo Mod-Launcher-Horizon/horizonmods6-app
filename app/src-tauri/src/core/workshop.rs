@@ -89,7 +89,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                     })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false), released: published_once(p), deletion: deletion_of(p) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), description: p.get("description").and_then(Value::as_str).map(str::to_owned), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false), released: published_once(p), deletion: deletion_of(p) })
         })
         .collect()
 }
@@ -545,7 +545,7 @@ impl Backend {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
                 WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden),
-                    pending_description: theirs.and_then(|r| r.pending_description.clone()), description_rejected: theirs.and_then(|r| r.description_rejected.clone()),
+                    description: theirs.and_then(|r| r.description.clone()), pending_description: theirs.and_then(|r| r.pending_description.clone()), description_rejected: theirs.and_then(|r| r.description_rejected.clone()),
                     released: theirs.is_some_and(|r| r.released), deletion: theirs.and_then(|r| r.deletion.clone()) }
             })
             .collect();
@@ -590,7 +590,7 @@ impl Backend {
         all.retain(|l| l.ident != ident);
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, pending_description: None, description_rejected: None, released: false, deletion: None };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, description: None, pending_description: None, description_rejected: None, released: false, deletion: None };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -683,8 +683,6 @@ impl Backend {
         Ok(())
     }
 
-    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
-    /// The reason is shown to players and kept in the team's log.
     /// Deletes a version that is still in review or was sent back for changes: the server removes the stored pack (a file
     /// uploaded by mistake isn't kept) and the version number can be used again. Published versions are withdrawn instead.
     pub fn workshop_delete_version(&self, ident: &str, rev: &str) -> Res<()> {
@@ -697,6 +695,8 @@ impl Backend {
         Ok(())
     }
 
+    /// Withdraws one of your versions (published or still in review): it leaves every list and stops downloading at once.
+    /// The reason is shown to players and kept in the team's log.
     pub fn workshop_withdraw_version(&self, ident: &str, rev: &str, reason: &str) -> Res<()> {
         let (token, slug) = self.own_slug(ident)?;
         check_rev(rev)?;

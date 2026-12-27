@@ -22,10 +22,10 @@ export function CheckFile({ onClose }: { onClose(): void }) {
   const choose = async () => {
     setError("");
     setScan(null);
-    const path = await backend.system.pickFile([]);
-    if (!path) return;
-    setBusy(true);
     try {
+      const path = await backend.system.pickFile([]);
+      if (!path) return;
+      setBusy(true);
       setFile({ path, name: path.split(/[\\/]/).pop() ?? path, ...(await backend.system.fileHash(path)) });
     } catch (e) {
       setFile(null);
@@ -53,7 +53,7 @@ export function CheckFile({ onClose }: { onClose(): void }) {
   return (
     <Modal title="Check a file" onClose={onClose}>
       <p className="muted">Pick a file you downloaded and paste the SHA-256 its author published. Only the file's fingerprint is computed; the file is not opened or run.</p>
-      <p><button type="button" className="btn" disabled={busy} onClick={() => void choose()}>{file ? "Choose another file" : "Choose a file"}</button></p>
+      <p><button type="button" className="btn" disabled={busy || scan === "running"} onClick={() => void choose()}>{file ? "Choose another file" : "Choose a file"}</button></p>
       {error && <p role="alert" className="status-bad">{error}</p>}
       {busy && <p className="muted" role="status">Reading the file…</p>}
       {file && (

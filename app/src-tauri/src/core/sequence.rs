@@ -20,7 +20,7 @@ fn cycle_error(path: &[String]) -> AppError {
 }
 
 impl Backend {
-    fn locked_key(lo: i64) -> String {
+    pub(super) fn locked_key(lo: i64) -> String {
         format!("sequence.locked.{lo}")
     }
 

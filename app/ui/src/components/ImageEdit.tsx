@@ -173,8 +173,12 @@ function Cropper({ file, kind, onCancel, onApply }: { file: File; kind: Kind; on
       ctx.rotate((turn * Math.PI) / 2);
       ctx.scale(s * k, s * k);
       ctx.drawImage(bmp, -iw / 2, -ih / 2);
+      const encode = (type: string, q: number) => new Promise<Blob | null>((res) => canvas.toBlob(res, type, q));
+      let type = "image/webp";
       for (let q = 0.9; q > 0.3; q -= 0.1) {
-        const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/webp", q));
+        let blob = await encode(type, q);
+        // A web view that cannot write WebP hands back a PNG, whose size no quality lowers: when it is too large, the picture goes out as a JPEG.
+        if (blob && blob.size > spec.max && blob.type === "image/png") { type = "image/jpeg"; blob = await encode(type, q); }
         if (blob && blob.size <= spec.max) {
           let bin = "";
           for (const b of new Uint8Array(await blob.arrayBuffer())) bin += String.fromCharCode(b);

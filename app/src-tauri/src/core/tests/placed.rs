@@ -203,3 +203,24 @@ fn a_missing_game_folder_is_named_when_another_install_takes_its_place() {
     e.b.reset_to_stock().unwrap();
     assert!(!second.join("horizon").exists());
 }
+
+#[test]
+fn the_options_of_the_mods_that_stay_are_placed_again_with_them() {
+    let e = Env::new();
+    let bad = placed_mod(&e, "ann/bad", "bad.cfg");
+    let p = PackFolder::new("bob/good", "1.0.0")
+        .field("tunables", json!([{"key": "rain", "label": "Rain", "kind": "toggle", "default": false}]))
+        .file("f.bin", b"good")
+        .place("f.bin", Some("game:/horizon/good.cfg"));
+    let pack = e.pack(p, "good.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("bob/good", true).unwrap();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let options = e.game.join("horizon/options/bob__good.json");
+    assert!(options.exists());
+    revoke(&e, 1, "ann/bad", bad);
+    e.b.tick();
+    assert!(!e.game.join("horizon/bad.cfg").exists());
+    assert!(options.exists(), "the game started without HorizonMods still finds the options");
+}

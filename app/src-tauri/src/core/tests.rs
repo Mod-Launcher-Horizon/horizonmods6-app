@@ -903,6 +903,37 @@ fn installing_a_port_again_or_updating_it_keeps_what_the_port_and_the_person_wro
 }
 
 #[test]
+fn a_port_installs_again_after_an_update_that_was_cut_off_and_loses_no_saves() {
+    let e = Env::new();
+    let z = zip_of(&[("Port.exe", b"launcher"), ("settings.ini", b"width=800")]);
+    let url = fake_release(&e, &[("Port-windows-x64.zip", z.clone(), Some(sha(&z)))]);
+    let folder = std::path::PathBuf::from(e.b.ports_install("Ann Port", &url, false).unwrap().folder);
+    let left = folder.with_file_name("previous.part");
+    for (dir, rel, text) in [(&left, "saves/old.sav", "chapter 1"), (&left, "saves/both.sav", "chapter 2"), (&folder, "saves/both.sav", "chapter 3")] {
+        std::fs::create_dir_all(dir.join("saves")).unwrap();
+        std::fs::write(dir.join(rel), text).unwrap();
+    }
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    assert_eq!((read(folder.join("saves/old.sav")), read(folder.join("saves/both.sav"))), ("chapter 1".into(), "chapter 3".into()));
+    // the save both had is not thrown away: the older one stays where it is, and the person is told
+    let kept = folder.with_file_name("previous-1.part");
+    assert_eq!(read(kept.join("saves/both.sav")), "chapter 2");
+    assert!(!left.exists() && e.b.notices_unread().unwrap().iter().any(|n| n.body.contains("previous-1.part")));
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert_eq!(read(folder.join("saves/both.sav")), "chapter 3");
+}
+
+#[test]
+fn a_checksum_of_another_file_of_the_release_is_not_taken_for_the_ports() {
+    let e = Env::new();
+    let tool = b"tool".to_vec();
+    let url = fake_release(&e, &[("port-launcher.exe", b"program".to_vec(), None), ("tool.exe", tool.clone(), None), ("tool.exe.sha256", sha(&tool).into_bytes(), None)]);
+    assert!(!e.b.ports_plan(&url).unwrap().verified);
+    e.b.ports_install("Ann Port", &url, true).unwrap();
+}
+
+#[test]
 fn a_release_whose_tag_changed_only_in_letter_case_does_not_take_the_port_with_it() {
     let e = Env::new();
     let exe = b"program".to_vec();
@@ -1108,6 +1139,30 @@ fn reset_to_stock_works_without_account_and_with_a_destroyed_database() {
     b.reset_to_stock().unwrap();
     assert_eq!(snapshot(&game), stock);
     assert!(root.read_dir().unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("corrupt")), "the damaged file is kept");
+}
+
+/// A lock, a read error or missing rights say nothing about the file: it must not be set aside as damaged.
+#[cfg(unix)]
+#[test]
+fn a_library_that_cannot_be_opened_right_now_is_left_where_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Env::new();
+    e.b.set_kv("mine", "kept").unwrap();
+    let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let db = root.join("vault.db");
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&db).is_ok() {
+        return; // run as root: nothing can be made unreadable
+    }
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(b.vault().notices(false).unwrap().iter().any(|n| n.kind == "database"));
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert_eq!(b.kv("mine").as_deref(), Some("kept"));
 }
 
 #[test]
@@ -3212,6 +3267,7 @@ fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
     // the UI reads them as camelCase
     let v = serde_json::to_value(get("ann/waiting")).unwrap();
     assert_eq!(v["pendingDescription"], json!("New text."));
+    assert_eq!(v["description"], json!("Old.")); // what players read, needed to take the change back
 
     // sending a text refreshes the projects, so the Workshop shows it as waiting at once
     let before = e.events("workshop").len();

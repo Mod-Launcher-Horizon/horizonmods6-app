@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { onLinux } from "../lib/platform";
 import { useApp, useBackend } from "../state/store";
 
+/** Installing, choosing or removing a port may have changed which program starts the game. */
+export const LAUNCHER_EVENT = "hz:launcher";
+
 /** Starts the game through a program of the person's choice, for games that need a runtime or compatibility layer. */
 export function LauncherSetting({ onSaved }: { onSaved?(): void } = {}) {
   const backend = useBackend();
@@ -11,7 +14,10 @@ export function LauncherSetting({ onSaved }: { onSaved?(): void } = {}) {
   const [args, setArgs] = useState("");
   const [standalone, setStandalone] = useState(false);
   useEffect(() => {
-    backend.launcher.get().then((l) => { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); }, () => undefined);
+    const load = () => void backend.launcher.get().then((l) => { setSaved(l); setExe(l.exe); setArgs(l.args); setStandalone(l.standalone); }, () => undefined);
+    load();
+    window.addEventListener(LAUNCHER_EVENT, load);
+    return () => window.removeEventListener(LAUNCHER_EVENT, load);
   }, [backend]);
 
   const pick = async () => { const p = await backend.system.pickFile(onLinux() ? [] : ["exe"]); if (p) setExe(p); };

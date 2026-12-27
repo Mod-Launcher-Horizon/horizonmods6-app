@@ -158,6 +158,10 @@ impl Backend {
             })
             .ok_or_else(|| invalid("Too many copies of this loadout already."))??;
         self.touch_loadout(copy.id)?;
+        self.hold_in_copy(src.id, copy.id)?;
+        if let Some(locked) = self.kv(&Self::locked_key(src.id)) {
+            self.set_kv(&Self::locked_key(copy.id), &locked)?;
+        }
         self.loadout_dto(&copy, self.active_loadout()?.id)
     }
 
@@ -166,7 +170,10 @@ impl Backend {
         if l.id == self.active_loadout()?.id {
             return Err(invalid("Switch to another loadout before deleting the active one."));
         }
-        Ok(self.vault().delete_loadout(l.id)?)
+        self.vault().delete_loadout(l.id)?;
+        // the next new loadout may get the same number: it starts with nothing of this one
+        self.set_kv_json(&Self::locked_key(l.id), &Vec::<String>::new())?;
+        self.forget_held(l.id)
     }
 
     pub fn loadouts_activate(&self, id: &str) -> Res<()> {
