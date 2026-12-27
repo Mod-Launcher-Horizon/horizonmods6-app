@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Confirm, Empty } from "../components/ui";
+import { UpdateApp } from "../components/UpdateApp";
 import { Icon } from "../components/icons";
 import type { HeldUpdate, UpdatePolicy, UpdateReport } from "../ipc/contract";
 import { useApp, useAppStore, useBackend } from "../state/store";
@@ -16,7 +17,6 @@ export function Updates() {
   const [asking, setAsking] = useState<HeldUpdate | null>(null);
   useEffect(() => { backend.updates.held().then(setHeld, () => undefined); }, [backend, report]);
   const mods = useApp((s) => s.mods);
-  const running = useApp((s) => s.game?.running ?? false);
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const seen = useAppStore();
   const check = () => void act(() => backend.updates.check()).then((r) => { if (!r) return; setReport(r); seen.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length }); });
@@ -51,7 +51,7 @@ export function Updates() {
       {report?.app.available && (
         <div className="row-card is-active">
           <div className="grow"><strong>HorizonMods {report.app.available}</strong><br /><span className="muted small">You have {report.app.current}.{report.app.forced ? " This update is required." : ""}</span></div>
-          <button type="button" className="btn btn-primary btn-s" disabled={running} title={running ? "Close the game first" : undefined} onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
+          <UpdateApp />
         </div>
       )}
       {report && report.mods.length === 0 && !report.app.available && <Empty title="Everything is up to date">Mods set to update automatically are checked about once an hour while HorizonMods is open.</Empty>}

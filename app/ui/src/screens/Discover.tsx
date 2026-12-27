@@ -208,7 +208,7 @@ export function Discover() {
         {browsing && !error && data?.sections[0]?.items[0] && <Spotlight mod={data.sections[0].items[0]} onOpen={() => setOpen(data.sections[0]!.items[0]!.ident)} />}
         {browsing && !error && data?.sections.map((s, si) => (
           <section key={s.id} aria-labelledby={`sec-${s.id}`}>
-            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2><span className="muted small">{s.items.length} mods</span></div>
+            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2>{s.items.length > 1 && <span className="muted small">{s.items.length} mods{si === 0 && ", the first one is above"}</span>}</div>
             <div className="rail">{(si === 0 ? s.items.slice(1) : s.items).map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
           </section>
         ))}

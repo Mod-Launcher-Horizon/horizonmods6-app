@@ -167,7 +167,7 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
         let name = e.file_name().into_string().map_err(|_| invalid("A file name is not valid text."))?;
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
-        if (ty.is_dir() && name == ".git") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+        if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue; // not part of a pack, see hz_pack::build
         }
         if ty.is_symlink() {

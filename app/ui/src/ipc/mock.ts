@@ -1,4 +1,5 @@
 // In-memory Backend with the demo data from the mockups. Used by `vite dev`, tests and any non-Tauri run.
+import { compareRev } from "../lib/version";
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
 import type { TeamDecision,
@@ -28,7 +29,7 @@ const SEEDS: Seed[] = [
 const mkMod = ([ident, title, owner, topic, rev, enabled, files, extra]: Seed): LibraryMod => ({
   ident, title, owner, topic, rev, enabled, files, otherRevs: [], pinnedRev: null, compat: "compatible", scan: "clean", verifiedCreator: false,
   class: "asset", blurb: `By ${owner}. ${title} for the game.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false, damaged: false,
-  tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5 }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
+  tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5, range: [0, 10] }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
   ...extra,
 });
 
@@ -56,7 +57,7 @@ CATALOG[1]!.cover = SAMPLE_SHOT; // one tile shows a real picture, the rest keep
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 
 export class MockBackend implements Backend {
-  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), portInstall: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
+  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), portInstall: new Set(), appUpdate: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
   private savesDir = "";
@@ -590,7 +591,7 @@ export class MockBackend implements Backend {
       folder, files: ["plugin/tide.dll", "assets/tide.pak", "README.md"],
       images: [{ path: "screenshots/coast.png", size: 84_000 }, { path: "screenshots/pier.jpg", size: 120_000 }, { path: "screenshots/night.png", size: 95_000 }, { path: "icons/128x128@2x.png", size: 5_000 }, { path: "raw/huge.png", size: 3 * 1024 * 1024 }],
       repo: { kind: "github", name: "marlow/tide-lines", prefix: "" },
-      draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "0.1.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "horizon", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
+      draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "1.6.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "horizon", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
     recentCommits: async () => ["Smoother tide lines near the pier", "Fix flicker on the coast road", "Add night variant"],
     pushedCommits: async () => [
@@ -646,7 +647,7 @@ export class MockBackend implements Backend {
       const p = this.projects.find((x) => x.id === req.projectId);
       if (!p) throw new Error("No such project");
       const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1] ?? "1.0.0";
-      if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
+      if (p.versions.some((v) => compareRev(rev, v.rev) <= 0)) throw new Error(`Version ${rev} must be higher than every version sent before.`);
       if (req.commit !== undefined && !/^[0-9a-f]{40}$/.test(req.commit)) throw new Error("Pick a commit from the list (a full commit id).");
       p.versions.unshift({ rev, channel: req.channel, status: "in_review", note: null, at: DAY, size: 1_200_000, downloads: 0, checks: "queued" });
       this.emit("workshop", structuredClone(this.projects));
@@ -657,7 +658,7 @@ export class MockBackend implements Backend {
       if (!p) throw new Error("No such project");
       const rev = req.packPath.match(/-(\d+\.\d+\.\d+[^/]*)\.hzpack$/)?.[1];
       if (!rev) throw new Error("Build the pack first.");
-      if (p.versions.some((v) => v.rev === rev)) throw new Error(`Version ${rev} already exists. Raise the version number.`);
+      if (p.versions.some((v) => compareRev(rev, v.rev) <= 0)) throw new Error(`Version ${rev} must be higher than every version sent before.`);
       p.versions.unshift({ rev, channel: req.channel, status: "uploading", note: null, at: DAY, size: 1_200_000, downloads: 0 });
       this.emit("workshop", structuredClone(this.projects));
       return structuredClone(p);

@@ -20,7 +20,7 @@ fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, std::path::PathBuf)>
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
         // History and earlier packs are not content: without this a repository root would pack its own .git and packs/.
-        if (ty.is_dir() && name == ".git") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+        if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue;
         }
         if ty.is_symlink() {

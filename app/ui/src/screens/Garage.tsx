@@ -3,6 +3,7 @@ import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
 import type { Compat, LibraryMod } from "../ipc/contract";
+import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
@@ -74,7 +75,7 @@ export function Garage() {
             <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {rows.map((m) => {
-                const st = modStatus(m, flagged.has(m.ident));
+                const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
                 return (
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
@@ -92,7 +93,7 @@ export function Garage() {
       <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
       {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
-        <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of dependentsFirst(checked, mods)) await uninstall(id); setChecked([]); })()}>
+        <Confirm title={`Uninstall ${checked.length} ${checked.length === 1 ? "mod" : "mods"}?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of dependentsFirst(checked, mods)) await uninstall(id); setChecked([]); })()}>
           <p>Their files are taken out of the game right away.</p>
         </Confirm>
       )}

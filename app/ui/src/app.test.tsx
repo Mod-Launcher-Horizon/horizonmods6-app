@@ -454,7 +454,7 @@ describe("Workshop", () => {
     expect(await screen.findByText(/must be semver/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await user.clear(rev);
-    await user.type(rev, "0.2.0");
+    await user.type(rev, "1.7.0");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.click(await screen.findByRole("button", { name: "Add recent commits" }));
@@ -462,7 +462,7 @@ describe("Workshop", () => {
     await user.type(screen.getByLabelText("Changelog"), "\nFirst cut");
     expect(screen.queryByRole("button", { name: "Publish version" })).toBeNull(); // uploading a pack from a folder is switched off
     const path = screen.getByRole("textbox", { name: "Path of the pack in your repository" }) as HTMLInputElement;
-    if (!path.value) await user.type(path, "packs/x-0.2.0.hzpack");
+    if (!path.value) await user.type(path, "packs/x-1.7.0.hzpack");
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     expect((await screen.findAllByText("In review")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
@@ -538,14 +538,14 @@ describe("Workshop publish from a repository", () => {
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     const rev = await screen.findByLabelText("Version");
     await user.clear(rev);
-    await user.type(rev, "0.2.0");
+    await user.type(rev, "1.7.0");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
     const pick = await screen.findByLabelText(/Commit to publish from/);
     await user.selectOptions(pick, "9a0c".repeat(10));
     const path = screen.getByLabelText("Path of the pack in your repository");
-    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-0.2.0.hzpack");
+    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-1.7.0.hzpack");
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     expect(fromRepo).toHaveBeenCalledWith(expect.objectContaining({ commit: "9a0c".repeat(10) }));
   });

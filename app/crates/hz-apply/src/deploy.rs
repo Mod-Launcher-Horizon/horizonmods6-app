@@ -257,7 +257,30 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     }
     let archived = state_dir.join(format!("ledger-{id}.archived.jsonl"));
     fs_.rename(&path, &archived).ctx(|| format!("archive ledger to {}", archived.display()))?;
+    prune_archives(fs_, state_dir);
     Ok(undone)
+}
+
+/// How many finished ledgers stay, for looking into a problem afterwards. Nothing reads them back.
+const ARCHIVES: usize = 20;
+
+/// Removes all but the newest finished ledgers. One that cannot be removed simply stays; the undo is already done.
+fn prune_archives(fs_: &dyn Fs, state_dir: &Path) {
+    let mut old: Vec<(u64, PathBuf)> = fs::read_dir(state_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let ts = name.strip_prefix("ledger-a")?.strip_suffix(".archived.jsonl")?.parse().ok()?;
+            Some((ts, e.path()))
+        })
+        .collect();
+    old.sort_unstable();
+    old.truncate(old.len().saturating_sub(ARCHIVES));
+    for (_, p) in old {
+        let _ = fs_.remove_file(&p);
+    }
 }
 
 /// Emergency reset: returns the game folder to its pre-apply state using only the Ledger in
@@ -517,5 +540,26 @@ impl Deployer {
             }
         }
         Ok(drift)
+    }
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_newest_finished_ledgers_stay_and_nothing_else_is_touched() {
+        let dir = tempfile::tempdir().unwrap();
+        // 9 and 100 would sort the wrong way round as text
+        for n in 81..=105 {
+            fs::write(dir.path().join(format!("ledger-a{n}.archived.jsonl")), "x").unwrap();
+        }
+        for other in ["ledger.jsonl", "ledger-aX.archived.jsonl", "notes.txt"] {
+            fs::write(dir.path().join(other), "x").unwrap();
+        }
+        prune_archives(&RealFs, dir.path());
+        let left = |n: u32| dir.path().join(format!("ledger-a{n}.archived.jsonl")).exists();
+        assert!((81..=85).all(|n| !left(n)) && (86..=105).all(left));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 23);
     }
 }

@@ -8,10 +8,11 @@ const compatLabel = { compatible: "Compatible", "needs-update": "Needs update", 
 const REVOKED: Record<string, string> = { malware: "malware", stolen: "it uses someone else's work without permission", licence: "a licence problem", broken: "it breaks the game or other mods", other: "" };
 export const revokedReason = (code: string) => REVOKED[code] ?? code;
 
-export function modStatus(mod: LibraryMod, clashed: boolean): { label: string; tone: Tone } {
+export function modStatus(mod: LibraryMod, clashed: boolean, lacking = false): { label: string; tone: Tone } {
   if (mod.revoked) return { label: mod.revoked === "withdrawn" ? "Withdrawn" : "Revoked", tone: "bad" };
   if (!mod.enabled) return { label: "Off", tone: "off" };
   if (mod.compat === "incompatible") return { label: compatLabel.incompatible, tone: "bad" };
+  if (lacking) return { label: "Needs another mod", tone: "warn" };
   // (after the reasons it would not run) a copy from a file or changed on disk, of a mod the reviewed list knows: the title and files are the copy's own
   if (mod.review === "unreviewed") return { label: "Unreviewed copy", tone: "warn" };
   if (clashed) return { label: "Clash", tone: "warn" };

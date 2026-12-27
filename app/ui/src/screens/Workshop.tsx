@@ -1,4 +1,5 @@
 import { checkPack } from "@horizon/contracts";
+import { compareRev } from "../lib/version";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { Confirm, Cover, Modal } from "../components/ui";
@@ -254,7 +255,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
+function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used }: { /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
   const backend = useBackend();
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
@@ -287,7 +288,11 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
   useEffect(() => {
     setCommit("");
     if (!folder || !built) { setCommits([]); return; }
-    backend.workshop.pushedCommits(folder).then(setCommits, () => setCommits([]));
+    // the pack is pushed from another program, so the list is read again on the way back
+    const read = () => void backend.workshop.pushedCommits(folder).then(setCommits, () => setCommits([]));
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
   }, [backend, folder, built]);
   const [onServer, setOnServer] = useState<GalleryState | null>(null);
   const [restored, setRestored] = useState<string | null>(null); // the scanned draft, kept while unsaved edits of this folder are shown
@@ -334,7 +339,10 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
   const entries = Array.isArray(v.json?.entry) ? (v.json.entry as ({ file?: unknown } | null)[]) : [];
   const code = [...entries.map((e) => e?.file), launchExe].find((f): f is string => typeof f === "string" && f !== "" && !files.includes(f));
   const empty = installsNothing(v.json);
-  const reach = !folder ? 0 : v.issues.length > 0 || empty ? 1 : 2;
+  // the server takes only a number above every earlier one
+  const rev = String(v.json?.rev ?? "");
+  const taken = /^\d+\.\d+\.\d+([-+].+)?$/.test(rev) && used.some((r) => compareRev(rev, r) <= 0);
+  const reach = !folder ? 0 : v.issues.length > 0 || empty || taken ? 1 : 2;
   const matches = sameRepo(repo, repos);
   /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
   const from = matches && repo ? repoArg(repo.kind, repo.name) : undefined;
@@ -425,7 +433,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
   /** The first problem the validator found for a field (its own path or anything below it). */
-  const err = (p: string) => v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
+  const err = (p: string) => (p === "rev" && taken ? used.includes(rev) ? `Version ${rev} was already sent. Raise the number for a new one.` : `Version ${rev} is lower than one you already sent. Use a higher number.` : undefined) ?? v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
   const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics", "requires.ports"];
   const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
   const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number, locked = false) => {
@@ -564,7 +572,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
             </div>
             <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={ident} /></aside>
           </div>
-          {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 && !empty })}
+          {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 && !empty && !taken })}
         </>
       )}
 
@@ -575,16 +583,16 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
             <h3><i>3</i> Build the pack</h3>
             <ul className="ws-check small">
               <li className="status-ok">Manifest is valid.</li>
-              <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, one of those you verified.` : repo ? `Repository ${repo.name} is not one you verified.` : "No repository found for this folder."}</li>
+              <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, one of those you verified.` : repo ? `Repository ${repo.name} is not one you verified. Put the pack in a verified one to publish it.` : "No repository found for this folder."}</li>
               <li className="muted">{shots.length === 0 ? "No screenshots chosen." : `${shots.length} screenshot${shots.length === 1 ? "" : "s"} will be sent for review.`}</li>
               {onServer && onServer.items.length > 0 && <li className="muted">On the server now: {onServer.items.length} ({onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "approved"}). Sending new ones replaces them.</li>}
             </ul>
             <div className="toolbar">
-              <button type="button" className="btn btn-primary" disabled={!folder || !repo || v.issues.length > 0 || empty} onClick={() => void build()}>Build pack</button>
+              <button type="button" className="btn btn-primary" disabled={!folder || !repo || v.issues.length > 0 || empty || taken} onClick={() => void build()}>Build pack</button>
               {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
             </div>
             {built && <p className="mono muted small ws-path">{built.path}</p>}
-            {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await refresh(); return m; }, "Added to your Garage. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it.</span></div>}
+            {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await backend.library.pinVersion(m.ident, String(v.json?.rev)); await refresh(); return m; }, "Added to your Garage and pinned to this version. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it.</span></div>}
           </div>
 
           {built && (
@@ -596,7 +604,8 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
                 <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span>
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
-              {!changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
+              {taken && <p className="ws-hint">The next version needs a higher number than {rev}. Change it in step 2.</p>}
+              {!taken && !changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
               {FOLDER_UPLOAD && caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
               {caps.repoPacks && (
                 <div className="ws-repo">
@@ -610,7 +619,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: 
                   <div className="toolbar">
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
-                    <button type="button" className="btn btn-primary" disabled={!changelog.trim() || !repoPath.trim()}
+                    <button type="button" className="btn btn-primary" disabled={!changelog.trim() || !repoPath.trim() || taken}
                       onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(commit ? { commit } : {}) }), "Sent for review")}>Publish from repository</button>
                   </div>
                   {commits.length > 0 && (
@@ -901,7 +910,7 @@ export function Workshop() {
                 <dl className="ws-stats">
                   <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>
                   <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
-                  <div><dt>Live version</dt><dd className="mono">{project.versions.find((v) => v.status === "published")?.rev ?? "none yet"}</dd></div>
+                  <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
                 {project.versions.length === 0 ? (
                   <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />
@@ -947,7 +956,7 @@ export function Workshop() {
                 )}
               </section>
               {!former && <PageText key={`text-${project.id}`} project={project} />}
-              {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} pageText={project.pendingDescription ?? project.description ?? null} />}
+              {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} />}
             </div>
           )}
         </div>

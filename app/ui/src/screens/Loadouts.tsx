@@ -5,6 +5,7 @@ import { useApp, useBackend } from "../state/store";
 
 export function Loadouts() {
   const backend = useBackend();
+  const get = useApp((s) => s.installFromCatalog);
   const { loadouts, act, refresh, activate, toast } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout), toast: useApp((s) => s.toast) };
   const [name, setName] = useState("");
   const [del, setDel] = useState<Loadout | null>(null);
@@ -40,7 +41,7 @@ export function Loadouts() {
           {loadouts.map((l) => (
             <li key={l.id} className={`row-card${l.active ? " is-active" : ""}`}>
               <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on{l.active ? " · what you play with now" : ""}</span>
-                {(l.missing?.length ?? 0) > 0 && <><br /><span className="small text-warn">Not installed, so left out: {l.missing!.join(", ")}. Install {l.missing!.length === 1 ? "it" : "them"} from Discover.</span></>}
+                {(l.missing?.length ?? 0) > 0 && <><br /><span className="small text-warn">Not installed, so left out: {l.missing!.join(", ")}. </span> <button type="button" className="btn btn-s" onClick={() => { for (const m of l.missing!) void get(m); }}>{l.missing!.length === 1 ? "Get it" : "Get them"}</button></>}
                 {(l.revokedPins?.length ?? 0) > 0 && <><br /><span className="small text-warn">Pins a revoked version ({l.revokedPins!.join(", ")}): the newest safe version runs instead.</span></>}
               </div>
               <button type="button" className="btn btn-s btn-primary" disabled={l.active} aria-label={`Activate ${l.name}`} onClick={() => void activate(l.id)}>Activate</button>
@@ -69,5 +70,7 @@ export function importNotes(l: Loadout): string[] {
   if (missing.length) notes.push(`${missing.length === 1 ? "1 mod isn't" : `${missing.length} mods aren't`} installed and will be left out until you install ${missing.length === 1 ? "it" : "them"} from Discover: ${missing.join(", ")}.`);
   const dropped = l.droppedPins ?? [];
   if (dropped.length) notes.push(`Pinned ${dropped.length === 1 ? "version was" : "versions were"} revoked by HorizonMods moderators, so the newest safe version will be used: ${dropped.join(", ")}.`);
+  const lost = l.droppedOptions ?? [];
+  if (lost.length) notes.push(`Saved options of ${lost.join(", ")} could not be checked, so ${lost.length === 1 ? "it starts" : "they start"} with the default ones.`);
   return notes;
 }

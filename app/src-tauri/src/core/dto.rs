@@ -75,6 +75,16 @@ pub struct Tunable {
     pub value: Value,
     /// What a "choice" can be set to; empty for the other kinds.
     pub choices: Vec<String>,
+    /// The lowest and highest value of a "number".
+    pub range: Option<[f64; 2]>,
+}
+
+/// A needed mod that is on in a version outside the range its dependent accepts.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct NeedsOther {
+    pub ident: String,
+    pub have: String,
+    pub range: String,
 }
 
 /// What Windows Defender said about one file.
@@ -112,6 +122,8 @@ pub struct LibraryMod {
     pub verified_creator: bool,
     pub blurb: String,
     pub needs: Vec<String>,
+    /// Needed mods that are on, but in a version this one does not accept: the launch is refused.
+    pub needs_other: Vec<NeedsOther>,
     pub clashes: Vec<String>,
     pub files: Vec<String>,
     pub load_after: Vec<String>,
@@ -173,6 +185,8 @@ pub struct Loadout {
     /// Only after an import: pins on revoked versions that were dropped ("ident rev (reason)").
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped_pins: Vec<String>,
+    /// Only after an import: mods whose saved options could not be checked, so they start with their own defaults.
+    pub dropped_options: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

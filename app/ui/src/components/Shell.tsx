@@ -13,6 +13,8 @@ import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
+import { CodeAsk } from "./CodeAsk";
+import { UpdateApp } from "./UpdateApp";
 import { PasskeyAsk } from "./PasskeyAsk";
 import type { IndexStatus, PortUpdate } from "../ipc/contract";
 
@@ -211,7 +213,7 @@ export function Shell() {
   // the window and screen readers name the page, not only the app
   const page = PAGE_TITLE.find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1] ?? "Home";
   useEffect(() => { document.title = `${page} · HorizonMods`; }, [page]);
-  const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in") || pathname.startsWith("/settings");
+  const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in");
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
   const member = account.kind === "member" ? account.handle : null;
@@ -243,6 +245,7 @@ export function Shell() {
     <div className="shell">
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       <PasskeyAsk />
+      <CodeAsk />
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
@@ -300,7 +303,7 @@ export function Shell() {
           {appUpdate && (
             <div className="update-bar" role="status">
               <span>HorizonMods {appUpdate.available} is ready. You have {appUpdate.current}.</span>
-              <button type="button" className="btn btn-s btn-primary" disabled={running} title={running ? "Close the game first" : undefined} onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
+              <UpdateApp />
               <button type="button" className="btn btn-s btn-ghost" onClick={() => setAppUpdate(null)}>Later</button>
             </div>
           )}

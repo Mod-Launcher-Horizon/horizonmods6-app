@@ -132,6 +132,7 @@ impl Backend {
         }
         let plan_mods = self.enabled_plan_mods()?;
         Self::refuse_missing_needs(&plan_mods)?;
+        self.refuse_wrong_versions(&plan_mods)?;
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
         warnings.extend(self.unhooked_warnings(&plan_mods));
         let plan = hz_apply::plan_in(&install.raw.root, &plan_mods)?;
@@ -262,6 +263,7 @@ impl Backend {
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
                 Self::refuse_missing_needs(&mods)?;
+                self.refuse_wrong_versions(&mods)?;
                 self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
                 // a loader that is a Windows program can itself be started through wine or the like

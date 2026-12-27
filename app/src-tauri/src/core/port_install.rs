@@ -236,7 +236,7 @@ impl Backend {
     }
 
     /// Downloads the `.exe`, checks it, sets it as the launcher (it starts the game by itself) and follows the port's updates.
-    /// Stops the port download that is running. Once the file is here and being put in place, it is too late.
+    /// Stops the port download or PengVIn build that is running. Once a downloaded file is being put in place, it is too late.
     pub fn ports_cancel(&self) {
         self.port_cancel.store(true, Ordering::SeqCst);
     }

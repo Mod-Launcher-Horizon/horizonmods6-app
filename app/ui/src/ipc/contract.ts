@@ -25,7 +25,7 @@ export type GameStatus = {
 export type Compat = "compatible" | "needs-update" | "incompatible" | "unknown";
 /** "clean": exactly a release that was scanned and approved before it was published. Any other copy is "unscanned". */
 export type ScanState = "clean" | "unscanned";
-export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[] };
+export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[]; /** Lowest and highest value of a number. */ range?: [number, number] | null };
 export type LibraryMod = {
   ident: string;
   title: string;
@@ -45,6 +45,8 @@ export type LibraryMod = {
   verifiedCreator: boolean;
   blurb: string;
   needs: string[];
+  /** Needed mods that are on in a version this one does not accept; the launch is refused. */
+  needsOther?: { ident: string; have: string; range: string }[];
   clashes: string[];
   /** Relative game paths the mod writes; the Sequence uses them to explain clashes. */
   files: string[];
@@ -91,6 +93,8 @@ export type Loadout = {
   revokedPins?: string[];
   /** Only right after an import: revoked pins that were dropped. */
   droppedPins?: string[];
+  /** Only after an import: mods whose saved options could not be checked, so they start with their own. */
+  droppedOptions?: string[];
 };
 export type Clash = {
   kind: "file" | "declared" | "cycle";
@@ -245,6 +249,8 @@ export type Events = {
   transfers: Transfer[];
   /** How much of the port being installed has been downloaded. */
   portInstall: { done: number; total: number };
+  /** How much of the app's own update has been downloaded; `total` is 0 when unknown. */
+  appUpdate: { done: number; total: number };
   game: GameStatus;
   launch: LaunchState;
   workshop: WorkshopProject[];

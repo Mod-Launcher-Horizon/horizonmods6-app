@@ -3412,3 +3412,21 @@ fn a_port_download_reports_how_far_it_is_and_stops_when_asked() {
 fn walk(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] }).collect()
 }
+
+#[test]
+fn a_needed_mod_in_a_version_outside_the_range_is_named_and_stops_the_launch() {
+    let e = Env::new();
+    let add = |f: PackFolder, name: &str| { let p = e.pack(f.file("f", b"1").place("f", Some(&format!("game:/horizon/{name}"))), name); e.b.library_install_from_file(p.to_str().unwrap()).unwrap(); };
+    add(PackFolder::new("ann/lib", "1.0.0"), "lib1.hzpack");
+    add(PackFolder::new("bob/car", "1.0.0").field("needs", json!([{ "ident": "ann/lib", "range": "^2.0.0" }])), "car.hzpack");
+    e.b.library_set_enabled("ann/lib", true).unwrap();
+    e.b.library_set_enabled("bob/car", true).unwrap();
+    let car = e.b.library_list().unwrap().into_iter().find(|m| m.ident == "bob/car").unwrap();
+    assert_eq!((car.needs_other[0].have.as_str(), car.needs_other[0].range.as_str()), ("1.0.0", "^2.0.0"));
+    let err = e.b.apply_preview(LaunchMode::Modded).unwrap_err().message;
+    assert!(err.contains("ann/lib in version ^2.0.0") && err.contains("1.0.0"), "{err}");
+    // a test version counts as the version it leads to
+    add(PackFolder::new("ann/lib", "2.1.0-beta.1"), "lib2.hzpack");
+    assert!(e.b.library_list().unwrap().iter().all(|m| m.needs_other.is_empty()));
+    e.b.apply_preview(LaunchMode::Modded).unwrap();
+}

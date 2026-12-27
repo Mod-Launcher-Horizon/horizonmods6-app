@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
+import { agreeToCode, chainOf, unagreedCode } from "../lib/needs";
 import { readSettled, settle, writeSettled } from "../lib/settled";
 import type { AgeStatus,
   Account, Backend, Clash, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
@@ -29,6 +30,12 @@ export type AppState = {
   settleClash(clash: Clash, on: boolean): void;
   /** Mod updates that can be installed, for the badge; null until checked. */
   updatesReady: number | null;
+  /** Mods waiting for a yes before their unreviewed program is switched on. */
+  codeAsk: { ident: string; title: string; code: string[]; /** A loadout already has it on. */ isOn?: boolean }[];
+  answerCode(ident: string, yes: boolean): void;
+  /** The app's own update while it downloads. */
+  updating: { done: number; total: number } | null;
+  updateApp(): Promise<void>;
   /** An action the server refused until the passkey is checked on the website; retry runs it again. */
   passkeyAsk: { retry(): Promise<unknown> } | null;
   selected: string | null;
@@ -40,6 +47,7 @@ export type AppState = {
   refresh(): Promise<void>;
   /** Runs a backend call; failures become a toast instead of an unhandled rejection. */
   act<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined>;
+  /** Switching on also switches on what the mod needs. */
   setEnabled(ident: string, on: boolean): Promise<void>;
   uninstall(ident: string): Promise<void>;
   pin(ident: string, rev: string | null): Promise<void>;
@@ -59,6 +67,7 @@ let nextToast = 1;
 export function createAppStore(backend: Backend): StoreApi<AppState> {
   let gameEvents = 0;
   backend.on("game", () => { gameEvents++; });
+  backend.on("appUpdate", (updating) => { if (store.getState().updating) store.setState({ updating }); });
   const store = createStore<AppState>((set, get) => {
     const act: AppState["act"] = async (fn, okText) => {
       try {
@@ -82,7 +91,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, codeAsk: [], updating: null, passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       // Only passing messages make room for a new one: a sticky one stays until the person closes it.
@@ -105,18 +114,68 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         await reload();
         set({ ready: true });
       },
-      setEnabled: async (ident, on) => { await act(() => backend.library.setEnabled(ident, on)); await reload(); },
+      setEnabled: async (ident, on) => {
+        const mods = get().mods;
+        const mod = mods.find((m) => m.ident === ident);
+        if (!on || !mod) { await act(() => backend.library.setEnabled(ident, on)); await reload(); return; }
+        const { off, missing } = chainOf(ident, mods);
+        const code = unagreedCode([...off, mod]);
+        if (code.length > 0) {
+          if (!get().codeAsk.some((a) => a.ident === ident)) set((s) => ({ codeAsk: [...s.codeAsk, { ident, title: mod.title, code: code.map((m) => m.title) }] }));
+          return;
+        }
+        for (const m of [...off, mod]) if (!(await act(() => backend.library.setEnabled(m.ident, true).then(() => true)))) { await reload(); return; }
+        await reload();
+        if (off.length > 0) get().toast("info", `Also turned on ${off.map((m) => m.title).join(", ")}, which ${mod.title} needs.`);
+        if (missing.length > 0) get().toast("error", `${mod.title} needs ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not installed.`, false, { label: missing.length === 1 ? "Get it" : "Get them", run: () => { for (const m of missing) void get().installFromCatalog(m); } });
+      },
+      answerCode: (ident, yes) => {
+        const ask = get().codeAsk.find((a) => a.ident === ident);
+        if (!ask) return;
+        set((s) => ({ codeAsk: s.codeAsk.filter((a) => a !== ask) }));
+        const { mods } = get();
+        const mod = mods.find((m) => m.ident === ident);
+        if (ask.isOn && !yes) { void get().setEnabled(ident, false); return; }
+        if (!yes || !mod) return;
+        agreeToCode(unagreedCode([...chainOf(ident, mods).off, mod]));
+        if (!ask.isOn) void get().setEnabled(ident, true);
+      },
+      updateApp: async () => {
+        if (get().updating) return;
+        set({ updating: { done: 0, total: 0 } });
+        await act(() => backend.updates.applyApp());
+        set({ updating: null });
+      },
       uninstall: async (ident) => {
         if (await act(() => backend.library.uninstall(ident).then(() => true), "Uninstalled")) set((s) => ({ selected: s.selected === ident ? null : s.selected }));
         await reload();
       },
       pin: async (ident, rev) => { await act(() => backend.library.pinVersion(ident, rev), rev ? `Pinned to ${rev}` : "Unpinned"); await reload(); },
-      installFromCatalog: async (ident) => { await act(() => backend.catalog.install(ident), "Added to Transfers"); },
+      installFromCatalog: async (ident) => {
+        if (!(await act(() => backend.catalog.install(ident)))) return;
+        // what it needs comes along; the launch would be refused without it
+        const seen = new Set([ident]);
+        let extra = 0;
+        const bring = async (id: string): Promise<void> => {
+          const needs = await backend.catalog.detail(id).then((d) => d.needs, () => []);
+          for (const n of needs) {
+            if (seen.has(n.ident) || get().mods.some((m) => m.ident === n.ident) || get().transfers.some((t) => t.ident === n.ident && ["queued", "active", "paused", "verifying"].includes(t.state))) continue;
+            seen.add(n.ident);
+            if (await act(() => backend.catalog.install(n.ident))) { extra++; await bring(n.ident); }
+          }
+        };
+        await bring(ident);
+        get().toast("ok", extra === 0 ? "Added to Transfers" : `Added to Transfers, with ${extra} ${extra === 1 ? "mod" : "mods"} it needs`);
+      },
       setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
       autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },
       launchGame: async (mode) => { await act(() => backend.apply.launch(mode)); await reload(); },
       resetToStock: async () => { await act(() => backend.apply.resetToStock(), "Reset to stock. The game files are original again."); await reload(); },
-      activateLoadout: async (id) => { await act(() => backend.loadouts.activate(id), "Loadout switched"); await reload(); },
+      activateLoadout: async (id) => { await act(() => backend.loadouts.activate(id), "Loadout switched"); await reload();
+        // a loadout may come from somebody else and have a program on that was never agreed to here
+        const on = unagreedCode(get().mods.filter((m) => m.enabled));
+        set({ codeAsk: on.map((m) => ({ ident: m.ident, title: m.title, code: [m.title], isOn: true })) });
+      },
       updateSettings: async (patch) => { const settings = await act(() => backend.settings.update(patch)); if (settings) set({ settings }); },
       setUpdatePolicy: async (ident, policy) => { await act(() => backend.updates.setPolicy(ident, policy)); },
     };

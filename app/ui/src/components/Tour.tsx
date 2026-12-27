@@ -72,16 +72,18 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const [tall, setTall] = useState(220);
+  useLayoutEffect(() => { setTall(card.current?.offsetHeight || 220); }, [i, rect]);
   const pad = 6;
   const W = 340;
   const vw = window.innerWidth, vh = window.innerHeight;
   const big = !!rect && (rect.height > vh * 0.45 || rect.width > vw * 0.6);
   const pos: React.CSSProperties = big
-    ? { left: vw - W - 24, top: vh - 262 }
+    ? { left: vw - W - 24, top: vh - tall - 40 }
     : rect && step.side === "right"
-    ? { left: rect.right + pad + 16, top: Math.min(Math.max(12, rect.top - 8), vh - 232) }
+    ? { left: rect.right + pad + 16, top: Math.min(Math.max(12, rect.top - 8), Math.max(12, vh - tall - 12)) }
     : rect
-    ? { left: Math.min(Math.max(12, rect.left), vw - W - 12), top: rect.bottom + pad + 14 + 190 > vh ? Math.max(12, rect.top - 14 - 190) : rect.bottom + pad + 14 }
+    ? { left: Math.min(Math.max(12, rect.left), vw - W - 12), top: rect.bottom + pad + 14 + tall <= vh ? rect.bottom + pad + 14 : Math.max(12, rect.top - pad - 14 - tall) }
     : { left: (vw - W) / 2, top: vh / 2 - 110 };
 
   return createPortal(

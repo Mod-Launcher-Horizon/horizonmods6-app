@@ -8,6 +8,7 @@ import { Segmented } from "./components/ui";
 import type { Clash } from "./ipc/contract";
 import { MockBackend } from "./ipc/mock";
 import { isSettled, settle } from "./lib/settled";
+import { compareRev } from "./lib/version";
 import { installsNothing, rulesFromLayout, slug } from "./screens/Workshop";
 import { createAppStore, StoreContext } from "./state/store";
 
@@ -116,7 +117,7 @@ describe("Workshop", () => {
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
     const path = await screen.findByRole("textbox", { name: "Path of the pack in your repository" });
     await user.clear(path);
-    await user.type(path, "packs/tide-lines-0.3.0.hzpack");
+    await user.type(path, "packs/tide-lines-1.6.0.hzpack");
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     await waitFor(() => expect(out).toHaveBeenCalled());
     expect(again).not.toHaveBeenCalled();
@@ -170,4 +171,151 @@ describe("small controls", () => {
     flush(() => backend.emit("portInstall", { done: 100, total: 100 }));
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull(); // the file is here: too late to stop
   });
+});
+
+describe("what a mod needs", () => {
+  const need = async (backend: MockBackend) => {
+    const mods = await backend.library.list();
+    return { user: mods.find((m) => m.ident === "marlow/low-tide-traffic")!, lib: mods.find((m) => m.ident === "horizon/pulse-runtime")! };
+  };
+  const list = (backend: MockBackend, change: (m: Awaited<ReturnType<MockBackend["library"]["list"]>>) => typeof m) => {
+    const real = backend.library.list.bind(backend.library);
+    vi.spyOn(backend.library, "list").mockImplementation(async () => change(await real()));
+  };
+
+  it("is switched on with it, in the right order", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const { user: mod, lib } = await need(backend);
+    for (const m of await backend.library.list()) if (m.needs.includes(lib.ident)) await backend.library.setEnabled(m.ident, false);
+    await backend.library.setEnabled(lib.ident, false);
+    const store = createAppStore(backend);
+    await store.getState().refresh();
+    const calls = vi.spyOn(backend.library, "setEnabled");
+    await store.getState().setEnabled(mod.ident, true);
+    expect(calls.mock.calls).toEqual([[lib.ident, true], [mod.ident, true]]);
+    expect(store.getState().toasts.at(-1)!.text).toContain(`Also turned on ${lib.title}`);
+  });
+
+  it("is shown on Home before the launch is refused, for a missing mod and for a wrong version", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const { user: mod, lib } = await need(backend);
+    list(backend, (m) => m.filter((x) => x.ident !== lib.ident));
+    setup("/", backend);
+    expect(await screen.findByRole("heading", { name: "Not ready yet" })).toBeInTheDocument();
+    expect(screen.getByText(`${mod.title} needs ${lib.ident}, which is not installed.`)).toBeInTheDocument();
+    cleanup();
+    const b2 = new MockBackend({ simulate: false });
+    list(b2, (m) => m.map((x) => (x.ident === mod.ident ? { ...x, needsOther: [{ ident: lib.ident, have: "1.0.0", range: "^2.0.0" }] } : x)));
+    setup("/", b2);
+    expect(await screen.findByText(`${mod.title} needs ${lib.title} in version ^2.0.0 (1.0.0 is in use).`)).toBeInTheDocument();
+  });
+
+  it("is downloaded with it", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const { lib } = await need(backend);
+    list(backend, (m) => m.filter((x) => x.ident !== lib.ident));
+    const detail = await backend.catalog.detail("marlow/low-tide-traffic");
+    vi.spyOn(backend.catalog, "detail").mockImplementation(async (id) => ({ ...detail, ident: id, needs: id === lib.ident ? [] : [{ ident: lib.ident, range: "^1.0.0" }] }));
+    const got = vi.spyOn(backend.catalog, "install").mockResolvedValue({ id: "t", ident: "x", rev: "1.0.0", state: "queued" } as never);
+    const store = createAppStore(backend);
+    await store.getState().refresh();
+    await store.getState().installFromCatalog("ann/new");
+    expect(got.mock.calls.map((c) => c[0])).toEqual(["ann/new", lib.ident]);
+    expect(store.getState().toasts.at(-1)!.text).toBe("Added to Transfers, with 1 mod it needs");
+  });
+});
+
+describe("programs nobody reviewed", () => {
+  it("are switched on only after a yes, asked once per version", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const real = backend.library.list.bind(backend.library);
+    const off = (await real()).find((m) => !m.enabled)!;
+    vi.spyOn(backend.library, "list").mockImplementation(async () => (await real()).map((m) => (m.ident === off.ident ? { ...m, nativeCode: true, review: "unreviewed" as const } : m)));
+    const { user } = setup("/garage", backend);
+    const on = async () => (await real()).find((m) => m.ident === off.ident)!.enabled;
+    await user.click(await screen.findByRole("switch", { name: `${off.title} on` }));
+    await user.click(within(await screen.findByRole("dialog", { name: `Turn on ${off.title}?` })).getByRole("button", { name: "Cancel" }));
+    expect(await on()).toBe(false);
+    await user.click(screen.getByRole("switch", { name: `${off.title} on` }));
+    await user.click(within(await screen.findByRole("dialog", { name: `Turn on ${off.title}?` })).getByRole("button", { name: "Turn on" }));
+    await waitFor(async () => expect(await on()).toBe(true));
+    await user.click(screen.getByRole("switch", { name: `${off.title} on` }));
+    await waitFor(async () => expect(await on()).toBe(false));
+    await user.click(screen.getByRole("switch", { name: `${off.title} on` }));
+    await waitFor(async () => expect(await on()).toBe(true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("second review", () => {
+  it("orders version numbers like the server", () => {
+    const up = ["0.9.9", "1.0.0-alpha", "1.0.0-beta.2", "1.0.0-beta.10", "1.0.0-beta.x", "1.0.0", "1.2.0", "1.10.0"];
+    expect([...up].reverse().sort(compareRev)).toEqual(up);
+    expect(compareRev("1.0.0+a", "1.0.0+b")).toBe(0);
+  });
+
+  it("asks before a copy of the saves is deleted", async () => {
+    const backend = new MockBackend({ simulate: false });
+    await backend.saves.set("C:/saves", 5);
+    await backend.saves.snapshot();
+    const { user } = setup("/settings", backend);
+    await user.click(await screen.findByRole("button", { name: /^Delete the copy from/ }));
+    expect((await backend.saves.get()).snapshots).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Yes, delete it" }));
+    await waitFor(async () => expect((await backend.saves.get()).snapshots).toHaveLength(0));
+  });
+
+  it("refuses a number outside an option's range and says what is allowed", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const set = vi.spyOn(backend.library, "setTunable");
+    const { user } = setup("/garage", backend);
+    await user.click((await screen.findAllByRole("button", { pressed: false })).find((b) => b.classList.contains("row-link"))!);
+    const box = await screen.findByRole("spinbutton");
+    await user.clear(box);
+    await user.type(box, "999");
+    await user.tab();
+    expect(box).toHaveValue(5);
+    expect(set).not.toHaveBeenCalled();
+    expect(screen.getByText("Intensity takes a number from 0 to 10.")).toBeInTheDocument();
+  });
+
+  it("stops a version number the mod already has before the pack is built", async () => {
+    const { user } = setup("/workshop");
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    const rev = await screen.findByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "1.4.2");
+    expect(await screen.findByText("Version 1.4.2 was already sent. Raise the number for a new one.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("shows how far the app's own update is and does not start it twice", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    let end = () => {};
+    const apply = vi.spyOn(backend.updates, "applyApp").mockImplementation(() => new Promise<void>((r) => { end = r; }));
+    const run = store.getState().updateApp();
+    void store.getState().updateApp();
+    backend.emit("appUpdate", { done: 30, total: 60 });
+    expect(store.getState().updating).toEqual({ done: 30, total: 60 });
+    end();
+    await run;
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(store.getState().updating).toBeNull();
+  });
+});
+
+it("a loadout that has an unreviewed program on asks before it stays on", async () => {
+  localStorage.clear();
+  const backend = new MockBackend({ simulate: false });
+  const real = backend.library.list.bind(backend.library);
+  const on = (await real()).find((m) => m.enabled && m.needs.length === 0 && m.ident !== "horizon/pulse-runtime")!;
+  vi.spyOn(backend.library, "list").mockImplementation(async () => (await real()).map((m) => (m.ident === on.ident ? { ...m, nativeCode: true, review: "unreviewed" as const } : m)));
+  const { user } = setup("/loadouts", backend);
+  vi.spyOn(backend.loadouts, "activate").mockResolvedValue(undefined as never);
+  await user.click((await screen.findAllByRole("button", { name: /^Activate / })).find((b) => !(b as HTMLButtonElement).disabled)!);
+  await user.click(within(await screen.findByRole("dialog", { name: `Keep ${on.title} on?` })).getByRole("button", { name: "Cancel" }));
+  await waitFor(async () => expect((await real()).find((m) => m.ident === on.ident)!.enabled).toBe(false));
 });

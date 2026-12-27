@@ -6,6 +6,7 @@ import { LAUNCHER_EVENT } from "../components/LauncherSetting";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode, Note } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
+import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
@@ -74,6 +75,28 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
 
 const SEGMENTS = [["ok", "fine"], ["clash", "in a clash"], ["warn", "to check"], ["off", "off"]] as const;
 
+const SAVES_KEY = "hz.saves-later";
+/** Shown until a save folder is chosen or the person says no. A port that names its save folder switches copies on by itself. */
+function SavesReminder() {
+  const backend = useBackend();
+  const [off, setOff] = useState(false);
+  useEffect(() => {
+    if (globalThis.localStorage?.getItem(SAVES_KEY)) return;
+    let live = true;
+    backend.saves.get().then((s) => { if (live) setOff(s.dir === ""); }, () => undefined);
+    return () => { live = false; };
+  }, [backend]);
+  if (!off) return null;
+  return (
+    <section className="notice" aria-label="Save copies">
+      <strong>Your saves are not copied yet.</strong>
+      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p>
+      <span className="ws-row"><Link className="btn btn-s" to="/settings">Choose it in Settings</Link>
+        <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></span>
+    </section>
+  );
+}
+
 export function LoadHorizon() {
   const { mods, sequence } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence) };
   const clashes = useOpenClashes();
@@ -134,7 +157,8 @@ export function Home() {
   const flagged = new Set(open.flatMap((c) => c.idents));
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
-  const title = running ? "Game is running" : !install ? "No game found" : "Ready to drive";
+  const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
+  const title = running ? "Game is running" : !install ? "No game found" : waiting.length > 0 && mode !== "stock" ? "Not ready yet" : "Ready to drive";
 
   return (
     <div className="home">
@@ -171,6 +195,12 @@ export function Home() {
             <span>This is usual just after a game update. {code.length ? `These mods contain code made for another build and may crash the game until HorizonMods supports it: ${code.join(", ")}. Switch them off for now.` : "Mods that contain code may crash the game until it does."}</span></div>
         )}
         {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
+        {install && waiting.map(({ m, why }) => (
+          <div key={m.ident} className="note note-warn" role="note"><strong>{m.title} needs {why.join(" and ")}.</strong><span>The game cannot start with it until that is fixed.</span>
+            <span className="ws-row">{m.needsOther?.length ? <Link className="btn btn-s" to="/updates">Look for updates</Link> : <button type="button" className="btn btn-s" onClick={() => void setEnabled(m.ident, true)}>Fix it</button>}
+              <button type="button" className="btn btn-s btn-ghost" onClick={() => void setEnabled(m.ident, false)}>Turn {m.title} off</button></span></div>
+        ))}
+        {install && on > 0 && <SavesReminder />}
         <LoadHorizon />
         {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}</div>}
         <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>
@@ -179,7 +209,7 @@ export function Home() {
             <thead><tr><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {mods.map((m) => {
-                const st = modStatus(m, flagged.has(m.ident));
+                const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
                 return (
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td>
@@ -204,7 +234,8 @@ export function Home() {
       {preview && (
         <Modal title="What Launch will change" onClose={() => setPreview(null)}>
           <ul className="stack small">
-            <li>{preview.filesToWrite} {preview.filesToWrite === 1 ? "file" : "files"} written, {preview.filesToRestore} {preview.filesToRestore === 1 ? "original" : "originals"} restored</li>
+            <li>{preview.filesToWrite} mod {preview.filesToWrite === 1 ? "file" : "files"} put into the game</li>
+            {preview.filesToRestore > 0 && <li>{preview.filesToRestore} mod {preview.filesToRestore === 1 ? "file" : "files"} from last time taken out first, and any originals they replaced put back</li>}
             {preview.overwrites.map((o) => <li key={o.path} className="mono">{o.path}: {o.to} replaces {o.from}</li>)}
             {preview.warnings.map((w) => <li key={w} className="status-warn">{w}</li>)}
           </ul>

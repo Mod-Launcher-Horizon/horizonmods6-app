@@ -11,13 +11,14 @@ export function SavesSetting() {
   const act = useApp((s) => s.act);
   const hide = useApp((s) => s.settings?.streamerMode ?? false);
   const [saves, setSaves] = useState<Saves | null>(null);
+  const [gone, setGone] = useState<string | null>(null);
   const [sure, setSure] = useState<string | null>(null);
   useEffect(() => { backend.saves.get().then(setSaves, () => undefined); }, [backend]);
 
   const run = async (job: () => Promise<Saves>, ok: string) => {
     const s = await act(job, ok);
     if (s) setSaves(s);
-    setSure(null);
+    setSure(null); setGone(null);
   };
   const choose = async () => {
     const dir = await backend.system.pickFolder();
@@ -56,10 +57,16 @@ export function SavesSetting() {
                       <button type="button" className="btn btn-s btn-primary" onClick={() => void run(() => backend.saves.restore(c.id), "Saves put back")}>Yes, put it back</button>
                       <button type="button" className="btn btn-s btn-ghost" onClick={() => setSure(null)}>Cancel</button>
                     </span>
+                  ) : gone === c.id ? (
+                    <span className="sv-sure">
+                      <span className="small">Delete this copy for good?</span>
+                      <button type="button" className="btn btn-s btn-danger" onClick={() => void run(() => backend.saves.delete(c.id), "Copy deleted")}>Yes, delete it</button>
+                      <button type="button" className="btn btn-s btn-ghost" onClick={() => setGone(null)}>Cancel</button>
+                    </span>
                   ) : (
                     <span className="sv-sure">
-                      <button type="button" className="btn btn-s" aria-label={`Put back the copy from ${when(c.at)}`} onClick={() => setSure(c.id)}>Put back</button>
-                      <button type="button" className="btn btn-s btn-ghost" aria-label={`Delete the copy from ${when(c.at)}`} onClick={() => void run(() => backend.saves.delete(c.id), "Copy deleted")}>Delete</button>
+                      <button type="button" className="btn btn-s" aria-label={`Put back the copy from ${when(c.at)}`} onClick={() => { setGone(null); setSure(c.id); }}>Put back</button>
+                      <button type="button" className="btn btn-s btn-ghost" aria-label={`Delete the copy from ${when(c.at)}`} onClick={() => { setSure(null); setGone(c.id); }}>Delete</button>
                     </span>
                   )}
                 </li>

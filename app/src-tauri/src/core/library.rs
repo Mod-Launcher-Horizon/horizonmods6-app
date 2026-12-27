@@ -1,5 +1,5 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
-use super::dto::{Compat, FileHash, LibraryMod, Transfer, Tunable};
+use super::dto::{Compat, FileHash, LibraryMod, Transfer, NeedsOther, Tunable};
 use super::revoked::revoked_text;
 use super::{Backend, Res, require_ident, require_rev};
 use crate::error::{invalid, not_found};
@@ -38,7 +38,10 @@ fn compat_dto(c: AtlasCompat) -> Compat {
 /// Checks an option change against what the pack declared; returns the value to store.
 pub(crate) fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Value> {
     let t = m.tunables.iter().find(|t| t.key == key).ok_or_else(|| invalid(format!("This mod has no option called \"{key}\".")))?;
-    let bad = || invalid(format!("That value is not allowed for \"{}\".", t.label));
+    let bad = || invalid(match &t.kind {
+        TunableKind::Number { min, max, .. } => format!("\"{}\" takes a number from {min} to {max}.", t.label),
+        _ => format!("That value is not allowed for \"{}\".", t.label),
+    });
     match &t.kind {
         TunableKind::Toggle { .. } => value.is_boolean().then_some(value).ok_or_else(bad),
         TunableKind::Number { min, max, .. } => match value.as_f64() {
@@ -123,7 +126,14 @@ impl Backend {
         let (_, entries) = self.active_entries()?;
         let installed = self.installed_revs()?;
         let build = self.active_install().ok().and_then(|i| i.dto.build);
-        Ok(entries.iter().filter_map(|e| installed.get(&e.ident).map(|revs| self.mod_dto(e, revs, build.as_deref()))).collect())
+        let mut mods: Vec<LibraryMod> = entries.iter().filter_map(|e| installed.get(&e.ident).map(|revs| self.mod_dto(e, revs, build.as_deref()))).collect();
+        let on: Vec<_> = mods.iter().filter(|m| m.enabled).map(|m| (m.ident.clone(), m.rev.clone())).collect();
+        for (ident, need, have, range) in self.wrong_versions(&on) {
+            if let Some(m) = mods.iter_mut().find(|m| m.ident == ident) {
+                m.needs_other.push(NeedsOther { ident: need, have, range });
+            }
+        }
+        Ok(mods)
     }
 
     fn mod_dto(&self, e: &Entry, revs: &[String], build: Option<&str>) -> LibraryMod {
@@ -147,6 +157,7 @@ impl Backend {
             verified_creator: false,
             blurb: String::new(),
             needs: vec![],
+            needs_other: vec![],
             clashes: vec![],
             files: vec![],
             load_after: vec![],
@@ -185,7 +196,8 @@ impl Backend {
                 let choices = if let TunableKind::Choice { choices, .. } = &t.kind { choices.clone() } else { vec![] };
                 // checked again here, where the Garage and the options file read it: a stored value the pack does not allow is never used
                 let value = e.tunables.get(&t.key).cloned().and_then(|v| check_tunable(&m, &t.key, v).ok()).unwrap_or(default);
-                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value, choices }
+                let range = if let TunableKind::Number { min, max, .. } = &t.kind { Some([*min, *max]) } else { None };
+                Tunable { key: t.key.clone(), label: t.label.clone(), kind, value, choices, range }
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();

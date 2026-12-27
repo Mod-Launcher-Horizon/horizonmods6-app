@@ -39,7 +39,7 @@ export function Installing({ name, what }: { name: string; what: "download" | "u
         <p className="muted small">{line}</p>
         <span role="status" className="sr-only">{loading ? `Downloading ${name}` : `Setting up ${name}`}</span>
         <span className="mono muted small">{clock(seconds)}</span>
-        {loading && <button type="button" className="btn btn-s" disabled={stopping} onClick={() => { setStopping(true); void backend.ports.cancel().catch(() => setStopping(false)); }}>{stopping ? "Stopping" : "Stop"}</button>}
+        {(loading || what === "build") && <button type="button" className="btn btn-s" disabled={stopping} onClick={() => { setStopping(true); void backend.ports.cancel().catch(() => setStopping(false)); }}>{stopping ? "Stopping" : "Stop"}</button>}
       </div>
     </Modal>
   );

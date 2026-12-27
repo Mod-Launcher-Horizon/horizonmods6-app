@@ -210,7 +210,16 @@ pub async fn hz_updates_apply_app(app: AppHandle, state: Shared<'_>) -> CmdResul
     let backend = state.inner().clone();
     run(state, |b| b.ready_to_restart()).await?;
     let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|_| "Could not reach the update server.".to_owned())?.ok_or_else(|| "HorizonMods is already up to date.".to_owned())?;
-    let bytes = update.download(|_, _| {}, || {}).await.map_err(|_| "The update could not be downloaded. Nothing was changed.".to_owned())?;
+    let teller = backend.clone();
+    let (mut done, mut told) = (0u64, None::<std::time::Instant>);
+    let progress = move |chunk: usize, total: Option<u64>| {
+        done += chunk as u64;
+        if told.is_none_or(|t| t.elapsed().as_millis() >= 200) {
+            told = Some(std::time::Instant::now());
+            teller.emit("appUpdate", &serde_json::json!({ "done": done, "total": total.unwrap_or(0) }));
+        }
+    };
+    let bytes = update.download(progress, || {}).await.map_err(|_| "The update could not be downloaded. Nothing was changed.".to_owned())?;
     // the game may have been started while it downloaded
     tauri::async_runtime::spawn_blocking(move || backend.ready_to_restart()).await.map_err(|e| e.to_string())?.map_err(|e| user_message(&e))?;
     update.install(bytes).map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;

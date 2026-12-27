@@ -1,3 +1,4 @@
+import { lacks } from "./needs";
 import type { Clash, LibraryMod } from "../ipc/contract";
 import { modStatus } from "./status";
 
@@ -89,6 +90,6 @@ export function horizonSegments(order: string[], mods: LibraryMod[], clashes: Cl
     const m = byIdent.get(id);
     if (!m?.enabled) return "off";
     if (flagged.has(id)) return "clash";
-    return modStatus(m, false).tone === "ok" ? "ok" : "warn";
+    return modStatus(m, false, lacks(m, mods).length > 0).tone === "ok" ? "ok" : "warn";
   });
 }

@@ -6,6 +6,7 @@ import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus, revokedReason } from "../lib/status";
+import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
 import { useGameHero } from "../lib/hero";
 
@@ -26,6 +27,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
     streamer: useApp((s) => s.settings?.streamerMode ?? false),
   };
   const game = useApp((s) => s.game);
+  const toast = useApp((s) => s.toast);
   const [confirm, setConfirm] = useState(false);
   const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const refresh = useApp((s) => s.refresh);
@@ -55,7 +57,8 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
     );
   }
   const mine = clashes.filter((c) => c.idents.includes(mod.ident) && mod.enabled);
-  const st = modStatus(mod, mine.length > 0);
+  const why = lacks(mod, mods);
+  const st = modStatus(mod, mine.length > 0, why.length > 0);
   const missing = mod.needs.filter((n) => !mods.some((m) => m.ident === n && m.enabled));
   const revs = [mod.rev, ...mod.otherRevs];
 
@@ -67,6 +70,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <span className="muted small">by {mod.owner}{mod.verifiedCreator ? " (verified)" : ""} · {mod.topic} · v{mod.rev}</span>
       </div>
       {mine.map((c) => <div key={c.explanation} className="note note-warn"><strong>{c.kind === "cycle" ? "Order problem" : "Clash"}</strong> {c.explanation}</div>)}
+      {why.length > 0 && <div className="note note-warn"><strong>Cannot start yet</strong> It needs {why.join(" and ")}. {!mod.needsOther?.length && <button type="button" className="btn btn-s" onClick={() => void setEnabled(mod.ident, true)}>Fix it</button>}</div>}
       <p className="small">{mod.blurb}</p>
       {mod.startsGame && <p className="small" role="note">Mod loader: HorizonMods starts the game through <code>{mod.startsWith ?? "a program in this mod"}</code>.</p>}
       {mod.hostNote && <p className="small" role="note">Heads up: {mod.hostNote}. It can still be switched on.</p>}
@@ -87,7 +91,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <li>Scan: {mod.scan === "clean" ? "clean, scanned for viruses before it was published" : "HorizonMods has not scanned this copy"}</li>
         {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, changed, or the reviewed list is not loaded yet)"}</li>}
         {mod.nativeCode && <li>Contains code: a DLL or program that runs with the game</li>}
-        {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
+        {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{mods.find((m) => m.ident === n)?.title ?? n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
         {streamer ? null : <li className="mono">{mod.files.length} file{mod.files.length === 1 ? "" : "s"} written</li>}
       </ul>
       {detailed && (
@@ -111,10 +115,11 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
                   </select>
                 </label>
               ) : (
-                <label key={t.key} className="row-between">{t.label}
-                  <input className="input input-s" type="number" key={String(t.value)} defaultValue={Number(t.value)} onBlur={(e) => {
+                <label key={t.key} className="row-between"><span>{t.label}{t.range && <span className="muted small"> ({t.range[0]} to {t.range[1]})</span>}</span>
+                  <input className="input input-s" type="number" step="any" min={t.range?.[0]} max={t.range?.[1]} key={String(t.value)} defaultValue={Number(t.value)} onBlur={(e) => {
                     const n = e.target.valueAsNumber;
                     if (Number.isNaN(n)) e.target.value = String(t.value); // left empty: keep the value it had
+                    else if (t.range && (n < t.range[0] || n > t.range[1])) { e.target.value = String(t.value); toast("error", `${t.label} takes a number from ${t.range[0]} to ${t.range[1]}.`); }
                     else if (n !== Number(t.value)) tune(mod.ident, t.key, n);
                   }} />
                 </label>

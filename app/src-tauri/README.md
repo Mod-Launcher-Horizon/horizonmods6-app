@@ -61,8 +61,8 @@ All commands are implemented (E = tested in `core/tests.rs`; S = partly stubbed,
 | sequence | get, set, auto_sort | E |
 | apply | preview, launch (modded/stock/safe), reset_to_stock, launch_state | E (store-specific start methods: direct exe only) |
 | transfers | list, pause, resume, cancel | E (pause/resume/cancel run through hz-wire, covered there) |
-| updates | check, apply_mod, set_policy / apply_app | E / S (app updater not wired) |
-| settings | get, update | E (deploy method stored, not yet honoured by hz-apply) |
+| updates | check, apply_mod, set_policy / apply_app | E / S |
+| settings | get, update | E |
 | account | get, sign_in, sign_out | S (no identity provider yet) |
 | workshop | projects, create_project, scan_folder, build_pack, publish | E (gateway faked) |
 | system | pick_folder, pick_file, is_online | pickers need a window (manual) |

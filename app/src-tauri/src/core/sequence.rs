@@ -19,6 +19,13 @@ fn cycle_error(path: &[String]) -> AppError {
     AppError::new(ErrorCode::Cycle, path.join(" -> "))
 }
 
+/// Whether a version lies in the range a mod gives. A test version (`2.1.0-beta.1`) counts as the version it leads to, so a creator
+/// can try one with the mods that need it. A range that cannot be read refuses nothing.
+fn accepts(range: &str, rev: &str) -> bool {
+    let (Ok(range), Ok(rev)) = (hz_kernel::graph::parse_range(range), semver::Version::parse(rev)) else { return true };
+    range.matches(&rev) || range.matches(&semver::Version::new(rev.major, rev.minor, rev.patch))
+}
+
 impl Backend {
     pub(super) fn locked_key(lo: i64) -> String {
         format!("sequence.locked.{lo}")
@@ -47,6 +54,29 @@ impl Backend {
             }
         }
         Ok(())
+    }
+
+    /// The needed mods that are on, but in a version the mod does not accept: (mod, needed one, its version, what is accepted).
+    pub(crate) fn wrong_versions(&self, on: &[(String, String)]) -> Vec<(String, String, String, String)> {
+        let mut out = Vec::new();
+        for (ident, rev) in on {
+            for n in self.manifest_of(ident, rev).map(|m| m.needs).unwrap_or_default() {
+                if let Some((_, have)) = on.iter().find(|(i, _)| *i == n.ident)
+                    && !accepts(&n.range, have)
+                {
+                    out.push((ident.clone(), n.ident, have.clone(), n.range));
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn refuse_wrong_versions(&self, mods: &[PlanMod]) -> Res<()> {
+        let on: Vec<_> = mods.iter().map(|m| (m.ident.clone(), m.rev.clone())).collect();
+        match self.wrong_versions(&on).into_iter().next() {
+            Some((ident, need, have, range)) => Err(invalid(format!("{ident} needs {need} in version {range}, and {have} is the one in use. Update it, choose another version of it in the Garage, or switch {ident} off."))),
+            None => Ok(()),
+        }
     }
 
     fn seq_items(&self, entries: &[Entry]) -> Res<Vec<SeqItem>> {

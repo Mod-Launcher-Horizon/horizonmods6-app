@@ -79,6 +79,7 @@ impl Backend {
             missing: missing.into_iter().map(|e| e.ident.clone()).collect(),
             revoked_pins,
             dropped_pins: Vec::new(),
+            dropped_options: Vec::new(),
         })
     }
 
@@ -112,19 +113,25 @@ impl Backend {
 
     /// A shared loadout's options are whatever its author wrote. Each one is checked against the pack of the version that would run,
     /// as a change in the Garage is; what fails, and every option of a mod that is not installed (nothing to check it against), is dropped.
-    fn drop_unchecked_options(&self, id: i64) -> Res<()> {
+    /// Returns the mods that lost at least one.
+    fn drop_unchecked_options(&self, id: i64) -> Res<Vec<String>> {
+        let mut lost = Vec::new();
         let installed = self.installed_revs()?;
         let mut entries = self.vault().entries(id)?;
         for e in entries.iter_mut() {
             let manifest = installed.get(&e.ident).and_then(|revs| Self::effective_rev(e, revs)).and_then(|rev| self.manifest_of(&e.ident, &rev));
             let given = std::mem::replace(&mut e.tunables, Value::Object(Map::new()));
+            let before = given.as_object().map_or(0, Map::len);
             if let (Some(m), Some(given)) = (manifest, given.as_object()) {
                 let kept: Map<String, Value> = given.iter().filter_map(|(k, v)| super::library::check_tunable(&m, k, v.clone()).ok().map(|v| (k.clone(), v))).collect();
                 e.tunables = Value::Object(kept);
             }
+            if e.tunables.as_object().map_or(0, Map::len) < before {
+                lost.push(e.ident.clone());
+            }
         }
         self.vault().set_entries(id, &entries)?;
-        Ok(())
+        Ok(lost)
     }
 
     pub fn loadouts_list(&self) -> Res<Vec<Loadout>> {
@@ -209,12 +216,13 @@ impl Backend {
             match imported {
                 Ok(l) => {
                     let dropped = self.drop_revoked_pins(l.id)?;
-                    self.drop_unchecked_options(l.id)?;
+                    let options = self.drop_unchecked_options(l.id)?;
                     self.touch_loadout(l.id)?;
                     // a shared file may switch on 18+ mods: off for the person here unless they are 18 or older
                     self.hold_adult_mods();
                     let mut dto = self.loadout_dto(&l, self.active_loadout()?.id)?;
                     dto.dropped_pins = dropped;
+                    dto.dropped_options = options;
                     return Ok(dto);
                 }
                 Err(VaultError::Conflict(_)) => {}

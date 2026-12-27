@@ -816,3 +816,4 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .home-main:has(+ .panel-side) { padding-right: 20px; }
 .mv-safe { margin: 0; padding: 10px 14px; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); color: var(--hz-text-2); }
 .installing progress { width: 100%; }
+.note { overflow-wrap: anywhere; }
