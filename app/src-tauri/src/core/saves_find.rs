@@ -144,7 +144,7 @@ mod tests {
         let roots = [docs.clone(), docs.clone()];
         let mut dirs: Vec<_> = find(&roots, &docs.join("own"), SystemTime::now() - RECENT).into_iter().map(|f| f.dir).collect();
         dirs.sort();
-        assert_eq!(dirs, ["Maker/Game/saves", "Maker/Other"].map(|d| docs.join(d).to_string_lossy().into_owned()));
+        assert_eq!(dirs, [docs.join("Maker").join("Game").join("saves"), docs.join("Maker").join("Other")].map(|d| d.to_string_lossy().into_owned()));
         assert!(find(&roots, t.path(), SystemTime::now() + RECENT).is_empty(), "old saves are not offered");
     }
 

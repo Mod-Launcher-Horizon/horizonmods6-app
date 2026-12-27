@@ -441,12 +441,12 @@ fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
 
 /// Whether `path` in a pushed commit (the upstream branch when none is named) is the very file `built`. `None` when git cannot tell.
 fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Option<bool> {
-    let run = |args: &[&str]| -> Option<String> {
-        let out = git_in(folder)?.args(args).output().ok().filter(|o| o.status.success())?;
+    let run = |args: &[&str], input: Stdio| -> Option<String> {
+        let out = git_in(folder)?.args(args).stdin(input).output().ok().filter(|o| o.status.success())?;
         Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
-    let there = run(&["ls-tree", "--full-tree", commit.unwrap_or("@{upstream}"), "--", path])?;
-    let mine = run(&["hash-object", "--no-filters", "--", built.to_str()?])?;
+    let there = run(&["ls-tree", "--full-tree", commit.unwrap_or("@{upstream}"), "--", path], Stdio::null())?;
+    let mine = run(&["hash-object", "--stdin"], std::fs::File::open(built).ok()?.into())?; // git for Windows cannot open every path
     Some(there.split_whitespace().nth(2) == Some(mine.as_str()))
 }
 
