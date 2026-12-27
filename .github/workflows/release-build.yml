@@ -64,11 +64,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the packages (no updater signature)
         working-directory: app/src-tauri
-        run: pnpm exec tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: pnpm exec tauri build --bundles deb,rpm,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Collect them
         run: |
           mkdir out
-          cp target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage out/
+          cp target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/appimage/*.AppImage out/
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
