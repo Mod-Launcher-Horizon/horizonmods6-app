@@ -20,16 +20,16 @@ const NOT_KEPT: &str = "Can't reach the HorizonMods server, and this was not loa
 /// The server can't be reached, and something was typed into the search: only what was browsed earlier is kept.
 const SEARCH_OFFLINE: &str = "Searching needs the HorizonMods server, which can't be reached right now. Clear the search to see what Discover loaded earlier.";
 
-/// Plain http is only accepted for a gateway on this machine, so tokens and downloads never travel in the clear.
-/// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
-/// Maximum and needs a new sign-in with a passkey, or the account is gone (the database was cleared).
 const SUSPENDED: &str = "This account is suspended"; // how the message for the server's "suspended" begins (api.rs)
 
+/// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
+/// Maximum and needs a new sign-in with a passkey, or the account is gone (the database was cleared).
 pub(crate) fn session_gone(msg: &str) -> bool {
     let msg = msg.to_lowercase(); // shown messages start with a capital
     ["invalid or expired token", "this session was ended", "needs a new sign-in with a passkey", "now uses maximum security", "unknown user"].iter().any(|m| msg.contains(m))
 }
 
+/// Plain http is only accepted for a gateway on this machine, so tokens and downloads never travel in the clear.
 fn validate_gateway(raw: &str) -> Res<Url> {
     let url = Url::parse(raw).map_err(|_| invalid("The server address in settings is not a valid URL."))?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));

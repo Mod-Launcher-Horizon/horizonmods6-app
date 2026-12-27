@@ -903,6 +903,37 @@ fn installing_a_port_again_or_updating_it_keeps_what_the_port_and_the_person_wro
 }
 
 #[test]
+fn a_port_installs_again_after_an_update_that_was_cut_off_and_loses_no_saves() {
+    let e = Env::new();
+    let z = zip_of(&[("Port.exe", b"launcher"), ("settings.ini", b"width=800")]);
+    let url = fake_release(&e, &[("Port-windows-x64.zip", z.clone(), Some(sha(&z)))]);
+    let folder = std::path::PathBuf::from(e.b.ports_install("Ann Port", &url, false).unwrap().folder);
+    let left = folder.with_file_name("previous.part");
+    for (dir, rel, text) in [(&left, "saves/old.sav", "chapter 1"), (&left, "saves/both.sav", "chapter 2"), (&folder, "saves/both.sav", "chapter 3")] {
+        std::fs::create_dir_all(dir.join("saves")).unwrap();
+        std::fs::write(dir.join(rel), text).unwrap();
+    }
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    assert_eq!((read(folder.join("saves/old.sav")), read(folder.join("saves/both.sav"))), ("chapter 1".into(), "chapter 3".into()));
+    // the save both had is not thrown away: the older one stays where it is, and the person is told
+    let kept = folder.with_file_name("previous-1.part");
+    assert_eq!(read(kept.join("saves/both.sav")), "chapter 2");
+    assert!(!left.exists() && e.b.notices_unread().unwrap().iter().any(|n| n.body.contains("previous-1.part")));
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    assert_eq!(read(folder.join("saves/both.sav")), "chapter 3");
+}
+
+#[test]
+fn a_checksum_of_another_file_of_the_release_is_not_taken_for_the_ports() {
+    let e = Env::new();
+    let tool = b"tool".to_vec();
+    let url = fake_release(&e, &[("port-launcher.exe", b"program".to_vec(), None), ("tool.exe", tool.clone(), None), ("tool.exe.sha256", sha(&tool).into_bytes(), None)]);
+    assert!(!e.b.ports_plan(&url).unwrap().verified);
+    e.b.ports_install("Ann Port", &url, true).unwrap();
+}
+
+#[test]
 fn a_release_whose_tag_changed_only_in_letter_case_does_not_take_the_port_with_it() {
     let e = Env::new();
     let exe = b"program".to_vec();

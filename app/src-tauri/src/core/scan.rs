@@ -25,6 +25,16 @@ pub(crate) fn verdict(code: Option<i32>, out: &str) -> Res<ScanResult> {
     }
 }
 
+/// All the program prints, read while it runs so that a long report cannot block it. Its text is in the code page of Windows, not
+/// in UTF-8: the marks `verdict` looks for are plain letters, the rest may turn out garbled.
+fn printed(mut out: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = out.read_to_end(&mut text);
+        String::from_utf8_lossy(&text).into_owned()
+    })
+}
+
 /// A path as MpCmdRun wants it: absolute, without the `\\?\` prefix that `canonicalize` adds on Windows.
 fn plain(p: &Path) -> String {
     let s = p.display().to_string();
@@ -46,6 +56,7 @@ impl Backend {
             .stderr(std::process::Stdio::null())
             .spawn()
             .map_err(|_| invalid("Windows Defender could not be started."))?;
+        let out = child.stdout.take().map(printed);
         let started = std::time::Instant::now();
         let status = loop {
             if let Some(s) = child.try_wait()? {
@@ -53,14 +64,12 @@ impl Backend {
             }
             if started.elapsed() > std::time::Duration::from_secs(600) {
                 let _ = child.kill();
+                let _ = child.wait();
                 return Err(invalid("The scan took too long and was stopped."));
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         };
-        let mut out = String::new();
-        if let Some(mut so) = child.stdout.take() {
-            let _ = std::io::Read::read_to_string(&mut so, &mut out);
-        }
+        let out = out.and_then(|o| o.join().ok()).unwrap_or_default();
         verdict(status.code(), &out)
     }
 }
@@ -78,6 +87,9 @@ mod tests {
         // what a PC with Defender switched off answers
         assert!(verdict(Some(2), "[Failed][0x80004005] Nieokreślony błąd.\nCmdTool: Failed with hr = 0x80004005").is_err());
         assert!(verdict(None, "garbage").is_err());
+        // the same, as a Polish Windows prints it: code page 852, which is not UTF-8
+        let text = printed(&b"Nieokre\x98lony b\x88\xa5d.\nCmdTool: Failed with hr = 0x80004005"[..]).join().unwrap();
+        assert!(verdict(Some(2), &text).is_err(), "a scan that failed is not a threat");
     }
 
     #[test]

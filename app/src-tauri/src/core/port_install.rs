@@ -82,13 +82,17 @@ fn hex64(s: &str) -> Option<String> {
     (s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())).then(|| s.to_lowercase())
 }
 
-/// The sum listed for `name` in a checksum file (`hash  name` or `hash *name` per line); a file holding one bare hash is for its sibling.
-pub(crate) fn sum_for(file: &str, name: &str) -> Option<String> {
-    let listed = file.lines().find_map(|l| {
+/// The sum listed for `name` in a checksum file (`hash  name` or `hash *name` per line).
+fn listed_sum(file: &str, name: &str) -> Option<String> {
+    file.lines().find_map(|l| {
         let (h, n) = l.trim().split_once(char::is_whitespace)?;
         (n.trim().trim_start_matches('*') == name).then(|| hex64(h)).flatten()
-    });
-    listed.or_else(|| {
+    })
+}
+
+/// The same; a file holding one bare hash is for its sibling.
+pub(crate) fn sum_for(file: &str, name: &str) -> Option<String> {
+    listed_sum(file, name).or_else(|| {
         let mut words = file.split_whitespace();
         let one = words.next().and_then(hex64);
         words.next().is_none().then_some(one).flatten()
@@ -150,7 +154,6 @@ fn pick<'a>(assets: &'a [Asset], gpu: &Gpu) -> Option<&'a Asset> {
     assets.iter().filter_map(|a| score(a, gpu).map(|s| (s, a))).max_by(|x, y| x.0.cmp(&y.0).then(y.1.size.cmp(&x.1.size))).map(|(_, a)| a)
 }
 
-/// Names a checksum file might have.
 /// The folder name for a release, from its tag: letters, digits and `._-` only, and never empty or dots alone. A tag of `..`
 /// would put the port in the folder that holds every port, and the next reinstall would remove that whole folder.
 fn tag_folder(tag: &str) -> Option<String> {
@@ -160,9 +163,15 @@ fn tag_folder(tag: &str) -> Option<String> {
     (!kept.is_empty()).then(|| kept.to_owned())
 }
 
+/// Names a checksum file might have.
 fn looks_like_sums(a: &Asset) -> bool {
     let l = a.name.to_lowercase();
     (l.contains("sha256") || l.contains("checksum")) && !l.ends_with(".sig") && !l.ends_with(".asc") && !l.ends_with(".minisig")
+}
+
+/// The release file a checksum file is about by its name (`tool.exe.sha256` is about `tool.exe`); None for a list of all of them.
+fn sums_about<'a>(sums: &Asset, assets: &'a [Asset]) -> Option<&'a str> {
+    assets.iter().map(|a| a.name.as_str()).filter(|n| sums.name.strip_prefix(n).is_some_and(|rest| rest.starts_with('.'))).max_by_key(|n| n.len())
 }
 
 struct Found {
@@ -186,15 +195,20 @@ impl Backend {
             }
             let tag = tag_folder(rel["tag_name"].as_str().unwrap_or("release")).ok_or_else(|| invalid("The latest release of this port has a name HorizonMods cannot use as a folder. Open the repository and install it yourself."))?;
             let mut sum = asset.digest.clone();
-            for s in assets.iter().filter(|s| looks_like_sums(s)).take(3) {
+            let mut sums: Vec<_> = assets.iter().filter(|s| looks_like_sums(s)).map(|s| (s, sums_about(s, &assets))).collect();
+            // the file's own first, then lists, then what belongs to other files
+            sums.sort_by_key(|(_, about)| about.map_or(1, |n| if n == asset.name { 0 } else { 2 }));
+            for (s, about) in sums.into_iter().take(3) {
                 if sum.is_some() {
                     break;
                 }
                 let mut text = String::new();
                 if let Ok(mut r) = self.deps.http.get(&s.url, 0)
+                    && r.status == 200
                     && r.body.by_ref().take(1_000_000).read_to_string(&mut text).is_ok()
                 {
-                    sum = sum_for(&text, &asset.name);
+                    // a bare hash in another file's checksum file is not the hash of this one
+                    sum = if about.is_none_or(|n| n == asset.name) { sum_for(&text, &asset.name) } else { listed_sum(&text, &asset.name) };
                 }
             }
             return Ok(Found { repo, tag, asset: asset.clone(), sum });
@@ -240,6 +254,10 @@ impl Backend {
         let part = base.join("download.part");
         let got = (|| -> Res<String> {
             let mut resp = self.deps.http.get(&f.asset.url, 0)?;
+            // an error page is not the program
+            if resp.status != 200 {
+                return Err(hz_wire::WireError::Status(resp.status).into());
+            }
             let mut file = std::fs::File::create(&part)?;
             let (mut h, mut buf, mut n) = (Sha256::new(), vec![0u8; 256 * 1024], 0u64);
             loop {
@@ -267,6 +285,7 @@ impl Backend {
             let _ = std::fs::remove_file(&part);
             return Err(invalid("The download does not match the checksum the release lists, so it was thrown away."));
         }
+        let in_use = || invalid("The installed port is in use. Close it and try again.");
         // a copy that is running right now cannot be replaced: say so, and leave it whole
         let exe = if file_name.to_lowercase().ends_with(".zip") {
             let staged = base.join("unpack.part");
@@ -282,12 +301,19 @@ impl Backend {
             };
             // set aside, not deleted: the clean-up below moves what was written in it into the new copy. A port that is
             // running cannot be renamed, so it stays whole.
-            let previous = base.join("previous.part");
-            if target.exists() && std::fs::rename(&target, &previous).is_err() {
+            let previous = base.join(PREVIOUS);
+            let set_aside = target.exists();
+            if set_aside && (make_way(&previous).is_err() || std::fs::rename(&target, &previous).is_err()) {
                 let _ = std::fs::remove_dir_all(&staged);
-                return Err(invalid("The installed port is in use. Close it and try again."));
+                return Err(in_use());
             }
-            std::fs::rename(&staged, &target)?;
+            if let Err(e) = std::fs::rename(&staged, &target) {
+                if set_aside {
+                    let _ = std::fs::rename(&previous, &target);
+                }
+                let _ = std::fs::remove_dir_all(&staged);
+                return Err(e.into());
+            }
             target.join(rel)
         } else {
             std::fs::create_dir_all(&target)?;
@@ -295,15 +321,17 @@ impl Backend {
             let _ = std::fs::remove_file(&exe);
             if std::fs::rename(&part, &exe).is_err() {
                 let _ = std::fs::remove_file(&part);
-                return Err(invalid("The installed port is in use. Close it and try again."));
+                return Err(in_use());
             }
             exe
         };
         // what the release brought, so that uninstalling can tell it from what the port and the person write later
         write_atomic(&base.join(SHIPPED), &serde_json::to_vec(&stamps(&base)?).map_err(|e| invalid(e.to_string()))?)?;
         let home = if super::port_store::shares_saves(url) { exe.parent().map(|p| p.display().to_string()).unwrap_or_default() } else { String::new() };
+        let id = format!("{}-{}", f.repo.owner, f.repo.name);
+        let used = self.port_list().into_iter().find(|p| p.id == id).map(|p| PathBuf::from(p.exe));
         self.register_port(super::port_store::InstalledPort {
-            id: format!("{}-{}", f.repo.owner, f.repo.name),
+            id,
             name: display.to_owned(),
             url: url.to_owned(),
             exe: exe.display().to_string(),
@@ -315,21 +343,55 @@ impl Backend {
         })?;
         let launcher = self.launcher_get();
         // older installed releases of this port are no longer needed ("V1" and "v1" are one folder on Windows)
-        if let Ok(rd) = std::fs::read_dir(&base) {
-            for e in rd.flatten().filter(|e| e.path().is_dir() && !e.file_name().eq_ignore_ascii_case(&f.tag)) {
-                super::port_store::strip_links(&e.path());
-                match move_written(&e.path(), &target, std::path::Path::new(""), &|rel, to| is_users(rel) || !to.exists()) {
-                    Ok(_) => {
-                        let _ = std::fs::remove_dir_all(e.path());
-                    }
-                    Err(err) => self.notice("ports", &format!("Some files of the older {display} could not be moved, so it is kept in {}: {err}", e.path().display())),
+        for (n, old) in older_copies(&base, &f.tag, used.as_deref()).into_iter().enumerate() {
+            super::port_store::strip_links(&old);
+            // the first is the copy used last: its saves and settings win, and the others (left by updates that were cut off) only
+            // fill gaps
+            let moved = move_written(&old, &target, std::path::Path::new(""), &|rel, to| (n == 0 && is_users(rel)) || !to.exists());
+            match moved.and_then(|_| Ok(n > 0 && holds_users(&old, std::path::Path::new(""))?)) {
+                Ok(false) => {
+                    let _ = std::fs::remove_dir_all(&old);
                 }
+                Ok(true) => self.notice("ports", &format!("An older copy of {display} holds other saves or settings than the newest one, so it is kept in {}.", old.display())),
+                Err(err) => self.notice("ports", &format!("Some files of the older {display} could not be moved, so it is kept in {}: {err}", old.display())),
             }
         }
         // an installed port is followed from now on, so the start-up check can tell when it has a newer release
         let _ = self.ports_follow(display, url);
         Ok(PortInstalled { name: display.to_owned(), folder: target.display().to_string(), tag: f.tag, launcher, note: String::new() })
     }
+}
+
+/// The installed copy while a new one takes its place.
+const PREVIOUS: &str = "previous.part";
+
+/// Gives a set-aside copy that an earlier update left behind another name, so there is room for the next one. It may hold saves.
+fn make_way(previous: &std::path::Path) -> std::io::Result<()> {
+    if !previous.exists() {
+        return Ok(());
+    }
+    let free = (1..1000).map(|n| previous.with_file_name(format!("previous-{n}.part"))).find(|p| !p.exists());
+    std::fs::rename(previous, free.ok_or(std::io::ErrorKind::AlreadyExists)?)
+}
+
+/// The other copies of a port in its folder, the one used last first: the folder of the program that was in use (`used`), or
+/// the copy just set aside when that was this release.
+fn older_copies(base: &std::path::Path, tag: &str, used: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(base).into_iter().flatten().flatten().filter(|e| e.path().is_dir() && !e.file_name().eq_ignore_ascii_case(tag)).map(|e| e.path()).collect();
+    all.sort_by_key(|p| (!used.is_some_and(|u| u.starts_with(p)), p.file_name().is_none_or(|n| n != PREVIOUS), std::cmp::Reverse(p.clone())));
+    all
+}
+
+/// Whether files a person or the port changes are left in a copy.
+fn holds_users(root: &std::path::Path, rel: &std::path::Path) -> std::io::Result<bool> {
+    for e in std::fs::read_dir(root.join(rel))? {
+        let e = e?;
+        let (rel, kind) = (rel.join(e.file_name()), e.file_type()?);
+        if (kind.is_dir() && holds_users(root, &rel)?) || (kind.is_file() && is_users(&rel) && !is_program(&rel)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a file that both releases have is one a person or the port changes, so the old one is kept.
@@ -506,7 +568,7 @@ impl Backend {
             let inside = |rel: &str| std::path::Path::new("current").join(rel).to_string_lossy().into_owned();
             let ships: Stamps = stamps(&fresh)?.into_iter().map(|(rel, s)| (inside(&rel), s)).collect();
             let shipped: Option<Stamps> = std::fs::read(base.join(SHIPPED)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-            let previous = base.join("previous.part");
+            let previous = base.join(PREVIOUS);
             if live.exists() {
                 // left from an update that finished: all that was written in it is in the current copy
                 super::port_store::strip_links(&previous);
@@ -653,35 +715,39 @@ pub(crate) fn find_existing(repo: &str, skip: &std::path::Path) -> Option<PathBu
     }
     #[cfg(windows)]
     roots.extend(('C'..='H').map(|d| PathBuf::from(format!("{d}:\\"))).filter(|p| p.is_dir()));
-    for root in roots {
-        let mut seen = 0usize; // each place gets its own budget
-        let mut level = vec![root];
-        for depth in 0..4 {
-            let mut next = Vec::new();
-            for dir in level {
-                for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                    seen += 1;
-                    if seen > 40_000 {
-                        return None;
-                    }
-                    let p = e.path();
-                    let name = e.file_name().to_string_lossy().to_lowercase();
-                    if p.is_file() && name == want {
-                        return Some(p);
-                    }
-                    let skipped = name.starts_with('.') || name.starts_with('$') || matches!(name.as_str(), "windows" | "appdata" | "node_modules" | "target" | "program files" | "program files (x86)" | "programdata" | "steamapps");
-                    if depth < 3 && !skipped && p.is_dir() && !p.starts_with(skip) && std::fs::read_link(&p).is_err() {
-                        next.push(p);
-                    }
+    // each place gets its own budget
+    roots.into_iter().find_map(|root| find_below(root, &want, skip, 40_000))
+}
+
+/// The program `want` (lower case) at most three folders below `root`; gives up after `budget` files and folders.
+fn find_below(root: PathBuf, want: &str, skip: &std::path::Path, budget: usize) -> Option<PathBuf> {
+    let mut seen = 0usize;
+    let mut level = vec![root];
+    for depth in 0..4 {
+        let mut next = Vec::new();
+        for dir in level {
+            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                seen += 1;
+                if seen > budget {
+                    return None;
+                }
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                if name == want && p.is_file() {
+                    return Some(p);
+                }
+                let skipped = name.starts_with('.') || name.starts_with('$') || matches!(name.as_str(), "windows" | "appdata" | "node_modules" | "target" | "program files" | "program files (x86)" | "programdata" | "steamapps");
+                if depth < 3 && !skipped && p.is_dir() && !p.starts_with(skip) && std::fs::read_link(&p).is_err() {
+                    next.push(p);
                 }
             }
-            level = next;
         }
+        level = next;
     }
     None
 }
 
-/// The program `want` (lower case) in a folder directly inside one of `spots`, or in the spot itself. Names are compared without case.
+/// The program `want` (lower case) in a folder directly inside one of `spots` that has the port's name in its own. Names are compared without case.
 fn in_install_spots(want: &str, spots: &[PathBuf]) -> Option<PathBuf> {
     let has = |dir: &std::path::Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == want));
     let stem = want.trim_end_matches(".exe");
@@ -741,8 +807,8 @@ impl Backend {
     }
 }
 
-/// The program that starts the port, relative to `root`: an `.exe` at the top or one folder down. The one named like the repository
-/// wins, then one called a launcher, then the only one there is. Helper tools of the port are never picked by guesswork.
+/// The program that starts the port, relative to `root`: an `.exe` at the top or one folder down. One called a launcher wins, then
+/// the one named like the repository (often the engine the launcher starts), then the only one there is. Helper tools of the port are never picked by guesswork.
 fn find_launcher(root: &std::path::Path, repo: &str) -> Res<PathBuf> {
     let key = |s: &str| s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
     let mut found: Vec<(i32, PathBuf)> = Vec::new();
@@ -827,6 +893,33 @@ mod tests {
         // a file holding a single bare hash belongs to the file it sits next to
         assert_eq!(sum_for(&format!("{h}\n"), "x.exe").unwrap(), h);
         assert!(sum_for(&format!("{h}\n{k}\n"), "x.exe").is_none());
+    }
+
+    #[test]
+    fn a_checksum_file_is_told_from_one_that_belongs_to_another_file() {
+        let all = [asset("port.exe", 1), asset("tool.exe", 1), asset("port.exe.sha256", 1), asset("tool.exe.sha256", 1), asset("SHA256SUMS.txt", 1)];
+        assert_eq!([&all[2], &all[3], &all[4]].map(|s| sums_about(s, &all)), [Some("port.exe"), Some("tool.exe"), None]);
+    }
+
+    #[test]
+    fn a_big_folder_ends_the_search_in_that_place_only() {
+        let d = tempfile::tempdir().unwrap();
+        let deep = d.path().join("a/b");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("Port.exe"), b"x").unwrap();
+        let look = |budget| find_below(d.path().to_path_buf(), "port.exe", std::path::Path::new("/none"), budget);
+        assert_eq!((look(3), look(2)), (Some(deep.join("Port.exe")), None));
+    }
+
+    #[test]
+    fn the_copy_used_last_comes_first() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["v1", "v2", "v3", "previous.part", "previous-1.part"] {
+            std::fs::create_dir(d.path().join(n)).unwrap();
+        }
+        let first = |used: Option<&str>| older_copies(d.path(), "V3", used.map(|u| d.path().join(u)).as_deref()).first().and_then(|p| p.file_name()?.to_str().map(str::to_owned)).unwrap();
+        assert_eq!((first(Some("v1/Port.exe")), first(Some("v3/Port.exe")), first(None)), ("v1".into(), "previous.part".into(), "previous.part".into()));
+        assert_eq!(older_copies(d.path(), "V3", None).len(), 4);
     }
 
     #[test]

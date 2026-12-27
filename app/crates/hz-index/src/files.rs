@@ -98,7 +98,8 @@ pub fn check_files(root: &Path, expected: &[FileHash]) -> Result<Result<(), Vec<
             }
         }
     }
-    for path in want.keys().filter(|p| !found.iter().any(|f| f == *p)) {
+    let found: std::collections::HashSet<&str> = found.iter().map(String::as_str).collect();
+    for path in want.keys().filter(|p| !found.contains(*p)) {
         out.push(FileMismatch::Missing((*path).to_owned()));
     }
     out.sort_by(|a, b| {
