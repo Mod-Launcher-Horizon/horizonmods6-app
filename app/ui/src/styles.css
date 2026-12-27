@@ -26,6 +26,17 @@ a { color: inherit; text-decoration: none; }
 /* every theme is dark: lists and scroll bars drawn by the system must be too (on Linux they were white) */
 :root { color-scheme: dark; }
 :root { --chrome: #06040f; --brand-2: #9a6dff; --hero-a: #4a2a9a; --hero-b: #1e1750; --hero-c: #0e0b20; }
+/* Black, the default: neutral surfaces like the website; violet only marks buttons, switches and the active state. OG is the plain :root palette. */
+:root[data-theme="black"] { --hz-bg: #08080a; --hz-side: #0c0c0f; --hz-panel: #111115; --hz-panel-2: #1a1a20; --hz-line: #2a2a33; --hz-line-soft: #1d1d24; --hz-off: #3a3944; --hz-text: #f3f2f6; --hz-text-2: #b7b5c2; --hz-muted: #8f8d9b; --chrome: #060608; }
+:root[data-theme="black"] .content, :root[data-theme="black"] .onboard-shell { background: var(--hz-bg); }
+:root[data-theme="black"] .btn-primary, :root[data-theme="black"] .btn-launch { background: var(--hz-brand); color: var(--hz-on-brand); border-color: transparent; box-shadow: none; }
+:root[data-theme="black"] .avatar { background: var(--hz-brand); }
+:root[data-theme="black"] .hero { min-height: 300px; background: var(--hz-bg) url(/ring.webp) 118% 32% / 78% auto no-repeat; }
+:root[data-theme="black"] .hero::after, :root[data-theme="black"] .hero-art, :root[data-theme="black"] .hero-game { display: none; }
+:root[data-theme="black"] .hero-text h1 { font-size: 42px; letter-spacing: -.02em; }
+:root[data-theme="black"] .spotlight { background: var(--hz-panel); }
+:root[data-theme="black"] span.cover { background: var(--art) center / cover; }
+:root[data-theme="black"] span.cover svg { display: none; }
 :root[data-theme="midnight"] { --hz-bg: #050509; --hz-side: #08080f; --hz-panel: #0e0e18; --hz-panel-2: #161625; --hz-line: #26263e; --hz-line-soft: #181827; --hz-off: #2e2e4a; --chrome: #000000; --hero-a: #2a1d66; --hero-b: #121030; --hero-c: #07070d; }
 :root[data-theme="dusk"] { --hz-bg: #120815; --hz-side: #190b1d; --hz-panel: #231029; --hz-panel-2: #2f1637; --hz-line: #4a2556; --hz-line-soft: #361b40; --hz-text: #f8edfb; --hz-text-2: #e4cfea; --hz-muted: #b698bf; --hz-off: #532f62; --hz-brand: #b13cd0; --hz-accent: #e38cff; --hz-on-accent: #2a0a33; --hz-lilac: #f6d9ff; --brand-2: #e070ff; --chrome: #0c0510; --hero-a: #7a2b8f; --hero-b: #3a1245; --hero-c: #190a1c; }
 :root { --hz-radius-s: 6px; --hz-radius-m: 9px; --hz-radius-l: 14px; --glow-a: rgba(114,67,245,.22); --glow-b: rgba(224,112,255,.10); }
@@ -118,8 +129,8 @@ select { appearance: none; padding: 6px 26px 6px 10px; background-image: linear-
 .hero-text h1 { font-size: 34px; letter-spacing: -.01em; }
 .hero-text { position: relative; display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
 .hero-actions { position: relative; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.horizon { display: flex; gap: 3px; height: 12px; margin-top: 8px; }
-.seg { flex: 1; border-radius: 3px; } .seg-ok { background: var(--hz-ok); } .seg-warn { background: var(--hz-amber); } .seg-off { background: var(--hz-off); }
+.horizon { display: flex; gap: 3px; height: 8px; margin-top: 8px; }
+.seg { flex: 1; border-radius: 3px; } .seg-ok { background: var(--hz-ok); } .seg-clash { background: var(--hz-amber); } .seg-warn { background: #ff8a5c; } .seg-off { background: var(--hz-off); }
 
 /* lists */
 .table-wrap { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-l); background: var(--hz-panel); overflow: hidden; }
@@ -201,6 +212,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .game-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0 4px; text-align: center; }
 .game-path { overflow-wrap: anywhere; text-align: center; max-width: 100%; }
 .seg-idle { opacity: .35; }
+.seg-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 9px; font-size: 12.5px; color: var(--hz-text-2); }
+.seg-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 7px; }
 .note > .btn { align-self: flex-start; }
 .topbar { padding-right: 0; user-select: none; } .topbar > .avatar { margin-right: 8px; }
 .brand img, .brand span { pointer-events: none; }

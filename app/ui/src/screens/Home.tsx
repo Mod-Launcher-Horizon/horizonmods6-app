@@ -71,17 +71,19 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   );
 }
 
+const SEGMENTS = [["ok", "fine"], ["clash", "in a clash"], ["warn", "to check"], ["off", "off"]] as const;
+
 export function LoadHorizon() {
   const { mods, sequence } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence) };
   const segs = horizonSegments(sequence.order, mods, sequence.clashes);
-  const n = (k: string) => segs.filter((s) => s === k).length;
-  const summary = `${n("ok") + n("warn")} on · ${sequence.clashes.length} clash${sequence.clashes.length === 1 ? "" : "es"} · ${n("off")} off`;
+  const legend = SEGMENTS.map(([k, label]) => ({ k, text: `${segs.filter((s) => s === k).length} ${label}` })).filter((l) => !l.text.startsWith("0 "));
   return (
-    <section aria-label="Load horizon">
-      <div className="row-between"><strong className="display">Load horizon</strong><span className="mono muted small">{summary}</span></div>
-      <div className="horizon" role="img" aria-label={`Loadout health: ${summary}`}>
+    <section aria-label="Your loadout">
+      <div className="row-between"><strong className="display">Your loadout</strong><span className="muted small">one block per mod, in load order</span></div>
+      <div className="horizon" role="img" aria-label={`Loadout health: ${legend.map((l) => l.text).join(", ") || "no mods"}`}>
         {segs.length ? segs.map((s, i) => <span key={sequence.order[i]} className={`seg seg-${s}`} />) : Array.from({ length: 12 }, (_, i) => <span key={i} className="seg seg-off seg-idle" />)}
       </div>
+      <div className="seg-legend" aria-hidden="true">{legend.map((l) => <span key={l.k}><i className={`seg-${l.k}`} />{l.text}</span>)}</div>
     </section>
   );
 }
