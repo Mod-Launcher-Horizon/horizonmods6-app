@@ -270,7 +270,7 @@ fn a_foreign_file_in_the_games_own_folder_is_left_in_place() {
     std::fs::remove_file(f.t.root.join("proxy.dll")).unwrap();
     f.t.write("proxy.dll", b"THEIRS, and longer");
     let undone = d.reset_to_stock().unwrap();
-    assert_eq!(undone.kept, [Kept { dest: SafePath::parse("proxy.dll").unwrap(), moved_to: None }]);
+    assert_eq!(undone.kept, [Kept { dest: SafePath::parse("proxy.dll").unwrap(), moved_to: None, again: false }]);
     assert_eq!(f.t.read("proxy.dll").unwrap(), b"THEIRS, and longer");
 
     // our own file, only touched (another time, the same bytes), still goes
@@ -434,4 +434,67 @@ fn an_edited_settings_file_leaves_the_stored_one_alone_and_is_kept_on_reset() {
     let undone = d.reset_to_stock().unwrap();
     let kept = undone.kept.iter().find(|k| k.dest.as_str() == rel).expect("the edit is kept");
     assert_eq!(f.t.read(kept.moved_to.as_ref().unwrap().to_str().unwrap()).unwrap(), edit);
+}
+
+#[test]
+fn a_changed_setting_stays_through_later_applies_until_it_is_undone_or_the_mod_is_installed_again() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    let rel = "horizon/cfg/same.cfg";
+    let at = f.t.root.join(rel);
+    let read = || std::fs::read(&at).unwrap();
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(15));
+    apply(&d, &f).unwrap();
+    pause();
+    std::fs::write(&at, b"mine").unwrap();
+    assert!(apply(&d, &f).unwrap().kept.is_empty(), "nothing to tell: the change is still in the game");
+    assert_eq!(read(), b"mine");
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"mine", "also when nothing changed since");
+    d.reset_to_stock().unwrap();
+    assert!(!at.exists());
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"mine", "and after a reset");
+    // changed back by hand
+    pause();
+    std::fs::write(&at, b"B-CFG").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"B-CFG");
+    // changed again and then deleted: the mod's own file returns
+    pause();
+    std::fs::write(&at, b"mine 2").unwrap();
+    apply(&d, &f).unwrap();
+    std::fs::remove_file(&at).unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"B-CFG");
+    // the mod is installed again: its stored file is a new one
+    pause();
+    std::fs::write(&at, b"mine 3").unwrap();
+    d.reset_to_stock().unwrap();
+    pause();
+    let src = f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src.clone();
+    std::fs::remove_file(&src).unwrap();
+    std::fs::write(&src, b"B-CFG").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"B-CFG");
+}
+
+/// Whatever step fails, a changed setting is in the game folder or in the store afterwards.
+#[test]
+fn a_changed_setting_survives_a_failure_at_every_step() {
+    let rel = "horizon/cfg/same.cfg";
+    for (step, sticky) in (0..200).flat_map(|n| [(n, false), (n, true)]) {
+        let f = fixture();
+        apply(&deployer(&f, None), &f).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        std::fs::write(f.t.root.join(rel), b"mine").unwrap();
+        let failed = apply(&deployer(&f, Some(FlakyFs::new(Some(step), sticky, false))), &f).is_err();
+        apply(&deployer(&f, None), &f).unwrap();
+        assert_eq!(std::fs::read(f.t.root.join(rel)).unwrap(), b"mine", "step {step}, sticky {sticky}");
+        if !failed && sticky {
+            assert!(step > 20, "the failures were injected");
+            return;
+        }
+    }
+    panic!("never got past the last step");
 }

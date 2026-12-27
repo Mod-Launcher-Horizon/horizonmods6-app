@@ -213,6 +213,13 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
     })
 }
 
+fn without_home(line: &str) -> String {
+    match std::env::home_dir().map(|h| h.display().to_string()).filter(|h| h.len() > 3) {
+        Some(h) => line.replace(&h, "~"),
+        None => line.to_owned(),
+    }
+}
+
 impl Backend {
     pub fn open(root: &Path, deps: Deps) -> Res<Arc<Self>> {
         let dirs = Dirs::create(root)?;
@@ -269,7 +276,36 @@ impl Backend {
 
     /// Leaves a message for the person, shown once by the UI; failing to store it must not break the caller.
     pub(crate) fn notice(&self, kind: &str, body: &str) {
+        self.log(&format!("{kind}: {body}"));
         let _ = self.vault().add_notice(kind, body, self.now());
+    }
+
+    fn log_file(&self) -> std::path::PathBuf {
+        self.dirs.root.join("logs").join("horizonmods.log")
+    }
+
+    /// One line in a small log of what went wrong, for a report. The home folder, which holds the person's name, is written as ~.
+    pub(crate) fn log(&self, line: &str) {
+        use std::io::Write;
+        const MAX: u64 = 256 * 1024;
+        let file = self.log_file();
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+        if std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX) {
+            let _ = std::fs::rename(&file, file.with_extension("old.log"));
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+            let _ = writeln!(f, "{} {}", time::iso_utc(self.now()), without_home(line).replace(['\n', '\r'], " "));
+        }
+    }
+
+    /// The version, the system and the end of the log, to paste into a report.
+    pub fn report_text(&self) -> String {
+        const LINES: usize = 60;
+        let log = std::fs::read_to_string(self.log_file()).unwrap_or_default();
+        let lines: Vec<&str> = log.lines().collect();
+        let tail = lines[lines.len().saturating_sub(LINES)..].join("\n");
+        let build = self.active_install().ok().and_then(|i| i.dto.build).unwrap_or_else(|| "unknown".into());
+        format!("HorizonMods {}\nSystem: {} {}\nGame build: {build}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, if tail.is_empty() { "The log is empty." } else { &tail })
     }
 
     /// Messages not shown yet, oldest first. The UI shows each once, then marks it read.

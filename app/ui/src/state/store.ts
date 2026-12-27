@@ -49,7 +49,7 @@ export type AppState = {
   act<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined>;
   /** Switching on also switches on what the mod needs. */
   setEnabled(ident: string, on: boolean): Promise<void>;
-  uninstall(ident: string): Promise<void>;
+  uninstall(...idents: string[]): Promise<void>;
   pin(ident: string, rev: string | null): Promise<void>;
   installFromCatalog(ident: string): Promise<void>;
   setSequence(order: string[], locked: string[]): Promise<void>;
@@ -146,8 +146,14 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         await act(() => backend.updates.applyApp());
         set({ updating: null });
       },
-      uninstall: async (ident) => {
-        if (await act(() => backend.library.uninstall(ident).then(() => true), "Uninstalled")) set((s) => ({ selected: s.selected === ident ? null : s.selected }));
+      uninstall: async (...idents) => {
+        let gone = 0;
+        for (const ident of idents) {
+          if (!(await act(() => backend.library.uninstall(ident).then(() => true)))) continue;
+          gone++;
+          set((s) => ({ selected: s.selected === ident ? null : s.selected }));
+        }
+        if (gone > 0) get().toast("ok", idents.length === 1 ? "Uninstalled" : `${gone} ${gone === 1 ? "mod" : "mods"} uninstalled`);
         await reload();
       },
       pin: async (ident, rev) => { await act(() => backend.library.pinVersion(ident, rev), rev ? `Pinned to ${rev}` : "Unpinned"); await reload(); },
@@ -170,7 +176,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
       autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },
       launchGame: async (mode) => { await act(() => backend.apply.launch(mode)); await reload(); },
-      resetToStock: async () => { await act(() => backend.apply.resetToStock(), "Reset to stock. The game files are original again."); await reload(); },
+      resetToStock: async () => { const missing = await act(() => backend.apply.resetToStock());
+        if (missing?.length) get().toast("error", `Not everything is back to stock: mod files are still in ${missing.join(", ")}, which is not there now. Connect the drive and reset again.`);
+        else if (missing) get().toast("ok", "Reset to stock. The game files are original again.");
+        await reload(); },
       activateLoadout: async (id) => { await act(() => backend.loadouts.activate(id), "Loadout switched"); await reload();
         // a loadout may come from somebody else and have a program on that was never agreed to here
         const on = unagreedCode(get().mods.filter((m) => m.enabled));

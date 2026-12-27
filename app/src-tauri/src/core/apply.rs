@@ -94,6 +94,9 @@ impl Backend {
     }
 
     fn set_launch(&self, state: LaunchState) {
+        if state.phase == LaunchPhase::Failed {
+            self.log(&format!("launch failed: {}", state.message));
+        }
         lock(&self.launch).state = state.clone();
         self.emit("launch", &state);
     }
@@ -128,11 +131,18 @@ impl Backend {
             return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
         }
         if mode == LaunchMode::Safe {
-            warnings.push("The first Safe launch runs without any mods, to see if a mod is the cause at all. The next ones switch your mods on in groups.".to_owned());
+            if lock(&self.launch).bisect.is_none() {
+                warnings.push("The first Safe launch runs without any mods, to see if a mod is the cause at all. The next ones switch your mods on in groups.".to_owned());
+            } else {
+                warnings.push("This Safe launch puts in only one group of your mods, so fewer files than listed here.".to_owned());
+            }
         }
         let plan_mods = self.enabled_plan_mods()?;
         Self::refuse_missing_needs(&plan_mods)?;
         self.refuse_wrong_versions(&plan_mods)?;
+        if mode == LaunchMode::Safe && lock(&self.launch).bisect.is_none() {
+            return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
+        }
         warnings.extend(self.unreviewed_code_warnings(&plan_mods));
         warnings.extend(self.unhooked_warnings(&plan_mods));
         let plan = hz_apply::plan_in(&install.raw.root, &plan_mods)?;
@@ -140,7 +150,7 @@ impl Backend {
         let ours = self.deployer(&install).placed_files().unwrap_or_default();
         let existing = plan.files.iter().filter(|f| !ours.contains(&f.dest) && std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
         if existing > 0 {
-            warnings.push(format!("{existing} original game file(s) will be backed up and put back when you reset or launch stock."));
+            warnings.push(format!("{} will be backed up and put back when you reset or launch stock.", count(existing, "original game file")));
         }
         for m in self.library_list()?.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
             warnings.push(format!("{} was made for a different game build and may not work.", m.title));
@@ -161,7 +171,8 @@ impl Backend {
     }
 
     /// Emergency reset: uses only the Ledger, so it works without sign-in and with a broken database.
-    pub fn reset_to_stock(&self) -> Res<()> {
+    /// Returns the game folders that are not there now, so nothing could be taken out of them.
+    pub fn reset_to_stock(&self) -> Res<Vec<String>> {
         if self.is_game_running() {
             return Err(invalid("Close the game first, then reset to stock."));
         }
@@ -171,16 +182,16 @@ impl Backend {
         })?;
         let restored = undone.files;
         self.tell_kept(&undone.kept);
-        for root in missing {
+        for root in &missing {
             self.notice("files", &format!("Mod files are still in {}, which is not there now (an unplugged drive, or a moved game). Reset to stock again when it is back, or add the game's new folder in Settings.", root.display()));
         }
         self.remove_loader_logs(0); // before the next line, which forgets where the port is
         self.runner_proxy_remove();
         lock(&self.launch).bisect = None;
-        self.set_launch(LaunchState::idle(format!("Back to stock ({restored} file(s) restored).")));
+        self.set_launch(LaunchState::idle(format!("Back to stock ({} restored).", count(restored, "file"))));
         let status = self.game_status();
         self.emit("game", &status);
-        Ok(())
+        Ok(missing.iter().map(|r| r.display().to_string()).collect())
     }
 
     /// Applies (or reverts) the mods and starts the game. Returns once the game process is running.
@@ -199,7 +210,7 @@ impl Backend {
             Ok((proc, round, handoff)) => {
                 let msg = match round {
                     Some((r, 0)) => format!("Safe launch, round {r}: starting without mods, to see if a mod is the cause at all."),
-                    Some((r, n)) => format!("Safe launch, round {r}: testing {n} mod(s)."),
+                    Some((r, n)) => format!("Safe launch, round {r}: testing {}.", count(n, "mod")),
                     None => "Game is running.".to_owned(),
                 };
                 self.set_launch(LaunchState { phase: LaunchPhase::Running, mode: Some(mode), message: msg, suspect: None });
@@ -503,6 +514,8 @@ impl Backend {
     }
 
     fn safe_verdict(&self, crashed: bool) -> LaunchState {
+        let titles: std::collections::HashMap<String, String> = self.library_list().unwrap_or_default().into_iter().map(|m| (m.ident, m.title)).collect();
+        let name = |id: &str| titles.get(id).cloned().unwrap_or_else(|| id.to_owned());
         let mut lc = lock(&self.launch);
         let Some(b) = lc.bisect.as_mut() else { return LaunchState::idle("The game was closed.") };
         let how = if crashed { "crashed" } else { "ran and closed normally" };
@@ -510,12 +523,12 @@ impl Backend {
         let outcome = b.report(crashed);
         let done = !matches!(outcome, Outcome::ModsNext { .. } | Outcome::Narrowed { .. } | Outcome::ConfirmNext(_));
         let (message, suspect) = match outcome {
-            Outcome::Narrowed { suspects } => (format!("The game {how} with {trial} mod(s) in the test group. {suspects} suspect(s) left: launch Safe again to test the next group."), None),
-            Outcome::ModsNext { suspects } => (format!("The game ran and closed normally without mods, so a mod may be the cause. Launch Safe again to test the first group of {suspects} mod(s)."), None),
-            Outcome::ConfirmNext(id) => (format!("The game {how} when {id} joined the test group. Launch Safe again to try it without the other mods, to be sure it is the cause."), None),
+            Outcome::Narrowed { suspects } => (format!("The game {how} with {} in the test group. {} left: launch Safe again to test the next group.", count(trial, "mod"), count(suspects, "suspect")), None),
+            Outcome::ModsNext { suspects } => (format!("The game ran and closed normally without mods, so a mod may be the cause. Launch Safe again to test the first group of {}.", count(suspects, "mod")), None),
+            Outcome::ConfirmNext(id) => (format!("The game {how} when {} joined the test group. Launch Safe again to try it without the other mods, to be sure it is the cause.", name(&id)), None),
             Outcome::NotAMod => ("The game crashes without any mods too, so a mod is not the cause. Check the game's own files, or the launcher if you set one in Settings.".to_owned(), None),
-            Outcome::OnlyTogether(id) => (format!("{id} runs fine by itself but makes the game crash together with another mod that is on. Turning {id} off should stop the crash, but the other mod may be the one at fault."), None),
-            Outcome::Found(id) => (format!("Found it: {id} makes the game crash. Turn it off, or check whether an update is available."), Some(id)),
+            Outcome::OnlyTogether(id) => (format!("{0} runs fine by itself but makes the game crash together with another mod that is on. Turning {0} off should stop the crash, but the other mod may be the one at fault.", name(&id)), Some(id)),
+            Outcome::Found(id) => (format!("Found it: {} makes the game crash. Turn it off, or check whether an update is available.", name(&id)), Some(id)),
             Outcome::Inconclusive => ("The game ran fine with every group, so no single mod explains the problem. It may need a specific combination.".to_owned(), None),
         };
         if done {
@@ -523,6 +536,11 @@ impl Backend {
         }
         LaunchState { phase: LaunchPhase::Bisecting, mode: Some(LaunchMode::Safe), message, suspect }
     }
+}
+
+/// "1 mod", "2 mods".
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 /// The Xbox Series build is named like `game_scarlett_master.exe`; it needs a compatibility port to run on a PC.

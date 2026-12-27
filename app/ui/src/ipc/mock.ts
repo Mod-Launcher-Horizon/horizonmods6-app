@@ -346,7 +346,7 @@ export class MockBackend implements Backend {
       this.gs.running = true; this.gs.modsPlaced = mode !== "stock";
       set({ phase: "running", mode, message: "Game is running", suspect: null });
     },
-    resetToStock: async () => { this.gs.modsPlaced = false; this.gs.running = false; this.gs.drift = false; this.launchState = { phase: "idle", mode: null, message: "Reset to stock complete", suspect: null }; this.emit("launch", this.launchState); },
+    resetToStock: async () => { this.gs.modsPlaced = false; this.gs.running = false; this.gs.drift = false; this.launchState = { phase: "idle", mode: null, message: "Reset to stock complete", suspect: null }; this.emit("launch", this.launchState); return []; },
     launchState: () => tick({ ...this.launchState }),
   };
 
@@ -668,6 +668,7 @@ export class MockBackend implements Backend {
   readonly system: Backend["system"] = {
     pickFolder: () => tick("C:/Projects/tide-lines"),
     pickFile: (filters) => tick(filters.includes("hzloadout") ? "C:/Downloads/friends.hzloadout" : "C:/Downloads/tide-lines.hzpack"),
+    report: () => tick("HorizonMods 0.1.0\nSystem: demo\n\nThe log is empty."),
     fileHash: () => tick({ sha256: "0123456789abcdef".repeat(4), size: 4_200_000 }),
     isOnline: () => tick(this.online),
     loaderWanted: async () => false,

@@ -158,7 +158,8 @@ fn is_private_key(folder: &Path, rel: &str) -> bool {
     (text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----")) || text.starts_with("PuTTY-User-Key-File-")
 }
 
-fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()> {
+/// The files below `dir`, and apart from them the links, which a pack cannot contain.
+fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, links: &mut Vec<String>) -> Res<()> {
     if depth > MAX_SCAN_DEPTH {
         return Err(invalid("The folder is nested too deeply."));
     }
@@ -171,10 +172,11 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
             continue; // not part of a pack, see hz_pack::build
         }
         if ty.is_symlink() {
-            return Err(invalid(format!("{rel} is a link; packs cannot contain links.")));
+            links.push(rel);
+            continue;
         }
         if ty.is_dir() {
-            walk(&e.path(), &format!("{rel}/"), depth + 1, out)?;
+            walk(&e.path(), &format!("{rel}/"), depth + 1, out, links)?;
         } else {
             if out.len() >= MAX_SCAN_FILES {
                 return Err(invalid("The folder has too many files for one pack."));
@@ -598,8 +600,10 @@ impl Backend {
     pub fn workshop_scan_folder(&self, raw: &str) -> Res<FolderScan> {
         let folder = existing_dir(raw)?;
         let mut files = Vec::new();
-        walk(&folder, "", 0, &mut files)?;
+        let mut links = Vec::new();
+        walk(&folder, "", 0, &mut files, &mut links)?;
         files.sort();
+        links.sort();
         let existing = std::fs::read(folder.join("pack.json")).ok().filter(|b| b.len() < 1024 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
         let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("My mod").replace(['-', '_'], " ").trim().chars().take(60).collect::<String>();
         let build = self.active_install().ok().and_then(|i| i.dto.build);
@@ -609,9 +613,13 @@ impl Backend {
                 "topics": [], "target": { "game": "horizon", "builds": build.into_iter().collect::<Vec<_>>() }, "place": [], "entry": []
             })
         });
-        let images = files.iter().filter(|f| is_image_name(f)).take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
+        // a mod's own pictures can be hundreds: those in a folder for screenshots come first
+        let mut pictures: Vec<&String> = files.iter().filter(|f| is_image_name(f)).collect();
+        pictures.sort_by_key(|f| !["screenshot", "gallery", "preview", "shots"].iter().any(|w| f.to_lowercase().contains(w)));
+        let more_images = pictures.len().saturating_sub(MAX_IMAGES_LISTED);
+        let images = pictures.into_iter().take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
         let repo = self.repo_of(&folder).map(|(r, _)| r);
-        Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
+        Ok(FolderScan { folder: folder.display().to_string(), files, links, draft, images, more_images, repo })
     }
 
     /// Imports a creator's repository (GitHub, GitLab, Codeberg or Radicle) and scans it like a chosen folder. The repository itself is never
@@ -841,7 +849,9 @@ impl Backend {
         let folder = existing_dir(raw)?;
         let m = hz_pack::validate(manifest).map_err(|issues| invalid(describe_issues(&issues)))?;
         let mut files = Vec::new();
-        walk(&folder, "", 0, &mut files)?;
+        let mut links = Vec::new();
+        walk(&folder, "", 0, &mut files, &mut links)?;
+        let exclude = &[exclude, &links].concat();
         // in name order, so the file named below is the same on every system (directory listings come in any order)
         files.sort();
         // A key or password in the folder must never reach players: every file of the pack goes to everyone who installs it.

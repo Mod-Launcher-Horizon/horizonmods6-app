@@ -91,7 +91,7 @@ commands! {
 
     hz_apply_preview(mode: LaunchMode) -> ApplyPreview = |b| b.apply_preview(mode);
     hz_apply_launch(mode: LaunchMode) -> () = |b| b.launch(mode);
-    hz_apply_reset_to_stock() -> () = |b| b.reset_to_stock();
+    hz_apply_reset_to_stock() -> Vec<String> = |b| b.reset_to_stock();
     hz_apply_launch_state() -> LaunchState = |b| Ok(b.launch_state());
 
     hz_transfers_list() -> Vec<Transfer> = |b| Ok(b.transfers_list());
@@ -176,6 +176,7 @@ commands! {
     hz_system_defender_scan(path: String) -> ScanResult = |b| b.defender_scan(&path);
     hz_system_notices() -> Vec<LocalNotice> = |b| b.notices_unread();
     hz_system_notices_read(ids: Vec<i64>) -> () = |b| b.notices_read(&ids);
+    hz_system_report() -> String = |b| Ok(b.report_text());
     hz_system_file_hash(path: String) -> FileHash = |b| b.file_hash(&path);
 }
 

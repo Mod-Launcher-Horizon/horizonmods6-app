@@ -1,3 +1,4 @@
+import { checkPack } from "@horizon/contracts";
 import { act as flush, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -9,7 +10,7 @@ import type { Clash } from "./ipc/contract";
 import { MockBackend } from "./ipc/mock";
 import { isSettled, settle } from "./lib/settled";
 import { compareRev } from "./lib/version";
-import { installsNothing, rulesFromLayout, slug } from "./screens/Workshop";
+import { installsNothing, rulesFromLayout, slug, splitRoot } from "./screens/Workshop";
 import { createAppStore, StoreContext } from "./state/store";
 
 const setup = (path: string, backend = new MockBackend({ simulate: false })) => {
@@ -54,7 +55,14 @@ describe("packs that would install nothing", () => {
     expect(installsNothing({ class: "asset", place: [{ src: "a/", dest: "game:/horizon/a/" }] })).toBe(false);
     expect(installsNothing({ class: "bundle" })).toBe(false);
     expect(rulesFromLayout(["horizon/a.cfg", "tex/x.dds", "tex/y.dds", "one.cfg", "pack.json", "README.md", "shots/a.png"], new Set(["one.cfg"]), ["shots/a.png"]))
-      .toEqual([{ src: "horizon/", dest: "game:/horizon/" }, { src: "tex/", dest: "game:/horizon/tex/" }]);
+      .toEqual([{ src: "horizon/a.cfg", dest: "game:/horizon/a.cfg" }, { src: "tex/", dest: "game:/horizon/tex/" }]);
+    const files = ["horizon/tex/a.dds", "horizon/tex/b.dds", "horizon/car.cfg"];
+    const place = rulesFromLayout(files, new Set());
+    expect(place).toEqual([{ src: "horizon/tex/", dest: "game:/horizon/tex/" }, { src: "horizon/car.cfg", dest: "game:/horizon/car.cfg" }]);
+    expect(splitRoot([{ src: "horizon/", dest: "game:/horizon/" }, { src: "x/", dest: "game:/horizon/x/" }], files, new Set())).toEqual([...place, { src: "x/", dest: "game:/horizon/x/" }]);
+    // the validator takes what the app writes
+    const issues = checkPack({ ident: "marlow/one", title: "One", rev: "1.0.0", blurb: "b", credits: [{ who: "marlow", role: "author" }], licence: "MIT", class: "asset", target: { game: "horizon", builds: ["1.0.0.0"] }, place });
+    expect(JSON.stringify(issues)).not.toContain("place");
   });
 
   it("cannot go on to publishing until the files have a place", async () => {
@@ -418,4 +426,35 @@ it("the preview tabs of the Workshop answer to the arrow keys, and a long list o
   await user.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: "Discover card" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("tab", { name: "Discover card" })).toHaveFocus();
+});
+
+it("files that came into the folder after the draft was written get the suggestion too", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const scan = await backend.workshop.scanFolder("C:/mods/t");
+  let files = ["horizon/tex/a.dds", "notes.dds"];
+  vi.spyOn(backend.workshop, "scanFolder").mockImplementation(async () => ({ ...scan, files, images: [], links: ["elsewhere"], draft: { ...(scan.draft as object), class: "asset", place: [], entry: [] } }));
+  const { user } = setup("/workshop", backend);
+  await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+  const write = vi.spyOn(localStorage, "setItem");
+  const stored = () => JSON.parse(write.mock.calls.filter(([k]) => k.startsWith("hz.draft.")).at(-1)?.[1] ?? "null") as { out: string[]; text: string } | null;
+  await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+  await waitFor(() => expect(stored()?.out).toEqual([]));
+  expect(JSON.parse(stored()!.text).place).toEqual([{ src: "horizon/tex/", dest: "game:/horizon/tex/" }]);
+  files = [...files, "passwords.txt", "src/new.cpp", "b.dds"];
+  await user.click(screen.getByRole("button", { name: "Choose folder" }));
+  await waitFor(() => expect(stored()?.out).toEqual(["passwords.txt", "src/new.cpp"]));
+  expect(screen.getByText("elsewhere")).toBeInTheDocument();
+  write.mockRestore();
+});
+
+it("several mods are uninstalled with one message, and a partial reset is not called a success", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const store = createAppStore(backend);
+  await store.getState().refresh();
+  await store.getState().uninstall(...store.getState().mods.filter((m) => !m.enabled).slice(0, 2).map((m) => m.ident));
+  expect(store.getState().toasts.map((t) => t.text)).toEqual(["2 mods uninstalled"]);
+  vi.spyOn(backend.apply, "resetToStock").mockResolvedValue(["/mnt/games/x"]);
+  await store.getState().resetToStock();
+  expect(store.getState().toasts.at(-1)).toMatchObject({ kind: "error" });
+  expect(store.getState().toasts.at(-1)!.text).toContain("/mnt/games/x");
 });

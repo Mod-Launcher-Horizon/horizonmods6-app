@@ -458,9 +458,13 @@ pub struct Deletion {
 pub struct FolderScan {
     pub folder: String,
     pub files: Vec<String>,
+    /// Links in the folder. A pack cannot hold any, so they are left out.
+    pub links: Vec<String>,
     pub draft: Value,
     /// PNG and JPEG files in the folder (paths relative to it), for the screenshot picker.
     pub images: Vec<ImageFile>,
+    /// How many more pictures there are than `images` lists.
+    pub more_images: usize,
     /// The GitHub, GitLab, Codeberg or Radicle repository the folder belongs to, when it could be told.
     pub repo: Option<RepoRef>,
 }

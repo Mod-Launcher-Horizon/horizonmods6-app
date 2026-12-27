@@ -52,7 +52,11 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
     const t = setTimeout(measure, 250);
     const t2 = setTimeout(measure, 800);
     window.addEventListener("resize", measure);
-    return () => { clearTimeout(t); clearTimeout(t2); window.removeEventListener("resize", measure); };
+    // a bar that appears above the page moves everything below it
+    const main = document.querySelector(".content > main");
+    const seen = main && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (main) seen?.observe(main);
+    return () => { seen?.disconnect(); clearTimeout(t); clearTimeout(t2); window.removeEventListener("resize", measure); };
   }, [measure]);
   useEffect(() => { next.current?.focus(); }, [i]);
   useEffect(() => {

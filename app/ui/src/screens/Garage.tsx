@@ -28,6 +28,7 @@ export function Garage() {
     mods: useApp((s) => s.mods), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
   };
+  const running = useApp((s) => s.game?.running ?? false);
   const [q, setQ] = useState("");
   const [compat, setCompat] = useState<Compat | "all">("all");
   const [sort, setSort] = useState<SortKey>("title");
@@ -81,7 +82,7 @@ export function Garage() {
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
                     <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
-                    <td><Switch label={`${m.title} on`} checked={m.enabled} onChange={(v) => void setEnabled(m.ident, v)} /></td>
+                    <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );
               })}
@@ -93,7 +94,7 @@ export function Garage() {
       <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
       {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
-        <Confirm title={`Uninstall ${checked.length} ${checked.length === 1 ? "mod" : "mods"}?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of dependentsFirst(checked, mods)) await uninstall(id); setChecked([]); })()}>
+        <Confirm title={`Uninstall ${checked.length} ${checked.length === 1 ? "mod" : "mods"}?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { await uninstall(...dependentsFirst(checked, mods)); setChecked([]); })()}>
           <p>Their files are taken out of the game right away.</p>
         </Confirm>
       )}

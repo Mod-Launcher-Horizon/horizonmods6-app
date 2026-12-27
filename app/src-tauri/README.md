@@ -55,7 +55,7 @@ All commands are implemented (E = tested in `core/tests.rs`; S = partly stubbed,
 | Area | Commands | Status |
 |---|---|---|
 | game | status, rescan, select_install | E |
-| library | list, install_from_file, uninstall, set_enabled, pin_version, set_tunable | E (tunables are stored, not yet written to the game) |
+| library | list, install_from_file, uninstall, set_enabled, pin_version, set_tunable | E (tunables are written to `horizon/options/` at every launch with mods) |
 | catalog | discover, search, detail, install | E (gateway faked) |
 | loadouts | list, create, duplicate, remove, activate, export, import | E |
 | sequence | get, set, auto_sort | E |

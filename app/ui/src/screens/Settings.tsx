@@ -89,6 +89,8 @@ export function Settings() {
       <section className="stack card-section"><h2>Help</h2>
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
+        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system and the latest messages, without your home folder name.</p>
+        <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
         <p className="muted small">Removing HorizonMods from this PC? Use Reset to stock on Home first. Otherwise mod files stay in the game folder.</p>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>

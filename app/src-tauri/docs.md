@@ -97,8 +97,9 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Dependents: `library_set_enabled(false)` and `library_uninstall` refuse while a switched-on mod `needs` that mod, naming it, instead of failing at the next launch.
 - Launcher `standalone`: ports ship their own launcher that finds the game by itself and rejects extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument. Ports installed by `hz_ports_install` are standalone; a launcher saved before the option existed inside `<data>/ports` counts as standalone.
 - `Settings.deploy`: `hardlink` links files and copies when it cannot; `copy` always copies. Text files people edit (.ini, .cfg, .json and
-  the like) are copied either way.
-- Option (tunable) values are validated and stored per loadout; nothing writes them into the game until the Pulse runtime contract exists.
+  the like) are copied either way. A change made to one in the game folder is stored beside the Ledger (`edits/`) when the mods are taken out, and used
+  again by the next apply of the same stored file; deleting the file, or installing the mod again, brings back the mod's own.
+- Option (tunable) values are validated and stored per loadout; every launch with mods writes them to `horizon/options/<owner>__<name>.json` in the game folder (`core/options.rs`).
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
   with a note because the UI has no yanked state.
 - Dependencies are not auto-installed; a missing need is reported when planning.

@@ -239,7 +239,7 @@ export type WorkshopProject = {
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
-export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
+export type FolderScan = { folder: string; files: string[]; /** Links in the folder; a pack cannot hold any, so they are left out. */ links?: string[]; draft: unknown; images: ImageFile[]; /** How many pictures `images` does not list. */ moreImages?: number; repo: RepoRef | null };
 /** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number; repoPath: string | null };
 export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string; /** The full commit sha to publish from; absent = the latest commit. */ commit?: string };
@@ -337,7 +337,8 @@ export interface Backend {
     preview(mode: LaunchMode): Promise<ApplyPreview>;
     launch(mode: LaunchMode): Promise<void>;
     /** Must work with a damaged database and without sign-in. */
-    resetToStock(): Promise<void>;
+    /** The game folders that are not there now (an unplugged drive), whose mod files are still in them. */
+    resetToStock(): Promise<string[]>;
     launchState(): Promise<LaunchState>;
   };
   transfers: {
@@ -497,6 +498,8 @@ export interface Backend {
     /** An empty list of extensions allows any file. */
     pickFile(filters: string[]): Promise<string | null>;
     /** SHA-256 (lowercase hex) and size of any file, to compare with the hash its author published. */
+    /** Version, system and the end of the log, to paste into a report. */
+    report(): Promise<string>;
     fileHash(path: string): Promise<{ sha256: string; size: number }>;
     isOnline(): Promise<boolean>;
     /** True once after a setup in which the person asked to choose a mod loader. */

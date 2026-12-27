@@ -15,6 +15,8 @@ const BACKUP_DIR: &str = ".hz-backup";
 const GAMES_DIR: &str = "games";
 /// Files found where a mod's file was, but that are not the ones placed there: moved here, never deleted.
 const KEPT_DIR: &str = ".hz-kept";
+/// Beside the Ledger: settings files of mods as the player changed them. The next apply of the same stored file uses them again.
+const EDITS_DIR: &str = "edits";
 /// The folder only HorizonMods writes mods to. Everything else in the game folder belongs to the game or to other tools.
 const MOD_DIR: &str = "horizon/";
 
@@ -40,6 +42,8 @@ pub struct Kept {
     pub dest: SafePath,
     /// Where it was moved to; `None` when it was left where it is.
     pub moved_to: Option<PathBuf>,
+    /// A changed settings file: it goes back in when the same version of the mod is placed again.
+    pub again: bool,
 }
 
 /// What an undo did.
@@ -124,10 +128,13 @@ struct PlacedAs<'a> {
     mtime_ms: i64,
 }
 
+fn same_stat(p: &Path, placed: &PlacedAs<'_>) -> bool {
+    fs::metadata(p).is_ok_and(|m| m.len() == placed.size && meta_mtime_ms(&m) == placed.mtime_ms)
+}
+
 /// Whether the file at `p` is still the one HorizonMods placed: the same size and time, or the same bytes as the stored copy.
 fn still_ours(p: &Path, placed: &PlacedAs<'_>) -> bool {
-    let Ok(m) = fs::metadata(p) else { return false };
-    (m.len() == placed.size && meta_mtime_ms(&m) == placed.mtime_ms) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
+    same_stat(p, placed) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
 }
 
 fn not_plain(dir: &SafePath) -> ApplyError {
@@ -150,6 +157,31 @@ fn plain_parents(game_root: &Path, path: &SafePath) -> Result<()> {
         cur = d.parent();
     }
     Ok(())
+}
+
+/// Where the changed copy of a settings file is stored. The time of the mod's stored file is part of the name, so a mod that
+/// was installed again (or a file the launcher wrote anew) starts from its own settings. `None` when there is no such file.
+fn edit_slot(state_dir: &Path, src: &Path, dest: &SafePath) -> Option<PathBuf> {
+    let time = meta_mtime_ms(&fs::metadata(src).ok()?);
+    let key: String = Sha256::digest(format!("{}\0{}\0{time}", src.display(), dest.as_str())).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Some(state_dir.join(EDITS_DIR).join(key).join(dest.file_name()))
+}
+
+/// The slot for a changed file, when it is one the next apply may use: a settings file whose stored original is still the one
+/// that was placed.
+fn edit_slot_of(state_dir: &Path, dest: &SafePath, placed: &PlacedAs<'_>) -> Option<PathBuf> {
+    let same = fs::metadata(placed.src).is_ok_and(|m| meta_mtime_ms(&m) <= placed.mtime_ms);
+    (people_edit(dest) && same).then(|| edit_slot(state_dir, placed.src, dest)).flatten()
+}
+
+/// Stores the changed file at `p` in `slot`, complete or not at all, and then takes it out of the game folder.
+fn store_edit(fs_: &dyn Fs, p: &Path, slot: &Path) -> Result<()> {
+    let dir = slot.parent().unwrap_or(slot);
+    fs::create_dir_all(dir).ctx(|| format!("create {}", dir.display()))?;
+    let part = dir.join(".part");
+    fs_.copy(p, &part).ctx(|| format!("copy {}", p.display()))?;
+    fs_.rename(&part, slot).ctx(|| format!("store {}", slot.display()))?;
+    fs_.remove_file(p).ctx(|| format!("remove {}", p.display()))
 }
 
 /// Moves a file that is not ours out of the way, into the game folder's own `.hz-kept`.
@@ -203,7 +235,8 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     if !game_root.is_dir() {
         return Err(ApplyError::GameMissing(game_root));
     }
-    if !matches!(records.last(), Some(Record::ResetBegin { .. })) {
+    let first_try = !matches!(records.last(), Some(Record::ResetBegin { .. }));
+    if first_try {
         ledger::append(fs_, &path, &Record::ResetBegin { ts: now }, true)?;
     }
     // Once a backup has been moved back, the file at its dest is the user's original and must survive
@@ -222,17 +255,28 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                 let held = held_by_dest.get(dest);
                 // `symlink_metadata`, not `exists`: an original that is itself a link may lead nowhere from the backup folder
                 let original_back = held.is_some_and(|h| fs::symlink_metadata(h).is_err());
+                let slot = placed_as.get(dest).and_then(|w| edit_slot_of(state_dir, dest, w));
+                // Deleting a settings file, or undoing the change, means going back to the mod's own. A second try finds files
+                // missing because the first one took them out.
+                if let (true, Some(slot), Some(w)) = (first_try, &slot, placed_as.get(dest))
+                    && if p.exists() { still_ours(&p, w) && !same_stat(&p, w) } else { p.parent().is_some_and(Path::is_dir) }
+                {
+                    let _ = fs_.remove_file(slot);
+                }
                 if !original_back && fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
                     plain_parents(&game_root, dest)?;
                     // Without a `Placed` record the apply stopped halfway through this very file: it is ours.
                     if placed_as.get(dest).is_none_or(|w| still_ours(&p, w)) {
                         fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
                         undone.files += 1;
+                    } else if let Some(slot) = slot.filter(|_| dest.as_str().starts_with(MOD_DIR)) {
+                        store_edit(fs_, &p, &slot)?;
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(slot), again: true });
                     } else if held.is_some() || dest.as_str().starts_with(MOD_DIR) {
                         let moved = keep_aside(fs_, &game_root, &id, dest)?;
-                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved) });
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved), again: false });
                     } else {
-                        undone.kept.push(Kept { dest: dest.clone(), moved_to: None });
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: None, again: false });
                     }
                 }
             }
@@ -364,6 +408,7 @@ pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>
         if to != dir {
             fs::create_dir_all(&to).ctx(|| format!("create {}", to.display()))?;
             fs::rename(ledger::path_in(&dir), ledger::path_in(&to)).ctx(|| format!("move the ledger to {}", to.display()))?;
+            let _ = fs::rename(dir.join(EDITS_DIR), to.join(EDITS_DIR));
         }
         ledger::rewrite(&ledger::path_in(&to), &records)?;
         return Ok(Some(old));
@@ -436,7 +481,11 @@ impl Deployer {
         let now = self.clock.now_unix();
         let before = undo(self.fs.as_ref(), &self.state_dir, now)?;
         match self.apply_locked(plan, sink, cancel, now) {
-            Ok(r) => Ok(ApplyReport { kept: before.kept, ..r }),
+            Ok(r) => {
+                // a change that is back in the game folder is nothing to tell the person about
+                let back = |k: &Kept| k.again && plan.files.iter().any(|f| f.dest == k.dest && edit_slot(&self.state_dir, &f.src, &f.dest) == k.moved_to);
+                Ok(ApplyReport { kept: before.kept.into_iter().filter(|k| !back(k)).collect(), ..r })
+            }
             Err(e) => {
                 if let Err(re) = undo(self.fs.as_ref(), &self.state_dir, now) {
                     sink.log(&format!("rollback incomplete ({re}); run recover"));
@@ -502,7 +551,9 @@ impl Deployer {
                 linked += 1;
                 Method::Link
             } else {
-                fs_.copy(&f.src, &target).ctx(|| format!("copy {} -> {}", f.src.display(), target.display()))?;
+                let edited = people_edit(&f.dest).then(|| edit_slot(&self.state_dir, &f.src, &f.dest)).flatten().filter(|s| s.is_file());
+                let from = edited.as_deref().unwrap_or(&f.src);
+                fs_.copy(from, &target).ctx(|| format!("copy {} -> {}", from.display(), target.display()))?;
                 Method::Copy
             };
             let m = fs::metadata(&target).ctx(|| format!("stat {}", target.display()))?;

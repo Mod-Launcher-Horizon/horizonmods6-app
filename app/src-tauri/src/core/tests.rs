@@ -1215,7 +1215,8 @@ fn safe_launch_isolates_the_crashing_mod() {
         }
     }
     assert_eq!(suspect.as_deref(), Some("ann/m3"));
-    assert!(e.b.launch_state().message.contains("ann/m3"));
+    let title = e.b.library_list().unwrap().into_iter().find(|m| m.ident == "ann/m3").unwrap().title;
+    assert!(e.b.launch_state().message.contains(&format!("Found it: {title} makes")));
 }
 
 #[test]
@@ -3452,4 +3453,44 @@ fn a_needed_mod_in_a_version_outside_the_range_is_named_and_stops_the_launch() {
     add(PackFolder::new("ann/lib", "2.1.0-beta.1"), "lib2.hzpack");
     assert!(e.b.library_list().unwrap().iter().all(|m| m.needs_other.is_empty()));
     e.b.apply_preview(LaunchMode::Modded).unwrap();
+}
+
+#[test]
+fn a_reset_names_the_game_folder_that_is_not_there() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let away = e.game.with_extension("unplugged");
+    std::fs::rename(&e.game, &away).unwrap();
+    assert_eq!(e.b.reset_to_stock().unwrap().len(), 1);
+    std::fs::rename(&away, &e.game).unwrap();
+    assert!(e.b.reset_to_stock().unwrap().is_empty());
+    assert!(!e.game.join("horizon/a.cfg").exists());
+}
+
+#[test]
+fn the_report_holds_the_latest_messages_without_the_home_folder() {
+    let e = Env::new();
+    let home = std::env::home_dir().unwrap().display().to_string();
+    e.b.notice("files", &format!("something in {home}/games\nbroke"));
+    let text = e.b.report_text();
+    assert!(text.starts_with("HorizonMods ") && text.contains("files: something in ~/games broke"), "{text}");
+    assert!(!text.contains(&home));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_mod_folder_are_named_and_left_out() {
+    let e = Env::new();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("tex")).unwrap();
+    std::fs::write(dir.path().join("tex/a.dds"), b"x").unwrap();
+    std::os::unix::fs::symlink("/etc", dir.path().join("elsewhere")).unwrap();
+    let raw = dir.path().to_str().unwrap();
+    let scan = e.b.workshop_scan_folder(raw).unwrap();
+    assert_eq!((scan.files, scan.links), (vec!["tex/a.dds".to_owned()], vec!["elsewhere".to_owned()]));
+    let manifest = json!({"ident": "ann/one", "title": "One", "rev": "1.0.0", "blurb": "By ann.", "credits": [{"who": "ann", "role": "author"}], "licence": "MIT", "class": "asset",
+        "target": {"game": "horizon", "builds": ["1.0.0.0"]}, "place": [{"src": "tex/", "dest": "game:/horizon/tex/"}]});
+    assert_eq!(e.b.workshop_build_pack(raw, &manifest, &[]).unwrap().file_count, 2, "pack.json and the texture");
 }

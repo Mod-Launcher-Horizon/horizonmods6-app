@@ -160,10 +160,12 @@ export function Home() {
   const code = mods.filter((m) => m.enabled && m.nativeCode).map((m) => m.title);
   const open = useOpenClashes();
   const flagged = new Set(open.flatMap((c) => c.idents));
+  const suspect = mods.find((m) => m.ident === launch.suspect);
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
-  const title = running ? "Game is running" : !install ? "No game found" : waiting.length > 0 && mode !== "stock" ? "Not ready yet" : "Ready to drive";
+  const nothingOn = !!install && !running && on === 0 && mode !== "stock";
+  const title = running ? "Game is running" : !install ? "No game found" : waiting.length > 0 && mode !== "stock" ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
 
   return (
     <div className="home">
@@ -184,10 +186,12 @@ export function Home() {
             <h1>{title}</h1>
             <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {open.length} clash{open.length === 1 ? "" : "es"} to review</span>
             {install && !running && game?.modsPlaced && <span className="small">Mod files are in the game folder and stay there when the game closes. Before you start the game from somewhere else without mods, use Reset to stock.</span>}
-            {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}
+            {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will put your mods back in; settings you changed in a mod's text files stay.</span>}
+            {install && !running && game && !game.modsPlaced && on > 0 && mode !== "stock" && <span className="small">The game folder has no mod files now. Launching puts your {on === 1 ? "mod" : `${on} mods`} in.</span>}
+            {nothingOn && <span className="small">No mods are on. Turn one on below, <Link to="/discover">find one in Discover</Link>, or choose Stock.</span>}
           </div>
           <div className="hero-actions">
-            <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
+            <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
             <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
             <button type="button" className="btn btn-ghost" onClick={() => void resetToStock()}>Reset to stock</button>
@@ -200,7 +204,6 @@ export function Home() {
           <div className="note note-warn" role="note"><strong>HorizonMods does not know your game build{install.build ? ` (${install.build})` : ""} yet.</strong>
             <span>This is usual just after a game update. {code.length ? `These mods contain code made for another build and may crash the game until HorizonMods supports it: ${code.join(", ")}. Switch them off for now.` : "Mods that contain code may crash the game until it does."}</span></div>
         )}
-        {launch.phase === "failed" && launch.suspect && <div className="note note-warn">Safe launch found a likely cause: <strong>{launch.suspect}</strong>. It was turned off.</div>}
         {install && waiting.map(({ m, why }) => (
           <div key={m.ident} className="note note-warn" role="note"><strong>{m.title} needs {why.join(" and ")}.</strong><span>The game cannot start with it until that is fixed.</span>
             <span className="ws-row">{m.needsOther?.length ? <Link className="btn btn-s" to="/updates">Look for updates</Link> : <button type="button" className="btn btn-s" onClick={() => void setEnabled(m.ident, true)}>Fix it</button>}
@@ -208,7 +211,10 @@ export function Home() {
         ))}
         {install && on > 0 && <SavesReminder />}
         <LoadHorizon />
-        {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}</div>}
+        {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}
+          {suspect && (suspect.enabled
+            ? <span className="ws-row"><button type="button" className="btn btn-s" disabled={running} onClick={() => void setEnabled(suspect.ident, false)}>Turn {suspect.title} off</button><Link className="btn btn-s btn-ghost" to="/updates">Look for updates</Link></span>
+            : <span>{suspect.title} is off now.</span>)}</div>}
         <div className="sec-head"><h2>Your mods</h2><span className="muted small">{on} of {mods.length} on · <Link to="/garage">Manage in Garage</Link></span></div>
         <section aria-label="Library" className="table-wrap">
           <table className="list">

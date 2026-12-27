@@ -829,3 +829,5 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .ws-code { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 14px 16px; margin: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ws-code legend { padding: 0 6px; font-weight: 600; }
 .ws-jump { display: flex; flex-wrap: wrap; gap: 8px; }
+.home-main { max-width: 1500px; margin-inline: auto; }
+.input::placeholder, textarea::placeholder { color: var(--hz-muted); opacity: 1; }

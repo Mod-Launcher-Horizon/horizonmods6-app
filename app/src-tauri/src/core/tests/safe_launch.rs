@@ -25,8 +25,11 @@ fn the_last_suspect_is_launched_without_the_other_mods_before_it_is_named() {
     e.mod_on("ann/one", "1.0.0", "a.cfg");
     e.mod_on("ann/two", "1.0.0", "b.cfg");
     *lock(&e.spawner.crash_when_exists) = Some("horizon/b.cfg".into());
+    let first = e.b.apply_preview(LaunchMode::Safe).unwrap();
+    assert!(first.files_to_write == 0 && first.warnings[0].contains("without any mods"));
     assert!(round(&e).message.contains("normally without mods"));
-    assert!(round(&e).message.contains("1 suspect(s) left"));
+    assert!(e.b.apply_preview(LaunchMode::Safe).unwrap().files_to_write > 0);
+    assert!(round(&e).message.contains("1 suspect left"));
     let s = round(&e);
     assert!(s.message.contains("to be sure") && s.suspect.is_none(), "{}", s.message);
     let s = round(&e);

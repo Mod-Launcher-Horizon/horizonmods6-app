@@ -151,6 +151,9 @@ export function Shell() {
     return () => { dead = true; off?.(); };
   }, [backend, act, refresh]);
   const { pathname } = useLocation();
+  const scroller = useRef<HTMLElement>(null);
+  // every page starts at its top, not where the last one was scrolled to
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [pathname]);
   const mods = useApp((s) => s.mods);
   const transfers = useApp((s) => s.transfers);
   const loadouts = useApp((s) => s.loadouts);
@@ -315,7 +318,7 @@ export function Shell() {
           )}
           {account.kind === "member" && account.suspended && <div role="alert" className="banner banner-warn">This account is suspended. You can still play and use your installed mods, but uploads, ratings, comments and follows are refused. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.</div>}
           {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows what it loaded earlier.</div>}
-          <main id="main" tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
+          <main id="main" ref={scroller} tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
         </div>
         <div id="panel-slot" className="panel-slot" />
       </div>

@@ -26,3 +26,13 @@ it("shows how the mods loaded while the game runs, and says that Safe starts wit
   act(() => screen.getByRole("radio", { name: "Safe" }).click());
   expect(await screen.findByText(/first launch runs without any mods/)).toBeInTheDocument();
 });
+
+it("offers to turn off the mod that Safe launch found", async () => {
+  const backend = new MockBackend({ simulate: false });
+  render(<MemoryRouter><App backend={backend} /></MemoryRouter>);
+  await screen.findAllByRole("button", { name: "Launch with mods" });
+  const mod = (await backend.library.list()).find((m) => m.enabled)!;
+  act(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("launch", { phase: "bisecting", mode: "safe", message: "Found it.", suspect: mod.ident }));
+  act(() => screen.getAllByRole("button", { name: `Turn ${mod.title} off` })[0]!.click());
+  expect(await screen.findByText(`${mod.title} is off now.`)).toBeInTheDocument();
+});

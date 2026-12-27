@@ -164,6 +164,7 @@ export const tauriBackend: Backend = {
   system: {
     pickFolder: () => call("hz_system_pick_folder"),
     pickFile: (filters) => call("hz_system_pick_file", { filters }),
+    report: () => call("hz_system_report"),
     fileHash: (path) => call("hz_system_file_hash", { path }),
     isOnline: () => call("hz_system_is_online"),
     loaderWanted: () => call("hz_system_loader_wanted"),

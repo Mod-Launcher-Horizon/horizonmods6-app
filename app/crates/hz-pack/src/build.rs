@@ -13,7 +13,7 @@ fn io_err(e: impl ToString) -> AppError {
     AppError::new(ErrorCode::Io, e.to_string())
 }
 
-fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, std::path::PathBuf)>) -> Result<(), AppError> {
+fn collect(dir: &Path, prefix: &str, exclude: &[String], out: &mut Vec<(String, std::path::PathBuf)>) -> Result<(), AppError> {
     for e in fs::read_dir(dir)? {
         let e = e?;
         let name = e.file_name().into_string().map_err(|_| AppError::new(ErrorCode::Invalid, "non-UTF-8 file name"))?;
@@ -24,10 +24,13 @@ fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, std::path::PathBuf)>
             continue;
         }
         if ty.is_symlink() {
+            if is_excluded(&rel, exclude) {
+                continue;
+            }
             return Err(AppError::new(ErrorCode::Unsafe, "symlinks are not allowed in a pack").with("path", rel));
         }
         if ty.is_dir() {
-            collect(&e.path(), &format!("{rel}/"), out)?;
+            collect(&e.path(), &format!("{rel}/"), exclude, out)?;
         } else {
             SafePath::parse(&rel)?;
             out.push((rel, e.path()));
@@ -40,13 +43,13 @@ pub fn build_pack(folder: &Path) -> Result<Vec<u8>, AppError> {
     build_pack_excluding(folder, &[])
 }
 
-/// Whether `path` is one of the left-out entries: the file itself, or anything under a left-out folder.
 /// Whether a file is what Git LFS leaves in place of the real one.
 fn is_lfs_stub(path: &Path) -> bool {
     const HEAD: &[u8] = b"version https://git-lfs.github.com/spec/v1";
     fs::metadata(path).is_ok_and(|m| m.len() < 1024) && fs::read(path).is_ok_and(|b| b.starts_with(HEAD))
 }
 
+/// Whether `path` is one of the left-out entries: the file itself, or anything under a left-out folder.
 pub fn is_excluded(path: &str, exclude: &[String]) -> bool {
     exclude.iter().any(|e| {
         let e = e.trim_end_matches('/');
@@ -100,7 +103,7 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
     })?;
 
     let mut all = Vec::new();
-    collect(folder, "", &mut all)?;
+    collect(folder, "", exclude, &mut all)?;
     let (left_out, mut files): (Vec<_>, Vec<_>) = all.into_iter().partition(|(name, _)| is_excluded(name, exclude));
     files.sort();
     let under = |set: &[(String, std::path::PathBuf)], src: &str| set.iter().any(|(n, _)| n == src || n.strip_prefix(src.trim_end_matches('/')).is_some_and(|r| r.starts_with('/')));

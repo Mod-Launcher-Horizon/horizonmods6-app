@@ -111,6 +111,7 @@ const SAY: [RegExp, string][] = [
   [/^class$/, "Choose a type."],
   [/^target/, "Write at least one game version as numbers with dots, like 1.0.2.1."],
   [/^topics/, "Use lowercase letters, digits and dashes, 2 to 24 characters each, 12 topics at most."],
+  [/^place/, "Each file or folder needs a place below game:/horizon/, for example game:/horizon/tex/."],
   [/^needs/, "Write each mod as author/name, or author/name@^1.2.0 for certain versions."],
   [/^source\.repo$/, "Give the public https address of the repository on GitHub, GitLab or Codeberg, or a rad: id."],
   [/^source\.commit$/, "Give the full 40-character id of the commit, not a branch."],
@@ -196,14 +197,14 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
-type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[]; /** What the server had as the page text when this was written: a draft of an older text does not replace a newer one. */ base?: string | null; shots?: string[]; changelog?: string };
+type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[]; /** Every file that was in the folder then. */ files?: string[]; /** What the server had as the page text when this was written: a draft of an older text does not replace a newer one. */ base?: string | null; shots?: string[]; changelog?: string };
 /** Uploading a pack made from a folder is switched off until the server has storage for it: packs are published from your repository. */
 const FOLDER_UPLOAD = false;
 const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
 function readDraft(project: string, folder: string): Draft | null {
   try {
     const d = JSON.parse(globalThis.localStorage?.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
-    return d && typeof d.text === "string" && typeof d.description === "string" ? { ...d, out: Array.isArray(d.out) ? listOf(d.out, isText) : undefined, shots: listOf(d.shots, isText), changelog: typeof d.changelog === "string" ? d.changelog : "" } : null;
+    return d && typeof d.text === "string" && typeof d.description === "string" ? { ...d, out: Array.isArray(d.out) ? listOf(d.out, isText) : undefined, files: Array.isArray(d.files) ? listOf(d.files, isText) : undefined, shots: listOf(d.shots, isText), changelog: typeof d.changelog === "string" ? d.changelog : "" } : null;
   } catch { return null; }
 }
 function writeDraft(project: string, folder: string, d: Draft) {
@@ -221,10 +222,15 @@ const DEST = "game:/horizon/";
 /** Whether installing the pack would put any file in the game. A bundle is a list of other mods, so it need not. */
 export const installsNothing = (json: Record<string, unknown> | null) => !!json && json.class !== "bundle" && listOf(json.place, isPlaced).length === 0;
 /** Rules that put the chosen files in the game the way they lie in the folder: a `horizon` folder is the game's own. */
+/** A rule for the whole `horizon` folder, as earlier versions of the app wrote it, becomes one for each thing in it. */
+export const splitRoot = (place: { src: string; dest: string }[], files: string[], out: Set<string>) =>
+  place.flatMap((r) => (r.dest === DEST && r.src.replace(/\/$/, "") === "horizon" ? rulesFromLayout(files.filter((f) => f.startsWith("horizon/")), out) : [r]));
 export function rulesFromLayout(files: string[], out: Set<string>, leave: string[] = []): { src: string; dest: string }[] {
   const mine = files.filter((f) => !out.has(f) && !leave.includes(f) && !/^pack\.json$|\.(hzpack|md)$/i.test(f));
-  const tops = [...new Set(mine.map((f) => (f.includes("/") ? `${f.split("/")[0]}/` : f)))];
-  return tops.map((t) => ({ src: t, dest: t === "horizon/" ? DEST : DEST + t }));
+  // one rule for each thing in `horizon/`: the folder itself is not a place a rule may name
+  const top = (f: string) => { const own = f.startsWith("horizon/") ? "horizon/" : "", rest = f.slice(own.length); return { own, rest: rest.includes("/") ? `${rest.split("/")[0]}/` : rest }; };
+  const tops = new Map(mine.map(top).map((t) => [t.own + t.rest, DEST + t.rest]));
+  return [...tops].map(([src, dest]) => ({ src, dest }));
 }
 
 const parseList = (s: string, norm: (x: string) => string = (x) => x) => s.split(",").map((x) => norm(x.trim())).filter(Boolean);
@@ -287,6 +293,8 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
   const [images, setImages] = useState<ImageFile[]>([]);
+  const [links, setLinks] = useState<string[]>([]);
+  const [moreImages, setMoreImages] = useState(0);
   const [repo, setRepoRef] = useState<RepoRef | null>(null);
   const [out, setOut] = useState<Set<string>>(new Set());
   const [shots, setShots] = useState<string[]>([]);
@@ -388,16 +396,23 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     backend.workshop.image(folder, p).then((i) => setThumbs((t) => ({ ...t, [p]: `data:${i.mime};base64,${i.data}` })), () => undefined);
   };
   const move = (p: string, d: -1 | 1) => setShots((cur) => { const i = cur.indexOf(p), j = i + d; if (i < 0 || j < 0 || j >= cur.length) return cur; const out = [...cur]; [out[i], out[j]] = [out[j]!, out[i]!]; return out; });
-  const toggle = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
-  const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null }) => {
+  const toggle = (p: string) => {
+    // players see a screenshot on the mod page; it goes into the pack only when a rule installs it
+    if (!shots.includes(p) && shots.length < MAX_SHOTS && !rules.some((r) => under(p, r.src))) { setOut((o) => new Set([...o, p])); setBuilt(null); }
+    pick1(p);
+  };
+  const pick1 = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
+  const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; links?: string[]; moreImages?: number; repo: RepoRef | null }) => {
     asked.current = new Set(); setThumbs({}); setShots([]);
     setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
+    const suggested = new Set([...defaultLeftOut(scan.files), ...junkFiles(scan.files)]);
     // no rules yet, but the folder already has the game's own layout: the rules follow from it
-    if (listOf(d.place, isPlaced).length === 0 && scan.files.some((f) => f.startsWith("horizon/"))) d.place = [{ src: "horizon/", dest: DEST }];
+    if (listOf(d.place, isPlaced).length === 0 && scan.files.some((f) => f.startsWith("horizon/"))) d.place = rulesFromLayout(scan.files.filter((f) => f.startsWith("horizon/")), suggested);
+    else if (Array.isArray(d.place) && d.place.some((p) => part(p, "dest") === DEST)) d.place = splitRoot(d.place as { src: string; dest: string }[], scan.files, suggested);
     const fresh = JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2);
     // A version always belongs to the project it is published to, so its identifier is not a free choice.
-    const pin = (t: string) => { try { return JSON.stringify({ ...JSON.parse(t), ident }, null, 2); } catch { return t; } };
+    const pin = (t: string) => { try { return ((j) => JSON.stringify({ ...j, ident, ...(Array.isArray(j.place) ? { place: splitRoot(j.place, scan.files, suggested) } : {}) }, null, 2))(JSON.parse(t)); } catch { return t; } };
     const saved = readDraft(projectId, scan.folder);
     setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
     if (saved?.description) {
@@ -406,11 +421,14 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     }
     setShots((saved?.shots ?? []).filter((p) => scan.images.some((i) => i.path === p)).slice(0, MAX_SHOTS));
     setChangelog(saved?.changelog ?? "");
-    setOut(new Set(saved?.out ?? [...defaultLeftOut(scan.files), ...junkFiles(scan.files)]));
+    // files that came into the folder since the draft was written get the suggestion, like all of them did at first
+    const known = saved?.files ? new Set(saved.files) : null;
+    setOut(saved?.out ? new Set([...saved.out, ...(known ? [...suggested].filter((f) => !known.has(f)) : [])]) : suggested);
+    setLinks(scan.links ?? []); setMoreImages(scan.moreImages ?? 0);
     setBuilt(null);
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
-  useEffect(() => { if (folder && !kept.current) writeDraft(projectId, folder, { text, description, out: [...out], base: base.current, shots, changelog }); }, [projectId, folder, text, description, out, shots, changelog]);
+  useEffect(() => { if (folder && !kept.current) writeDraft(projectId, folder, { text, description, out: [...out], files, base: base.current, shots, changelog }); }, [projectId, folder, files, text, description, out, shots, changelog]);
   useEffect(() => { if (folder) places.set(projectId, { folder, step, built, repoPath, channel }); }, [projectId, folder, step, built, repoPath, channel]);
   const lastKey = `hz.folder.${projectId}`;
   const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
@@ -508,6 +526,8 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
             </form>
             <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
             {folder && code && <p className="status-warn small"><span className="mono">{code}</span> is not in this folder, so the pack can't be built. It is the code your mod runs: build it, copy it here and choose the folder again.</p>}
+            {links.length > 0 && <p className="status-warn small">Left out, because a pack cannot hold links: <span className="mono">{links.slice(0, 3).join(", ")}</span>{links.length > 3 ? ` and ${links.length - 3} more` : ""}. Copy the real files here if players need them.</p>}
+            {files.length > 0 && <p className="ws-hint">The finished pack may be up to 75 MiB. Leave out what players do not need.</p>}
             {files.length > 0 && <FilePicker files={files} out={out} onChange={(next) => { setOut(next); setBuilt(null); }} />}
             {files.length > 0 && (
               <p className="ws-files small">
@@ -541,12 +561,13 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                       ))}
                     </ol>
                   )}
+                  {moreImages > 0 && <p className="ws-hint">{moreImages} more {moreImages === 1 ? "picture is" : "pictures are"} not shown. Put your screenshots in a folder called screenshots and they are listed first.</p>}
                   <div className="ws-tiles">
                     {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
                   </div>
                   <div className="toolbar">
-                    <button type="button" className="btn" disabled={shots.length === 0} onClick={() => void sendShots()}>Send screenshots now</button>
-                    <span className="ws-hint">{onServer && onServer.items.length > 0 ? `On the server: ${onServer.items.length} (${onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "published"}). Sending replaces them.` : "Without a new version. They are also sent when you publish one."}</span>
+                    <button type="button" className="btn" disabled={shots.length === 0 || used.length === 0} onClick={() => void sendShots()}>Send screenshots now</button>
+                    <span className="ws-hint">{used.length === 0 ? "They are sent together with your first version." : onServer && onServer.items.length > 0 ? `On the server: ${onServer.items.length} (${onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "published"}). Sending replaces them.` : "Without a new version. They are also sent when you publish one."}</span>
                   </div>
                 </>
               )}
