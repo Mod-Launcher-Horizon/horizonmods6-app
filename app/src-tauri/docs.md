@@ -74,8 +74,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
-- `hz_ports_list` returns the short hand-picked list (larp; Windows only, no network call) and the adapter names
-  from PowerShell to tell NVIDIA from AMD. Ports are only listed and opened in the browser: nothing is downloaded or started.
+- `hz_ports_list` returns the short hand-picked list and the names of the graphics adapters, to tell NVIDIA from AMD. Listing
+  downloads nothing; `hz_ports_install` does, after the person agreed.
 - Cores (`core_api.rs`) are separate programs, some under the GPL, and are only reached through the core API of the public repository
   `horizonmods6-core-api`: the `horizon-core.json` of the package, `<engine> horizon-core check|run` with a JSON request, and a file of
   events. Never copy or link a core's code, or that repository's helper crate, into the app: its own client is all it needs. A core

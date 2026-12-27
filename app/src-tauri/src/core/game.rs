@@ -146,7 +146,7 @@ impl Backend {
                 .or_else(|| hz_locate::detect::find_icon(&g.root).and_then(|p| std::fs::read(p).ok()))
                 .map(|b| format!("data:image/png;base64,{}", STANDARD.encode(b)));
             let console_build = super::apply::is_console_build(&g.exe);
-            let dto = GameInstall { id: install_id(&store, &root), store, path: root, build, icon, console_build };
+            let dto = GameInstall { id: install_id(&store, &root), store, path: root, build, icon, console_build, needs_launcher: console_build || self.deps.spawner.can_start(&g.exe).is_err() };
             installs.push(Install { dto, raw: g, vault_id, identity });
         }
         {

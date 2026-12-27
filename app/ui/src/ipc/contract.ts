@@ -8,7 +8,7 @@ export type ReleaseChannel = "release" | "beta" | "alpha";
 // ---- game ----
 export type Store = "steam" | "epic" | "publisher" | "manual";
 export type AtlasState = "verified" | "cached" | "stale" | "unknown-build";
-export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null; consoleBuild: boolean };
+export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null; consoleBuild: boolean; /** The game cannot start by itself on this PC: it needs a port, a launcher or a mod loader. */ needsLauncher?: boolean };
 export type GameStatus = {
   installs: GameInstall[];
   activeId: string | null;
@@ -134,7 +134,7 @@ export type UpdatePolicy = "auto" | "notify" | "never";
 export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
 /** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
 export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
-export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean } };
+export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean; /** The update server could not be asked. */ failed?: boolean } };
 
 // ---- settings / account ----
 export type DeployMethod = "hardlink" | "copy";
@@ -337,7 +337,7 @@ export interface Backend {
     preview(mode: LaunchMode): Promise<ApplyPreview>;
     launch(mode: LaunchMode): Promise<void>;
     /** Must work with a damaged database and without sign-in. */
-    /** The game folders that are not there now (an unplugged drive), whose mod files are still in them. */
+    /** What could not be put back, in plain sentences; empty when the game is stock. */
     resetToStock(): Promise<string[]>;
     launchState(): Promise<LaunchState>;
   };
@@ -422,6 +422,8 @@ export interface Backend {
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
     /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
     recentCommits(folder: string): Promise<string[]>;
+    /** Whether `path` in that pushed commit (the latest when null) is the very pack at `built`; null when git cannot tell. */
+    packPushed(folder: string, commit: string | null, path: string, built: string): Promise<boolean | null>;
     /** Pushed commits of the folder's repository, newest first. */
     pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */

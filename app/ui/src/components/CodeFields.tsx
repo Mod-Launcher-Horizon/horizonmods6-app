@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { RepoRef } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
-import { PERMISSION_TEXT } from "./WhatItDoes";
+import { FEATURE_TEXT, PERMISSION_TEXT } from "./WhatItDoes";
 
 type Json = Record<string, unknown>;
 type Output = { file: string; sha256: string };
@@ -73,6 +73,10 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
     const { menu: _menu, ...features } = obj(json.features);
     onChange({ ...json, schema: 2, permissions, features: permissions.includes("menu") ? { ...features, menu: true } : features });
   };
+  const setFeature = (f: string, on: boolean) => {
+    const { [f]: _old, ...rest } = obj(json.features);
+    onChange({ ...json, schema: 2, features: on ? { ...rest, [f]: true } : rest });
+  };
   const line = (label: string, path: string, hint: string, value: string, set: (v: string) => void, placeholder = "") => {
     const e = err(path);
     return (
@@ -100,7 +104,9 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
         <>
           <div className="ws-fld">
             <strong className="small">What the code does</strong>
-            <div className="ws-chips">{Object.entries(PERMISSION_TEXT).map(([p, label]) => <label key={p} className="ws-chip"><input type="checkbox" checked={perms.includes(p)} onChange={(e) => setPerm(p, e.target.checked)} /> {label}</label>)}</div>
+            <div className="ws-chips">{Object.entries(PERMISSION_TEXT).map(([p, label]) => <label key={p} className="ws-chip"><input type="checkbox" checked={perms.includes(p)} onChange={(e) => setPerm(p, e.target.checked)} /> {label}</label>)}
+              {Object.entries(FEATURE_TEXT).filter(([f]) => f !== "menu").map(([f, label]) => <label key={f} className="ws-chip"><input type="checkbox" checked={obj(json.features)[f] === true} onChange={(e) => setFeature(f, e.target.checked)} /> {label}</label>)}</div>
+            {obj(json.features).network === true && <span className="ws-hint">Say in the changelog what the mod connects to and why. Reviewers look at this closely.</span>}
             <span className={err("permissions") ? "ws-hint ws-err" : "ws-hint"}>{err("permissions") ?? "Players see this before they install the mod."}</span>
           </div>
           <div className="form-grid">

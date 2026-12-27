@@ -171,7 +171,7 @@ impl Backend {
     }
 
     /// Emergency reset: uses only the Ledger, so it works without sign-in and with a broken database.
-    /// Returns the game folders that are not there now, so nothing could be taken out of them.
+    /// Returns what could not be put back, in plain sentences; empty when the game is stock.
     pub fn reset_to_stock(&self) -> Res<Vec<String>> {
         if self.is_game_running() {
             return Err(invalid("Close the game first, then reset to stock."));
@@ -181,9 +181,12 @@ impl Backend {
             other => AppError::from(other),
         })?;
         let restored = undone.files;
-        self.tell_kept(&undone.kept);
+        self.tell_undone(&undone);
+        let mut left: Vec<String> = super::placed::lost_text(&undone.lost).into_iter().collect();
         for root in &missing {
-            self.notice("files", &format!("Mod files are still in {}, which is not there now (an unplugged drive, or a moved game). Reset to stock again when it is back, or add the game's new folder in Settings.", root.display()));
+            let text = format!("Mod files are still in {}, which is not there now (an unplugged drive, or a moved game). Reset to stock again when it is back, or add the game's new folder in Settings.", root.display());
+            self.notice("files", &text);
+            left.push(text);
         }
         self.remove_loader_logs(0); // before the next line, which forgets where the port is
         self.runner_proxy_remove();
@@ -191,7 +194,7 @@ impl Backend {
         self.set_launch(LaunchState::idle(format!("Back to stock ({} restored).", count(restored, "file"))));
         let status = self.game_status();
         self.emit("game", &status);
-        Ok(missing.iter().map(|r| r.display().to_string()).collect())
+        Ok(left)
     }
 
     /// Applies (or reverts) the mods and starts the game. Returns once the game process is running.
@@ -257,7 +260,7 @@ impl Backend {
         let mut plugins = false;
         match mode {
             LaunchMode::Stock => {
-                self.tell_kept(&deployer.reset_to_stock()?.kept);
+                self.tell_undone(&deployer.reset_to_stock()?);
                 self.runner_proxy_remove();
             }
             LaunchMode::Modded | LaunchMode::Safe => {
@@ -277,6 +280,13 @@ impl Backend {
                 self.refuse_wrong_versions(&mods)?;
                 self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
+                // before a file is touched: a game that cannot be started is not worth changing its folder for
+                if custom.is_none() && loader.is_none() {
+                    if is_console_build(&install.raw.exe) {
+                        return Err(invalid(CONSOLE_BUILD));
+                    }
+                    self.deps.spawner.can_start(&install.raw.exe).map_err(invalid)?;
+                }
                 // a loader that is a Windows program can itself be started through wine or the like
                 let through = |l: &Launch| cfg!(not(windows)) && core.is_none() && is_exe(l.exe.as_str()) && custom.as_ref().is_some_and(|(exe, _, standalone)| !standalone && !is_exe(&exe.to_string_lossy()));
                 if let (Some(_), Some((id, _))) = (&custom, loader.as_ref().filter(|(_, l)| !through(l))) {
@@ -319,7 +329,7 @@ impl Backend {
             (Some((exe, args, true)), _) => LaunchPlan::standalone(exe.clone(), args.clone()),
             (Some((exe, args, false)), _) => LaunchPlan::via_wrapper(&install.raw, exe.clone(), args.clone()),
             (None, None) if is_console_build(&install.raw.exe) => {
-                return Err(invalid("This folder holds the Xbox Series build of the game, which cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings."));
+                return Err(invalid(CONSOLE_BUILD));
             }
             (None, None) => LaunchPlan::direct(&install.raw),
             (None, Some((id, l))) => {
@@ -340,7 +350,8 @@ impl Backend {
     }
 
     fn apply_plan(&self, deployer: &Deployer, plan: &Plan, mode: LaunchMode) -> Res<()> {
-        self.tell_kept(&deployer.apply(plan, &ApplySink(self, mode), &CancelToken::new())?.kept);
+        let report = deployer.apply(plan, &ApplySink(self, mode), &CancelToken::new())?;
+        self.tell_undone(&hz_apply::Undone { files: 0, kept: report.kept, lost: report.lost });
         self.set_launch(LaunchState { phase: LaunchPhase::Verifying, mode: Some(mode), message: "Checking the files".into(), suspect: None });
         if !deployer.verify(false)?.is_empty() {
             return Err(invalid("Some files changed while they were being applied. Try again; if it keeps happening, check for another program touching the game folder."));
@@ -537,6 +548,8 @@ impl Backend {
         LaunchState { phase: LaunchPhase::Bisecting, mode: Some(LaunchMode::Safe), message, suspect }
     }
 }
+
+const CONSOLE_BUILD: &str = "This folder holds the Xbox Series build of the game, which cannot start by itself (that is why missing-file errors appear). Install a game port in Settings > Game ports, or set a Launcher in Settings.";
 
 /// "1 mod", "2 mods".
 fn count(n: usize, what: &str) -> String {

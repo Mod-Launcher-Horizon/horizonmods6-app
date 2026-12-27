@@ -33,6 +33,8 @@ pub struct ApplyReport {
     pub backed_up: usize,
     /// Changed files the previous deployment's undo did not delete.
     pub kept: Vec<Kept>,
+    /// See `Undone::lost`.
+    pub lost: Vec<SafePath>,
 }
 
 /// A file at a path HorizonMods had written to that is no longer the one it placed (another tool replaced it, say). It is
@@ -52,6 +54,8 @@ pub struct Undone {
     /// Mod files removed and originals put back.
     pub files: usize,
     pub kept: Vec<Kept>,
+    /// Game files whose original is no longer in the backup folder (somebody deleted it). The mod's file was left in place.
+    pub lost: Vec<SafePath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +125,11 @@ fn people_edit(dest: &SafePath) -> bool {
     dest.as_str().rsplit('/').next().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, ext)| TEXT.iter().any(|t| ext.eq_ignore_ascii_case(t)))
 }
 
+/// Whether `dest` is in the mods' own folder, however that is spelled on disk.
+fn in_mod_dir(dest: &SafePath) -> bool {
+    dest.as_str().get(..MOD_DIR.len()).is_some_and(|d| d.eq_ignore_ascii_case(MOD_DIR))
+}
+
 /// What `Placed` recorded about a file.
 struct PlacedAs<'a> {
     src: &'a Path,
@@ -163,7 +172,7 @@ fn plain_parents(game_root: &Path, path: &SafePath) -> Result<()> {
 /// was installed again (or a file the launcher wrote anew) starts from its own settings. `None` when there is no such file.
 fn edit_slot(state_dir: &Path, src: &Path, dest: &SafePath) -> Option<PathBuf> {
     let time = meta_mtime_ms(&fs::metadata(src).ok()?);
-    let key: String = Sha256::digest(format!("{}\0{}\0{time}", src.display(), dest.as_str())).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    let key: String = Sha256::digest(format!("{}\0{}\0{time}", src.display(), dest.as_str().to_lowercase())).iter().take(12).map(|b| format!("{b:02x}")).collect();
     Some(state_dir.join(EDITS_DIR).join(key).join(dest.file_name()))
 }
 
@@ -254,6 +263,11 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                 let p = dest.join_to(&game_root);
                 let held = held_by_dest.get(dest);
                 // `symlink_metadata`, not `exists`: an original that is itself a link may lead nowhere from the backup folder
+                // On the first try nothing was moved back yet: an original that is not in the backup folder is gone.
+                if first_try && held.is_some_and(|h| fs::symlink_metadata(h).is_err()) {
+                    undone.lost.push(dest.clone());
+                    continue;
+                }
                 let original_back = held.is_some_and(|h| fs::symlink_metadata(h).is_err());
                 let slot = placed_as.get(dest).and_then(|w| edit_slot_of(state_dir, dest, w));
                 // Deleting a settings file, or undoing the change, means going back to the mod's own. A second try finds files
@@ -269,10 +283,10 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                     if placed_as.get(dest).is_none_or(|w| still_ours(&p, w)) {
                         fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
                         undone.files += 1;
-                    } else if let Some(slot) = slot.filter(|_| dest.as_str().starts_with(MOD_DIR)) {
+                    } else if let Some(slot) = slot.filter(|_| in_mod_dir(dest)) {
                         store_edit(fs_, &p, &slot)?;
                         undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(slot), again: true });
-                    } else if held.is_some() || dest.as_str().starts_with(MOD_DIR) {
+                    } else if held.is_some() || in_mod_dir(dest) {
                         let moved = keep_aside(fs_, &game_root, &id, dest)?;
                         undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved), again: false });
                     } else {
@@ -479,12 +493,15 @@ impl Deployer {
     pub fn apply(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken) -> Result<ApplyReport> {
         let _lock = self.guard()?;
         let now = self.clock.now_unix();
+        if let Some(same) = self.already_applied(plan)? {
+            return Ok(same);
+        }
         let before = undo(self.fs.as_ref(), &self.state_dir, now)?;
         match self.apply_locked(plan, sink, cancel, now) {
             Ok(r) => {
                 // a change that is back in the game folder is nothing to tell the person about
                 let back = |k: &Kept| k.again && plan.files.iter().any(|f| f.dest == k.dest && edit_slot(&self.state_dir, &f.src, &f.dest) == k.moved_to);
-                Ok(ApplyReport { kept: before.kept.into_iter().filter(|k| !back(k)).collect(), ..r })
+                Ok(ApplyReport { kept: before.kept.into_iter().filter(|k| !back(k)).collect(), lost: before.lost, ..r })
             }
             Err(e) => {
                 if let Err(re) = undo(self.fs.as_ref(), &self.state_dir, now) {
@@ -493,6 +510,47 @@ impl Deployer {
                 Err(e)
             }
         }
+    }
+
+    /// The report of the apply that is in place, when it is this very plan and every file is still as it was placed. Thousands
+    /// of files need not be taken out and put in again at each launch then.
+    fn already_applied(&self, plan: &Plan) -> Result<Option<ApplyReport>> {
+        let records = ledger::read(&ledger::path_in(&self.state_dir))?;
+        let LedgerState::Applied { id, mods, .. } = state_of(&records) else { return Ok(None) };
+        let root = records.iter().find_map(|r| if let Record::Begin { game_root, .. } = r { Some(game_root) } else { None });
+        if root != Some(&self.game_root) || mods != plan.mods {
+            return Ok(None);
+        }
+        let mut placed = std::collections::HashMap::new();
+        let (mut linked, mut backed_up) = (0, 0);
+        for r in &records {
+            match r {
+                Record::Placed { dest, src, method, size, mtime_ms } => {
+                    linked += usize::from(*method == Method::Link);
+                    placed.insert(dest, PlacedAs { src, size: *size, mtime_ms: *mtime_ms });
+                }
+                Record::Backup { backup, .. } => {
+                    backed_up += 1;
+                    if fs::symlink_metadata(backup.join_to(&self.game_root)).is_err() {
+                        return Ok(None); // the undo says that an original is gone
+                    }
+                }
+                _ => {}
+            }
+        }
+        if placed.len() != plan.files.len() || (self.copy_only && linked > 0) {
+            return Ok(None);
+        }
+        for f in &plan.files {
+            let Some(w) = placed.get(&f.dest).filter(|w| w.src == f.src) else { return Ok(None) };
+            let target = f.dest.join_to(&self.game_root);
+            // the stored file is the one that was placed, or one with the same bytes (the launcher writes some anew each time)
+            let unchanged = fs::metadata(&f.src).is_ok_and(|m| meta_mtime_ms(&m) <= w.mtime_ms) || matches!((sha256_of(&target), sha256_of(&f.src)), (Ok(a), Ok(b)) if a == b);
+            if !same_stat(&target, w) || !unchanged || plain_parents(&self.game_root, &f.dest).is_err() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(ApplyReport { id, placed: placed.len(), linked, backed_up, kept: Vec::new(), lost: Vec::new() }))
     }
 
     fn apply_locked(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken, now: i64) -> Result<ApplyReport> {
@@ -560,7 +618,7 @@ impl Deployer {
             ledger::append(fs_, &lpath, &Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
         }
         ledger::append(fs_, &lpath, &Record::Commit { ts: now, files: plan.files.len() }, true)?;
-        Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new() })
+        Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new(), lost: Vec::new() })
     }
 
     fn ensure_dir(&self, lpath: &Path, dir: &SafePath) -> Result<()> {

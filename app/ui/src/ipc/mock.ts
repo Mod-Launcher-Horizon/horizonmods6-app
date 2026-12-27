@@ -594,6 +594,7 @@ export class MockBackend implements Backend {
       draft: { ident: "marlow/tide-lines", title: "Tide Lines", rev: "1.6.0", blurb: "By Marlow. Adds tide lines to the coast.", credits: [{ who: "Marlow", role: "author" }], licence: "MIT", class: "plugin", topics: ["visual"], target: { game: "horizon", builds: [BUILD] }, place: [{ src: "plugin/", dest: "game:/horizon/tide/" }], entry: [{ file: "plugin/tide.dll", kind: "pulse" }] },
     }),
     recentCommits: async () => ["Smoother tide lines near the pier", "Fix flicker on the coast road", "Add night variant"],
+    packPushed: async () => true,
     pushedCommits: async () => [
       { sha: "4f1e".repeat(10), subject: "Pack 1.5.0", at: "2026-12-16T18:00:00+01:00" },
       { sha: "9a0c".repeat(10), subject: "Fix flicker on the coast road", at: "2026-12-15T12:00:00+01:00" },

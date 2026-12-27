@@ -404,12 +404,19 @@ fn stays_inside(git: &Path) -> bool {
 /// signature check (`gpg.program`), no fetch of missing objects (`core.sshCommand`, remote helpers), and the settings above.
 /// None when the folder is in no repository below the home folder (a `.git` there or above it is not the creator's mod).
 fn git_log(folder: &Path, args: &[&str]) -> Option<Command> {
+    let mut cmd = git_in(folder)?;
+    cmd.args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    Some(cmd)
+}
+
+/// Git in the repository of `folder`, with nothing its config could make it run.
+fn git_in(folder: &Path) -> Option<Command> {
     let root = repo_root(folder, home_dir().as_deref()).filter(|r| stays_inside(&r.join(".git")))?;
     let mut cmd = Command::new("git");
     hz_locate::launch::without_appimage(&mut cmd);
     // exactly the repository just looked at: git does not search for one, nor move to a `core.worktree`
     cmd.env("GIT_DIR", ".git").env("GIT_WORK_TREE", ".");
-    cmd.arg("-C").arg(root).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    cmd.arg("-C").arg(root).args(["-c", "protocol.allow=never"]).args(GIT_SAFE);
     cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
     no_window(&mut cmd);
     Some(cmd)
@@ -430,6 +437,17 @@ fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
             is_commit_sha(sha).then(|| PushedCommit { sha: sha.to_owned(), at: at.to_owned(), subject: subject.trim().chars().take(120).collect() })
         })
         .collect()
+}
+
+/// Whether `path` in a pushed commit (the upstream branch when none is named) is the very file `built`. `None` when git cannot tell.
+fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Option<bool> {
+    let run = |args: &[&str]| -> Option<String> {
+        let out = git_in(folder)?.args(args).output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let there = run(&["ls-tree", "--full-tree", commit.unwrap_or("@{upstream}"), "--", path])?;
+    let mine = run(&["hash-object", "--no-filters", "--", built.to_str()?])?;
+    Some(there.split_whitespace().nth(2) == Some(mine.as_str()))
 }
 
 fn is_commit_sha(s: &str) -> bool {
@@ -802,6 +820,17 @@ impl Backend {
     pub fn workshop_recent_commits(&self, raw: &str) -> Res<Vec<String>> {
         let folder = existing_dir(raw)?;
         Ok(if self.in_imports(&folder) { Vec::new() } else { recent_commits(&folder) })
+    }
+
+    /// Whether the pack that would be published is the one that was just built; see `pack_pushed`.
+    pub fn workshop_pack_pushed(&self, raw: &str, commit: Option<&str>, path: &str, built: &str) -> Res<Option<bool>> {
+        let folder = existing_dir(raw)?;
+        let path = repo_pack_path(path)?;
+        let built = existing_file(built, "hzpack")?;
+        if self.in_imports(&folder) || commit.is_some_and(|c| !is_commit_sha(c)) {
+            return Ok(None);
+        }
+        Ok(pack_pushed(&folder, commit, &path, &built))
     }
 
     /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.

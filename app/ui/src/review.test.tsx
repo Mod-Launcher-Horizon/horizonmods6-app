@@ -1,5 +1,5 @@
 import { checkPack } from "@horizon/contracts";
-import { act as flush, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act as flush, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import type { Clash } from "./ipc/contract";
 import { MockBackend } from "./ipc/mock";
 import { isSettled, settle } from "./lib/settled";
 import { compareRev } from "./lib/version";
-import { installsNothing, rulesFromLayout, slug, splitRoot } from "./screens/Workshop";
+import { installsNothing, repoLink, rulesFromLayout, slug, splitRoot } from "./screens/Workshop";
 import { createAppStore, StoreContext } from "./state/store";
 
 const setup = (path: string, backend = new MockBackend({ simulate: false })) => {
@@ -93,7 +93,7 @@ describe("Workshop", () => {
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("pack.json is complete.");
+    await screen.findByText(/The source of the code is missing \(see/);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
@@ -457,4 +457,72 @@ it("several mods are uninstalled with one message, and a partial reset is not ca
   await store.getState().resetToStock();
   expect(store.getState().toasts.at(-1)).toMatchObject({ kind: "error" });
   expect(store.getState().toasts.at(-1)!.text).toContain("/mnt/games/x");
+});
+
+it("repository addresses copied from the browser are understood", () => {
+  for (const a of ["github.com/you/mod", "https://github.com/you/mod/tree/main/src", "http://github.com/you/mod", "https://github.com/you/mod.git", "https://github.com/you/mod?tab=readme#top"]) expect(repoLink(a)).toBe("https://github.com/you/mod");
+  expect(repoLink("https://gitlab.com/a/b/c/-/tree/main")).toBe("https://gitlab.com/a/b/c");
+  expect(repoLink("https://evil.example/you/mod")).toBe("https://evil.example/you/mod");
+});
+
+it("a pack.json that cannot be read is never replaced by a button", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const { user } = setup("/workshop", backend);
+  await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+  await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  const box = (await screen.findByLabelText("pack.json")) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: `${box.value},` } });
+  expect(await screen.findByText(/Not valid JSON/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Install (it|them) too$/ })).toBeNull();
+});
+
+it("the app opens while the server is slow, and says so when the library cannot be read", async () => {
+  const slow = new MockBackend({ simulate: false });
+  vi.spyOn(slow.workshop, "projects").mockReturnValue(new Promise(() => undefined));
+  setup("/", slow);
+  expect((await screen.findAllByRole("button", { name: "Launch with mods" })).length).toBeGreaterThan(0);
+  cleanup();
+  const broken = new MockBackend({ simulate: false });
+  const list = vi.spyOn(broken.library, "list").mockRejectedValueOnce(new Error("disk trouble"));
+  const { user } = setup("/", broken);
+  expect(await screen.findByText("disk trouble")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reset to stock" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect((await screen.findAllByRole("button", { name: "Launch with mods" })).length).toBeGreaterThan(0);
+  expect(list).toHaveBeenCalled();
+});
+
+it("Updates tells a failed check from nothing new", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const check = vi.spyOn(backend.updates, "check").mockRejectedValue(new Error("no network"));
+  const { user } = setup("/updates", backend);
+  expect(await screen.findByText(/^Could not check for updates/)).toBeInTheDocument();
+  expect(screen.queryByText("Checking for updates…")).toBeNull();
+  check.mockResolvedValue({ checkedAt: "2026-01-01T00:00:00Z", mods: [], app: { current: "0.1.0", available: null, forced: false, failed: true } });
+  await user.click(screen.getByRole("button", { name: "Check now" }));
+  expect(await screen.findByText("Your mods are up to date")).toBeInTheDocument();
+  expect(screen.queryByText("Everything is up to date")).toBeNull();
+});
+
+it("Home says that the game needs something to run it, and keeps the reason a launch failed", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const status = await backend.game.status();
+  vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: status.installs.map((i) => ({ ...i, needsLauncher: true })) });
+  vi.spyOn(backend.launcher, "get").mockResolvedValue({ ...(await backend.launcher.get()), exe: "" });
+  setup("/", backend);
+  expect(await screen.findByText("Not ready yet")).toBeInTheDocument();
+  expect(screen.getByText(/Linux needs something to run it/)).toBeInTheDocument();
+  flush(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("launch", { phase: "failed", mode: "modded", message: "It broke.", suspect: null }));
+  expect(await screen.findByText("The last launch did not work.")).toBeInTheDocument();
+});
+
+it("Escape closes a dialog also after the focus has left it", async () => {
+  const { user } = setup("/garage");
+  await user.click(await screen.findByRole("button", { name: "Check a file" }));
+  const dialog = await screen.findByRole("dialog");
+  (document.activeElement as HTMLElement).blur();
+  expect(dialog.contains(document.activeElement)).toBe(false);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

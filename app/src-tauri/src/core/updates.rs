@@ -137,7 +137,7 @@ impl Backend {
         if !reached {
             return Err(offline("Could not reach the server to look for updates."));
         }
-        let app = AppUpdate { current: env!("CARGO_PKG_VERSION").to_owned(), available: None, forced: false };
+        let app = AppUpdate { current: env!("CARGO_PKG_VERSION").to_owned(), available: None, forced: false, failed: false };
         Ok(UpdateReport { checked_at: iso_utc(self.now()), mods, app })
     }
 
@@ -179,7 +179,7 @@ mod tests {
         UpdateReport {
             checked_at: String::new(),
             mods: mods.iter().map(|(i, p, c)| ModUpdate { ident: (*i).into(), from: "1.0.0".into(), to: "2.0.0".into(), policy: *p, compatible: *c }).collect(),
-            app: AppUpdate { current: "0".into(), available: None, forced: false },
+            app: AppUpdate { current: "0".into(), available: None, forced: false, failed: false },
         }
     }
 

@@ -13,6 +13,8 @@ pub struct GameInstall {
     pub icon: Option<String>,
     /// The Xbox Series build, which needs a port or launcher to start on a PC.
     pub console_build: bool,
+    /// The game cannot start by itself on this PC: it needs a port, a launcher or a mod loader.
+    pub needs_launcher: bool,
 }
 
 /// What the website's confirm page needs: the one-time `code` for its address, and `match`, the short number (like "12 34") the page
@@ -321,6 +323,8 @@ pub struct AppUpdate {
     pub current: String,
     pub available: Option<String>,
     pub forced: bool,
+    /// The update server could not be asked, or its answer was refused.
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

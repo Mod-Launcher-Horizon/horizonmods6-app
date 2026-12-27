@@ -42,9 +42,22 @@ fn kept_text(kept: &[Kept]) -> Option<String> {
     (!out.is_empty()).then(|| out.join(" "))
 }
 
+/// What to say about originals that are gone, if any.
+pub(crate) fn lost_text(lost: &[hz_apply::SafePath]) -> Option<String> {
+    let names: Vec<String> = lost.iter().map(|d| d.as_str().to_owned()).collect();
+    (!names.is_empty()).then(|| format!("The originals of these game files are gone from the .hz-backup folder in the game folder, so a mod's version is still in place: {}. Let your game store verify the game files to get the originals back.", listed(&names)))
+}
+
 impl Backend {
     pub(crate) fn tell_kept(&self, kept: &[Kept]) {
         if let Some(text) = kept_text(kept) {
+            self.notice("files", &text);
+        }
+    }
+
+    pub(crate) fn tell_undone(&self, u: &Undone) {
+        self.tell_kept(&u.kept);
+        if let Some(text) = lost_text(&u.lost) {
             self.notice("files", &text);
         }
     }
@@ -87,6 +100,7 @@ impl Backend {
                 Ok(u) => {
                     done.files += u.files;
                     done.kept.extend(u.kept);
+                    done.lost.extend(u.lost);
                 }
                 Err(ApplyError::GameMissing(root)) => missing.push(root),
                 Err(e) => return Err(e),
@@ -105,7 +119,7 @@ impl Backend {
             if these.is_empty() || !root.is_dir() {
                 continue;
             }
-            self.tell_kept(&d.reset_to_stock()?.kept);
+            self.tell_undone(&d.reset_to_stock()?);
             out.extend(these);
             if self.put_back(&root, &d, &mods, gone).is_err() {
                 self.notice("files", "The other mods were taken out of the game folder too. The next launch with mods puts them back.");

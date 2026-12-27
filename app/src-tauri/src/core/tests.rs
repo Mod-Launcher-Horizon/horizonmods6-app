@@ -90,6 +90,7 @@ impl Probe for DiskProbe {
 
 /// The game "crashes" when this file exists in its folder; decided from the launch plan like a real run would be.
 struct FakeSpawner {
+    cannot_start: std::sync::atomic::AtomicBool,
     crash_when_exists: Mutex<Option<String>>,
     started: Mutex<Vec<PathBuf>>,
     args: Mutex<Vec<Vec<String>>>,
@@ -120,6 +121,10 @@ impl GameProcess for FakeProc {
 }
 
 impl Spawner for FakeSpawner {
+    fn can_start(&self, _: &Path) -> Result<(), &'static str> {
+        if self.cannot_start.load(std::sync::atomic::Ordering::SeqCst) { Err(super::NEEDS_RUNNER) } else { Ok(()) }
+    }
+
     fn spawn(&self, plan: &hz_locate::LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
         lock(&self.started).push(plan.exe.clone());
         lock(&self.args).push(plan.args.clone());
@@ -186,7 +191,7 @@ impl Env {
         let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": game.display().to_string()});
         std::fs::write(manifests.join("a.item"), item.to_string()).unwrap();
         let (rec, api, http, procs) = (Arc::new(Rec::default()), Arc::new(FakeApi::default()), Arc::new(FakeHttp::default()), Arc::new(Procs::default()));
-        let spawner = Arc::new(FakeSpawner { crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default(), plays: Mutex::default(), core: Mutex::default(), requests: Mutex::default() });
+        let spawner = Arc::new(FakeSpawner { cannot_start: std::sync::atomic::AtomicBool::new(false), crash_when_exists: Mutex::new(None), started: Mutex::default(), args: Mutex::default(), plays: Mutex::default(), core: Mutex::default(), requests: Mutex::default() });
         let clock = Arc::new(FakeClock::new(1_800_000_000));
         let b = open_with_clock(&root, scratch.path(), &rec, &api, &http, &procs, &spawner, clock.clone());
         b.rescan().unwrap();
@@ -3493,4 +3498,64 @@ fn links_in_a_mod_folder_are_named_and_left_out() {
     let manifest = json!({"ident": "ann/one", "title": "One", "rev": "1.0.0", "blurb": "By ann.", "credits": [{"who": "ann", "role": "author"}], "licence": "MIT", "class": "asset",
         "target": {"game": "horizon", "builds": ["1.0.0.0"]}, "place": [{"src": "tex/", "dest": "game:/horizon/tex/"}]});
     assert_eq!(e.b.workshop_build_pack(raw, &manifest, &[]).unwrap().file_count, 2, "pack.json and the texture");
+}
+
+#[test]
+fn a_damaged_library_comes_back_from_the_copy_without_the_sign_in() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    b.vault().set_setting(super::account::TOKEN_KEY, "secret-token").unwrap();
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner); // a start writes the copy
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let copy = std::fs::read(root.join("vault.copy.db")).unwrap();
+    assert!(!copy.windows(12).any(|w| w == b"secret-token"));
+    for ext in ["db-wal", "db-shm"] {
+        let _ = std::fs::remove_file(root.join("vault").with_extension(ext));
+    }
+    std::fs::write(root.join("vault.db"), b"this is not a database").unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert_eq!(b.library_list().unwrap().len(), 1);
+    assert!(b.vault().notices(false).unwrap().iter().any(|n| n.body.contains("Your library is back")));
+}
+
+#[test]
+fn a_game_this_system_cannot_start_is_refused_before_its_folder_is_changed() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let before = e.snapshot();
+    e.spawner.cannot_start.store(true, std::sync::atomic::Ordering::SeqCst);
+    let said = crate::error::user_message(&e.b.launch(LaunchMode::Modded).unwrap_err());
+    assert!(said.contains("needs something to run it"), "{said}");
+    assert_eq!(e.snapshot(), before);
+}
+
+#[test]
+fn the_pushed_pack_is_compared_with_the_built_one() {
+    let e = Env::new();
+    let dir = tempfile::tempdir().unwrap();
+    let git = |at: &Path, args: &[&str]| {
+        let ok = std::process::Command::new("git").arg("-C").arg(at).args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]).args(args).output().unwrap();
+        assert!(ok.status.success(), "{args:?}: {}", String::from_utf8_lossy(&ok.stderr));
+    };
+    let (repo, remote) = (dir.path().join("repo"), dir.path().join("remote.git"));
+    std::fs::create_dir_all(repo.join("packs")).unwrap();
+    git(dir.path(), &["init", "-q", "--bare", "remote.git"]);
+    git(&repo, &["init", "-q"]);
+    let pack = repo.join("packs/a-1.0.0.hzpack");
+    std::fs::write(&pack, b"one").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "pack"]);
+    git(&repo, &["push", "-q", "-u", remote.to_str().unwrap(), "HEAD:main"]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["fetch", "-q", "origin"]);
+    git(&repo, &["branch", "-q", "--set-upstream-to=origin/main"]);
+    let ask = |path: &str| e.b.workshop_pack_pushed(repo.to_str().unwrap(), None, path, pack.to_str().unwrap()).unwrap();
+    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(true));
+    assert_eq!(ask("packs/other.hzpack"), Some(false));
+    std::fs::write(&pack, b"two").unwrap();
+    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(false), "built again, not pushed");
 }

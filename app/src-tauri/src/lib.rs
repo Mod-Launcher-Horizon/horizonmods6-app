@@ -223,6 +223,7 @@ pub fn run() {
             commands::hz_workshop_gallery,
             commands::hz_workshop_image,
             commands::hz_workshop_recent_commits,
+            commands::hz_workshop_pack_pushed,
             commands::hz_workshop_pushed_commits,
             commands::hz_workshop_set_description,
             commands::hz_workshop_publish_repo,

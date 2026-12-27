@@ -19,7 +19,8 @@ export function Updates() {
   const mods = useApp((s) => s.mods);
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const seen = useAppStore();
-  const check = () => void act(() => backend.updates.check()).then((r) => { if (!r) return; setReport(r); seen.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length }); });
+  const [failed, setFailed] = useState(false);
+  const check = () => { setFailed(false); void act(() => backend.updates.check()).then((r) => { if (!r) { setFailed(true); return; } setReport(r); seen.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length }); }); };
   useEffect(check, []); // once on open; check closes over stable store actions only
   // When the downloads this screen started are done, the list is checked again so a finished update leaves it.
   const transfers = useApp((s) => s.transfers);
@@ -46,7 +47,9 @@ export function Updates() {
           <button type="button" className="btn btn-primary" disabled={all.length === 0} title={all.length < ready.length ? "Mods set to Never are left out" : undefined} onClick={() => void updateAll()}>Update all compatible</button>
         </div>
       </div>
-      {report === null && <p className="muted small" role="status">Checking for updates…</p>}
+      {failed && <p className="note note-warn" role="status">Could not check for updates. Look at your connection and choose Check now.</p>}
+      {report?.app.failed && <p className="note note-warn" role="status">Could not check for a new version of HorizonMods itself. Try again later.</p>}
+      {report === null && !failed && <p className="muted small" role="status">Checking for updates…</p>}
       {report && <p className="page-sub mono small">{report.mods.length === 0 ? "All mods are current" : `${report.mods.length} mod ${report.mods.length === 1 ? "update" : "updates"} · ${ready.length} ready to install${ready.length > all.length ? ` · ${ready.length - all.length} set to Never` : ""}`}</p>}
       {report?.app.available && (
         <div className="row-card is-active">
@@ -54,7 +57,7 @@ export function Updates() {
           <UpdateApp />
         </div>
       )}
-      {report && report.mods.length === 0 && !report.app.available && <Empty title="Everything is up to date">Mods set to update automatically are checked about once an hour while HorizonMods is open.</Empty>}
+      {report && report.mods.length === 0 && !report.app.available && <Empty title={report.app.failed ? "Your mods are up to date" : "Everything is up to date"}>Mods set to update automatically are checked about once an hour while HorizonMods is open.</Empty>}
       <ul className="rows">
         {report?.mods.map((m) => (
           <li key={m.ident} className="row-card">

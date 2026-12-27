@@ -22,7 +22,7 @@ const MAIN_STEPS: Step[] = [
 ];
 
 export const WORKSHOP_STEPS: Step[] = [
-  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes three steps: choose your files and screenshots, describe the mod while a preview builds beside it, then build the pack and publish it. Nothing is public until it has been reviewed." },
+  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes three steps: choose your files and screenshots, describe the mod while a preview builds beside it, then build the pack and publish it from your own public repository (GitHub, GitLab, Codeberg or Radicle). Nothing is public until it has been reviewed." },
   { side: "right", target: ".ws-projects, .ws-first", title: "Projects", text: "One project is one mod. Its versions live inside it, so players always get your updates under the same name." },
   { target: ".ws-steps", title: "Three steps", text: "This bar shows where you are. You can go back to any step you have finished." },
   { target: ".ws-folder", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },

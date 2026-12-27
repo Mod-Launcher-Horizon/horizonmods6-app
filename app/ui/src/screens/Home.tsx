@@ -154,18 +154,19 @@ export function Home() {
     window.addEventListener(LAUNCHER_EVENT, look);
     return () => window.removeEventListener(LAUNCHER_EVENT, look);
   }, [backend, install?.id]);
-  const needsPort = !!install?.consoleBuild && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
+  const needsPort = !!(install?.needsLauncher ?? install?.consoleBuild) && !launcherSet && !mods.some((m) => m.enabled && m.startsGame);
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const code = mods.filter((m) => m.enabled && m.nativeCode).map((m) => m.title);
   const open = useOpenClashes();
   const flagged = new Set(open.flatMap((c) => c.idents));
+  const titleOf = (id: string) => mods.find((m) => m.ident === id)?.title ?? id;
   const suspect = mods.find((m) => m.ident === launch.suspect);
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
-  const title = running ? "Game is running" : !install ? "No game found" : waiting.length > 0 && mode !== "stock" ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
+  const title = running ? "Game is running" : !install ? "No game found" : (waiting.length > 0 && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
 
   return (
     <div className="home">
@@ -174,8 +175,8 @@ export function Home() {
         {needsPort && <FoundPort onUsed={() => setLauncherSet(true)} onShown={setPortOffered} />}
         {needsPort && !portOffered && (
           <section className="notice" aria-label="Port needed">
-            <strong>This is the Xbox Series build of the game.</strong>
-            <p className="muted small">It does not start by itself. Install a game port that matches your graphics card, or set your own launcher in Settings.</p>
+            <strong>{install?.consoleBuild ? "This is the Xbox Series build of the game." : "The game is a Windows program, so Linux needs something to run it."}</strong>
+            <p className="muted small">It does not start by itself. {install?.consoleBuild ? "" : "Wine or a Proton wrapper works as a launcher. "}Install a game port that matches your graphics card, or set your own launcher in Settings.</p>
             <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(PORTS_EVENT))}>Install a game port</button>
           </section>
         )}
@@ -194,10 +195,11 @@ export function Home() {
             <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
             <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
-            <button type="button" className="btn btn-ghost" onClick={() => void resetToStock()}>Reset to stock</button>
+            <button type="button" className="btn btn-ghost" disabled={running} onClick={() => void resetToStock()}>Reset to stock</button>
           </div>
         </section>
         <div role="status" className={(launch.phase === "running" || launch.phase === "idle") && launch.message ? "note note-info" : "sr-only"}>{launch.message}</div>
+        {launch.phase === "failed" && launch.message && <div className="note note-warn"><strong>The last launch did not work.</strong><span>{launch.message}</span></div>}
         {mode === "safe" && !busy && !running && <p className="muted small">Safe launch finds the mod that makes the game crash. The first launch runs without any mods; launch Safe again to test your mods in groups. To play with your mods, choose Modded.</p>}
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {install && game?.atlas === "unknown-build" && game.atlasIssuedAt && (
@@ -248,7 +250,7 @@ export function Home() {
           <ul className="stack small">
             <li>{preview.filesToWrite} mod {preview.filesToWrite === 1 ? "file" : "files"} put into the game</li>
             {preview.filesToRestore > 0 && <li>{preview.filesToRestore} mod {preview.filesToRestore === 1 ? "file" : "files"} from last time taken out first, and any originals they replaced put back</li>}
-            {preview.overwrites.map((o) => <li key={o.path} className="mono">{o.path}: {o.to} replaces {o.from}</li>)}
+            {preview.overwrites.map((o) => <li key={o.path} className="mono">{o.path}: {titleOf(o.to)} replaces {titleOf(o.from)}</li>)}
             {preview.warnings.map((w) => <li key={w} className="status-warn">{w}</li>)}
           </ul>
         </Modal>

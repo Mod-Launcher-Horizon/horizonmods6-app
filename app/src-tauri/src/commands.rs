@@ -134,6 +134,7 @@ commands! {
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
+    hz_workshop_pack_pushed(folder: String, commit: Option<String>, path: String, built: String) -> Option<bool> = |b| b.workshop_pack_pushed(&folder, commit.as_deref(), &path, &built);
     hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
@@ -184,12 +185,16 @@ fn extension_ok(e: &str) -> bool {
     (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Asks the update server whether a newer, correctly signed build exists. A missing server or no release yet simply means "no update".
-async fn newer_app_version(app: &AppHandle) -> Option<String> {
+/// Asks the update server whether a newer, correctly signed build exists. No release yet means "no update".
+async fn newer_app_version(app: &AppHandle) -> Result<Option<String>, ()> {
     if cfg!(debug_assertions) {
-        return None; // development builds are never replaced
+        return Ok(None); // development builds are never replaced
     }
-    app.updater().ok()?.check().await.ok().flatten().map(|u| u.version)
+    match app.updater().map_err(|_| ())?.check().await {
+        Ok(found) => Ok(found.map(|u| u.version)),
+        Err(tauri_plugin_updater::Error::ReleaseNotFound) => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 /// The link the app was started with, once (see `PendingLink`).
@@ -201,7 +206,10 @@ pub fn hz_system_pending_link(pending: State<'_, crate::PendingLink>) -> Option<
 #[tauri::command]
 pub async fn hz_updates_check(app: AppHandle, state: Shared<'_>) -> CmdResult<UpdateReport> {
     let mut report = run(state, |b| b.updates_check()).await?;
-    report.app.available = newer_app_version(&app).await;
+    match newer_app_version(&app).await {
+        Ok(v) => report.app.available = v,
+        Err(()) => report.app.failed = true,
+    }
     Ok(report)
 }
 

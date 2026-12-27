@@ -12,7 +12,7 @@ const FILES = ["README.md", ".github/ci.yml", "assets/a.cfg", "assets/b.cfg", "s
 describe("what is left out", () => {
   it("starts with hidden files, the readme and source code, and says it in the shortest way", () => {
     expect(defaultLeftOut(FILES).sort()).toEqual([".github/ci.yml", "README.md", "src/lib.rs", "src/main.rs"]);
-    expect(defaultLeftOut(["docs/README.md", "LICENSE", "assets/license-notes.txt"])).toEqual(["LICENSE"]);
+    expect(defaultLeftOut(["docs/README.md", "LICENSE", "assets/license-notes.txt"])).toEqual([]);
     expect(collapse(FILES, new Set(["src/main.rs", "src/lib.rs", ".github/ci.yml", "assets/a.cfg"])).sort()).toEqual([".github/", "assets/a.cfg", "src/"]);
     expect(collapse(FILES, new Set())).toEqual([]);
   });

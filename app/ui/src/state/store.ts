@@ -103,12 +103,14 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
       refresh: async () => {
-        const [settings, transfers, launch, projects, online] = await Promise.all([
-          backend.settings.get(), backend.transfers.list(), backend.apply.launchState(), backend.workshop.projects(), backend.system.isOnline(),
+        // The projects come from the server, which may be slow or away: nothing waits for them.
+        void backend.workshop.projects().then((projects) => set({ projects }), () => undefined);
+        const [settings, transfers, launch, online] = await Promise.all([
+          backend.settings.get(), backend.transfers.list(), backend.apply.launchState(), backend.system.isOnline(),
         ]);
         // Asked last: the server may have ended the session while it answered the calls above.
         const account = await backend.account.get();
-        set({ settings, account, transfers, launch, projects, online });
+        set({ settings, account, transfers, launch, online });
         // Looking at the sign-ins is what raises the "new sign-in" notice; failing to reach the server is not worth a message.
         if (account.kind === "member") void backend.account.security().catch(() => undefined);
         await reload();
@@ -176,9 +178,9 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
       autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },
       launchGame: async (mode) => { await act(() => backend.apply.launch(mode)); await reload(); },
-      resetToStock: async () => { const missing = await act(() => backend.apply.resetToStock());
-        if (missing?.length) get().toast("error", `Not everything is back to stock: mod files are still in ${missing.join(", ")}, which is not there now. Connect the drive and reset again.`);
-        else if (missing) get().toast("ok", "Reset to stock. The game files are original again.");
+      resetToStock: async () => { const left = await act(() => backend.apply.resetToStock());
+        if (left?.length) get().toast("error", `Not everything is back to stock. ${left.join(" ")}`, true);
+        else if (left) get().toast("ok", "Reset to stock. The game files are original again.");
         await reload(); },
       activateLoadout: async (id) => { await act(() => backend.loadouts.activate(id), "Loadout switched"); await reload();
         // a loadout may come from somebody else and have a program on that was never agreed to here

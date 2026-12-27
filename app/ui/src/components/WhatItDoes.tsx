@@ -10,7 +10,7 @@ export const PERMISSION_TEXT: Record<string, string> = {
 };
 
 /** Plain words for what a mod does that players should know (pack.json `features`). */
-const FEATURE_TEXT: Record<string, string> = {
+export const FEATURE_TEXT: Record<string, string> = {
   menu: "Has an in-game menu",
   spawns: "Spawns people, vehicles or objects",
   playerState: "Changes your character (health, money, weapons, wanted level)",

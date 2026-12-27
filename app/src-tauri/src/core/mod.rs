@@ -69,7 +69,13 @@ pub trait Spawner: Send + Sync {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>>;
     /// Runs a program without a window and returns what it printed; one that has not ended after `wait` is stopped.
     fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>>;
+    /// Whether this system can run the file by itself, with no launcher; else what to do about it.
+    fn can_start(&self, _exe: &std::path::Path) -> Result<(), &'static str> {
+        Ok(())
+    }
 }
+
+const NEEDS_RUNNER: &str = "The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place.";
 
 struct StdSpawner;
 
@@ -83,11 +89,13 @@ impl GameProcess for StdProcess {
 
 impl Spawner for StdSpawner {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
-        // The game is a Windows program: Linux cannot run it by itself, so say what to do instead of "Exec format error".
-        if cfg!(not(windows)) && plan.exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
-            return Err(std::io::Error::other("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
-        }
+        self.can_start(&plan.exe).map_err(std::io::Error::other)?;
         Ok(Box::new(StdProcess(plan.to_command().spawn()?)))
+    }
+
+    /// Linux cannot run a Windows program by itself, so that is said instead of "Exec format error".
+    fn can_start(&self, exe: &std::path::Path) -> Result<(), &'static str> {
+        if cfg!(not(windows)) && exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) { Err(NEEDS_RUNNER) } else { Ok(()) }
     }
 
     fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>> {
@@ -194,8 +202,13 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Opens the database; a damaged file (not one that is only out of reach now) is moved aside so the app (and Reset to stock) keeps working.
 fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
+    let copy = path.with_extension("copy.db");
     Ok(match Vault::open(path) {
-        Ok(v) => (v, None),
+        Ok(v) => {
+            // the library as it was at the last start, for the day this file is damaged
+            let _ = v.copy_to(&copy, &[account::TOKEN_KEY]);
+            (v, None)
+        }
         Err(e @ VaultError::TooNew { .. }) => (Vault::open_in_memory()?, Some(format!("{e}. Using a temporary library for this session."))),
         Err(e) if e.is_out_of_reach() => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Nothing in it was changed. Using a temporary library for this session: close HorizonMods, make sure the disk is not full and nothing else uses the file, then start it again."))),
         Err(e) => {
@@ -204,6 +217,13 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
             for ext in ["db-wal", "db-shm"] {
                 // what was written last may be in these, so they stay with the old file
                 let _ = std::fs::rename(path.with_extension(ext), aside.with_extension(ext));
+            }
+            let had_copy = moved && copy.is_file() && std::fs::copy(&copy, path).is_ok();
+            if had_copy {
+                if let Ok(v) = Vault::open(path) {
+                    return Ok((v, Some(format!("The library database was damaged ({e}). Your library is back as it was when HorizonMods last started; sign in again if you had an account. The old file is kept as {}.", aside.display()))));
+                }
+                let _ = std::fs::remove_file(path);
             }
             match (moved, Vault::open(path)) {
                 (true, Ok(v)) => (v, Some(format!("The library database was damaged ({e}); a fresh one was created and the old file kept as {}.", aside.display()))),

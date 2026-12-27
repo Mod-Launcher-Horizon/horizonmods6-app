@@ -437,7 +437,7 @@ describe("Workshop", () => {
     await user.click(coast);
     expect(coast).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
+    expect(await screen.findByText(/The source of the code is missing \(see/)).toBeInTheDocument();
     const preview = within(screen.getByLabelText("Preview of the mod page"));
     expect(preview.getByText("Tide Lines")).toBeInTheDocument();
     expect(preview.getByRole("group", { name: "Screenshots" })).toBeInTheDocument();
@@ -557,7 +557,7 @@ describe("Workshop details step", () => {
     await ctx.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Continue" }));
-    await screen.findByText("pack.json is complete.");
+    await screen.findByText(/The source of the code is missing \(see/);
     return ctx;
   }
 
@@ -730,7 +730,7 @@ describe("Workshop import", () => {
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
+    expect(await screen.findByText(/The source of the code is missing \(see/)).toBeInTheDocument();
   });
 });
 
@@ -767,7 +767,7 @@ describe("Repository proof for an approved creator", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     const address = await screen.findByLabelText("Repository to verify");
     await user.type(address, "https://gitlab.com/lights/sub/glow/-/tree/main");
-    expect(screen.getByRole("button", { name: "Verify repository" })).toBeDisabled(); // a page inside the project, not the project
+    expect(screen.getByRole("button", { name: "Verify with GitLab" })).toBeEnabled(); // a page inside the project stands for the project
     await user.clear(address);
     await user.type(address, "https://gitlab.com/lights/sub/glow");
     expect(screen.getByText(/Maintainer or Owner/)).toBeInTheDocument();
@@ -1030,7 +1030,7 @@ describe("a session the server ended", () => {
     });
     const store = createAppStore(backend);
     await store.getState().refresh();
-    expect(store.getState().account).toEqual({ kind: "guest" });
+    await waitFor(() => expect(store.getState().account).toEqual({ kind: "guest" }));
     render(<MemoryRouter initialEntries={["/sign-in"]}><App backend={backend} /></MemoryRouter>);
     expect(await screen.findByText(/You've been logged out/)).toBeInTheDocument();
   });

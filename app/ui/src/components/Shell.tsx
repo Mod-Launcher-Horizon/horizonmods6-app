@@ -130,6 +130,7 @@ export function Shell() {
     return () => window.removeEventListener(PORTS_EVENT, open);
   }, [backend]);
   const act = useApp((s) => s.act);
+  const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refresh);
   const [dragging, setDragging] = useState(false);
   // Dropping .hzpack files on the window installs them (desktop only; the browser preview has no file paths).
@@ -143,13 +144,15 @@ export function Shell() {
       else if (p.type === "drop") {
         setDragging(false);
         void (async () => {
-          for (const f of hzpackPaths(p.paths)) await act(() => backend.library.installFromFile(f), "Installed");
+          const packs = hzpackPaths(p.paths);
+          if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
+          for (const f of packs) await act(() => backend.library.installFromFile(f), "Installed");
           await refresh();
         })();
       } else setDragging(false);
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
-  }, [backend, act, refresh]);
+  }, [backend, act, refresh, toast]);
   const { pathname } = useLocation();
   const scroller = useRef<HTMLElement>(null);
   // every page starts at its top, not where the last one was scrolled to
@@ -184,7 +187,6 @@ export function Shell() {
   }, [backend, navigate]);
   // Messages the launcher left (a revoked mod switched off, an interrupted launch rolled back): each shown once, and they
   // stay until closed. Looked up at start, on focus, every 30 s, whenever a launch starts or ends, and when the account changes.
-  const toast = useApp((s) => s.toast);
   const phase = useApp((s) => s.launch.phase);
   const noticesBusy = useRef(false);
   useEffect(() => {

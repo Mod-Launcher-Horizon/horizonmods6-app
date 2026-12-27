@@ -86,6 +86,19 @@ export function Modal({ title, onClose, children, wide, mid }: { title: string; 
     (ref.current?.querySelector<HTMLElement>("[data-autofocus]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus();
     return () => prev?.focus();
   }, []);
+  // A click on plain text takes the focus out of the dialog; the keys still belong to the one on top.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const box = ref.current;
+      if (!box || box.contains(document.activeElement) || [...document.querySelectorAll('[role="dialog"]')].at(-1) !== box) return;
+      if (e.key === "Escape") close.current();
+      else if (e.key === "Tab") { e.preventDefault(); box.querySelector<HTMLElement>("a[href],button:not(:disabled),input,select,textarea")?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const trap = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); }
     if (e.key !== "Tab" || !ref.current) return;
@@ -97,7 +110,7 @@ export function Modal({ title, onClose, children, wide, mid }: { title: string; 
   // Rendered on <body>: a fixed overlay inside an animated page would be sized by that page, not by the window.
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className={wide ? "dialog dialog-wide" : mid ? "dialog dialog-mid" : "dialog"} onKeyDown={trap}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id} className={wide ? "dialog dialog-wide" : mid ? "dialog dialog-mid" : "dialog"} onKeyDown={trap}>
         <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" size={16} /></button></div>
         <div className="dialog-body">{children}</div>
       </div>

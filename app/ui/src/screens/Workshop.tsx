@@ -122,12 +122,12 @@ const SAY: [RegExp, string][] = [
 const plain = (i: { code: string; path: string; message: string }) => ({ path: i.path, message: (i.code === "schema" && SAY.find(([p]) => p.test(i.path))?.[1]) || i.message });
 
 /** Parses the editor text and runs the shared manifest validator on it. */
-export function validateManifest(text: string): { json: Record<string, unknown> | null; issues: { path: string; message: string }[] } {
+export function validateManifest(text: string): { json: Record<string, unknown> | null; issues: { path: string; message: string }[]; /** What reviewers will look at; nothing to fix. */ notes: string[] } {
   let json: unknown;
-  try { json = JSON.parse(text); } catch (e) { return { json: null, issues: [{ path: "", message: `Not valid JSON: ${(e as Error).message}` }] }; }
-  if (typeof json !== "object" || json === null || Array.isArray(json)) return { json: null, issues: [{ path: "", message: "The manifest must be a JSON object." }] };
+  try { json = JSON.parse(text); } catch (e) { return { json: null, issues: [{ path: "", message: `Not valid JSON: ${(e as Error).message}` }], notes: [] }; }
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return { json: null, issues: [{ path: "", message: "The manifest must be a JSON object." }], notes: [] };
   const c = checkPack(json);
-  return { json: json as Record<string, unknown>, issues: c.ok ? [] : c.issues.filter((i) => i.severity !== "review").map(plain) };
+  return { json: json as Record<string, unknown>, issues: c.ok ? [] : c.issues.filter((i) => i.severity !== "review").map(plain), notes: c.ok ? (c.review ?? []).map((i) => i.message) : [] };
 }
 
 /** Reads a list out of a manifest somebody may have edited by hand: whatever is not a list of the wanted kind counts as left out (the validator names it). */
@@ -150,9 +150,15 @@ const KIND_LABEL = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg", r
 type Proof = { kind: RepoKind; ref: string };
 /** How the server names a verified repository: GitLab and Codeberg paths carry their forge, so the same path on two forges is told apart. */
 const repoArg = (kind: RepoKind, name: string) => (kind === "gitlab" || kind === "codeberg" ? `${kind}:${name}` : name);
+/** The repository of an address copied from the browser: without a page inside it, `.git`, or with `https://` left out. */
+export function repoLink(raw: string): string {
+  const l = raw.trim();
+  const full = /^(github\.com|gitlab\.com|codeberg\.org)\//i.test(l) ? `https://${l}` : l.replace(/^http:/i, "https:");
+  return full.replace(/[?#].*$/, "").replace(/^(https:\/\/gitlab\.com\/.+?)\/-\/.*$/i, "$1").replace(/^(https:\/\/(?:github\.com|codeberg\.org)\/[^/\s]+\/[^/\s]+)\/.+$/i, "$1").replace(/\.git\/?$/i, "");
+}
 /** The forge of a full repository address (https://host/owner/repo, or a GitLab project in groups), if it is one the server can verify. */
 function forgeOf(link: string): Forge | null {
-  const l = link.trim();
+  const l = repoLink(link);
   if (/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?$/i.test(l)) return "github";
   // GitLab pages inside a project (/-/tree/...) are not a project address.
   if (/^https:\/\/gitlab\.com\/(?:[^/\s]+\/)+[^/\s]+\/?$/i.test(l) && !/\/-(\/|$)/.test(l)) return "gitlab";
@@ -295,6 +301,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [images, setImages] = useState<ImageFile[]>([]);
   const [links, setLinks] = useState<string[]>([]);
   const [moreImages, setMoreImages] = useState(0);
+  const [notPushed, setNotPushed] = useState(false); // the pack in the repository is not the one that was built
   const [repo, setRepoRef] = useState<RepoRef | null>(null);
   const [out, setOut] = useState<Set<string>>(new Set());
   const [shots, setShots] = useState<string[]>([]);
@@ -346,7 +353,8 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
   // 2.0.1-rc.1: the server refuses it on Release, where every player would get it as an update
   const testVersion = /^\d+\.\d+\.\d+-/.test(String(v.json?.rev ?? ""));
-  const setJson = (k: string, val: unknown) => { setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
+  // text that cannot be read is left alone: a field set now would replace all of it
+  const setJson = (k: string, val: unknown) => { if (!v.json) return; setText(JSON.stringify({ ...(v.json ?? {}), [k]: val }, null, 2)); setBuilt(null); };
   /** The game ports the creator can say the mod works with: the ones HorizonMods lists, plus any the manifest already names. */
   const [portNames, setPortNames] = useState<{ id: string; label: string }[]>([]);
   useEffect(() => { void backend.ports.list().then((p) => setPortNames(p.supportedNames.map((n) => ({ id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: n }))), () => undefined); }, [backend]);
@@ -358,6 +366,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   };
   /** The description has to name an author, so a new author name goes into an untouched "By ..." opening, or into an empty description. */
   const setAuthor = (who: string) => {
+    if (!v.json) return;
     const blurb = String(v.json?.blurb ?? "");
     const old = credits[0]?.who ?? "";
     const untouched = blurb.trim() === "" || (old !== "" && blurb === `By ${old}. `);
@@ -371,6 +380,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const entries = Array.isArray(v.json?.entry) ? (v.json.entry as ({ file?: unknown } | null)[]) : [];
   const code = [...entries.map((e) => e?.file), launchExe].find((f): f is string => typeof f === "string" && f !== "" && !files.includes(f));
   const empty = installsNothing(v.json);
+  const noSource = hasCode(v.json) && v.json?.schema !== 2;
   // the server takes only a number above every earlier one
   const rev = String(v.json?.rev ?? "");
   const taken = /^\d+\.\d+\.\d+([-+].+)?$/.test(rev) && used.some((r) => compareRev(rev, r) <= 0);
@@ -467,7 +477,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     if (json !== v.json) setText(JSON.stringify(json, null, 2));
     const b = await act(() => backend.workshop.buildPack(folder as string, json, collapse(files, out)));
     if (b && testVersion && channel === "release") setChannel("beta");
-    if (b) { setBuilt(b); setRepoPath(b.repoPath ?? ""); }
+    if (b) { setNotPushed(false); setBuilt(b); setRepoPath(b.repoPath ?? ""); }
   };
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
   const send = async (publish: () => Promise<unknown>, done: string) => {
@@ -628,11 +638,11 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   </div>
                 )}
                 {!empty && nowhere.length > 0 && <div className="note note-warn"><strong>pack.json installs files that are not in the pack:</strong> <span className="mono">{nowhere.join(", ")}</span>. Add them to the folder, tick them in step 1, or change the places under Advanced.</div>}
-                {!empty && loose.length > 0 && (
+                {v.json && !empty && loose.length > 0 && (
                   <div className="note"><strong>{loose.length === 1 ? "This file is" : "These files are"} in the pack but will not be installed:</strong> <span className="mono">{loose.slice(0, 5).join(", ")}{loose.length > 5 ? ` and ${loose.length - 5} more` : ""}</span>.{" "}
                     <button type="button" className="btn btn-s" onClick={() => setJson("place", [...rules, ...rulesFromLayout(loose, new Set())])}>Install {loose.length === 1 ? "it" : "them"} too</button></div>
                 )}
-                {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? <p className="status-ok">pack.json is complete.</p> : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
+                {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? (noSource ? <p className="status-warn small">The source of the code is missing (see above). The server can refuse this version.</p> : <p className="status-ok">pack.json is complete.</p>) : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
                   <ul className="issues">{other.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
                 )}
               </div>
@@ -650,6 +660,9 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
             <h3><i>3</i> Build the pack</h3>
             <ul className="ws-check small">
               <li className="status-ok">Manifest is valid.</li>
+              {noSource && <li className="status-warn">The source of the code is missing. The server can refuse this version; add it in step 2.</li>}
+              {loose.length > 0 && <li className="status-warn">In the pack but not installed: <span className="mono">{loose.slice(0, 3).join(", ")}{loose.length > 3 ? ` and ${loose.length - 3} more` : ""}</span>.</li>}
+              {v.notes.map((n) => <li key={n} className="muted">Reviewers will look at this: {n}.</li>)}
               <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, one of those you verified.` : repo ? `Repository ${repo.name} is not one you verified. Put the pack in a verified one to publish it.` : "No repository found for this folder."}</li>
               <li className="muted">{shots.length === 0 ? "No screenshots chosen." : `${shots.length} screenshot${shots.length === 1 ? "" : "s"} will be sent for review.`}</li>
               {onServer && onServer.items.length > 0 && <li className="muted">On the server now: {onServer.items.length} ({onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "approved"}). Sending new ones replaces them.</li>}
@@ -687,8 +700,13 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
                     <button type="button" className="btn btn-primary" disabled={!changelog.trim() || !repoPath.trim() || taken || !repo}
-                      onClick={() => void send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(commit ? { commit } : {}) }), "Sent for review")}>Publish from repository</button>
+                      onClick={() => void (async () => {
+                        if (!notPushed && folder && (await backend.workshop.packPushed(folder, commit || null, repoPath.trim(), built.path).catch(() => null)) === false) { setNotPushed(true); return; }
+                        setNotPushed(false);
+                        await send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(commit ? { commit } : {}) }), "Sent for review");
+                      })()}>{notPushed ? "Publish it anyway" : "Publish from repository"}</button>
                   </div>
+                  {notPushed && <div className="note note-warn" role="alert"><strong>The pack in your repository is not the one you just built.</strong><span>Commit and push it, then publish. If you pushed it from somewhere else, you can publish anyway.</span><button type="button" className="btn btn-s" onClick={() => setNotPushed(false)}>Check again</button></div>}
                   {commits.length > 0 && (
                     <label className="field">Commit to publish from
                       <select className="input" value={commit} onChange={(e) => setCommit(e.target.value)}>
@@ -771,7 +789,7 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
       {(choose || target) && (
         <div>
           <button type="button" className="btn" disabled={!target}
-            onClick={() => target && void act(() => backend.workshop.verifyForge(target, choose ? link.trim() : undefined), `${KIND_LABEL[target]} sign-in opened in your browser`).then((s) => s && onChange(s))}>
+            onClick={() => target && void act(() => backend.workshop.verifyForge(target, choose ? repoLink(link) : undefined), `${KIND_LABEL[target]} sign-in opened in your browser`).then((s) => s && onChange(s))}>
             {target ? `Verify with ${KIND_LABEL[target]}` : "Verify repository"}
           </button>
           <span className="ws-hint"> {target ? `${NEEDS[target]} Finish in your browser; this page updates by itself.` : "Enter a GitHub, GitLab or Codeberg address. For Radicle, use the form below."}</span>
@@ -911,7 +929,7 @@ export function Workshop() {
       <header className="ws-head">
         <div>
           <h1>Workshop</h1>
-          <p>{former ? "You can still withdraw and delete the mods you published. Publishing and changing them is for approved creators." : creator?.role === "user" ? "Apply to publish your mods. Once a reviewer approves you, you can build packs from your files and share them with the community." : "Share your mods with the community. Create a project, build a pack from your files and publish it."}</p>
+          <p>{former ? "You can still withdraw and delete the mods you published. Publishing and changing them is for approved creators." : creator?.role === "user" ? "Apply to publish your mods. Once a reviewer approves you, you can build packs from your files and share them with the community. You need a public repository on GitHub, GitLab, Codeberg or Radicle, because players download the packs from there." : "Share your mods with the community. Create a project, build a pack from your files and publish it."}</p>
         </div>
         <div className="row-end">
           {guided && <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT))}>Show the tutorial</button>}
