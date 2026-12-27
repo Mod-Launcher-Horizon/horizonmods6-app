@@ -2,6 +2,8 @@
 mod commands;
 pub mod core;
 mod error;
+#[cfg(target_os = "linux")]
+mod menu;
 
 use core::{Backend, Deps, Notifier, deeplink};
 use serde_json::Value;
@@ -113,6 +115,13 @@ pub fn run() {
             // Installed builds register the scheme in the installer; development builds do it here.
             #[cfg(debug_assertions)]
             app.deep_link().register_all()?;
+            // The SDK's test launchers (another identifier) stay out of the menu.
+            #[cfg(target_os = "linux")]
+            if let Some(file) = app.env().appimage.as_ref().filter(|_| app.config().identifier == "app.horizonmods.launcher")
+                && let Err(e) = app.path().data_dir().map_err(|e| e.to_string()).and_then(|d| menu::add(&d, file.as_ref()).map_err(|e| e.to_string()))
+            {
+                eprintln!("HorizonMods could not be added to the application menu: {e}");
+            }
             // an AppImage has no installer
             #[cfg(all(target_os = "linux", not(debug_assertions)))]
             if app.env().appimage.is_some()

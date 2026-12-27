@@ -11,7 +11,7 @@ const signature = (version) =>
 function release(t) {
   const dir = mkdtempSync(join(tmpdir(), "latest-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const packages = Object.fromEntries(["windows-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb"].map((platform) => {
+  const packages = Object.fromEntries(["windows-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb", "linux-x86_64-rpm"].map((platform) => {
     const file = join(dir, platform);
     writeFileSync(file, "package");
     writeFileSync(`${file}.sig`, `${signature("1.2.3")}\n`);
@@ -29,11 +29,12 @@ test("the update list names every platform with its own signature", (t) => {
       "windows-x86_64": entry("windows-x86_64"),
       "linux-x86_64-appimage": entry("linux-x86_64-appimage"),
       "linux-x86_64-deb": entry("linux-x86_64-deb"),
+      "linux-x86_64-rpm": entry("linux-x86_64-rpm"),
     },
   });
 });
 
-for (const platform of ["windows-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb"]) {
+for (const platform of ["windows-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb", "linux-x86_64-rpm"]) {
   test(`no list when ${platform} is missing its file or signature, or the signature is for another version`, (t) => {
     const { dir, list } = release(t);
     const file = join(dir, platform);

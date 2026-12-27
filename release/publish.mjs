@@ -68,7 +68,8 @@ rmSync(linux, { recursive: true, force: true });
 gh("run", "download", String(run.databaseId), "-R", REPO, "--name", "horizonmods-linux", "--dir", linux);
 const appimage = join(linux, `HorizonMods_${version}_amd64.AppImage`);
 const deb = join(linux, `HorizonMods_${version}_amd64.deb`);
-for (const file of [appimage, deb]) if (!existsSync(file)) refuse(`the "Release build" run has no ${file}`);
+const rpm = join(linux, `HorizonMods-${version}-1.x86_64.rpm`);
+for (const file of [appimage, deb, rpm]) if (!existsSync(file)) refuse(`the "Release build" run has no ${file}`);
 
 // Run inside the app crate: from the repo root the CLI can pick the setup window's config and build only hz-setup.
 // tauri.conf.json makes no updater artifacts, so the build needs no key; the installer is signed in the next step.
@@ -78,7 +79,7 @@ const dir = join(root, "target/release/bundle/nsis");
 const exe = join(dir, `HorizonMods_${version}_x64-setup.exe`);
 // Signed on its own, the key and its password in this step only. --app-version puts the version in the signature's trusted
 // comment, which the app requires (requireSignedVersion): an older signed installer can't be served as a newer version.
-for (const file of [exe, appimage, deb]) {
+for (const file of [exe, appimage, deb, rpm]) {
   rmSync(`${file}.sig`, { force: true });
   execFileSync(process.execPath, [tauri, "signer", "sign", "--private-key-path", keyPath, "--app-version", version, file], {
     cwd: root,
@@ -97,6 +98,7 @@ try {
       "windows-x86_64": { file: exe, url: `${base}/HorizonMods_${version}_x64-setup.exe` },
       "linux-x86_64-appimage": { file: appimage, url: `${onGitHub}/HorizonMods_${version}_amd64.AppImage` },
       "linux-x86_64-deb": { file: deb, url: `${onGitHub}/HorizonMods_${version}_amd64.deb` },
+      "linux-x86_64-rpm": { file: rpm, url: `${onGitHub}/HorizonMods-${version}-1.x86_64.rpm` },
     },
   });
 } catch (e) {
@@ -119,7 +121,7 @@ if (!process.argv.includes("--no-deploy")) {
   } catch {
     gh("release", "create", tag, "-R", REPO, "--verify-tag", "--title", `HorizonMods ${version}`, "--notes", list.notes);
   }
-  gh("release", "upload", tag, appimage, deb, "-R", REPO, "--clobber");
+  gh("release", "upload", tag, appimage, deb, rpm, "-R", REPO, "--clobber");
   execSync(`pnpm dlx ${WRANGLER} deploy --config release/wrangler.jsonc`, { cwd: root, stdio: "inherit", env });
   console.log(`Published: ${base}/latest.json`);
 }
