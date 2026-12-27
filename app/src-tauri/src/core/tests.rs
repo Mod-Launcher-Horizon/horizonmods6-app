@@ -3554,6 +3554,7 @@ fn the_pushed_pack_is_compared_with_the_built_one() {
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["branch", "-q", "--set-upstream-to=origin/main"]);
     let ask = |path: &str| e.b.workshop_pack_pushed(repo.to_str().unwrap(), None, path, pack.to_str().unwrap()).unwrap();
+    assert_eq!(super::workshop::pack_pushed(&repo.canonicalize().unwrap(), None, "packs/a-1.0.0.hzpack", &pack), Ok(true));
     assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(true));
     assert_eq!(ask("packs/other.hzpack"), Some(false));
     std::fs::write(&pack, b"two").unwrap();

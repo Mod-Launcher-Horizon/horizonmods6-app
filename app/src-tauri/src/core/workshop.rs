@@ -439,15 +439,19 @@ fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
         .collect()
 }
 
-/// Whether `path` in a pushed commit (the upstream branch when none is named) is the very file `built`. `None` when git cannot tell.
-fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Option<bool> {
-    let run = |args: &[&str], input: Stdio| -> Option<String> {
-        let out = git_in(folder)?.args(args).stdin(input).output().ok().filter(|o| o.status.success())?;
-        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+/// Whether `path` in a pushed commit (the upstream branch when none is named) is the very file `built`. What git said when it cannot tell.
+pub(super) fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Result<bool, String> {
+    let run = |args: &[&str], input: Stdio| -> Result<String, String> {
+        let mut cmd = git_in(folder).ok_or("not in a repository")?;
+        let out = cmd.args(args).stdin(input).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("git {}: {}", args[0], String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
     let there = run(&["ls-tree", "--full-tree", commit.unwrap_or("@{upstream}"), "--", path], Stdio::null())?;
-    let mine = run(&["hash-object", "--stdin"], std::fs::File::open(built).ok()?.into())?; // git for Windows cannot open every path
-    Some(there.split_whitespace().nth(2) == Some(mine.as_str()))
+    let mine = run(&["hash-object", "--stdin"], std::fs::File::open(built).map_err(|e| e.to_string())?.into())?;
+    Ok(there.split_whitespace().nth(2) == Some(mine.as_str()))
 }
 
 fn is_commit_sha(s: &str) -> bool {
@@ -830,7 +834,7 @@ impl Backend {
         if self.in_imports(&folder) || commit.is_some_and(|c| !is_commit_sha(c)) {
             return Ok(None);
         }
-        Ok(pack_pushed(&folder, commit, &path, &built))
+        Ok(pack_pushed(&folder, commit, &path, &built).inspect_err(|e| self.log(&format!("the pushed pack could not be compared: {e}"))).ok())
     }
 
     /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.
