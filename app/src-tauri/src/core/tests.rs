@@ -3542,6 +3542,7 @@ fn the_pushed_pack_is_compared_with_the_built_one() {
         assert!(ok.status.success(), "{args:?}: {}", String::from_utf8_lossy(&ok.stderr));
     };
     let (repo, remote) = (dir.path().join("repo"), dir.path().join("remote.git"));
+    let url = remote.to_str().unwrap().replace('\\', "/"); // a config with "\\\\" in it is refused (`stays_inside`)
     std::fs::create_dir_all(repo.join("packs")).unwrap();
     git(dir.path(), &["init", "-q", "--bare", "remote.git"]);
     git(&repo, &["init", "-q"]);
@@ -3549,8 +3550,8 @@ fn the_pushed_pack_is_compared_with_the_built_one() {
     std::fs::write(&pack, b"one").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "pack"]);
-    git(&repo, &["push", "-q", "-u", remote.to_str().unwrap(), "HEAD:main"]);
-    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["push", "-q", "-u", &url, "HEAD:main"]);
+    git(&repo, &["remote", "add", "origin", &url]);
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["branch", "-q", "--set-upstream-to=origin/main"]);
     let ask = |path: &str| e.b.workshop_pack_pushed(repo.to_str().unwrap(), None, path, pack.to_str().unwrap()).unwrap();
