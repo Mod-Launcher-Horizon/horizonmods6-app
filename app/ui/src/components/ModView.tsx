@@ -70,7 +70,7 @@ export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => 
 const NEWEST = 5;
 
 /** The mod page: pictures, who made it, the facts players check before installing, then the text. */
-export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode }) {
+export function ModView({ mod, sources, emptyAbout, children, versionAction }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode; /** What can be done with one version, beside its size. */ versionAction?: (v: { rev: string; channel: string }) => ReactNode }) {
   const backend = useBackend();
   const navigate = useNavigate();
   const paras = (mod.description ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -109,7 +109,7 @@ export function ModView({ mod, sources, emptyAbout, children }: { mod: ModLook; 
       {versions.length > 0 && (
         <section><h4>Versions</h4>
           <ol className="mv-versions">{(everyVersion ? versions : versions.slice(0, NEWEST)).map((v) => (
-            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)}</span></div>{v.changelog && <p className="small">{v.changelog}</p>}</li>
+            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)} {versionAction?.(v)}</span></div>{v.changelog && <p className="small">{v.changelog}</p>}</li>
           ))}</ol>
           {!everyVersion && versions.length > NEWEST && <button type="button" className="btn btn-s" onClick={() => setEveryVersion(true)}>Show all {versions.length} versions</button>}
         </section>

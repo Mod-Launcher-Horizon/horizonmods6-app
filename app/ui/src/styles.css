@@ -112,7 +112,7 @@ kbd { font: 500 10.5px var(--hz-font-mono); padding: 1px 5px; border-radius: 3px
 /* forms */
 .input, select, textarea { background: var(--hz-panel); border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 8px 12px; color: var(--hz-text); }
 /* WebKitGTK ignores the colours of a select unless its own look is off, which takes the arrow with it */
-select { appearance: none; padding: 6px 26px 6px 10px; background-image: linear-gradient(45deg, transparent 50%, var(--hz-muted) 50%), linear-gradient(-45deg, transparent 50%, var(--hz-muted) 50%); background-position: right 9px center, right 13.5px center; background-size: 5px 5px; background-repeat: no-repeat; }
+select { appearance: none; padding: 6px 26px 6px 10px; background-image: linear-gradient(45deg, transparent 50%, var(--hz-muted) 50%), linear-gradient(135deg, var(--hz-muted) 50%, transparent 50%); background-position: right 14px center, right 9px center; background-size: 5px 5px; background-repeat: no-repeat; }
 .input { width: 100%; } .input-s { width: 80px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--hz-muted); border: 0; padding: 0; margin: 0; }
 .check { display: flex; align-items: center; gap: 9px; font-size: 13px; }
@@ -288,7 +288,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 }
 .head-actions { display: flex; align-items: center; gap: 12px; }
 
-input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
+input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: none; accent-color: var(--hz-accent); }
 /* with the detail panel open the table is narrow: drop the Type column (the Garage filter and the panel still show it) */
 @media (max-width: 1500px) { .col-type { display: none; } }
 /* name column takes the free width */ .list td:has(> .row-link) { width: 99%; } .list td:has(> .row-link) strong { white-space: nowrap; }
@@ -405,7 +405,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .ws-flow b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 600 11px var(--hz-font-mono); background: color-mix(in srgb, var(--hz-accent) 22%, transparent); color: var(--hz-accent); }
 .ws-flow i { font-style: normal; color: var(--hz-muted); }
 .ws-help { margin: 0; color: var(--hz-text-2); font-size: .92rem; line-height: 1.5; }
-.ws-hint { font-size: 11.5px; color: var(--hz-muted); }
+.ws-hint { font-size: 12.5px; color: var(--hz-muted); }
 .ws-path { overflow-wrap: anywhere; }
 .fp { margin: 4px 0; }
 .fp > summary { cursor: pointer; font-weight: 500; }
@@ -474,7 +474,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hz-accent); }
 .dialog-body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
 .dialog-body > .row-end { margin-top: 4px; }
 .row-end { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-.toasts { right: 20px; bottom: 44px; gap: 10px; max-width: none; align-items: flex-end; }
+/* bottom left: dialogs and the side panel keep their buttons on the right */
+.toasts { right: auto; left: 20px; bottom: 44px; gap: 10px; max-width: none; align-items: flex-start; }
 .toast { width: min(380px, calc(100vw - 40px)); align-items: flex-start; gap: 12px; padding: 12px 8px 12px 12px; background: var(--hz-panel); box-shadow: 0 16px 40px -16px rgba(0, 0, 0, .7); }
 .toast-error, .toast-ok { border-color: var(--hz-line); }
 .toast-ico { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--hz-radius-s); background: var(--hz-panel-2); color: var(--hz-muted); }
@@ -631,7 +632,7 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .port-main, .port-more { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .pill-ok { color: var(--hz-accent); border-color: color-mix(in srgb, var(--hz-accent) 45%, var(--hz-line-soft)); }
 
-.update-bar { position: fixed; left: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: min(520px, calc(100vw - 32px)); padding: 12px 14px; background: var(--hz-panel); border: 1px solid var(--hz-line); border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-l); box-shadow: 0 18px 50px -20px rgba(0, 0, 0, .7); }
+.update-bar { flex: none; margin: 12px 24px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--hz-panel); border: 1px solid var(--hz-line); border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-l); box-shadow: 0 18px 50px -20px rgba(0, 0, 0, .7); }
 .update-bar span { flex: 1 1 200px; }
 
 .notes { position: relative; }
@@ -810,3 +811,8 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .sec-confirm-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ws-note-bad { border-left-color: var(--hz-red, #f87171); }
 .notes-body { white-space: pre-line; overflow-wrap: anywhere; }
+
+.ws-fld > .btn { align-self: flex-start; }
+.home-main:has(+ .panel-side) { padding-right: 20px; }
+.mv-safe { margin: 0; padding: 10px 14px; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); color: var(--hz-text-2); }
+.installing progress { width: 100%; }

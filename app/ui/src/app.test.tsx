@@ -412,7 +412,7 @@ describe("Onboarding", () => {
   it("walks through all steps and then lands on Home", async () => {
     const { user } = setup("/", { onboarded: false });
     expect(await screen.findByRole("heading", { name: "Welcome" })).toBeInTheDocument();
-    for (let i = 0; i < 4; i++) await user.click(screen.getByRole("button", { name: "Next" }));
+    for (let i = 0; i < 3; i++) await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("heading", { name: "How launching works" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
@@ -445,6 +445,7 @@ describe("Workshop", () => {
     await user.clear(title);
     await user.type(title, "Tidal Lines");
     expect(preview.getByText("Tidal Lines")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("About this mod")); // it starts with the text players see now
     await user.type(screen.getByLabelText("About this mod"), "Long text here.");
     expect(preview.getByText("Long text here.")).toBeInTheDocument();
     const rev = screen.getByLabelText("Version");

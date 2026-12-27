@@ -23,7 +23,8 @@ export type GameStatus = {
 
 // ---- library ----
 export type Compat = "compatible" | "needs-update" | "incompatible" | "unknown";
-export type ScanState = "clean" | "pending" | "flagged";
+/** "clean": exactly a release that was scanned and approved before it was published. Any other copy is "unscanned". */
+export type ScanState = "clean" | "unscanned";
 export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[] };
 export type LibraryMod = {
   ident: string;
@@ -242,6 +243,8 @@ export type Events = {
   /** What the Garage shows about installed mods may have changed (a new index of reviewed releases): read the library again. */
   library: null;
   transfers: Transfer[];
+  /** How much of the port being installed has been downloaded. */
+  portInstall: { done: number; total: number };
   game: GameStatus;
   launch: LaunchState;
   workshop: WorkshopProject[];
@@ -449,6 +452,8 @@ export interface Backend {
      * HorizonMods folder and sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
      */
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
+    /** Stops the download of the port being installed; `install` then rejects. Too late once the file is here. */
+    cancel(): Promise<void>;
     /** A core the person already has, as an unpacked folder or the .zip it came in: any with a horizon-core.json, or larp and its forks. A folder is started in place; a .zip is unpacked into the app's ports folder. `name` is for a package that does not name itself; it may be empty. */
     useFolder(name: string, path: string): Promise<PortInstalled>;
     /** Looks for a copy of a port that can be installed here which the person installed themselves; its program's path, or null. */

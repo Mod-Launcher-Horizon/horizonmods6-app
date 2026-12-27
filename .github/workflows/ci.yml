@@ -25,9 +25,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Fetch the shared submodule
         run: git submodule update --init --recursive
-      - name: Licences and sources of the Rust crates (deny.toml)
+      - name: Known security holes, licences and sources of the Rust crates (deny.toml)
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
-        with: { command: check licenses sources }
+        with: { command: check advisories licenses sources }
   rust:
     runs-on: windows-latest
     steps:

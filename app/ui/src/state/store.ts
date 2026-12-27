@@ -1,11 +1,12 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
+import { readSettled, settle, writeSettled } from "../lib/settled";
 import type { AgeStatus,
-  Account, Backend, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
+  Account, Backend, Clash, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
 } from "../ipc/contract";
 
 /** `sticky`: stays until closed (messages the launcher left while no one was looking). */
-export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean };
+export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean; /** One thing to do about it, right there. */ action?: { label: string; run(): void } };
 
 export type AppState = {
   ready: boolean;
@@ -23,13 +24,18 @@ export type AppState = {
   launch: LaunchState;
   projects: WorkshopProject[];
   toasts: Toast[];
+  /** File clashes the person has decided on (lib/settled.ts). */
+  settled: string[];
+  settleClash(clash: Clash, on: boolean): void;
+  /** Mod updates that can be installed, for the badge; null until checked. */
+  updatesReady: number | null;
   /** An action the server refused until the passkey is checked on the website; retry runs it again. */
   passkeyAsk: { retry(): Promise<unknown> } | null;
   selected: string | null;
   paletteOpen: boolean;
   setPalette(open: boolean): void;
   select(ident: string | null): void;
-  toast(kind: Toast["kind"], text: string, sticky?: boolean): void;
+  toast(kind: Toast["kind"], text: string, sticky?: boolean, action?: Toast["action"]): void;
   dismissToast(id: number): void;
   refresh(): Promise<void>;
   /** Runs a backend call; failures become a toast instead of an unhandled rejection. */
@@ -76,13 +82,14 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     };
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       // Only passing messages make room for a new one: a sticky one stays until the person closes it.
-      toast: (kind, text, sticky) => set((s) => {
+      settleClash: (clash, on) => { const settled = settle(clash, get().settled, on); writeSettled(settled); set({ settled }); },
+      toast: (kind, text, sticky, action) => set((s) => {
         const passing = s.toasts.filter((t) => !t.sticky).slice(-3);
-        return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t)), { id: nextToast++, kind, text, sticky }] };
+        return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t)), { id: nextToast++, kind, text, sticky, action }] };
       }),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
@@ -117,11 +124,18 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
 
   const s = store;
   backend.on("transfers", (transfers) => {
-    const finished = transfers.some((t) => t.state === "done" && s.getState().transfers.find((o) => o.id === t.id)?.state !== "done");
+    const finished = transfers.filter((t) => t.state === "done" && s.getState().transfers.find((o) => o.id === t.id)?.state !== "done");
     s.setState({ transfers });
-    if (finished) {
-      s.getState().toast("ok", "Download finished");
-      void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => s.setState({ mods, sequence }), () => undefined);
+    if (finished.length > 0) {
+      void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => {
+        s.setState({ mods, sequence });
+        const got = finished.map((t) => mods.find((m) => m.ident === t.ident)).filter((m) => m !== undefined);
+        // a new mod arrives switched off: say so where the person is looking, and let them switch it on there
+        const off = got.filter((m) => !m.enabled && !m.revoked);
+        const text = got.length === 1 ? `${got[0]!.title} downloaded` : "Download finished";
+        if (off.length !== 1 || got.length !== 1) s.getState().toast("ok", text);
+        else s.getState().toast("ok", `${text}. It is switched off.`, false, { label: "Turn on", run: () => void s.getState().setEnabled(off[0]!.ident, true) });
+      }, () => s.getState().toast("ok", "Download finished"));
     }
   });
   backend.on("game", (game) => {

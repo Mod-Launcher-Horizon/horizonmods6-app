@@ -143,7 +143,7 @@ impl Backend {
             pinned_rev: e.pinned_rev.clone(),
             enabled: e.enabled,
             compat: Compat::Unknown,
-            scan: "clean",
+            scan: "unscanned",
             verified_creator: false,
             blurb: String::new(),
             needs: vec![],
@@ -155,7 +155,7 @@ impl Backend {
             starts_game: false,
             starts_with: None,
             damaged: false,
-            review: self.review_state(&e.ident, &rev),
+            review: "unknown",
             revoked: self.revocation_reason(&e.ident, &rev),
             withdrawn: withdrawn.is_some(),
             offered_rev: withdrawn.flatten(),
@@ -165,6 +165,9 @@ impl Backend {
             permissions: vec![],
             features: vec![],
         };
+        // Every release is scanned before moderators can publish it, so only an exact copy of one may be called clean.
+        let review = self.review_state(&e.ident, &rev);
+        let base = LibraryMod { review, scan: if review == "reviewed" { "clean" } else { "unscanned" }, ..base };
         let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
         let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
             .and_then(|s| hz_apply::plan(&[s.to_plan_mod()]))

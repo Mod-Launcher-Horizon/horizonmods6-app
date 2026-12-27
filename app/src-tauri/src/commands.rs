@@ -161,6 +161,7 @@ commands! {
     hz_ports_mark_updated(url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_mark_updated(&url);
     hz_ports_plan(url: String) -> crate::core::port_install::PortPlan = |b| b.ports_plan(&url);
     hz_ports_install(name: String, url: String, allow_unverified: bool) -> crate::core::port_install::PortInstalled = |b| b.ports_install(&name, &url, allow_unverified);
+    hz_ports_cancel() -> () = |b| { b.ports_cancel(); Ok(()) };
     hz_ports_check() -> Vec<crate::core::ports::PortUpdate> = |b| Ok(b.ports_check());
     hz_launcher_get() -> crate::core::launcher::Launcher = |b| Ok(b.launcher_get());
     hz_launcher_set(exe: String, args: String, standalone: bool) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args, standalone);
@@ -205,9 +206,14 @@ pub async fn hz_updates_check(app: AppHandle, state: Shared<'_>) -> CmdResult<Up
 
 /// Downloads the signed installer, verifies its signature (done by the updater), installs it and restarts.
 #[tauri::command]
-pub async fn hz_updates_apply_app(app: AppHandle) -> CmdResult<()> {
+pub async fn hz_updates_apply_app(app: AppHandle, state: Shared<'_>) -> CmdResult<()> {
+    let backend = state.inner().clone();
+    run(state, |b| b.ready_to_restart()).await?;
     let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|_| "Could not reach the update server.".to_owned())?.ok_or_else(|| "HorizonMods is already up to date.".to_owned())?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|_| "The update could not be downloaded. Nothing was changed.".to_owned())?;
+    // the game may have been started while it downloaded
+    tauri::async_runtime::spawn_blocking(move || backend.ready_to_restart()).await.map_err(|e| e.to_string())?.map_err(|e| user_message(&e))?;
+    update.install(bytes).map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;
     app.restart();
 }
 

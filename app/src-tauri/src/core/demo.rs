@@ -16,6 +16,9 @@ const DEMOS: [(&str, &str, &str); 8] = [
 impl Backend {
     /// Installs the placeholder mods that are not installed yet. Returns how many were added.
     pub fn demo_seed(&self) -> Res<u32> {
+        if !cfg!(debug_assertions) {
+            return Err(crate::error::invalid("Sample mods exist only in development builds."));
+        }
         let have: Vec<String> = self.library_list()?.into_iter().map(|m| m.ident).collect();
         let work = self.dirs.builds.join("demo");
         let mut added = 0;

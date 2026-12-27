@@ -6,6 +6,7 @@ import { LAUNCHER_EVENT } from "../components/LauncherSetting";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode, Note } from "../ipc/contract";
 import { horizonSegments } from "../lib/sequence";
+import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -75,7 +76,8 @@ const SEGMENTS = [["ok", "fine"], ["clash", "in a clash"], ["warn", "to check"],
 
 export function LoadHorizon() {
   const { mods, sequence } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence) };
-  const segs = horizonSegments(sequence.order, mods, sequence.clashes);
+  const clashes = useOpenClashes();
+  const segs = horizonSegments(sequence.order, mods, clashes);
   const legend = SEGMENTS.map(([k, label]) => ({ k, text: `${segs.filter((s) => s === k).length} ${label}` })).filter((l) => !l.text.startsWith("0 "));
   return (
     <section aria-label="Your loadout">
@@ -128,7 +130,8 @@ export function Home() {
   const active = loadouts.find((l) => l.active);
   const on = mods.filter((m) => m.enabled).length;
   const code = mods.filter((m) => m.enabled && m.nativeCode).map((m) => m.title);
-  const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
+  const open = useOpenClashes();
+  const flagged = new Set(open.flatMap((c) => c.idents));
   const busy = BUSY.includes(launch.phase);
   const running = game?.running ?? false;
   const title = running ? "Game is running" : !install ? "No game found" : "Ready to drive";
@@ -150,7 +153,7 @@ export function Home() {
           <div className="hero-text">
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "Game" : "Game · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
-            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {sequence.clashes.length} clash{sequence.clashes.length === 1 ? "" : "es"} to review</span>
+            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {open.length} clash{open.length === 1 ? "" : "es"} to review</span>
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}
           </div>
           <div className="hero-actions">

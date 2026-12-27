@@ -7,6 +7,12 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+# Smaller downloads: symbols are of no use to players, and one codegen unit with thin LTO drops unused code.
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

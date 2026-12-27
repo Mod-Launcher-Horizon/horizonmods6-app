@@ -1,6 +1,6 @@
 # HorizonMods
 
-Desktop mod launcher for a single-player PC game on Windows: install, order and update mods, switch between loadouts and launch the game, with a Workshop for creators. Rust core crates (`hz-*`), a Tauri 2 shell and a React UI.
+Desktop mod launcher for a single-player PC game on Windows and Linux: install, order and update mods, switch between loadouts and launch the game, with a Workshop for creators. Rust core crates (`hz-*`), a Tauri 2 shell and a React UI.
 
 Unofficial community project, not affiliated with any game publisher or developer. MIT licensed, see [LICENSE](LICENSE).
 
@@ -15,7 +15,7 @@ Unofficial community project, not affiliated with any game publisher or develope
 
 ## Build from source
 
-You need Windows 10 or later with WebView2, a current Rust toolchain (edition 2024), Node.js and pnpm 12.25.1.
+You need Windows 10 or later with WebView2, or Linux with the WebKitGTK 4.1 and GTK 3 development packages (their Ubuntu names are in `.github/workflows/ci.yml`). Then a current Rust toolchain (edition 2024), Node.js and pnpm 12.25.1.
 
 ```sh
 git clone --recurse-submodules https://github.com/Mod-Launcher-Horizon/horizonmods6-app.git

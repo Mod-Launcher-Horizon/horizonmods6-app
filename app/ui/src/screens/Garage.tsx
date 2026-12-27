@@ -3,6 +3,7 @@ import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
 import type { Compat, LibraryMod } from "../ipc/contract";
+import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -21,8 +22,9 @@ type SortKey = "title" | "owner" | "topic";
 
 export function Garage() {
   const backend = useBackend();
-  const { mods, sequence, selected, select, setEnabled, uninstall, act, refresh } = {
-    mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
+  const clashes = useOpenClashes();
+  const { mods, selected, select, setEnabled, uninstall, act, refresh } = {
+    mods: useApp((s) => s.mods), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
   };
   const [q, setQ] = useState("");
@@ -32,7 +34,7 @@ export function Garage() {
   const checked = ticked.filter((id) => mods.some((m) => m.ident === id)); // one can be uninstalled from the panel meanwhile
   const [confirm, setConfirm] = useState(false);
   const [check, setCheck] = useState(false);
-  const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
+  const flagged = new Set(clashes.flatMap((c) => c.idents));
 
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
@@ -91,7 +93,7 @@ export function Garage() {
       {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
         <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of dependentsFirst(checked, mods)) await uninstall(id); setChecked([]); })()}>
-          <p>They are removed from the game on the next launch.</p>
+          <p>Their files are taken out of the game right away.</p>
         </Confirm>
       )}
     </div>

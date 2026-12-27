@@ -36,6 +36,7 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const next = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const step = steps[i]!;
   const last = i === steps.length - 1;
 
@@ -57,6 +58,13 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      else if (e.key === "Tab") {
+        // the page behind is dimmed and out of reach until the tour is closed
+        const f = [...(card.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+        const n = f.indexOf(document.activeElement as HTMLElement);
+        e.preventDefault();
+        f[(n + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
+      }
       else if (e.key === "ArrowRight") setI((n) => Math.min(n + 1, steps.length - 1));
       else if (e.key === "ArrowLeft") setI((n) => Math.max(n - 1, 0));
     };
@@ -79,7 +87,7 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
   return createPortal(
     <div className="tour" role="dialog" aria-modal="true" aria-label="Tutorial">
       {rect ? <div className="tour-hole" style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }} /> : <div className="tour-dim" />}
-      <div className="tour-card" style={{ ...pos, width: W }}>
+      <div ref={card} className="tour-card" style={{ ...pos, width: W }}>
         <span className="eyebrow">STEP {i + 1} OF {steps.length}</span>
         <h2>{step.title}</h2>
         <p>{step.text}</p>

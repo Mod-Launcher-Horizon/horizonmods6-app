@@ -1,6 +1,6 @@
 # hz-app (src-tauri)
 
-The HorizonMods desktop shell: Tauri 2, one window, 48 IPC commands wired to the `hz-*` core crates.
+The HorizonMods desktop shell: Tauri 2, one window, IPC commands (listed in `src/lib.rs`) wired to the `hz-*` core crates.
 See `docs.md` for the state model, error mapping, security decisions and what is stubbed.
 
 ## Layout

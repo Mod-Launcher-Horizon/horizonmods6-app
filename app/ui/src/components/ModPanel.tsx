@@ -6,6 +6,7 @@ import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus, revokedReason } from "../lib/status";
+import { useOpenClashes } from "../lib/settled";
 import { useGameHero } from "../lib/hero";
 
 /** The panel lives in the app frame (right edge, full height), so it is rendered into the shell's slot. */
@@ -18,7 +19,7 @@ function PanelSlot({ children }: { children: ReactNode }) {
 export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefined; detailed?: boolean }) {
   const navigate = useNavigate();
   const backend = useBackend();
-  const clashes = useApp((s) => s.sequence.clashes);
+  const clashes = useOpenClashes();
   const mods = useApp((s) => s.mods);
   const { setEnabled, uninstall, pin, act, streamer } = {
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), pin: useApp((s) => s.pin), act: useApp((s) => s.act),
@@ -83,7 +84,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <WhatItDoes licence={mod.licence} permissions={mod.permissions} features={mod.features} />
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
-        <li>Scan: {mod.scan === "clean" ? "clean" : mod.scan === "pending" ? "scan pending" : "flagged, review before use"}</li>
+        <li>Scan: {mod.scan === "clean" ? "clean, scanned for viruses before it was published" : "HorizonMods has not scanned this copy"}</li>
         {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, changed, or the reviewed list is not loaded yet)"}</li>}
         {mod.nativeCode && <li>Contains code: a DLL or program that runs with the game</li>}
         {mod.needs.length > 0 && <li>Needs: {mod.needs.map((n) => <span key={n}>{n}{missing.includes(n) ? " (off)" : ""} </span>)}</li>}
@@ -130,7 +131,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <button type="button" className="btn" onClick={() => setConfirm(true)}>Uninstall</button>
       {confirm && (
         <Confirm title={`Uninstall ${mod.title}?`} confirmLabel="Uninstall" onConfirm={() => void uninstall(mod.ident)} onClose={() => setConfirm(false)}>
-          <p>Its files are removed from the game on the next launch. You can install it again from Discover.</p>
+          <p>Its files are taken out of the game right away. You can install it again from Discover.</p>
         </Confirm>
       )}
     </aside></PanelSlot>

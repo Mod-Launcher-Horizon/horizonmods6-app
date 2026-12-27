@@ -180,6 +180,8 @@ pub struct Backend {
     pub(crate) book: Mutex<transfers::Book>,
     /// Held while a port is installed, updated or taken off: these share folders.
     pub(crate) ports: Mutex<()>,
+    /// The person asked to stop the port download that is running.
+    pub(crate) port_cancel: AtomicBool,
     pub(crate) online: AtomicBool,
 }
 
@@ -234,6 +236,7 @@ impl Backend {
             queue,
             book: Mutex::default(),
             ports: Mutex::default(),
+            port_cancel: AtomicBool::new(false),
             online: AtomicBool::new(true),
         });
         if let Some(w) = warning {
@@ -241,6 +244,7 @@ impl Backend {
         }
         me.recover_ledgers();
         me.recover_replaced();
+        me.recover_saves();
         me.load_transfer_history();
         spawn_pump(Arc::downgrade(&me), rx);
         Ok(me)

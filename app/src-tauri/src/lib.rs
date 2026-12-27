@@ -257,6 +257,7 @@ pub fn run() {
             commands::hz_ports_plan,
             commands::hz_ports_install,
             commands::hz_ports_check,
+            commands::hz_ports_cancel,
             commands::hz_launcher_get,
             commands::hz_launcher_set,
             commands::hz_saves_get,

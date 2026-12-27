@@ -27,6 +27,7 @@ const STATUS_HINT: Record<WorkshopStatus, string> = {
 /** What to say under a version: a revoked one is switched off everywhere, and a hidden mod is not in Discover. */
 const hint = (v: WorkshopVersion, hidden: boolean) =>
   v.revoked ? "Moderators revoked this version: it is switched off on every PC that has it."
+    : v.status === "published" && v.channel !== "release" ? "Out as a test version. Players can get it under Versions on the mod's page."
     : hidden && v.status === "published" ? "Not in Discover while the mod is hidden." : STATUS_HINT[v.status];
 
 const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "published"];
@@ -114,7 +115,9 @@ const isCredit = (x: unknown): x is { who: string; role: string } => isText(part
 const isNeed = (x: unknown): x is { ident: string; range: string } => isText(part(x, "ident")) && isText(part(x, "range"));
 const isPlaced = (x: unknown): x is { src: string; dest: string } => isText(part(x, "dest")) && part(x, "dest") !== "";
 
-const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
+/** Letters that are not a plain letter plus a mark, so splitting the mark off does not help. */
+const PLAIN: Record<string, string> = { ł: "l", đ: "d", ø: "o", ß: "ss", æ: "ae", œ: "oe", ı: "i", þ: "th", ð: "d" };
+export const slug = (s: string) => s.toLowerCase().replace(/[łđøßæœıþð]/g, (c) => PLAIN[c]!).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
 const STEPS = ["Source and screenshots", "Details", "Publish"];
@@ -171,18 +174,33 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
-type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[] };
+type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[]; /** What the server had as the page text when this was written: a draft of an older text does not replace a newer one. */ base?: string | null; shots?: string[]; changelog?: string };
 /** Uploading a pack made from a folder is switched off until the server has storage for it: packs are published from your repository. */
 const FOLDER_UPLOAD = false;
 const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
 function readDraft(project: string, folder: string): Draft | null {
   try {
     const d = JSON.parse(globalThis.localStorage?.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
-    return d && typeof d.text === "string" && typeof d.description === "string" ? { ...d, out: Array.isArray(d.out) ? d.out.filter((x): x is string => typeof x === "string") : undefined } : null;
+    return d && typeof d.text === "string" && typeof d.description === "string" ? { ...d, out: Array.isArray(d.out) ? listOf(d.out, isText) : undefined, shots: listOf(d.shots, isText), changelog: typeof d.changelog === "string" ? d.changelog : "" } : null;
   } catch { return null; }
 }
 function writeDraft(project: string, folder: string, d: Draft) {
   try { globalThis.localStorage?.setItem(draftKey(project, folder), JSON.stringify(d)); } catch { /* storage full or blocked: the draft is only a convenience */ }
+}
+
+/** Where the builder was, for as long as the app is open: publishing means leaving to commit and push, then coming back. */
+type Place = { folder: string; step: number; built: BuiltPack | null; repoPath: string; channel: ReleaseChannel };
+/** One per backend, so one session never sees the place of another. */
+const placesOf = new WeakMap<object, Map<string, Place>>();
+
+const DEST = "game:/horizon/";
+/** Whether installing the pack would put any file in the game. A bundle is a list of other mods, so it need not. */
+export const installsNothing = (json: Record<string, unknown> | null) => !!json && json.class !== "bundle" && listOf(json.place, isPlaced).length === 0;
+/** Rules that put the chosen files in the game the way they lie in the folder: a `horizon` folder is the game's own. */
+export function rulesFromLayout(files: string[], out: Set<string>, leave: string[] = []): { src: string; dest: string }[] {
+  const mine = files.filter((f) => !out.has(f) && !leave.includes(f) && !/^pack\.json$|\.(hzpack|md)$/i.test(f));
+  const tops = [...new Set(mine.map((f) => (f.includes("/") ? `${f.split("/")[0]}/` : f)))];
+  return tops.map((t) => ({ src: t, dest: t === "horizon/" ? DEST : DEST + t }));
 }
 
 const parseList = (s: string, norm: (x: string) => string = (x) => x) => s.split(",").map((x) => norm(x.trim())).filter(Boolean);
@@ -236,8 +254,9 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; ident: string; adult: boolean; repos: Proof[] }) {
+function PackBuilder({ projectId, ident, adult, repos, pageText }: { projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
   const backend = useBackend();
+  const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
   const [folder, setFolder] = useState<string | null>(null);
@@ -250,6 +269,11 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const asked = useRef(new Set<string>());
   const [text, setText] = useState("{}");
   const [description, setDescription] = useState("");
+  const base = useRef<string | null>(null);
+  /** A text written here before, kept until the server's text is known: only then is it clear whether it is still current. */
+  const kept = useRef<{ text: string; base: string } | null>(null);
+  const places = placesOf.get(backend) ?? new Map<string, Place>();
+  placesOf.set(backend, places);
   const [built, setBuilt] = useState<BuiltPack | null>(null);
   const [channel, setChannel] = useState<ReleaseChannel>("release");
   const [changelog, setChangelog] = useState("");
@@ -269,7 +293,18 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const [restored, setRestored] = useState<string | null>(null); // the scanned draft, kept while unsaved edits of this folder are shown
   useEffect(() => { backend.workshop.capabilities().then(setCaps, () => undefined); }, [backend]);
   useEffect(() => { backend.workshop.gallery(projectId).then(setOnServer, () => setOnServer(null)); }, [backend, projectId]);
-  useEffect(() => { backend.catalog.detail(projectId).then((d) => setDescription((cur) => cur || d.description), () => undefined); }, [backend, projectId]);
+  // An untouched box follows the server's text; what the creator wrote here stays.
+  const follow = (text: string) => { const was = base.current ?? "";
+    const mine = kept.current?.base === text ? kept.current.text : null;
+    base.current = text; kept.current = null;
+    setDescription((cur) => (cur === "" || cur === was ? mine ?? text : cur));
+  };
+  useEffect(() => {
+    if (pageText !== null) { follow(pageText); return; }
+    let live = true;
+    backend.catalog.detail(ident).then((d) => { if (live) follow(d.description); }, () => undefined);
+    return () => { live = false; };
+  }, [backend, ident, pageText]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = useMemo(() => validateManifest(text), [text]);
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
   // 2.0.1-rc.1: the server refuses it on Release, where every player would get it as an update
@@ -298,7 +333,8 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   const launchExe = (v.json?.launch as { exe?: string } | undefined)?.exe;
   const entries = Array.isArray(v.json?.entry) ? (v.json.entry as ({ file?: unknown } | null)[]) : [];
   const code = [...entries.map((e) => e?.file), launchExe].find((f): f is string => typeof f === "string" && f !== "" && !files.includes(f));
-  const reach = !folder ? 0 : v.issues.length > 0 ? 1 : 2;
+  const empty = installsNothing(v.json);
+  const reach = !folder ? 0 : v.issues.length > 0 || empty ? 1 : 2;
   const matches = sameRepo(repo, repos);
   /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
   const from = matches && repo ? repoArg(repo.kind, repo.name) : undefined;
@@ -316,17 +352,25 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     asked.current = new Set(); setThumbs({}); setShots([]);
     setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
+    // no rules yet, but the folder already has the game's own layout: the rules follow from it
+    if (listOf(d.place, isPlaced).length === 0 && scan.files.some((f) => f.startsWith("horizon/"))) d.place = [{ src: "horizon/", dest: DEST }];
     const fresh = JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2);
     // A version always belongs to the project it is published to, so its identifier is not a free choice.
     const pin = (t: string) => { try { return JSON.stringify({ ...JSON.parse(t), ident }, null, 2); } catch { return t; } };
     const saved = readDraft(projectId, scan.folder);
     setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
-    if (saved?.description) setDescription(saved.description);
+    if (saved?.description) {
+      if (base.current === null) kept.current = { text: saved.description, base: saved.base ?? "" };
+      else if ((saved.base ?? "") === base.current) setDescription(saved.description);
+    }
+    setShots((saved?.shots ?? []).filter((p) => scan.images.some((i) => i.path === p)).slice(0, MAX_SHOTS));
+    setChangelog(saved?.changelog ?? "");
     setOut(new Set(saved?.out ?? [...defaultLeftOut(scan.files), ...junkFiles(scan.files)]));
     setBuilt(null);
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
-  useEffect(() => { if (folder) writeDraft(projectId, folder, { text, description, out: [...out] }); }, [projectId, folder, text, description, out]);
+  useEffect(() => { if (folder && !kept.current) writeDraft(projectId, folder, { text, description, out: [...out], base: base.current, shots, changelog }); }, [projectId, folder, text, description, out, shots, changelog]);
+  useEffect(() => { if (folder) places.set(projectId, { folder, step, built, repoPath, channel }); }, [projectId, folder, step, built, repoPath, channel]);
   const lastKey = `hz.folder.${projectId}`;
   const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
   const open = async (dir: string) => {
@@ -335,6 +379,18 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
     load({ ...scan, folder: dir });
     try { globalThis.localStorage?.setItem(lastKey, dir); setLast(dir); } catch { /* remembering the folder is only a convenience */ }
   };
+  // back from another screen: the same folder, step and built pack
+  useEffect(() => {
+    const at = places.get(projectId);
+    if (!at) return;
+    let live = true;
+    backend.workshop.scanFolder(at.folder).then((scan) => {
+      if (!live) return;
+      load({ ...scan, folder: at.folder });
+      setStep(at.step); setBuilt(at.built); setRepoPath(at.repoPath); setChannel(at.channel);
+    }, () => { places.delete(projectId); });
+    return () => { live = false; };
+  }, [backend, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = async () => {
     const dir = await backend.system.pickFolder();
     if (dir) await open(dir);
@@ -352,9 +408,13 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   };
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
   const send = async (publish: () => Promise<unknown>, done: string) => {
-    if (description.trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
+    // only a text that differs: sending the approved one again would withdraw a change that waits for a moderator
+    if (description.trim() && description.trim() !== (base.current ?? "").trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
     const sent = await act(publish, done);
-    if (sent && shots.length > 0) await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from), "Screenshots sent for review");
+    if (!sent) return;
+    // this version is on its way: its notes and pictures do not belong to the next one
+    setChangelog("");
+    if (shots.length > 0 && await act(async () => { await backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from); return true; }, "Screenshots sent for review")) setShots([]);
     forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
@@ -490,14 +550,21 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               </details>
               {restored !== null && <p className="ws-hint">Your earlier edits for this folder were restored. <button type="button" className="btn btn-s btn-ghost" onClick={() => { setText(restored); setRestored(null); setBuilt(null); }}>Start from the folder again</button></p>}
               <div aria-live="polite">
-                {v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
+                {empty && (
+                  <div className="note note-warn">
+                    <strong>This pack would install nothing.</strong> pack.json does not say where its files go in the game.{" "}
+                    <button type="button" className="btn btn-s" onClick={() => setJson("place", rulesFromLayout(files, out, shots))}>Install the files as they lie in the folder</button>
+                    <p className="small">They go into the game&apos;s <span className="mono">horizon</span> folder. You can change the places under Advanced. If the mod only lists other mods, choose the type Bundle.</p>
+                  </div>
+                )}
+                {empty ? null : v.issues.length === 0 ? <p className="status-ok">Manifest is valid.</p> : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
                   <ul className="issues">{other.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
                 )}
               </div>
             </div>
             <aside className="ws-preview"><ModPreview json={v.json} description={description} sources={sources} adult={adult} ident={ident} /></aside>
           </div>
-          {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 })}
+          {nav(0, { label: "Continue", to: 2, ok: v.issues.length === 0 && !empty })}
         </>
       )}
 
@@ -513,10 +580,11 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               {onServer && onServer.items.length > 0 && <li className="muted">On the server now: {onServer.items.length} ({onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "approved"}). Sending new ones replaces them.</li>}
             </ul>
             <div className="toolbar">
-              <button type="button" className="btn btn-primary" disabled={!folder || !repo || v.issues.length > 0} onClick={() => void build()}>Build pack</button>
+              <button type="button" className="btn btn-primary" disabled={!folder || !repo || v.issues.length > 0 || empty} onClick={() => void build()}>Build pack</button>
               {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
             </div>
             {built && <p className="mono muted small ws-path">{built.path}</p>}
+            {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await refresh(); return m; }, "Added to your Garage. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it.</span></div>}
           </div>
 
           {built && (
@@ -524,7 +592,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
               <h3>Publish</h3>
               <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
               <div className="form-grid">
-                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release" disabled={testVersion}>Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">{testVersion ? `${String(v.json?.rev)} is a test version, so it goes to Beta or Alpha. For everyone, use a version without "-".` : "Release is for everyone. Beta and Alpha are for testers."}</span></div>
+                <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release" disabled={testVersion}>Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">{testVersion ? `${String(v.json?.rev)} is a test version, so it goes to Beta or Alpha. For everyone, use a version without "-".` : "Release is for everyone. Beta and Alpha are test versions: players pick them under Versions on the mod page."}</span></div>
                 <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span>
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
@@ -567,7 +635,7 @@ function PackBuilder({ projectId, ident, adult, repos }: { projectId: string; id
   );
 }
 
-function NewProject({ owner, first, onDone }: { owner: string; first: boolean; onDone(): void }) {
+function NewProject({ owner, first, onDone }: { owner: string; first: boolean; onDone(ident: string): void }) {
   const backend = useBackend();
   const { act, refresh } = { act: useApp((s) => s.act), refresh: useApp((s) => s.refresh) };
   const [title, setTitle] = useState("");
@@ -579,7 +647,7 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void act(() => backend.workshop.createProject(title, shown, adult), "Project created").then((p) => {
-      if (p) { setTitle(""); setIdent(""); setTouched(false); setAdult(false); onDone(); }
+      if (p) { setTitle(""); setIdent(""); setTouched(false); setAdult(false); onDone(p.id); }
       return refresh();
     });
   };
@@ -779,7 +847,7 @@ export function Workshop() {
           <div className="ws-first-body">
             <h2>Start your first project</h2>
             <p>A project is one mod. Name it here, then add versions as you improve it.</p>
-            <NewProject owner={owner} first onDone={() => setSel(null)} />
+            <NewProject owner={owner} first onDone={setSel} />
           </div>
         </section>
       ) : (
@@ -790,7 +858,7 @@ export function Workshop() {
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>{former ? "Your mods" : "Projects"}</h2>{!former && <button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button>}</div>
-            {adding && !former && <div className="ws-card"><NewProject owner={owner} first={false} onDone={() => setAdding(false)} /></div>}
+            {adding && !former && <div className="ws-card"><NewProject owner={owner} first={false} onDone={(id) => { setAdding(false); setSel(id); }} /></div>}
             <ul className="ws-plist">{listed.map((p) => {
               const st = lastStatus(p);
               return (
@@ -879,7 +947,7 @@ export function Workshop() {
                 )}
               </section>
               {!former && <PageText key={`text-${project.id}`} project={project} />}
-              {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} />}
+              {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} pageText={project.pendingDescription ?? project.description ?? null} />}
             </div>
           )}
         </div>

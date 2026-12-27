@@ -3303,3 +3303,112 @@ fn the_first_loadout_is_made_once_when_many_ask_for_it_together() {
         });
     }
 }
+
+#[test]
+fn a_restore_that_was_cut_off_is_finished_or_taken_back_at_the_next_start() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    let (new, old) = (dir.with_file_name(format!("{}.hz-new-1700000000-1", dir.file_name().unwrap().to_str().unwrap())), dir.with_file_name(format!("{}.hz-old-1700000000-1", dir.file_name().unwrap().to_str().unwrap())));
+    let folder = |p: &Path, text: &str| {
+        std::fs::create_dir_all(p).unwrap();
+        std::fs::write(p.join("save"), text).unwrap();
+    };
+    let read = |p: &Path| std::fs::read_to_string(p.join("save")).unwrap();
+
+    // between the two renames: the copy is complete, so it goes in
+    std::fs::remove_dir_all(&dir).unwrap();
+    folder(&new, "copy");
+    folder(&old, "before");
+    e.b.recover_saves();
+    assert_eq!(read(&dir), "copy");
+    assert!(!new.exists() && !old.exists());
+    assert_eq!(e.b.notices_unread().unwrap().iter().filter(|n| n.kind == "saves").count(), 1);
+
+    // only the old folder is left: it goes back
+    std::fs::rename(&dir, &old).unwrap();
+    e.b.recover_saves();
+    assert_eq!(read(&dir), "copy");
+
+    // while the copy was being written: the saves were never touched, the half copy goes
+    folder(&new, "half");
+    e.b.recover_saves();
+    assert!(read(&dir) == "copy" && !new.exists());
+
+    // the game made a new folder meanwhile: nothing is deleted
+    folder(&new, "copy");
+    folder(&old, "before");
+    e.b.recover_saves();
+    assert_eq!((read(&dir), read(&new), read(&old)), ("copy".into(), "copy".into(), "before".into()));
+
+    // a folder that only looks alike is not ours
+    let other = dir.with_file_name(format!("{}.hz-old-mine", dir.file_name().unwrap().to_str().unwrap()));
+    std::fs::remove_dir_all(&new).unwrap();
+    folder(&other, "mine");
+    e.b.recover_saves();
+    assert!(other.exists() && !old.exists());
+}
+
+#[test]
+fn the_app_does_not_restart_for_an_update_while_the_game_runs_or_a_port_is_installed() {
+    let e = Env::new();
+    e.b.ready_to_restart().unwrap();
+    {
+        let _port = e.b.one_port_at_a_time().unwrap();
+        assert!(e.b.ready_to_restart().unwrap_err().message.contains("port"));
+    }
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    assert!(e.b.ready_to_restart().unwrap_err().message.contains("Close the game"));
+}
+
+#[test]
+fn only_an_exact_copy_of_a_reviewed_release_is_called_clean() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "one.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].scan, "unscanned");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let m = e.b.library_list().unwrap().remove(0);
+    assert_eq!((m.review, m.scan), ("reviewed", "clean"));
+}
+
+#[test]
+fn a_port_download_reports_how_far_it_is_and_stops_when_asked() {
+    let e = Env::new();
+    let exe = vec![7u8; 600 * 1024];
+    let url = fake_release(&e, &[("Port-Launcher.exe", exe.clone(), Some(sha(&exe)))]);
+    e.b.ports_cancel(); // a stop from before belongs to an earlier download
+    e.b.ports_install("Ann Port", &url, false).unwrap();
+    let told: Vec<Value> = lock(&e.rec.0).iter().filter(|(n, _)| n == "portInstall").map(|(_, v)| v.clone()).collect();
+    assert_eq!(told.last().unwrap(), &json!({ "done": exe.len(), "total": exe.len() }));
+
+    // stopped at the first message, with most of the file still to come
+    struct Stop(Mutex<std::sync::Weak<Backend>>);
+    impl Notifier for Stop {
+        fn emit(&self, event: &str, _: Value) {
+            if event == "portInstall" && let Some(b) = lock(&self.0).upgrade() {
+                b.ports_cancel();
+            }
+        }
+    }
+    let stop = Arc::new(Stop(Mutex::new(std::sync::Weak::new())));
+    let e2 = Env::new();
+    let url = fake_release(&e2, &[("Port-Launcher.exe", exe.clone(), Some(sha(&exe)))]);
+    let root = e2.scratch.path().join("second");
+    let mut deps = Deps::system(stop.clone()).unwrap();
+    deps.api = e2.api.clone();
+    deps.http = e2.http.clone();
+    deps.procs = e2.procs.clone();
+    let b = Backend::open(&root, deps).unwrap();
+    *lock(&stop.0) = Arc::downgrade(&b);
+    let err = b.ports_install("Ann Port", &url, false).unwrap_err();
+    assert!(crate::error::user_message(&err).contains("stopped"), "{err:?}");
+    assert!(b.ports_installed().is_empty() && b.launcher_get().exe.is_empty());
+    let left = walk(&root.join("ports"));
+    assert!(left.is_empty(), "nothing of the download stays: {left:?}");
+}
+
+/// Every file below a folder.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] }).collect()
+}

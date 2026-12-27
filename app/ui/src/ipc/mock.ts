@@ -19,7 +19,7 @@ const SEEDS: Seed[] = [
   ["tern/everglade-ambience", "Everglade Ambience", "Tern", "Audio", "0.9.0", true, ["horizon/audio/everglade.bank"]],
   ["kestrel/neon-pavement", "Neon Pavement", "Kestrel", "Visual", "1.2.0", true, ["horizon/visual/pavement.tex"], { compat: "needs-update" }],
   ["marlow/quiet-streets", "Quiet Streets", "Marlow", "Gameplay", "1.0.3", false, ["horizon/traffic/density.cfg"], { clashes: ["rook-garage/cruise-control-plus"] }],
-  ["tern/dockside-radio", "Dockside Radio", "Tern", "Audio", "0.4.0", false, ["horizon/audio/dockside.bank"], { scan: "pending" }],
+  ["tern/dockside-radio", "Dockside Radio", "Tern", "Audio", "0.4.0", false, ["horizon/audio/dockside.bank"], { scan: "unscanned" }],
   ["lumen/harbor-lights", "Harbor Lights", "Lumen", "Visual", "2.0.0", true, ["horizon/visual/lights.cfg"], { loadAfter: ["nova-ridge/gulf-coast-dusk"] }],
   ["rook-garage/cruise-control-plus", "Cruise Control+", "Rook Garage", "Gameplay", "0.7.1", true, ["horizon/scripts/cruise.dll"], { class: "plugin", needs: ["horizon/pulse-runtime"], pinnedRev: "0.7.1" }],
   ["horizon/pulse-runtime", "Pulse runtime", "HorizonMods", "Hooks", "1.0.0", true, ["horizon/pulse/runtime.dll"], { class: "hook", verifiedCreator: true }],
@@ -56,7 +56,7 @@ CATALOG[1]!.cover = SAMPLE_SHOT; // one tile shows a real picture, the rest keep
 export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: boolean; role?: CreatorStatus["role"]; level?: StaffLevel };
 
 export class MockBackend implements Backend {
-  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
+  private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), portInstall: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
   private savesDir = "";
@@ -426,6 +426,7 @@ export class MockBackend implements Backend {
       if (!url.includes("port-")) throw new Error("The latest releases of this port have no ready-to-run .exe for Windows and your graphics card. Open the repository and install it yourself.");
       return { asset: "port-launcher.exe", size: 48_000_000, tag: "v1", verified: !url.includes("port-c"), source: false };
     },
+    cancel: async () => undefined,
     install: async (name, url, allowUnverified) => {
       if (url.includes("port-c") && !allowUnverified) throw new Error("This release has no checksum, so the download cannot be checked. Confirm that you want to install it anyway.");
       this.follows = [...this.follows.filter((f) => f.url !== url), { name, url, seen: "aaa" }];

@@ -1,6 +1,6 @@
 //! Preview, Launch (modded / stock / safe), Reset to stock and the launch state machine.
 use super::bisect::{Bisect, Outcome};
-use super::dto::{ApplyPreview, Compat, DeployMethod, LaunchMode, LaunchPhase, LaunchState, Overwrite};
+use super::dto::{ApplyPreview, Compat, DeployMethod, LaunchMode, LaunchPhase, LaunchState, Overwrite, TransferState};
 use super::game::Install;
 use super::{Backend, GameProcess, Res, lock};
 use crate::error::{invalid, user_message};
@@ -79,6 +79,18 @@ impl Backend {
     /// A launch is being prepared or the game is running.
     pub(crate) fn launch_busy(&self) -> bool {
         lock(&self.launch).busy()
+    }
+
+    /// Updating the app restarts it, which would lose track of a running game and cut off whatever is being written.
+    pub fn ready_to_restart(&self) -> Res<()> {
+        if self.launch_busy() || self.is_game_running() {
+            return Err(invalid("Close the game first, then update HorizonMods."));
+        }
+        drop(self.one_port_at_a_time().map_err(|_| invalid("A port is being installed or removed. Wait until it is done, then update HorizonMods."))?);
+        if self.transfers_list().iter().any(|t| matches!(t.state, TransferState::Active | TransferState::Verifying | TransferState::Queued)) {
+            return Err(invalid("Mods are still downloading. Wait until they are done or pause them, then update HorizonMods."));
+        }
+        Ok(())
     }
 
     fn set_launch(&self, state: LaunchState) {
@@ -161,6 +173,7 @@ impl Backend {
         for root in missing {
             self.notice("files", &format!("Mod files are still in {}, which is not there now (an unplugged drive, or a moved game). Reset to stock again when it is back, or add the game's new folder in Settings.", root.display()));
         }
+        self.remove_loader_logs(0); // before the next line, which forgets where the port is
         self.runner_proxy_remove();
         lock(&self.launch).bisect = None;
         self.set_launch(LaunchState::idle(format!("Back to stock ({restored} file(s) restored).")));
@@ -208,6 +221,7 @@ impl Backend {
     fn prepare_and_spawn(&self, mode: LaunchMode) -> Res<Started> {
         let install = self.active_install()?;
         self.require_game_stopped()?;
+        self.remove_loader_logs(1 << 20);
         let step = |phase, message: &str| self.set_launch(LaunchState { phase, mode: Some(mode), message: message.to_owned(), suspect: None });
         self.pengvin_core_renew()?;
         let custom = self.chosen_launcher()?;

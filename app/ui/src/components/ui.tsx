@@ -53,10 +53,21 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
 }
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange(v: T): void; label: string }) {
+  // One stop for Tab, then the arrow keys: how every radio group works.
+  const box = useRef<HTMLDivElement>(null);
+  const at = Math.max(options.findIndex((o) => o.id === value), 0);
+  const onKey = (e: React.KeyboardEvent) => {
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: options.length - 1 }[e.key];
+    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const n = (to + options.length) % options.length;
+    onChange(options[n]!.id);
+    box.current?.querySelectorAll<HTMLElement>("[role=radio]")[n]?.focus();
+  };
   return (
-    <div role="radiogroup" aria-label={label} className="segmented">
-      {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} className={o.id === value ? "on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>
+    <div ref={box} role="radiogroup" aria-label={label} className="segmented" onKeyDown={onKey}>
+      {options.map((o, n) => (
+        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} tabIndex={n === at ? 0 : -1} className={o.id === value ? "on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>
       ))}
     </div>
   );

@@ -28,6 +28,7 @@ function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; o
 
 function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
   const install = useApp((s) => s.installFromCatalog);
+  const other = useOtherBuild(mod.builds);
   const state = useInstallState()(mod.ident);
   return (
     <section className="spotlight" aria-label="Featured mod">
@@ -38,12 +39,19 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
         <p>{mod.blurb}</p>
         <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {compact(mod.installs)} installs{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
         <div className="spot-actions">
-          <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available"} onClick={() => void install(mod.ident)}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : "Get"}</button>
+          <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(mod.ident)}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : other ? "Other build" : "Get"}</button>
           <button type="button" className="btn btn-ghost" onClick={onOpen}>Details</button>
         </div>
       </div>
     </section>
   );
+}
+
+const OTHER_BUILD = "This mod is not for your game build";
+/** True when the mod names the game builds it works with and the player's is not one of them. */
+function useOtherBuild(builds: string[] | undefined): boolean {
+  const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
+  return !!build && !!builds?.length && !builds.includes(build);
 }
 
 /** Following one mod: its new versions show up in the notifications. Signed-in people only, and not on their own mods. */
@@ -73,6 +81,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const act = useApp((s) => s.act);
   const state = useInstallState()(ident);
   const [d, setD] = useState<ModDetail | null>(null);
+  const other = useOtherBuild(d?.builds);
+  const code = d?.class === "plugin" || d?.class === "hook" || (d?.permissions?.length ?? 0) > 0;
   const [err, setErr] = useState<string | null>(null);
   const [shots, setShots] = useState<string[]>([]);
   useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
@@ -83,7 +93,9 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {!d && !err && <div className="gallery-stage mv-skel" role="status" aria-label="Loading" />}
       {d && (
         <div className="stack">
-          <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots} />
+          <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots}
+            versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void act(() => backend.catalog.install(d.ident, v.rev), `Test version ${v.rev} added to Transfers`)}>Get</button>} />
+          <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}</p>
           <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
           <Feedback ident={d.ident} />
           <div className="mv-action">
@@ -91,8 +103,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             <span className="mv-actions">
             <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
-            <button type="button" className="btn btn-primary" disabled={state !== "available"} onClick={() => void install(d.ident)}>
-              {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : "Get"}
+            <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
+              {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}
             </button>
             </span>
           </div>

@@ -121,8 +121,25 @@ fn copy_into(s: &Scan, from: &Path, to: &Path) -> Res<()> {
     }
     for (f, _, _) in &s.files {
         fs::copy(from.join(f), to.join(f)).map_err(|e| io(&format!("Could not copy {}", f.display()), e))?;
+        // On the disk before anything relies on it. A copy of a read-only file cannot be opened for writing: then the system decides when.
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(to.join(f)) {
+            file.sync_all().map_err(|e| io(&format!("Could not copy {}", f.display()), e))?;
+        }
     }
     Ok(())
+}
+
+/// `saves.hz-old-170-0` for the folder `saves`: the names a restore uses beside the save folder.
+fn beside(dir: &Path, mark: &str) -> Vec<PathBuf> {
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else { return Vec::new() };
+    let start = format!("{}.{mark}-", name.to_string_lossy());
+    fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name().to_string_lossy().strip_prefix(&start).is_some_and(valid_id))
+        .map(|e| e.path())
+        .collect()
 }
 
 /// An id is a time and a counter, nothing else: it becomes a folder name, so anything else is refused.
@@ -290,6 +307,43 @@ impl Backend {
             Ok(Some(_)) => self.prune(None),
             Ok(None) => {}
             Err(e) => self.notice("saves", &format!("Your saves were not copied before the launch: {}", e.message)),
+        }
+    }
+
+    /// Finishes or takes back a restore that was cut off (a crash, no power) between its two renames, when no save folder is in
+    /// its place. The new copy is only complete once the old folder has been moved, so with both there the new one goes in.
+    pub(crate) fn recover_saves(&self) {
+        let Some(dir) = self.saves_dir() else { return };
+        let (new, old) = (beside(&dir, "hz-new"), beside(&dir, "hz-old"));
+        if new.is_empty() && old.is_empty() {
+            return;
+        }
+        if dir.exists() {
+            if old.is_empty() {
+                // cut off while the copy was still being written: the saves were never touched
+                new.iter().for_each(|p| drop(fs::remove_dir_all(p)));
+            } else if new.is_empty() {
+                // the copy was in place, only the old folder was left; it is also in the list of copies
+                old.iter().for_each(|p| drop(fs::remove_dir_all(p)));
+            } else {
+                // something made a new save folder meanwhile: which one is wanted is the person's choice
+                self.notice("saves", &format!("Putting a copy of your saves back was interrupted, and the game has made a new save folder since. Your earlier saves are in {}. Nothing was deleted.", old[0].display()));
+            }
+            return;
+        }
+        let (from, text) = match (new.first(), old.first()) {
+            (Some(n), Some(_)) => (n, "Putting a copy of your saves back was interrupted. It is finished now."),
+            (None, Some(o)) => (o, "Putting a copy of your saves back was interrupted. Your saves are as they were before."),
+            _ => return, // no folder was there before; the copy may not be complete, and it can be put back again
+        };
+        match fs::rename(from, &dir) {
+            Ok(()) => {
+                if new.first() == Some(from) {
+                    old.iter().for_each(|p| drop(fs::remove_dir_all(p)));
+                }
+                self.notice("saves", text);
+            }
+            Err(e) => self.notice("saves", &format!("Putting a copy of your saves back was interrupted, and it could not be finished ({e}). Your saves are in {}.", from.display())),
         }
     }
 

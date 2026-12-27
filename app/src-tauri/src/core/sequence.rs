@@ -121,6 +121,13 @@ impl Backend {
         }
 
         let installed = self.installed_revs().unwrap_or_default();
+        // the messages name mods the way the rest of the app does, not by their ids
+        let title = |ident: &str| {
+            let e = entries.iter().find(|e| e.ident == ident)?;
+            let rev = Self::effective_rev(e, installed.get(ident)?)?;
+            self.manifest_of(ident, &rev).map(|m| m.title)
+        };
+        let title = |ident: &str| title(ident).unwrap_or_else(|| ident.to_owned());
         let mut seen = BTreeSet::new();
         for e in &enabled {
             let manifest = installed.get(&e.ident).and_then(|r| Self::effective_rev(e, r)).and_then(|rev| self.manifest_of(&e.ident, &rev));
@@ -129,7 +136,7 @@ impl Backend {
                 if seen.insert(pair) {
                     out.push(Clash {
                         kind: "declared",
-                        explanation: format!("{} says it does not work together with {other}. Turn one of them off.", e.ident),
+                        explanation: format!("{} says it does not work together with {}. Turn one of them off.", title(&e.ident), title(other)),
                         idents: vec![e.ident.clone(), other.clone()],
                         files: vec![],
                         winner: None,
@@ -149,7 +156,11 @@ impl Backend {
                 idents.push(winner.clone());
                 out.push(Clash {
                     kind: "file",
-                    explanation: format!("{winner} replaces {} on {} file(s), for example {}. {winner} wins because it comes later in the Sequence.", losers.join(", "), files.len(), files[0]),
+                    explanation: {
+                        let (won, lost) = (title(&winner), losers.iter().map(|l| title(l)).collect::<Vec<_>>().join(", "));
+                        let what = if files.len() == 1 { files[0].clone() } else { format!("{} files, for example {}", files.len(), files[0]) };
+                        format!("{won} and {lost} both write {what}. {won} loads later, so it wins.")
+                    },
                     idents,
                     files,
                     winner: Some(winner),
