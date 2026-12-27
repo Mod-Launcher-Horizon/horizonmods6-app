@@ -1,7 +1,7 @@
 import { useApp, useBackend } from "../state/store";
 
 /** Plain words for what a mod's code may do (pack.json `permissions`). */
-const PERMISSION_TEXT: Record<string, string> = {
+export const PERMISSION_TEXT: Record<string, string> = {
   hook: "Hooks into the game's code",
   "memory.read": "Reads the game's memory",
   "memory.write": "Changes the game's memory",

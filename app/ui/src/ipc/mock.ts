@@ -343,10 +343,10 @@ export class MockBackend implements Backend {
       set({ phase: "applying", mode, message: mode === "stock" ? "Restoring original files" : "Applying mods", suspect: null });
       set({ phase: "verifying", mode, message: "Verifying files", suspect: null });
       set({ phase: "starting", mode, message: "Starting the game", suspect: null });
-      this.gs.running = true;
+      this.gs.running = true; this.gs.modsPlaced = mode !== "stock";
       set({ phase: "running", mode, message: "Game is running", suspect: null });
     },
-    resetToStock: async () => { this.mods.forEach((m) => (m.enabled = false)); this.gs.running = false; this.gs.drift = false; this.launchState = { phase: "idle", mode: null, message: "Reset to stock complete", suspect: null }; this.emit("launch", this.launchState); },
+    resetToStock: async () => { this.gs.modsPlaced = false; this.gs.running = false; this.gs.drift = false; this.launchState = { phase: "idle", mode: null, message: "Reset to stock complete", suspect: null }; this.emit("launch", this.launchState); },
     launchState: () => tick({ ...this.launchState }),
   };
 

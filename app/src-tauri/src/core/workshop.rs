@@ -601,7 +601,7 @@ impl Backend {
         walk(&folder, "", 0, &mut files)?;
         files.sort();
         let existing = std::fs::read(folder.join("pack.json")).ok().filter(|b| b.len() < 1024 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-        let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("my-mod").to_lowercase();
+        let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("My mod").replace(['-', '_'], " ").trim().chars().take(60).collect::<String>();
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let draft = existing.unwrap_or_else(|| {
             json!({

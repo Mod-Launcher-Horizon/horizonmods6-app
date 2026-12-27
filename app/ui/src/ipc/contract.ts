@@ -17,6 +17,8 @@ export type GameStatus = {
   running: boolean;
   /** Files changed outside the Ledger since the last apply. */
   drift: boolean;
+  /** Mod files are in the game folder now, also while the game is closed. */
+  modsPlaced?: boolean;
   /** Hook (loader) ids the Atlas declares for the active build; rendered, never hardcoded. */
   hooks: string[];
 };

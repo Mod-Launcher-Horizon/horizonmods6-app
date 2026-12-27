@@ -267,7 +267,7 @@ impl Backend {
         if i.dto.store != "manual" {
             return Err(invalid("HorizonMods found this install by itself, so it would come back at the next scan. Only a folder you added can be removed."));
         }
-        if i.raw.root.join("horizon").is_dir() {
+        if i.raw.root.is_dir() {
             Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock)).reset_to_stock()?;
         }
         self.vault().remove_game(i.vault_id)?;
@@ -300,6 +300,13 @@ impl Backend {
         matches!(d.state(), Ok(LedgerState::Applied { .. })) && d.verify(false).is_ok_and(|v| !v.is_empty())
     }
 
+    /// True while mod files are in the game folder. They stay there when the game closes.
+    fn has_mods_placed(&self, install: Option<&Install>) -> bool {
+        let Some(i) = install else { return false };
+        let d = Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
+        matches!(d.state(), Ok(LedgerState::Applied { mods, .. }) if !mods.is_empty())
+    }
+
     pub fn game_status(&self) -> GameStatus {
         self.ensure_atlas_loaded();
         let (installs, active, atlas, live) = {
@@ -324,6 +331,7 @@ impl Backend {
             atlas_issued_at: issued,
             running: self.is_game_running(),
             drift: self.has_drift(active.as_ref()),
+            mods_placed: self.has_mods_placed(active.as_ref()),
             hooks,
         }
     }

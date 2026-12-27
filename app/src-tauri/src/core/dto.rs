@@ -54,6 +54,8 @@ pub struct GameStatus {
     pub atlas_issued_at: Option<String>,
     pub running: bool,
     pub drift: bool,
+    /// Mod files are in the game folder now, also while the game is closed.
+    pub mods_placed: bool,
     pub hooks: Vec<String>,
 }
 

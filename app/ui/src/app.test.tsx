@@ -437,7 +437,7 @@ describe("Workshop", () => {
     await user.click(coast);
     expect(coast).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
     const preview = within(screen.getByLabelText("Preview of the mod page"));
     expect(preview.getByText("Tide Lines")).toBeInTheDocument();
     expect(preview.getByRole("group", { name: "Screenshots" })).toBeInTheDocument();
@@ -451,7 +451,7 @@ describe("Workshop", () => {
     const rev = screen.getByLabelText("Version");
     await user.clear(rev);
     await user.type(rev, "nope");
-    expect(await screen.findByText(/must be semver/)).toBeInTheDocument();
+    expect(await screen.findByText(/Use three numbers with dots/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await user.clear(rev);
     await user.type(rev, "1.7.0");
@@ -557,7 +557,7 @@ describe("Workshop details step", () => {
     await ctx.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Continue" }));
-    await screen.findByText("Manifest is valid.");
+    await screen.findByText("pack.json is complete.");
     return ctx;
   }
 
@@ -576,7 +576,7 @@ describe("Workshop details step", () => {
     await user.clear(rev);
     await user.type(rev, "nope");
     expect(rev).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getAllByText(/must be semver/)).toHaveLength(1);
+    expect(screen.getAllByText(/Use three numbers with dots/)).toHaveLength(1);
     await user.click(screen.getByRole("tab", { name: "Discover card" }));
     expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
   });
@@ -730,7 +730,7 @@ describe("Workshop import", () => {
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
   });
 });
 

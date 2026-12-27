@@ -111,6 +111,12 @@ fn state_of(records: &[Record]) -> LedgerState {
     }
 }
 
+/// Settings and scripts: small text files a player or the game itself changes in place.
+fn people_edit(dest: &SafePath) -> bool {
+    const TEXT: [&str; 13] = ["ini", "cfg", "conf", "config", "json", "xml", "toml", "yaml", "yml", "txt", "lua", "csv", "properties"];
+    dest.as_str().rsplit('/').next().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, ext)| TEXT.iter().any(|t| ext.eq_ignore_ascii_case(t)))
+}
+
 /// What `Placed` recorded about a file.
 struct PlacedAs<'a> {
     src: &'a Path,
@@ -490,8 +496,9 @@ impl Deployer {
                 Err(source) => return Err(ApplyError::Io { what: format!("stat {}", target.display()), source }),
             }
             ledger::append(fs_, &lpath, &Record::Place { dest: f.dest.clone() }, true)?;
-            // Links are free and instant; copying is the fallback for other volumes and FAT.
-            let method = if !self.copy_only && fs_.hard_link(&f.src, &target).is_ok() {
+            // Links are free and instant; copying is the fallback for other volumes and FAT. A file people edit in the game
+            // folder is always a copy: through a link the edit would change the stored file, and Reset to stock would not see it.
+            let method = if !self.copy_only && !people_edit(&f.dest) && fs_.hard_link(&f.src, &target).is_ok() {
                 linked += 1;
                 Method::Link
             } else {

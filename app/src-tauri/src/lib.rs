@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::DialogExt;
 
 // The development key is public. It may be trusted only through the feature that build.rs guards, never by a release that
 // switched it on in hz-index directly.
@@ -78,6 +79,17 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("navigation-guard").on_navigation(|webview, url| own_page(url, webview.config().build.dev_url.as_ref())).build()
 }
 
+/// Says why the app cannot start, then ends it. Without this it would vanish: a Windows release build has no console.
+fn could_not_start(app: &AppHandle, root: &std::path::Path, why: &str) {
+    eprintln!("HorizonMods could not start: {why}");
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    let text = format!("{why}\n\nHorizonMods keeps its data in {}. Check that the folder can be written to and that the disk is not full, then start HorizonMods again. Your game was not changed.", root.display());
+    let handle = app.clone();
+    app.dialog().message(text).title("HorizonMods could not start").kind(tauri_plugin_dialog::MessageDialogKind::Error).show(move |_| handle.exit(1));
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
@@ -91,8 +103,14 @@ pub fn run() {
         .plugin(navigation_guard())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
-            let deps = Deps::system(Arc::new(TauriNotifier(app.handle().clone())))?;
-            let backend = Backend::open(&root, deps)?;
+            let opened = Deps::system(Arc::new(TauriNotifier(app.handle().clone()))).map_err(|e| e.to_string()).and_then(|deps| Backend::open(&root, deps).map_err(|e| e.to_string()));
+            let backend = match opened {
+                Ok(b) => b,
+                Err(e) => {
+                    could_not_start(app.handle(), &root, &e);
+                    return Ok(());
+                }
+            };
             backend.start_background();
             app.manage(backend);
             app.manage(PendingLink(std::sync::Mutex::new(None)));

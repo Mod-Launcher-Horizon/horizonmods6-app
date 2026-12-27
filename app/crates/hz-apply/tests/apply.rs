@@ -59,7 +59,7 @@ fn cross_volume_fallback_copies_and_still_resets() {
 #[test]
 fn links_are_used_when_possible() {
     let f = fixture();
-    assert_eq!(apply(&deployer(&f, None), &f).unwrap().linked, 3);
+    assert_eq!(apply(&deployer(&f, None), &f).unwrap().linked, 2, "all but the .cfg file, which people edit");
 }
 
 #[test]
@@ -420,4 +420,18 @@ fn an_original_that_is_a_link_is_put_back() {
     deployer(&f, None).reset_to_stock().unwrap();
     assert!(std::fs::symlink_metadata(&target).unwrap().is_symlink(), "the link is back");
     assert_eq!(std::fs::read(&target).unwrap(), before);
+}
+
+#[test]
+fn an_edited_settings_file_leaves_the_stored_one_alone_and_is_kept_on_reset() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    let (rel, edit) = ("horizon/cfg/same.cfg", b"edited in the game folder");
+    let src = f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src.clone();
+    std::fs::write(f.t.root.join(rel), edit).unwrap();
+    assert_eq!(std::fs::read(src).unwrap(), b"B-CFG");
+    let undone = d.reset_to_stock().unwrap();
+    let kept = undone.kept.iter().find(|k| k.dest.as_str() == rel).expect("the edit is kept");
+    assert_eq!(f.t.read(kept.moved_to.as_ref().unwrap().to_str().unwrap()).unwrap(), edit);
 }

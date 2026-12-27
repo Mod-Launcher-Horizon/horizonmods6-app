@@ -41,6 +41,12 @@ pub fn build_pack(folder: &Path) -> Result<Vec<u8>, AppError> {
 }
 
 /// Whether `path` is one of the left-out entries: the file itself, or anything under a left-out folder.
+/// Whether a file is what Git LFS leaves in place of the real one.
+fn is_lfs_stub(path: &Path) -> bool {
+    const HEAD: &[u8] = b"version https://git-lfs.github.com/spec/v1";
+    fs::metadata(path).is_ok_and(|m| m.len() < 1024) && fs::read(path).is_ok_and(|b| b.starts_with(HEAD))
+}
+
 pub fn is_excluded(path: &str, exclude: &[String]) -> bool {
     exclude.iter().any(|e| {
         let e = e.trim_end_matches('/');
@@ -99,6 +105,9 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
     files.sort();
     let under = |set: &[(String, std::path::PathBuf)], src: &str| set.iter().any(|(n, _)| n == src || n.strip_prefix(src.trim_end_matches('/')).is_some_and(|r| r.starts_with('/')));
     for p in &parsed.place {
+        if !under(&left_out, &p.src) && !under(&files, &p.src) {
+            return Err(AppError::new(ErrorCode::Invalid, format!("pack.json installs {}, but there is no such file or folder here", p.src)).with("path", p.src.clone()));
+        }
         if under(&left_out, &p.src) && !under(&files, &p.src) {
             return Err(AppError::new(ErrorCode::Invalid, format!("every file {} installs was left out", p.src)).with("path", p.src.clone()));
         }
@@ -116,6 +125,11 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
     // by accident, refuse the build and name the file; the creator removes it or leaves it out of the build on purpose.
     if let Some((name, why)) = files.iter().find_map(|(n, p)| secret_reason(n, p).map(|w| (n.clone(), w))) {
         return Err(AppError::new(ErrorCode::Unsafe, format!("{name} looks like {why} and would be published in the pack; remove it from the folder or leave it out of the build")).with("path", name));
+    }
+
+    // A clone without Git LFS holds small text stubs instead of the real files; a pack of those installs and then does nothing.
+    if let Some((name, _)) = files.iter().find(|(_, p)| is_lfs_stub(p)) {
+        return Err(AppError::new(ErrorCode::Invalid, format!("{name} is only a Git LFS pointer, not the real file; run \"git lfs pull\" in the folder and build again")).with("path", name.clone()));
     }
 
     let opts = SimpleFileOptions::default()
@@ -177,6 +191,18 @@ mod tests {
         assert!(is_excluded("notes/todo.txt", &["notes".to_owned()]) && !is_excluded("notes2/x", &["notes".to_owned()]), "a folder name is not a prefix of its neighbours");
         assert!(build_pack_excluding(t.path(), &["pack.json".to_owned()]).is_err());
         assert!(build_pack_excluding(t.path(), &["../x".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn a_lfs_pointer_or_a_rule_for_nothing_is_refused() {
+        let t = folder();
+        fs::write(t.path().join("d/a.txt"), "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 9\n").unwrap();
+        assert!(build_pack(t.path()).unwrap_err().to_string().contains("d/a.txt"));
+        let t = folder();
+        let mut m: serde_json::Value = serde_json::from_slice(&fs::read(t.path().join("pack.json")).unwrap()).unwrap();
+        m["place"] = serde_json::json!([{ "src": "nowhere/", "dest": "game:/horizon/x/" }]);
+        fs::write(t.path().join("pack.json"), m.to_string()).unwrap();
+        assert!(build_pack(t.path()).unwrap_err().to_string().contains("nowhere"));
     }
 
     #[test]

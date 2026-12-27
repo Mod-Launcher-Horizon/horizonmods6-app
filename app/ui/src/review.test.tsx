@@ -68,7 +68,7 @@ describe("packs that would install nothing", () => {
     expect(await screen.findByText("This pack would install nothing.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Install the files as they lie in the folder" }));
-    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
   });
 });
@@ -85,7 +85,7 @@ describe("Workshop", () => {
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Manifest is valid.");
+    await screen.findByText("pack.json is complete.");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
@@ -318,4 +318,85 @@ it("a loadout that has an unreviewed program on asks before it stays on", async 
   await user.click((await screen.findAllByRole("button", { name: /^Activate / })).find((b) => !(b as HTMLButtonElement).disabled)!);
   await user.click(within(await screen.findByRole("dialog", { name: `Keep ${on.title} on?` })).getByRole("button", { name: "Cancel" }));
   await waitFor(async () => expect((await real()).find((m) => m.ident === on.ident)!.enabled).toBe(false));
+});
+
+describe("third review", () => {
+  const openDetails = async (backend: MockBackend, change: (d: Record<string, unknown>) => void) => {
+    localStorage.clear();
+    const scan = backend.workshop.scanFolder.bind(backend.workshop);
+    vi.spyOn(backend.workshop, "scanFolder").mockImplementation(async (f) => { const r = await scan(f); const draft = structuredClone(r.draft) as Record<string, unknown>; change(draft); return { ...r, draft } as typeof r; });
+    const { user } = setup("/workshop", backend);
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    return user;
+  };
+  const manifest = () => JSON.parse((screen.getByLabelText("pack.json") as HTMLTextAreaElement).value) as Record<string, never>;
+
+  it("a plugin can be described without writing JSON, up to a pack the server's rules accept", async () => {
+    const user = await openDetails(new MockBackend({ simulate: false }), (d) => { d.class = "asset"; d.entry = []; d.place = [{ src: "assets/", dest: "game:/horizon/tide/" }]; });
+    await user.selectOptions(await screen.findByLabelText("Type"), "plugin");
+    await user.click(screen.getByRole("checkbox", { name: "plugin/tide.dll" }));
+    await user.type(await screen.findByLabelText("Tools"), "MSVC 19");
+    await user.type(screen.getByLabelText("Build command"), "cmake --build build");
+    await user.click(screen.getByRole("checkbox", { name: "Changes the game's memory" }));
+    await user.click(screen.getByRole("checkbox", { name: "Adds its own in-game menu" }));
+    await user.click(screen.getByRole("checkbox", { name: /exactly the same file/ }));
+    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
+    const m = manifest() as unknown as { schema: number; entry: unknown; place: { src: string }[]; features: unknown; source: { repo: string; commit: string; build: { outputs: { file: string }[] } } };
+    expect(m.schema).toBe(2);
+    expect(m.entry).toEqual([{ file: "plugin/tide.dll", kind: "pulse" }]);
+    expect(m.place.map((p) => p.src)).toEqual(["assets/", "plugin/"]);
+    expect(m.features).toEqual({ menu: true });
+    expect(m.source.repo).toBe("https://github.com/marlow/tide-lines");
+    expect(m.source.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(m.source.build.outputs.map((o) => o.file)).toEqual(["plugin/tide.dll"]);
+  });
+
+  it("names a rule for files that are not there, and files that no rule installs", async () => {
+    const user = await openDetails(new MockBackend({ simulate: false }), (d) => { d.place = [...(d.place as object[]), { src: "nowhere/", dest: "game:/horizon/x/" }]; });
+    expect(await screen.findByText("nowhere/")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Install it too" }));
+    expect((manifest().place as unknown as { src: string }[]).map((p) => p.src)).toContain("assets/");
+  });
+
+  it("marks a missing type and says what to type in plain words", async () => {
+    const user = await openDetails(new MockBackend({ simulate: false }), (d) => { delete d.class; });
+    expect(await screen.findByText("Choose a type.")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Title"));
+    expect(screen.getByLabelText("Title")).toHaveAccessibleDescription("Give the mod a title of up to 60 characters.");
+  });
+
+  it("offers to try again when the creator account cannot be loaded", async () => {
+    localStorage.clear();
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.workshop, "creatorStatus").mockRejectedValueOnce(new Error("offline"));
+    const { user } = setup("/workshop", backend);
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(within(await screen.findByText(/creator account could not be loaded/)).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/creator account could not be loaded/)).toBeNull());
+  });
+
+  it("moves a mod to a typed place", async () => {
+    localStorage.clear();
+    const backend = new MockBackend({ simulate: false });
+    const { user } = setup("/sequence", backend);
+    await user.click(await screen.findByRole("button", { name: /^Place 5\. / }));
+    const before = (await backend.sequence.get()).order;
+    await user.keyboard("{Control>}a{/Control}2{Enter}");
+    await waitFor(async () => expect((await backend.sequence.get()).order[1]).toBe(before[4]));
+  });
+
+  it("says that mod files stay in the game folder, and picks the save folder right on Home", async () => {
+    localStorage.clear();
+    const backend = new MockBackend({ simulate: false });
+    const status = backend.game.status.bind(backend.game);
+    vi.spyOn(backend.game, "status").mockImplementation(async () => ({ ...(await status()), modsPlaced: true }));
+    const { user } = setup("/", backend);
+    expect(await screen.findByText(/stay there when the game closes/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Choose save folder" }));
+    await waitFor(async () => expect((await backend.saves.get()).dir).not.toBe(""));
+    expect(screen.queryByText("Your saves are not copied yet.")).toBeNull();
+  });
 });

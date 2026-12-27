@@ -64,6 +64,9 @@ export function CheckFile({ onClose }: { onClose(): void }) {
           <label className="field">Hash from the author
             <input className="input" value={expected} onChange={(e) => setExpected(e.target.value)} placeholder="Paste the SHA-256 here" spellCheck={false} autoComplete="off" />
           </label>
+          {verdict === "match" && <p role="status" className="status-ok">Match. This is the file the author published.</p>}
+          {verdict === "differ" && <p role="alert" className="status-bad">No match. This is not the file the author published. Do not use it.</p>}
+          {verdict === "bad" && <p role="alert" className="status-bad">A SHA-256 is 64 letters and digits (0-9, a-f).</p>}
           <p className="small muted">{onLinux() ? "One more check." : "Two more checks."} VirusTotal shows what dozens of antivirus programs say about this exact file, but only if someone has uploaded it there before; only its hash is sent, never the file.{!onLinux() && " Windows Defender scans the file on this PC."}</p>
           <p className="row-end" style={{ justifyContent: "flex-start" }}>
             <button type="button" className="btn btn-ghost" onClick={() => void backend.system.openUrl(`https://www.virustotal.com/gui/file/${file.sha256}`)}>Look up on VirusTotal</button>
@@ -71,9 +74,6 @@ export function CheckFile({ onClose }: { onClose(): void }) {
           </p>
           {scan === "running" && <p className="muted" role="status">Scanning…</p>}
           {scan && scan !== "running" && <p role={scan.clean ? "status" : "alert"} className={scan.clean ? "status-ok" : "status-bad"}>{scan.detail}</p>}
-          {verdict === "match" && <p role="status" className="status-ok">Match. This is the file the author published.</p>}
-          {verdict === "differ" && <p role="alert" className="status-bad">No match. This is not the file the author published. Do not use it.</p>}
-          {verdict === "bad" && <p role="alert" className="status-bad">A SHA-256 is 64 letters and digits (0-9, a-f).</p>}
         </>
       )}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Close</button></div>

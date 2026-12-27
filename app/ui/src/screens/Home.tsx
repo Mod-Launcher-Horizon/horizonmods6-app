@@ -80,6 +80,11 @@ const SAVES_KEY = "hz.saves-later";
 function SavesReminder() {
   const backend = useBackend();
   const [off, setOff] = useState(false);
+  const act = useApp((s) => s.act);
+  const choose = async () => {
+    const dir = await backend.system.pickFolder();
+    if (dir && (await act(() => backend.saves.set(dir, 5), "Save folder chosen"))) setOff(false);
+  };
   useEffect(() => {
     if (globalThis.localStorage?.getItem(SAVES_KEY)) return;
     let live = true;
@@ -90,8 +95,8 @@ function SavesReminder() {
   return (
     <section className="notice" aria-label="Save copies">
       <strong>Your saves are not copied yet.</strong>
-      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p>
-      <span className="ws-row"><Link className="btn btn-s" to="/settings">Choose it in Settings</Link>
+      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods. To find it, save in the game and look for the folder whose files have just changed.</p>
+      <span className="ws-row"><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
         <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></span>
     </section>
   );
@@ -178,6 +183,7 @@ export function Home() {
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "Game" : "Game · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
             <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {open.length} clash{open.length === 1 ? "" : "es"} to review</span>
+            {install && !running && game?.modsPlaced && <span className="small">Mod files are in the game folder and stay there when the game closes. Before you start the game from somewhere else without mods, use Reset to stock.</span>}
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will re-apply your mods.</span>}
           </div>
           <div className="hero-actions">

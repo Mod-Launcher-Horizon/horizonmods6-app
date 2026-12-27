@@ -40,7 +40,7 @@ a { color: inherit; text-decoration: none; }
 :root[data-theme="midnight"] { --hz-bg: #050509; --hz-side: #08080f; --hz-panel: #0e0e18; --hz-panel-2: #161625; --hz-line: #26263e; --hz-line-soft: #181827; --hz-off: #2e2e4a; --chrome: #000000; --hero-a: #2a1d66; --hero-b: #121030; --hero-c: #07070d; }
 :root[data-theme="dusk"] { --hz-bg: #120815; --hz-side: #190b1d; --hz-panel: #231029; --hz-panel-2: #2f1637; --hz-line: #4a2556; --hz-line-soft: #361b40; --hz-text: #f8edfb; --hz-text-2: #e4cfea; --hz-muted: #b698bf; --hz-off: #532f62; --hz-brand: #b13cd0; --hz-accent: #e38cff; --hz-on-accent: #2a0a33; --hz-lilac: #f6d9ff; --brand-2: #e070ff; --chrome: #0c0510; --hero-a: #7a2b8f; --hero-b: #3a1245; --hero-c: #190a1c; }
 :root { --hz-radius-s: 6px; --hz-radius-m: 9px; --hz-radius-l: 14px; --glow-a: rgba(114,67,245,.22); --glow-b: rgba(224,112,255,.10); }
-.shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; height: 100%; }
 .topbar { display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; background: var(--chrome); border-bottom: 1px solid var(--hz-line-soft); }
 .brand { display: flex; align-items: center; gap: 9px; font: 700 15px var(--hz-font-display); letter-spacing: .03em; margin-right: 6px; }
 .brand b { color: var(--hz-accent); font-weight: 700; }
@@ -817,3 +817,14 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .mv-safe { margin: 0; padding: 10px 14px; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); color: var(--hz-text-2); }
 .installing progress { width: 100%; }
 .note { overflow-wrap: anywhere; }
+/* Notifications have a row of their own above the status bar, so they never lie over a button. Dialogs make room for them. */
+.toasts { position: relative; left: auto; right: auto; bottom: auto; gap: 6px; align-items: stretch; max-height: 40vh; overflow: auto; }
+.toasts:has(.toast) { padding: 6px 14px; background: var(--chrome); border-top: 1px solid var(--hz-line-soft); }
+.toast { width: auto; align-items: center; padding: 4px 6px; border: 0; background: none; box-shadow: none; }
+.toast-text { padding-top: 0; }
+.shell:has(.toast) .dialog { max-height: 70vh; }
+.seq-n { min-width: 26px; width: auto; background: none; border: 0; padding: 4px 2px; font: inherit; font-family: var(--hz-font-mono); cursor: pointer; }
+.seq-n:hover { color: var(--hz-text); text-decoration: underline; }
+.seq-to { width: 64px; }
+.ws-code { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 14px 16px; margin: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ws-code legend { padding: 0 6px; font-weight: 600; }

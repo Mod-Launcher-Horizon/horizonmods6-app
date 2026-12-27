@@ -13,6 +13,7 @@ export function Sequence() {
   const { mods, sequence, setSequence, autoSort } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), setSequence: useApp((s) => s.setSequence), autoSort: useApp((s) => s.autoSort) };
   const [q, setQ] = useState("");
   const [drag, setDrag] = useState<number | null>(null);
+  const [at, setAt] = useState<string | null>(null); // the row whose new position is being typed
   const [announce, setAnnounce] = useState("");
   const { order, locked, clashes } = sequence;
   const on = order.filter((id) => mods.find((m) => m.ident === id)?.enabled).length;
@@ -54,7 +55,7 @@ export function Sequence() {
           <h1>Sequence</h1>
           <button type="button" className="btn btn-primary" onClick={() => void autoSort()}>Auto-sort</button>
         </div>
-        <p className="muted small">Mods lower in the list load later and win when two mods write the same file. Drag a row, or focus it and press Alt with the arrow keys.</p>
+        <p className="muted small">Mods lower in the list load later and win when two mods write the same file. Drag a row, click its number to type a new place, or focus it and press Alt with the arrow keys, Home or End.</p>
         {order.length > 0 && <p className="page-sub mono small">{on} on · {order.length - on} off · {clashCount} {clashCount === 1 ? "clash" : "clashes"}</p>}
         {order.length > 8 && <label className="search"><span className="sr-only">Find in the Sequence</span><input className="input" type="search" placeholder="Find a mod in the list" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
         {order.length > 0 && q.trim() !== "" && !order.some((id) => title(id).toLowerCase().includes(q.trim().toLowerCase())) && <p className="muted small" role="status">No mod in the list has this in its name.</p>}
@@ -72,10 +73,15 @@ export function Sequence() {
                   onDrop={() => { if (drag !== null && !isLocked) move(drag, i); setDrag(null); }}
                   onKeyDown={(e) => {
                     if (e.altKey && e.key === "ArrowUp" && !isLocked) { e.preventDefault(); move(i, i - 1); }
+                    if (e.altKey && e.key === "Home" && !isLocked) { e.preventDefault(); move(i, 0); }
+                    if (e.altKey && e.key === "End" && !isLocked) { e.preventDefault(); move(i, order.length - 1); }
                     if (e.altKey && e.key === "ArrowDown" && !isLocked) { e.preventDefault(); move(i, i + 1); }
                   }}
                 >
-                  <span className="seq-grip" aria-hidden="true">⠿</span><span className="mono muted seq-n">{i + 1}</span>
+                  <span className="seq-grip" aria-hidden="true">⠿</span>{at === id ? (
+                    <input className="input input-s seq-to" type="number" min={1} max={order.length} defaultValue={i + 1} autoFocus aria-label={`New place of ${title(id)}, 1 to ${order.length}`} onFocus={(e) => e.target.select()} onBlur={() => setAt(null)}
+                      onKeyDown={(e) => { if (e.key === "Escape") setAt(null); if (e.key === "Enter") { const n = Math.round(Number(e.currentTarget.value)); setAt(null); if (n > 0) move(i, Math.min(n, order.length) - 1); } }} />
+                  ) : <button type="button" className="muted seq-n" disabled={isLocked} aria-label={`Place ${i + 1}. Move ${title(id)} to another place`} onClick={() => setAt(id)}>{i + 1}</button>}
                   <Cover ident={id} size="thumb" />
                   <span className="grow"><strong>{title(id)}</strong> {!m?.enabled && <span className="muted small">off</span>}</span>
                   {open.some((c) => c.idents.includes(id)) && m?.enabled && <Status tone="warn">Clash</Status>}

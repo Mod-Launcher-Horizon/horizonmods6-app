@@ -91,6 +91,7 @@ export function Settings() {
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
       </section>
       <section className="stack card-section"><h2>Privacy and content</h2>
+        <p className="muted small">No usage statistics or crash reports are sent. While you are signed in, the server gets how many minutes you played with each mod, which decides whether you can rate it. As a guest nothing is counted.</p>
         {/* The setting belongs to this PC, not to an account: it only shows as on for an account allowed to see 18+ mods. */}
         {flag("nsfw", "Show adult content in Discover", adultHelp, adultLocked, setAdult, settings.nsfw && !!age?.adult)}
         {askBirth && <BirthGate onDone={born} onCancel={() => setAskBirth(false)} />}

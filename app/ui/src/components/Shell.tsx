@@ -46,9 +46,9 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
   close.current = onDismiss;
   useEffect(() => {
     if (hold || t.sticky) return;
-    const id = window.setTimeout(() => close.current(), t.kind === "error" ? 10_000 : 5_000);
+    const id = window.setTimeout(() => close.current(), t.kind === "error" || t.action ? 10_000 : 5_000);
     return () => window.clearTimeout(id);
-  }, [hold, t.id, t.kind, t.sticky]);
+  }, [hold, t.id, t.kind, t.sticky, t.action]);
   return (
     <div className={`toast toast-${t.kind}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
@@ -319,6 +319,9 @@ export function Shell() {
         </div>
         <div id="panel-slot" className="panel-slot" />
       </div>
+      <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
+        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
+      </div>
       <footer className="statusbar">
         <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>
         <NavLink to="/transfers" className="status-item status-dl">
@@ -327,9 +330,6 @@ export function Shell() {
         </NavLink>
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
-      <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
-        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
-      </div>
       {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
       {paletteOpen && <Palette />}
     </div>

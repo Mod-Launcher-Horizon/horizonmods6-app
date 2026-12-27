@@ -136,7 +136,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <button type="button" className="btn" onClick={() => setConfirm(true)}>Uninstall</button>
       {confirm && (
         <Confirm title={`Uninstall ${mod.title}?`} confirmLabel="Uninstall" onConfirm={() => void uninstall(mod.ident)} onClose={() => setConfirm(false)}>
-          <p>Its files are taken out of the game right away. You can install it again from Discover.</p>
+          <p>Its files are taken out of the game right away. {mod.review === "reviewed" ? "You can install it again from Discover while it is there." : "This copy did not come from Discover, so keep its file if you may want it again."}</p>
         </Confirm>
       )}
     </aside></PanelSlot>
