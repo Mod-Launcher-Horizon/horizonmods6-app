@@ -153,6 +153,18 @@ impl Backend {
         self.loadout_dto(&l, self.active_loadout()?.id)
     }
 
+    pub fn loadouts_rename(&self, id: &str, name: &str) -> Res<Loadout> {
+        let l = self.loadout_by_id(id)?;
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > NAME_MAX {
+            return Err(invalid("Give the loadout a name (up to 60 characters)."));
+        }
+        self.vault().rename_loadout(l.id, name).map_err(name_taken)?;
+        self.touch_loadout(l.id)?;
+        let renamed = self.loadout_by_id(id)?;
+        self.loadout_dto(&renamed, self.active_loadout()?.id)
+    }
+
     pub fn loadouts_duplicate(&self, id: &str) -> Res<Loadout> {
         let src = self.loadout_by_id(id)?;
         let copy = (1..50)

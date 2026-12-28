@@ -4,6 +4,8 @@
 //   node release/publish.mjs --no-deploy  build and stage release/out and target/linux-release only
 // Runs only from a clean checkout of the annotated tag v<version> (the version in tauri.conf.json), and only when that tag is
 // on origin/main: what is signed is exactly what was reviewed and merged. Run `git fetch origin --tags` first.
+// The .rpm also carries the maintainer's GPG signature, which only Linux can make: download the run's .rpm there, sign it with
+// release/sign-rpm.sh, and give its path in HZ_SIGNED_RPM. HorizonMods-packages.asc must lie beside it.
 // Needs the updater private key at ~/.horizonmods/updater.key (never committed), its password in
 // TAURI_SIGNING_PRIVATE_KEY_PASSWORD (a key without a password is refused), a logged-in wrangler and a logged-in gh. Only the signing step
 // sees the key and the password: the build, with every dependency's build script, runs without them.
@@ -13,6 +15,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { latest } from "./latest.mjs";
+import { refuseSignedRpm } from "./rpm.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const conf = JSON.parse(readFileSync(join(root, "app/src-tauri/tauri.conf.json"), "utf8"));
@@ -39,6 +42,9 @@ function git(...args) {
 const password = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "";
 if (!password) refuse("set TAURI_SIGNING_PRIVATE_KEY_PASSWORD to the updater key's password. A key without a password is not used: give it one first.");
 if (!existsSync(keyPath)) refuse(`the updater key is missing: ${keyPath}`);
+const signedRpm = process.env.HZ_SIGNED_RPM ?? "";
+const rpmKey = signedRpm ? join(dirname(signedRpm), "HorizonMods-packages.asc") : "";
+if (!signedRpm || !existsSync(signedRpm) || !existsSync(rpmKey)) refuse("set HZ_SIGNED_RPM to this release's .rpm signed with release/sign-rpm.sh, with HorizonMods-packages.asc beside it.");
 const SECRETS = ["TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PATH", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"];
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !SECRETS.includes(k.toUpperCase())));
 
@@ -70,6 +76,11 @@ const appimage = join(linux, `HorizonMods_${version}_amd64.AppImage`);
 const deb = join(linux, `HorizonMods_${version}_amd64.deb`);
 const rpm = join(linux, `HorizonMods-${version}-1.x86_64.rpm`);
 for (const file of [appimage, deb, rpm]) if (!existsSync(file)) refuse(`the "Release build" run has no ${file}`);
+
+// GPG first: the updater signature below is made over the file as it will be downloaded.
+const why = refuseSignedRpm(readFileSync(rpm), readFileSync(signedRpm));
+if (why) refuse(`HZ_SIGNED_RPM: ${why}`);
+cpSync(signedRpm, rpm);
 
 // Run inside the app crate: from the repo root the CLI can pick the setup window's config and build only hz-setup.
 // tauri.conf.json makes no updater artifacts, so the build needs no key; the installer is signed in the next step.
@@ -121,7 +132,7 @@ if (!process.argv.includes("--no-deploy")) {
   } catch {
     gh("release", "create", tag, "-R", REPO, "--verify-tag", "--title", `HorizonMods ${version}`, "--notes", list.notes);
   }
-  gh("release", "upload", tag, appimage, deb, rpm, "-R", REPO, "--clobber");
+  gh("release", "upload", tag, appimage, deb, rpm, rpmKey, "-R", REPO, "--clobber");
   execSync(`pnpm dlx ${WRANGLER} deploy --config release/wrangler.jsonc`, { cwd: root, stdio: "inherit", env });
   console.log(`Published: ${base}/latest.json`);
 }

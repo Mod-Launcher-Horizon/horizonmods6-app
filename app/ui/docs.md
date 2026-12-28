@@ -71,6 +71,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | loadouts | `hz_loadouts_list` | |
 | loadouts | `hz_loadouts_create` | `{ name }` |
 | loadouts | `hz_loadouts_duplicate` | `{ id }` |
+| loadouts | `hz_loadouts_rename` | `{ id, name }` |
 | loadouts | `hz_loadouts_remove` | `{ id }` |
 | loadouts | `hz_loadouts_activate` | `{ id }` |
 | loadouts | `hz_loadouts_export` | `{ id, path }` |

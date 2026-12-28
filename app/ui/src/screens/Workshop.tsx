@@ -129,6 +129,9 @@ const SAY: [RegExp, string][] = [
 const plain = (i: { code: string; path: string; message: string }) => ({ path: i.path, message: (i.code === "schema" && SAY.find(([p]) => p.test(i.path))?.[1]) || i.message });
 
 /** Parses the editor text and runs the shared manifest validator on it. */
+/** The server's limit. */
+const CHANGELOG_MAX = 2000;
+
 export function validateManifest(text: string): { json: Record<string, unknown> | null; issues: { path: string; message: string }[]; /** What reviewers will look at; nothing to fix. */ notes: string[] } {
   let json: unknown;
   try { json = JSON.parse(text); } catch (e) { return { json: null, issues: [{ path: "", message: `Not valid JSON: ${(e as Error).message}` }], notes: [] }; }
@@ -308,6 +311,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [step, setStep] = useState(0);
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
+  const [appeared, setAppeared] = useState<string[]>([]); // files found by a build that the list did not have
   const [images, setImages] = useState<ImageFile[]>([]);
   const [links, setLinks] = useState<string[]>([]);
   const [moreImages, setMoreImages] = useState(0);
@@ -327,6 +331,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [built, setBuilt] = useState<BuiltPack | null>(null);
   const [channel, setChannel] = useState<ReleaseChannel>("release");
   const [changelog, setChangelog] = useState("");
+  const tooLong = [...changelog].length > CHANGELOG_MAX; // counted in characters, as the server counts
   const [repoAddress, setRepoAddress] = useState("");
   const [importing, setImporting] = useState(false);
   const [caps, setCaps] = useState({ packUpload: true, repoPacks: true });
@@ -424,7 +429,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const pick1 = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
   const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; links?: string[]; moreImages?: number; repo: RepoRef | null }) => {
     asked.current = new Set(); setThumbs({}); setShots([]);
-    setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
+    setAppeared([]); setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
     const suggested = new Set([...defaultLeftOut(scan.files), ...junkFiles(scan.files)]);
     // no rules yet, but the folder already has the game's own layout: the rules follow from it
@@ -480,12 +485,31 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     setImporting(false);
     if (scan) load(scan);
   };
+  /** The folder is read again before a build: a file added since the list was made must be seen before it can ship.
+   * Returns the list to leave out, or null when the creator has to look at the list first. */
+  const leftOutNow = async () => {
+    const now = await act(() => backend.workshop.scanFolder(folder as string));
+    if (!now) return null;
+    const known = new Set(files);
+    const before = collapse(files, out);
+    const auto = new Set([...defaultLeftOut(now.files), ...junkFiles(now.files)]);
+    // the build writes pack.json itself
+    const added = now.files.filter((f) => !known.has(f) && f !== "pack.json");
+    const stays = (f: string) => auto.has(f) || before.some((e) => f === e || f.startsWith(`${e}/`));
+    const next = new Set([...out, ...added.filter(stays)]);
+    const fresh = added.filter((f) => !stays(f));
+    setFiles(now.files); setOut(next); setLinks(now.links ?? []); setAppeared(fresh);
+    if (fresh.length > 0) { setBuilt(null); return null; }
+    return collapse(now.files, next);
+  };
   const build = async () => {
     // the program may have been built again since its hash was written down
     const json = v.json?.schema === 2 && part(v.json.source, "build") ? await act(() => withOutputs(v.json!, (f) => backend.system.fileHash(`${folder}/${f}`).then((h) => h.sha256))) : v.json;
     if (!json) return;
     if (json !== v.json) setText(JSON.stringify(json, null, 2));
-    const b = await act(() => backend.workshop.buildPack(folder as string, json, collapse(files, out)));
+    const exclude = await leftOutNow();
+    if (!exclude) return;
+    const b = await act(() => backend.workshop.buildPack(folder as string, json, exclude));
     if (b && testVersion && channel === "release") setChannel("beta");
     if (b) { setNotPushed(false); setBuilt(b); setRepoPath(b.repoPath ?? ""); }
   };
@@ -684,6 +708,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
               <button type="button" className="btn btn-primary" disabled={!folder || stop} onClick={() => void build()}>Build pack</button>
               {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
             </div>
+            {appeared.length > 0 && <div className="note note-warn" role="alert"><strong>New files in the folder, so nothing was built</strong> {appeared.slice(0, 8).join(", ")}{appeared.length > 8 ? ` and ${appeared.length - 8} more` : ""}. Untick in step 1 what players should not get, then press Build pack again.</div>}
             {built && <p className="mono muted small ws-path">{built.path}</p>}
             {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await backend.library.pinVersion(m.ident, String(v.json?.rev)); await refresh(); return m; }, "Added to your Garage and pinned to this version. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it.</span></div>}
           </div>
@@ -694,12 +719,12 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
               <p className="ws-help">Titles, descriptions and changelogs must be in English. The pack is checked and reviewed before it appears in Discover.</p>
               <div className="form-grid">
                 <div className="ws-fld"><label className="field">Channel<select value={channel} onChange={(e) => setChannel(e.target.value as ReleaseChannel)}><option value="release" disabled={testVersion}>Release</option><option value="beta">Beta</option><option value="alpha">Alpha</option></select></label><span className="ws-hint">{testVersion ? `${String(v.json?.rev)} is a test version, so it goes to Beta or Alpha. For everyone, use a version without "-".` : "Release is for everyone. Beta and Alpha are test versions: players pick them under Versions on the mod page."}</span></div>
-                <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className="ws-hint">What is new in this version, in English.</span>
+                <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className={tooLong ? "ws-hint text-warn" : "ws-hint"}>What is new in this version, in English. {[...changelog].length}/{CHANGELOG_MAX}{tooLong ? ". Shorten it to publish." : ""}</span>
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
               {taken && <p className="ws-hint">The next version needs a higher number than {rev}. Change it in step 2.</p>}
               {!taken && !changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
-              {FOLDER_UPLOAD && caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim()} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
+              {FOLDER_UPLOAD && caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim() || tooLong} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
               {caps.repoPacks && (
                 <div className="ws-repo">
                   <h4>Publish from your repository</h4>
@@ -712,7 +737,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   <div className="toolbar">
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
-                    <button type="button" className="btn btn-primary" disabled={!changelog.trim() || !repoPath.trim() || taken || !repo}
+                    <button type="button" className="btn btn-primary" disabled={!changelog.trim() || tooLong || !repoPath.trim() || taken || !repo}
                       onClick={() => void (async () => {
                         if (!notPushed && folder && (await backend.workshop.packPushed(folder, commit || null, repoPath.trim(), built.path).catch(() => null)) === false) { setNotPushed(true); return; }
                         setNotPushed(false);

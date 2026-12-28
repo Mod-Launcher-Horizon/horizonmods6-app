@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test release/latest.test.mjs && pnpm -r --if-present test",
+    "test": "node --test release/latest.test.mjs release/rpm.test.mjs && pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "check:licences": "node scripts/check-licences.mjs",
     "dev": "pnpm --filter @horizon/app-ui dev",

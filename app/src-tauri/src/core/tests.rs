@@ -1495,6 +1495,15 @@ fn loadouts_lifecycle_and_files() {
     let night = e.b.loadouts_create("Night").unwrap();
     assert!(e.b.loadouts_create("Night").is_err(), "names are unique");
     assert!(e.b.loadouts_create("  ").is_err());
+    assert_eq!(e.b.loadouts_rename(&night.id, " Evening ").unwrap().name, "Evening");
+    assert!(e.b.loadouts_rename(&night.id, "Default").is_err(), "names are unique");
+    assert!(e.b.loadouts_rename(&night.id, "  ").is_err());
+    // the first loadout is found by its number, not by its name: renamed, no second "Default" appears
+    let first = e.b.loadouts_list().unwrap()[0].id.clone();
+    e.b.loadouts_rename(&first, "Mine").unwrap();
+    assert_eq!(e.b.loadouts_list().unwrap().len(), 2);
+    e.b.loadouts_rename(&first, "Default").unwrap();
+    e.b.loadouts_rename(&night.id, "Night").unwrap();
     let copy = e.b.loadouts_duplicate(&list[0].id).unwrap();
     assert!(copy.name.ends_with("copy"));
     assert!(e.b.loadouts_remove(&list[0].id).is_err(), "the active loadout stays");

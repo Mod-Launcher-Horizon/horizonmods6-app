@@ -9,6 +9,7 @@ export function Loadouts() {
   const { loadouts, act, refresh, activate, toast } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout), toast: useApp((s) => s.toast) };
   const [name, setName] = useState("");
   const [del, setDel] = useState<Loadout | null>(null);
+  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
     if (done) await refresh();
@@ -40,11 +41,18 @@ export function Loadouts() {
         <ul className="rows">
           {loadouts.map((l) => (
             <li key={l.id} className={`row-card${l.active ? " is-active" : ""}`}>
-              <div className="grow"><strong>{l.name}</strong> {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on{l.active ? " · what you play with now" : ""}</span>
+              <div className="grow">{edit?.id === l.id ? (
+                <form className="ws-row" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.rename(l.id, edit.name), "Loadout renamed").then((ok) => { if (ok) setEdit(null); }); }} onKeyDown={(e) => { if (e.key === "Escape") setEdit(null); }}>
+                  <label><span className="sr-only">New name for {l.name}</span><input className="input" autoFocus maxLength={60} value={edit.name} onChange={(e) => setEdit({ id: l.id, name: e.target.value })} /></label>
+                  <button type="submit" className="btn btn-s btn-primary" disabled={!edit.name.trim()}>Save</button>
+                  <button type="button" className="btn btn-s btn-ghost" onClick={() => setEdit(null)}>Cancel</button>
+                </form>
+              ) : <strong>{l.name}</strong>} {l.active && <span className="status status-ok">Active</span>}<br /><span className="muted small">{l.enabledCount} {l.enabledCount === 1 ? "mod" : "mods"} on{l.active ? " · what you play with now" : ""}</span>
                 {(l.missing?.length ?? 0) > 0 && <><br /><span className="small text-warn">Not installed, so left out: {l.missing!.join(", ")}. </span> <button type="button" className="btn btn-s" onClick={() => { for (const m of l.missing!) void get(m); }}>{l.missing!.length === 1 ? "Get it" : "Get them"}</button></>}
                 {(l.revokedPins?.length ?? 0) > 0 && <><br /><span className="small text-warn">Pins a revoked version ({l.revokedPins!.join(", ")}): the newest safe version runs instead.</span></>}
               </div>
               <button type="button" className="btn btn-s btn-primary" disabled={l.active} aria-label={`Activate ${l.name}`} onClick={() => void activate(l.id)}>Activate</button>
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Rename ${l.name}`} onClick={() => setEdit({ id: l.id, name: l.name })}>Rename</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
               <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Delete ${l.name}`} onClick={() => setDel(l)}>Delete</button>

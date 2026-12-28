@@ -50,6 +50,7 @@ export const tauriBackend: Backend = {
   loadouts: {
     list: () => call("hz_loadouts_list"),
     create: (name) => call("hz_loadouts_create", { name }),
+    rename: (id, name) => call("hz_loadouts_rename", { id, name }),
     duplicate: (id) => call("hz_loadouts_duplicate", { id }),
     remove: (id) => call("hz_loadouts_remove", { id }),
     activate: (id) => call("hz_loadouts_activate", { id }),

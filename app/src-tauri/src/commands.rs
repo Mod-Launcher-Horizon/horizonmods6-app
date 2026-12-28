@@ -79,6 +79,7 @@ commands! {
 
     hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();
     hz_loadouts_create(name: String) -> Loadout = |b| b.loadouts_create(&name);
+    hz_loadouts_rename(id: String, name: String) -> Loadout = |b| b.loadouts_rename(&id, &name);
     hz_loadouts_duplicate(id: String) -> Loadout = |b| b.loadouts_duplicate(&id);
     hz_loadouts_remove(id: String) -> () = |b| b.loadouts_remove(&id);
     hz_loadouts_activate(id: String) -> () = |b| b.loadouts_activate(&id);

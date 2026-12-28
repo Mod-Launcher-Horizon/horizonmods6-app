@@ -210,6 +210,7 @@ pub fn run() {
             commands::hz_loadouts_list,
             commands::hz_loadouts_create,
             commands::hz_loadouts_duplicate,
+            commands::hz_loadouts_rename,
             commands::hz_loadouts_remove,
             commands::hz_loadouts_activate,
             commands::hz_loadouts_export,

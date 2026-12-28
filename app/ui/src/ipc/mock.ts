@@ -292,6 +292,15 @@ export class MockBackend implements Backend {
       const { on: _on, ...pub } = l;
       return pub;
     },
+    rename: async (id, name) => {
+      const l = this.lo.find((x) => x.id === id);
+      if (!l) throw new Error("No such loadout");
+      if (!name.trim()) throw new Error("Give the loadout a name.");
+      if (this.lo.some((x) => x.id !== id && x.name === name.trim())) throw new Error("A loadout with that name already exists.");
+      l.name = name.trim();
+      const { on: _on, ...pub } = l;
+      return pub;
+    },
     duplicate: async (id) => {
       const src = this.lo.find((l) => l.id === id);
       if (!src) throw new Error("No such loadout");

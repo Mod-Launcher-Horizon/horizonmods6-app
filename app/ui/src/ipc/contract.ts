@@ -322,6 +322,7 @@ export interface Backend {
   loadouts: {
     list(): Promise<Loadout[]>;
     create(name: string): Promise<Loadout>;
+    rename(id: string, name: string): Promise<Loadout>;
     duplicate(id: string): Promise<Loadout>;
     remove(id: string): Promise<void>;
     activate(id: string): Promise<void>;
