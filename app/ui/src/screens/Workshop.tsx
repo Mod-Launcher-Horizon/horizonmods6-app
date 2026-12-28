@@ -572,7 +572,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
             </form>
             <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
-            {folder && otherMod && <div className="note note-warn" role="alert"><strong>This folder&apos;s pack.json is for another mod:</strong> <span className="mono">{otherMod}</span>. Building for this project changes its identifier to <span className="mono">{ident}</span>. If that is not what you want, choose another folder.</div>}
+            {folder && otherMod && <div className="note note-warn" role="alert"><strong>This folder&apos;s pack.json is for another mod</strong><span>It says <span className="mono">{otherMod}</span>. Building for this project changes its identifier to <span className="mono">{ident}</span>. If that is not what you want, choose another folder.</span></div>}
             {folder && code && <p className="status-warn small"><span className="mono">{code}</span> is not in this folder, so the pack can't be built. It is the code your mod runs: build it, copy it here and choose the folder again.</p>}
             {links.length > 0 && <p className="status-warn small">Left out, because a pack cannot hold links: <span className="mono">{links.slice(0, 3).join(", ")}</span>{links.length > 3 ? ` and ${links.length - 3} more` : ""}. Copy the real files here if players need them.</p>}
             {files.length > 0 && <p className="ws-hint">The finished pack may be up to 75 MiB. Leave out what players do not need.</p>}
@@ -678,9 +678,9 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                     <p className="small">They go into the game&apos;s <span className="mono">horizon</span> folder. You can change the places under Advanced. If the mod only lists other mods, choose the type Bundle.</p>
                   </div>
                 )}
-                {!empty && nowhere.length > 0 && <div className="note note-warn"><strong>pack.json installs files that are not in the pack:</strong> <span className="mono">{nowhere.join(", ")}</span>. Add them to the folder, tick them in step 1, or change the places under Advanced.</div>}
+                {!empty && nowhere.length > 0 && <div className="note note-warn"><strong>pack.json installs files that are not in the pack</strong><span><span className="mono">{nowhere.join(", ")}</span>. Add them to the folder, tick them in step 1, or change the places under Advanced.</span></div>}
                 {v.json && !empty && loose.length > 0 && (
-                  <div className="note"><strong>{loose.length === 1 ? "This file is" : "These files are"} in the pack but will not be installed:</strong> <span className="mono">{loose.slice(0, 5).join(", ")}{loose.length > 5 ? ` and ${loose.length - 5} more` : ""}</span>.{" "}
+                  <div className="note"><strong>{loose.length === 1 ? "This file is" : "These files are"} in the pack but will not be installed</strong><span className="mono">{loose.slice(0, 5).join(", ")}{loose.length > 5 ? ` and ${loose.length - 5} more` : ""}</span>
                     <button type="button" className="btn btn-s" onClick={() => setJson("place", [...rules, ...rulesFromLayout(loose, new Set())])}>Install {loose.length === 1 ? "it" : "them"} too</button></div>
                 )}
                 {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? (noSource ? <p className="status-warn small">The source of the code is missing (see above). The server can refuse this version.</p> : <p className="status-ok">pack.json is complete.</p>) : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
