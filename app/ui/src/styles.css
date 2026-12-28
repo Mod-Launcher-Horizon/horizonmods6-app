@@ -32,7 +32,8 @@ a { color: inherit; text-decoration: none; }
 :root[data-theme="black"] .btn-primary, :root[data-theme="black"] .btn-launch { background: var(--hz-brand); color: var(--hz-on-brand); border-color: transparent; box-shadow: none; }
 :root[data-theme="black"] .avatar { background: var(--hz-brand); }
 :root[data-theme="black"] .hero { min-height: 300px; background: var(--hz-bg) url(/ring.webp) 118% 32% / 78% auto no-repeat; }
-:root[data-theme="black"] .hero::after, :root[data-theme="black"] .hero-art, :root[data-theme="black"] .hero-game { display: none; }
+:root[data-theme="black"] .hero.has-art { background-image: none; } /* the game's own banner takes the place of the ring */
+:root[data-theme="black"] .hero::after, :root[data-theme="black"] .hero-game { display: none; }
 :root[data-theme="black"] .hero-text h1 { font-size: 42px; letter-spacing: -.02em; }
 :root[data-theme="black"] .spotlight { background: var(--hz-panel); }
 :root[data-theme="black"] span.cover { background: var(--art) center / cover; }
