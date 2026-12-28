@@ -311,6 +311,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [step, setStep] = useState(0);
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
+  const [otherMod, setOtherMod] = useState(""); // the identifier the folder's pack.json had, when it is not this project's
   const [appeared, setAppeared] = useState<string[]>([]); // files found by a build that the list did not have
   const [images, setImages] = useState<ImageFile[]>([]);
   const [links, setLinks] = useState<string[]>([]);
@@ -438,6 +439,8 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     const fresh = JSON.stringify(handle && (!c || c.length === 0) ? { ...d, credits: [{ who: handle, role: "author" }], ...(noBlurb ? { blurb: `By ${handle}. ` } : {}) } : d, null, 2);
     // A version always belongs to the project it is published to, so its identifier is not a free choice.
     const pin = (t: string) => { try { return ((j) => JSON.stringify({ ...j, ident, ...(Array.isArray(j.place) ? { place: splitRoot(j.place, scan.files, suggested) } : {}) }, null, 2))(JSON.parse(t)); } catch { return t; } };
+    const theirs = typeof d.ident === "string" ? d.ident : "";
+    setOtherMod(theirs !== "" && theirs !== ident ? theirs : "");
     const saved = readDraft(projectId, scan.folder);
     setText(pin(saved?.text ?? fresh)); setRestored(saved && saved.text !== fresh ? pin(fresh) : null);
     if (saved?.description) {
@@ -569,6 +572,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
             </form>
             <p className="ws-hint">Importing is for a mod you no longer have on disk. Private repositories work too: Git uses your own sign-in, and only the pack you publish ever leaves your computer.</p>
+            {folder && otherMod && <div className="note note-warn" role="alert"><strong>This folder&apos;s pack.json is for another mod:</strong> <span className="mono">{otherMod}</span>. Building for this project changes its identifier to <span className="mono">{ident}</span>. If that is not what you want, choose another folder.</div>}
             {folder && code && <p className="status-warn small"><span className="mono">{code}</span> is not in this folder, so the pack can't be built. It is the code your mod runs: build it, copy it here and choose the folder again.</p>}
             {links.length > 0 && <p className="status-warn small">Left out, because a pack cannot hold links: <span className="mono">{links.slice(0, 3).join(", ")}</span>{links.length > 3 ? ` and ${links.length - 3} more` : ""}. Copy the real files here if players need them.</p>}
             {files.length > 0 && <p className="ws-hint">The finished pack may be up to 75 MiB. Leave out what players do not need.</p>}

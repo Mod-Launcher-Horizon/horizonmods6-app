@@ -24,6 +24,7 @@ type SortKey = "title" | "owner" | "topic";
 export function Garage() {
   const backend = useBackend();
   const clashes = useOpenClashes();
+  const addFile = useApp((s) => s.installFile);
   const { mods, selected, select, setEnabled, uninstall, act, refresh } = {
     mods: useApp((s) => s.mods), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
@@ -45,7 +46,7 @@ export function Garage() {
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
   const installFile = async () => {
     const path = await backend.system.pickFile(["hzpack"]);
-    if (path && (await act(() => backend.library.installFromFile(path), "Installed from file"))) await refresh();
+    if (path && (await addFile(path))) await refresh();
   };
 
   return (

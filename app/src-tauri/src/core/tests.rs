@@ -1612,6 +1612,11 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     let again = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
     assert_eq!((built.sha256.clone(), built.file_count), (again.sha256, 2), "builds are reproducible");
     assert!(built.path.ends_with("proj-0.1.0.hzpack") && PathBuf::from(&built.path).starts_with(&e.b.dirs.builds));
+    // a pack.json written by hand that says the same keeps its bytes
+    let by_hand = format!("{}\n\n", serde_json::to_string(&manifest).unwrap());
+    std::fs::write(folder.join("pack.json"), &by_hand).unwrap();
+    e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    assert_eq!(std::fs::read_to_string(folder.join("pack.json")).unwrap(), by_hand);
 
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());

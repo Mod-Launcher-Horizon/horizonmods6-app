@@ -130,6 +130,7 @@ export function Shell() {
     return () => window.removeEventListener(PORTS_EVENT, open);
   }, [backend]);
   const act = useApp((s) => s.act);
+  const installFile = useApp((s) => s.installFile);
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refresh);
   const [dragging, setDragging] = useState(false);
@@ -146,13 +147,13 @@ export function Shell() {
         void (async () => {
           const packs = hzpackPaths(p.paths);
           if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
-          for (const f of packs) await act(() => backend.library.installFromFile(f), "Installed");
+          for (const f of packs) await installFile(f);
           await refresh();
         })();
       } else setDragging(false);
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
-  }, [backend, act, refresh, toast]);
+  }, [backend, installFile, refresh, toast]);
   const { pathname } = useLocation();
   const scroller = useRef<HTMLElement>(null);
   // every page starts at its top, not where the last one was scrolled to

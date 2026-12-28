@@ -74,3 +74,29 @@ describe("a loadout", () => {
     expect(await screen.findByText("Night drive")).toBeInTheDocument();
   });
 });
+
+describe("a mod from a file", () => {
+  it("is said to be switched off, with a button to turn it on", async () => {
+    const user = userEvent.setup();
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.system, "pickFile").mockResolvedValue("C:/packs/new.hzpack");
+    render(<MemoryRouter initialEntries={["/garage"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: /from file/i }));
+    expect(await screen.findByText(/installed from file\. It is switched off\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
+  });
+});
+
+describe("a folder made for another mod", () => {
+  it("is named before the build changes its identifier", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/workshop"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    const scan = await backend.workshop.scanFolder("C:/mods/t");
+    vi.spyOn(backend.workshop, "scanFolder").mockResolvedValue({ ...scan, draft: { ...(scan.draft as object), ident: "someone/else" } });
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText(/is for another mod/)).toBeInTheDocument();
+    expect(screen.getByText("someone/else")).toBeInTheDocument();
+  });
+});

@@ -52,6 +52,8 @@ export type AppState = {
   uninstall(...idents: string[]): Promise<void>;
   pin(ident: string, rev: string | null): Promise<void>;
   installFromCatalog(ident: string): Promise<void>;
+  /** Installs a `.hzpack` from disk; false when it could not be installed. */
+  installFile(path: string): Promise<boolean>;
   setSequence(order: string[], locked: string[]): Promise<void>;
   autoSort(): Promise<void>;
   launchGame(mode: LaunchMode): Promise<void>;
@@ -159,6 +161,13 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         await reload();
       },
       pin: async (ident, rev) => { await act(() => backend.library.pinVersion(ident, rev), rev ? `Pinned to ${rev}` : "Unpinned"); await reload(); },
+      installFile: async (path) => {
+        const m = await act(() => backend.library.installFromFile(path));
+        if (!m) return false;
+        if (m.enabled) get().toast("ok", `${m.title} installed from file`);
+        else get().toast("ok", `${m.title} installed from file. It is switched off.`, false, { label: "Turn on", run: () => void get().setEnabled(m.ident, true) });
+        return true;
+      },
       installFromCatalog: async (ident) => {
         if (!(await act(() => backend.catalog.install(ident)))) return;
         // what it needs comes along; the launch would be refused without it

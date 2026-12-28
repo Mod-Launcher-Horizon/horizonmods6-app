@@ -431,7 +431,7 @@ describe("Workshop", () => {
     const { backend, user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
-    expect(await screen.findByText(/marlow\/tide-lines/)).toBeInTheDocument(); // the repository is read from the folder
+    expect((await screen.findAllByText(/marlow\/tide-lines/)).length).toBeGreaterThan(0); // the repository is read from the folder
     const coast = await screen.findByRole("button", { name: /screenshots\/coast\.png/ });
     expect(screen.getByRole("button", { name: /raw\/huge\.png/ })).toBeDisabled(); // over 2 MiB
     await user.click(coast);

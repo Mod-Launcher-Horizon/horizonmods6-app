@@ -191,7 +191,7 @@ export function Home() {
             {install && !running && game?.modsPlaced && <span className="small">Mod files are in the game folder and stay there when the game closes. Before you start the game from somewhere else without mods, use Reset to stock.</span>}
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will put your mods back in; settings you changed in a mod's text files stay.</span>}
             {install && !running && game && !game.modsPlaced && on > 0 && mode !== "stock" && <span className="small">The game folder has no mod files now. Launching puts your {on === 1 ? "mod" : `${on} mods`} in.</span>}
-            {nothingOn && <span className="small">No mods are on. Turn one on below, <Link to="/discover">find one in Discover</Link>, or choose Stock.</span>}
+            {nothingOn && <span className="small">{mods.length > 0 ? <>No mods are on. Turn one on below, </> : <>You have no mods yet. </>}<Link to="/discover">{mods.length > 0 ? "find one in Discover" : "Find one in Discover"}</Link>, or choose Stock.</span>}
           </div>
           <div className="hero-actions">
             <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
