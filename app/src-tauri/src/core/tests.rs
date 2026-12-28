@@ -3561,3 +3561,33 @@ fn the_pushed_pack_is_compared_with_the_built_one() {
     std::fs::write(&pack, b"two").unwrap();
     assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(false), "built again, not pushed");
 }
+
+#[test]
+fn the_first_answer_about_the_game_waits_for_the_first_look() {
+    let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = Env::new();
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert!(b.game_status().installs.is_empty(), "nobody has looked yet");
+    assert_eq!(b.game_status_found().installs.len(), 1);
+}
+
+#[test]
+fn the_folder_above_the_game_will_do_when_there_is_one_game_in_it() {
+    let e = Env::new();
+    let games = e.scratch.path().join("Games");
+    let put = |dir: PathBuf| {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Game.exe"), b"MZ").unwrap();
+        std::fs::OpenOptions::new().write(true).open(dir.join("Game.exe")).unwrap().set_len(51 << 20).unwrap();
+        dir
+    };
+    let mine = put(games.join("the game"));
+    std::fs::create_dir_all(games.join("something else")).unwrap();
+    let s = e.b.add_game_folder(games.to_str().unwrap()).unwrap();
+    let active = s.installs.iter().find(|i| Some(&i.id) == s.active_id.as_ref()).unwrap();
+    assert_eq!(Path::new(&active.path).file_name(), mine.file_name());
+    put(games.join("copies/second"));
+    let said = crate::error::user_message(&e.b.add_game_folder(games.to_str().unwrap()).unwrap_err());
+    assert!(said.contains("more than one game") && said.contains("second"), "{said}");
+}

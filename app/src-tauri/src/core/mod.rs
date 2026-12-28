@@ -184,6 +184,8 @@ pub struct Backend {
     pub(crate) index: hz_index::IndexCache,
     pub(crate) seal_key: keyring::KeyCell,
     pub(crate) game: Mutex<game::GameCache>,
+    /// The first look for the game, which the first answer about it waits for.
+    first_scan: std::sync::Once,
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
     pub(crate) book: Mutex<transfers::Book>,
@@ -262,6 +264,7 @@ impl Backend {
             index: hz_index::IndexCache::default(),
             seal_key: keyring::KeyCell::default(),
             game: Mutex::default(),
+            first_scan: std::sync::Once::new(),
             launch: Mutex::default(),
             queue,
             book: Mutex::default(),
@@ -375,6 +378,7 @@ impl Backend {
         });
         std::thread::spawn(move || {
             if let Some(b) = weak.upgrade() {
+                b.first_scan(); // before the network, which may be slow or away
                 let _ = b.refresh_atlas();
                 let _ = b.trust_refresh(); // before anything is verified against it
                 let _ = b.index_refresh();
@@ -389,6 +393,20 @@ impl Backend {
                 b.tick();
             }
         });
+    }
+
+    fn first_scan(&self) {
+        self.first_scan.call_once(|| {
+            if let Err(e) = self.rescan() {
+                self.log(&format!("the game could not be looked for: {}", crate::error::user_message(&e)));
+            }
+        });
+    }
+
+    /// What the UI asks for: never "no game" only because nobody has looked yet.
+    pub fn game_status_found(&self) -> dto::GameStatus {
+        self.first_scan();
+        self.game_status()
     }
 
     fn tick(&self) {

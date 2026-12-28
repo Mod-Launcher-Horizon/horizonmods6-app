@@ -203,6 +203,17 @@ impl Backend {
     /// The player picked the game's folder (the exe is found by content, any name) or the .exe itself. Remember it and make it active.
     pub fn add_game_folder(&self, picked: &str) -> Res<GameStatus> {
         let given = std::path::Path::new(picked);
+        // the folder the game's folder is in will do, when there is one game in it
+        let below = if given.is_dir() && hz_locate::detect::find_exe(given, &self.known_exes()).is_none() && !self.deps.probe.is_file(&given.join(&self.spec.exe_name)) {
+            hz_locate::detect::find_below(given, &self.known_exes())
+        } else {
+            Vec::new()
+        };
+        if below.len() > 1 {
+            let list: Vec<_> = below.iter().map(|d| d.display().to_string()).collect();
+            return Err(invalid(format!("There is more than one game in that folder. Pick one of these: {}", list.join(", "))));
+        }
+        let given = below.first().map_or(given, |d| d.as_path());
         let detected = if given.is_dir() { hz_locate::detect::find_exe(given, &self.known_exes()) } else { None };
         let (root, exe_name) = if let Some(p) = detected {
             (given, p.file_name().map_or_else(|| self.spec.exe_name.clone(), |n| n.to_string_lossy().into_owned()))
@@ -227,7 +238,7 @@ impl Backend {
         let root = real.as_deref().unwrap_or(root);
         let folder = &root.display().to_string();
         if !self.deps.probe.is_file(&root.join(&exe_name)) {
-            return Err(invalid("The game was not found in that folder. Pick the game's folder."));
+            return Err(invalid(format!("The game was not found in {}. Pick the folder that holds {}.", root.display(), self.spec.exe_name)));
         }
         let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.insert(folder.clone(), exe_name);

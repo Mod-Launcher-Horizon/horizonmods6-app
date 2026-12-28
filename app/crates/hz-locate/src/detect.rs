@@ -60,6 +60,23 @@ pub fn find_exe(root: &Path, known_names: &[&str]) -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
+/// The folders with the game under one of its known names, one or two levels below `root`. Links are not followed.
+pub fn find_below(root: &Path, known_names: &[&str]) -> Vec<PathBuf> {
+    let folders = |dir: &Path| -> Vec<PathBuf> { fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).take(500).collect() };
+    // the name first: reading every program of a games folder would take long
+    let game = |dir: &Path| known_names.iter().any(|n| dir.join(n).is_file()) && find_exe(dir, known_names).is_some();
+    let mut found = Vec::new();
+    for dir in folders(root) {
+        if game(&dir) {
+            found.push(dir);
+        } else {
+            found.extend(folders(&dir).into_iter().filter(|d| game(d)));
+        }
+    }
+    found.sort();
+    found
+}
+
 /// Whether one picked file is the game, by the same evidence.
 pub fn is_game_exe(path: &Path, known_names: &[&str]) -> bool {
     score(path, known_names, &path.parent().map(config_of).unwrap_or_default()).is_some()
