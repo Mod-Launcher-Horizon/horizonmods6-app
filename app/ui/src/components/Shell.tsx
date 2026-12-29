@@ -14,6 +14,7 @@ import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
 import { CodeAsk } from "./CodeAsk";
+import { InstallAsk } from "./InstallAsk";
 import { UpdateApp } from "./UpdateApp";
 import { PasskeyAsk } from "./PasskeyAsk";
 import type { IndexStatus, PortUpdate } from "../ipc/contract";
@@ -186,6 +187,14 @@ export function Shell() {
     void backend.system.pendingLink().then((l) => l && go(l), () => undefined);
     return off;
   }, [backend, navigate]);
+  // A message's "Show" button: the mod's panel is in the Garage, wherever the person is now.
+  const reveal = useApp((s) => s.reveal);
+  const show = useApp((s) => s.show);
+  useEffect(() => {
+    if (reveal === null) return;
+    navigate("/garage");
+    show(null);
+  }, [reveal, navigate, show]);
   // Messages the launcher left (a revoked mod switched off, an interrupted launch rolled back): each shown once, and they
   // stay until closed. Looked up at start, on focus, every 30 s, whenever a launch starts or ends, and when the account changes.
   const phase = useApp((s) => s.launch.phase);
@@ -252,6 +261,7 @@ export function Shell() {
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       <PasskeyAsk />
       <CodeAsk />
+      <InstallAsk />
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>

@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
+import { ExternalNeeds } from "./ExternalNeeds";
+import type { ExternalNeed } from "../lib/externalNeeds";
 import { useBackend } from "../state/store";
 import { Cover } from "./ui";
 
@@ -22,6 +24,7 @@ export type ModLook = {
   licence?: string;
   description?: string;
   needs?: { ident: string; range: string }[];
+  externalNeeds?: ExternalNeed[];
   installs?: number;
   rating?: number | null;
   /** First approved screenshot (an address or a data URL); the tile shows it instead of the generated art. */
@@ -97,7 +100,10 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
       <dl className="mv-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {children}
       {mod.topics.length > 0 && <div className="ws-chips">{mod.topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
-      {mod.needs && mod.needs.length > 0 && <section><h4>Needs</h4><ul className="mv-list mono">{mod.needs.map((n) => <li key={n.ident}>{n.ident} <span className="muted">{n.range}</span></li>)}</ul></section>}
+      {((mod.needs?.length ?? 0) > 0 || (mod.externalNeeds?.length ?? 0) > 0) && <section><h4>Requires</h4>
+        {(mod.needs?.length ?? 0) > 0 && <ul className="mv-list mono">{mod.needs!.map((n) => <li key={n.ident}>{n.ident} <span className="muted">{n.range}</span></li>)}</ul>}
+        {(mod.externalNeeds?.length ?? 0) > 0 && <><p className="small">Not part of HorizonMods and not checked by it. You get these yourself.</p><ExternalNeeds needs={mod.externalNeeds!} /></>}
+      </section>}
       {mod.installsTo && mod.installsTo.length > 0 && (
         <details className="mv-more"><summary>What it installs ({mod.installsTo.length})</summary>
           <ul className="mv-list mono">{mod.installsTo.slice(0, 8).map((p) => <li key={p}>{p}</li>)}{mod.installsTo.length > 8 && <li className="muted">and {mod.installsTo.length - 8} more</li>}</ul>

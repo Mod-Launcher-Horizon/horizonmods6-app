@@ -229,8 +229,11 @@ describe("what a mod needs", () => {
     const store = createAppStore(backend);
     await store.getState().refresh();
     await store.getState().installFromCatalog("ann/new");
+    expect(got).not.toHaveBeenCalled();
+    expect(store.getState().installAsks[0]?.needs.map((x) => x.ident)).toEqual([lib.ident]);
+    store.getState().answerInstall(store.getState().installAsks[0]!.key, true);
+    await vi.waitFor(() => expect(store.getState().toasts.at(-1)?.text).toBe("Added to Transfers, with 1 mod it needs"));
     expect(got.mock.calls.map((c) => c[0])).toEqual(["ann/new", lib.ident]);
-    expect(store.getState().toasts.at(-1)!.text).toBe("Added to Transfers, with 1 mod it needs");
   });
 });
 
@@ -332,6 +335,9 @@ it("a loadout that has an unreviewed program on asks before it stays on", async 
 describe("third review", () => {
   const openDetails = async (backend: MockBackend, change: (d: Record<string, unknown>) => void) => {
     localStorage.clear();
+    // cleared, the first-run tours would start on a slow machine and take the page away from under the test
+    localStorage.setItem("hz.tour", "1");
+    localStorage.setItem("hz.tour.workshop", "1");
     const scan = backend.workshop.scanFolder.bind(backend.workshop);
     vi.spyOn(backend.workshop, "scanFolder").mockImplementation(async (f) => { const r = await scan(f); const draft = structuredClone(r.draft) as Record<string, unknown>; change(draft); return { ...r, draft } as typeof r; });
     const { user } = setup("/workshop", backend);

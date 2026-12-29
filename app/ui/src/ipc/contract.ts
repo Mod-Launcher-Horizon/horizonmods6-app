@@ -80,6 +80,8 @@ export type LibraryMod = {
   permissions?: string[];
   /** What the mod does that players should know (schema 2): menu, spawns, playerState, economy, network. */
   features?: string[];
+  /** What it needs from outside HorizonMods, as its installed pack says. */
+  externalNeeds?: { name: string; url: string; version?: string; note?: string }[];
 };
 /** The signed index of reviewed releases. "expired": new installs and updates are paused until it is refreshed. */
 export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };

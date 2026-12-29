@@ -18,6 +18,7 @@ export function Bundle() {
   const account = useApp((s) => s.account);
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   const install = useApp((s) => s.installFromCatalog);
+  const installMany = useApp((s) => s.installMany);
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refresh);
   const stateOf = useInstallState();
@@ -46,12 +47,9 @@ export function Bundle() {
   const here = mods !== null && mods.length > 0 && mods.every((m) => stateOf(m.ident) === "installed");
   const all = async () => {
     setBusy(true);
-    const failed: string[] = [];
-    for (const m of left) await backend.catalog.install(m.ident).catch((e: Error) => failed.push(`${m.title}: ${e.message}`));
+    await installMany(left.map((m) => m.ident));
     await refresh();
     setBusy(false);
-    if (left.length > failed.length) toast("ok", `Added ${left.length - failed.length} ${left.length - failed.length === 1 ? "mod" : "mods"} to Transfers`);
-    if (failed.length) toast("error", `Not added. ${failed.join(" ")}`);
   };
   const missing = mods === null ? 0 : b.idents.length - mods.length;
   return (
