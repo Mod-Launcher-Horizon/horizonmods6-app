@@ -626,6 +626,9 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .fb-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fb-short { display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .fb-actions { display: inline-flex; gap: 4px; }
+.fb-social, .fb-people { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .fb-social .on, .fb .btn.on { color: var(--hz-accent); }
+.fb-list.fb-replies { margin: 8px 0 0 18px; padding-left: 12px; border-left: 2px solid var(--hz-line); } .fb-replies li:last-child { border-bottom: 0; padding-bottom: 0; }
+.fb-mention { color: var(--hz-accent); }
 .fb-list li.port-row { padding: 14px 0; }
 .port-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .port-meta { margin: 2px 0 0; }

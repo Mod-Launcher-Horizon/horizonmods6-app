@@ -174,7 +174,10 @@ export type TeamDecision = {
 };
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
-export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null };
+/** The fields after `editedAt` are absent from older servers, which have no replies or likes. */
+export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
+export type Recommendation = { count: number; mine: boolean; own: boolean };
+export type NoticeLevel = "all" | "important" | "off";
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
 export type RatingState = { average: number | null; count: number; mine: number | null; minutes: number | null; needed: number; /** The signed-in person made this mod. */ own?: boolean };
 export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" | "other";
@@ -197,7 +200,7 @@ export type Bundle = { code: string; title: string; blurb: string; curator: stri
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 /** What the team tells this one person: something about their account, or that a report they sent was handled. */
-export type Notice = { id: string; kind: string; title: string; body: string; createdAt: string; read: boolean };
+export type Notice = { id: string; kind: string; title: string; body: string; /** The mod it is about, if it is about one. */ ident?: string; createdAt: string; read: boolean };
 export type Notes = { items: Note[]; unread: number; /** Absent from older servers. */ notices?: Notice[] };
 
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
@@ -310,7 +313,13 @@ export interface Backend {
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
     /** Newest first, a page at a time; `next` is the page with older ones, or null. */
     comments(ident: string, page?: number): Promise<{ items: ModComment[]; next: number | null }>;
-    addComment(ident: string, body: string): Promise<ModComment>;
+    /** With `parent`, a reply to that comment. */
+    addComment(ident: string, body: string, parent?: string): Promise<ModComment>;
+    likeComment(id: string, on: boolean): Promise<{ likes: number; liked: boolean }>;
+    /** Without `on`, only reads. */
+    recommend(ident: string, on?: boolean): Promise<Recommendation>;
+    /** Without `level`, only reads. */
+    noticeLevel(level?: NoticeLevel): Promise<{ level: NoticeLevel }>;
     /** Your own comment. */
     editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
     /** Your own comment. */

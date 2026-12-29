@@ -37,7 +37,7 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
         <span className="eyebrow">FEATURED THIS WEEK</span>
         <h2>{mod.title}</h2>
         <p>{mod.blurb}</p>
-        <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {compact(mod.installs)} installs{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
+        <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {compact(mod.installs)} installs{(mod as ModSummary & { recommends?: number }).recommends ? ` · ♥ ${compact((mod as ModSummary & { recommends: number }).recommends)}` : ""}{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
         <div className="spot-actions">
           <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(mod.ident)}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : other ? "Other build" : "Get"}</button>
           <button type="button" className="btn btn-ghost" onClick={onOpen}>Details</button>

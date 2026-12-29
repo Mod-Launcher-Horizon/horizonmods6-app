@@ -104,3 +104,44 @@ describe("ratings and comments", () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith("mod", PLAYED, "malware", ""));
   });
 });
+
+describe("replies, likes, mentions and recommendations", () => {
+  const talk = async () => {
+    const got = await shown(PLAYED, true);
+    await got.user.type(await screen.findByLabelText("Write a comment"), "Great mod");
+    await got.user.click(screen.getByRole("button", { name: "Post" }));
+    await screen.findByText("Great mod");
+    return got;
+  };
+
+  it("likes a comment and takes the like back", async () => {
+    const { user } = await talk();
+    await user.click(screen.getByRole("button", { name: "Like, 0 so far" }));
+    expect(await screen.findByRole("button", { name: "Like, 1 so far" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Like, 1 so far" }));
+    expect(await screen.findByRole("button", { name: "Like, 0 so far" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("replies under a comment, and marks a mention", async () => {
+    const { user, backend } = await talk();
+    const add = vi.spyOn(backend.catalog, "addComment");
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    await user.type(screen.getByLabelText("Your reply"), "hello @rook");
+    await user.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(await screen.findByText("@rook")).toHaveClass("fb-mention");
+    expect(add).toHaveBeenCalledWith(PLAYED, "hello @rook", expect.any(String));
+    expect(screen.queryByLabelText("Your reply")).toBeNull();
+  });
+
+  it("keeps comments to 500 characters", async () => {
+    await shown(PLAYED, true);
+    expect(await screen.findByLabelText("Write a comment")).toHaveAttribute("maxlength", "500");
+  });
+
+  it("recommends a mod", async () => {
+    const { user } = await shown(PLAYED, true);
+    await user.click(await screen.findByRole("button", { name: "Recommend this mod" }));
+    expect(await screen.findByRole("button", { name: "You recommend this" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("1 player recommends it")).toBeInTheDocument();
+  });
+});

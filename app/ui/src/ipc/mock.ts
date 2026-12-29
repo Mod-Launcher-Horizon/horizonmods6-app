@@ -5,6 +5,7 @@ import { autoSort, computeClashes } from "../lib/sequence";
 import type { TeamDecision,
   Note, Notice, MyLook, LocalNotice,
   ModComment,
+  NoticeLevel,
   Account, AgeStatus, ApplyPreview, Backend, BuiltPack, CreatorStatus, OwnershipProof, Events, StaffLevel, FolderScan, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout,
   IndexStatus, PublishRequest, SequenceState, Settings, Transfer, UpdatePolicy, UpdateReport, Unsubscribe, WorkshopProject, WorkshopStatus,
 } from "./contract";
@@ -74,6 +75,8 @@ export class MockBackend implements Backend {
     { id: "n2", kind: "update", ident: "sable/night-traffic", rev: "1.3.0", title: "Night Traffic", creator: "sable", createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(), read: true },
   ];
   private talk = new Map<string, ModComment[]>();
+  private recommended = new Set<string>();
+  private level: NoticeLevel = "all";
   private descriptions = new Map<string, string>();
   private mods = SEEDS.map(mkMod);
   private order = this.mods.map((m) => m.ident);
@@ -248,12 +251,28 @@ export class MockBackend implements Backend {
       return { stars, average: stars, count: 13 };
     },
     comments: async (ident) => ({ items: this.talk.get(ident) ?? [], next: null }),
-    addComment: async (ident, body) => {
+    addComment: async (ident, body, parent) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
-      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null };
-      this.talk.set(ident, [c, ...(this.talk.get(ident) ?? [])]);
+      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
+      const list = this.talk.get(ident) ?? [];
+      this.talk.set(ident, parent ? list.map((p) => (p.id === parent || p.replies?.some((r) => r.id === parent) ? { ...p, replies: [...(p.replies ?? []), c] } : p)) : [c, ...list]);
       return c;
     },
+    likeComment: async (id, on) => {
+      let likes = 0;
+      const set = (c: ModComment): ModComment => {
+        if (c.id !== id) return { ...c, replies: c.replies?.map(set) };
+        likes = (c.likes ?? 0) + (on === !!c.liked ? 0 : on ? 1 : -1);
+        return { ...c, likes, liked: on };
+      };
+      for (const [k, v] of this.talk) this.talk.set(k, v.map(set));
+      return { likes, liked: on };
+    },
+    recommend: async (ident, on) => {
+      if (on !== undefined) this.recommended[on ? "add" : "delete"](ident);
+      return { count: this.recommended.has(ident) ? 1 : 0, mine: this.recommended.has(ident), own: false };
+    },
+    noticeLevel: async (level) => { if (level) this.level = level; return { level: this.level }; },
     editComment: async (id, body) => {
       const editedAt = new Date().toISOString();
       for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, body: body.trim(), editedAt } : c)));
