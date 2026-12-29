@@ -3,6 +3,8 @@ import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
 import type { Compat, LibraryMod } from "../ipc/contract";
+import { lacks } from "../lib/needs";
+import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -21,10 +23,13 @@ type SortKey = "title" | "owner" | "topic";
 
 export function Garage() {
   const backend = useBackend();
-  const { mods, sequence, selected, select, setEnabled, uninstall, act, refresh } = {
-    mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
+  const clashes = useOpenClashes();
+  const addFile = useApp((s) => s.installFile);
+  const { mods, selected, select, setEnabled, uninstall, act, refresh } = {
+    mods: useApp((s) => s.mods), selected: useApp((s) => s.selected), select: useApp((s) => s.select),
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
   };
+  const running = useApp((s) => s.game?.running ?? false);
   const [q, setQ] = useState("");
   const [compat, setCompat] = useState<Compat | "all">("all");
   const [sort, setSort] = useState<SortKey>("title");
@@ -32,7 +37,7 @@ export function Garage() {
   const checked = ticked.filter((id) => mods.some((m) => m.ident === id)); // one can be uninstalled from the panel meanwhile
   const [confirm, setConfirm] = useState(false);
   const [check, setCheck] = useState(false);
-  const flagged = new Set(sequence.clashes.flatMap((c) => c.idents));
+  const flagged = new Set(clashes.flatMap((c) => c.idents));
 
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
@@ -41,7 +46,7 @@ export function Garage() {
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
   const installFile = async () => {
     const path = await backend.system.pickFile(["hzpack"]);
-    if (path && (await act(() => backend.library.installFromFile(path), "Installed from file"))) await refresh();
+    if (path && (await addFile(path))) await refresh();
   };
 
   return (
@@ -72,13 +77,13 @@ export function Garage() {
             <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {rows.map((m) => {
-                const st = modStatus(m, flagged.has(m.ident));
+                const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
                 return (
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
                     <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
-                    <td><Switch label={`${m.title} on`} checked={m.enabled} onChange={(v) => void setEnabled(m.ident, v)} /></td>
+                    <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );
               })}
@@ -90,8 +95,8 @@ export function Garage() {
       <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
       {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
-        <Confirm title={`Uninstall ${checked.length} mods?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { for (const id of dependentsFirst(checked, mods)) await uninstall(id); setChecked([]); })()}>
-          <p>They are removed from the game on the next launch.</p>
+        <Confirm title={`Uninstall ${checked.length} ${checked.length === 1 ? "mod" : "mods"}?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { await uninstall(...dependentsFirst(checked, mods)); setChecked([]); })()}>
+          <p>Their files are taken out of the game right away.</p>
         </Confirm>
       )}
     </div>

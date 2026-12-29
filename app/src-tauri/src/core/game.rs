@@ -146,7 +146,7 @@ impl Backend {
                 .or_else(|| hz_locate::detect::find_icon(&g.root).and_then(|p| std::fs::read(p).ok()))
                 .map(|b| format!("data:image/png;base64,{}", STANDARD.encode(b)));
             let console_build = super::apply::is_console_build(&g.exe);
-            let dto = GameInstall { id: install_id(&store, &root), store, path: root, build, icon, console_build };
+            let dto = GameInstall { id: install_id(&store, &root), store, path: root, build, icon, console_build, needs_launcher: console_build || self.deps.spawner.can_start(&g.exe).is_err() };
             installs.push(Install { dto, raw: g, vault_id, identity });
         }
         {
@@ -203,6 +203,17 @@ impl Backend {
     /// The player picked the game's folder (the exe is found by content, any name) or the .exe itself. Remember it and make it active.
     pub fn add_game_folder(&self, picked: &str) -> Res<GameStatus> {
         let given = std::path::Path::new(picked);
+        // the folder the game's folder is in will do, when there is one game in it
+        let below = if given.is_dir() && hz_locate::detect::find_exe(given, &self.known_exes()).is_none() && !self.deps.probe.is_file(&given.join(&self.spec.exe_name)) {
+            hz_locate::detect::find_below(given, &self.known_exes())
+        } else {
+            Vec::new()
+        };
+        if below.len() > 1 {
+            let list: Vec<_> = below.iter().map(|d| d.display().to_string()).collect();
+            return Err(invalid(format!("There is more than one game in that folder. Pick one of these: {}", list.join(", "))));
+        }
+        let given = below.first().map_or(given, |d| d.as_path());
         let detected = if given.is_dir() { hz_locate::detect::find_exe(given, &self.known_exes()) } else { None };
         let (root, exe_name) = if let Some(p) = detected {
             (given, p.file_name().map_or_else(|| self.spec.exe_name.clone(), |n| n.to_string_lossy().into_owned()))
@@ -227,7 +238,7 @@ impl Backend {
         let root = real.as_deref().unwrap_or(root);
         let folder = &root.display().to_string();
         if !self.deps.probe.is_file(&root.join(&exe_name)) {
-            return Err(invalid("The game was not found in that folder. Pick the game's folder."));
+            return Err(invalid(format!("The game was not found in {}. Pick the folder that holds {}.", root.display(), self.spec.exe_name)));
         }
         let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.insert(folder.clone(), exe_name);
@@ -267,7 +278,7 @@ impl Backend {
         if i.dto.store != "manual" {
             return Err(invalid("HorizonMods found this install by itself, so it would come back at the next scan. Only a folder you added can be removed."));
         }
-        if i.raw.root.join("horizon").is_dir() {
+        if i.raw.root.is_dir() {
             Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock)).reset_to_stock()?;
         }
         self.vault().remove_game(i.vault_id)?;
@@ -300,6 +311,13 @@ impl Backend {
         matches!(d.state(), Ok(LedgerState::Applied { .. })) && d.verify(false).is_ok_and(|v| !v.is_empty())
     }
 
+    /// True while mod files are in the game folder. They stay there when the game closes.
+    fn has_mods_placed(&self, install: Option<&Install>) -> bool {
+        let Some(i) = install else { return false };
+        let d = Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
+        matches!(d.state(), Ok(LedgerState::Applied { mods, .. }) if !mods.is_empty())
+    }
+
     pub fn game_status(&self) -> GameStatus {
         self.ensure_atlas_loaded();
         let (installs, active, atlas, live) = {
@@ -324,6 +342,7 @@ impl Backend {
             atlas_issued_at: issued,
             running: self.is_game_running(),
             drift: self.has_drift(active.as_ref()),
+            mods_placed: self.has_mods_placed(active.as_ref()),
             hooks,
         }
     }

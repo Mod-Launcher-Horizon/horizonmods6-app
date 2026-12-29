@@ -107,6 +107,7 @@ export function Feedback({ ident }: { ident: string }) {
           : rating?.mine ? "Click a star to change your rating." : "You have played this mod. Tell others what you think."}
       </p>
 
+      {me === null && <p className="small"><a href="#/sign-in">Sign in to report this mod</a></p>}
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
       <h4>Comments{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
       {me !== null && (

@@ -1,21 +1,31 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { ChooseGameFolder, Cover, GameIcon, Segmented } from "../components/ui";
+import { TOUR_KEY } from "../components/Tour";
+import { ChooseGameFolder, Cover, GameIcon } from "../components/ui";
 import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
-import type { DeployMethod } from "../ipc/contract";
+import { FindSaves } from "../components/FindSaves";
 import { useApp, useBackend } from "../state/store";
 
-const STEPS = ["Welcome", "Your game", "Deploy method", "Hooks", "How launching works"] as const;
+const STEPS = ["Welcome", "Your game", "Your saves", "How launching works"] as const;
 
 export function Onboarding() {
   const backend = useBackend();
   const navigate = useNavigate();
-  const { game, settings, account, update, refresh, act } = {
-    game: useApp((s) => s.game), settings: useApp((s) => s.settings), account: useApp((s) => s.account), update: useApp((s) => s.updateSettings),
+  const { game, account, update, refresh, act } = {
+    game: useApp((s) => s.game), account: useApp((s) => s.account), update: useApp((s) => s.updateSettings),
     refresh: useApp((s) => s.refresh), act: useApp((s) => s.act),
   };
   const [step, setStep] = useState(0);
-  const finish = async () => { await update({ onboarded: true }); navigate("/"); };
+  const [saves, setSaves] = useState("");
+  useEffect(() => { backend.saves.get().then((s) => setSaves(s.dir), () => undefined); }, [backend]);
+  const chooseSaves = async (found?: string) => {
+    const dir = found ?? (await backend.system.pickFolder());
+    if (!dir) return;
+    const s = await act(async () => backend.saves.set(dir, (await backend.saves.get()).keep), "Save folder chosen");
+    if (s) setSaves(s.dir);
+  };
+  // the tour is offered here instead of starting by itself on top of the first screen
+  const finish = async (tour: boolean) => { if (!tour) globalThis.localStorage?.setItem(TOUR_KEY, "1"); await update({ onboarded: true }); navigate("/"); };
 
   return (
     <div className="onboard-shell">
@@ -33,6 +43,7 @@ export function Onboarding() {
         {step === 0 && (
           <div className="stack">
             <p>HorizonMods installs mods for your game and always keeps your original files safe. You do not need an account.</p>
+            <p className="muted small">Mods in Discover are scanned for viruses and approved by a moderator first. HorizonMods is an unofficial project made by volunteers.</p>
             {account.kind === "guest"
               ? <button type="button" className="btn" onClick={() => void act(() => backend.account.signIn()).then(refresh)}>Sign in (optional)</button>
               : <p className="status-ok">Signed in as {account.handle}.</p>}
@@ -50,23 +61,18 @@ export function Onboarding() {
             ) : <p>We did not find the game. Choose its folder below, or continue and set it up later.</p>}
             <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
             <ChooseGameFolder />
+            {game?.installs.length && game.atlas === "unknown-build" ? <p className="muted small">HorizonMods does not know this game build yet. Mods that contain code may not work until it does.</p> : null}
           </div>
         )}
-        {step === 2 && settings && (
+        {step === 2 && (
           <div className="stack">
-            <p>How mod files get into the game folder.</p>
-            <Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }]} />
-            <p className="muted small">Hardlink is fast and uses no extra space; on another drive it copies by itself. Copy always takes more space, but keeps the files HorizonMods stores separate from the ones in the game folder.</p>
+            <p>A mod can break a save. Choose the folder with your saves and HorizonMods copies it before every launch with mods, so you can go back.</p>
+            <div className="row-end start"><button type="button" className="btn" onClick={() => void chooseSaves()}>{saves ? "Choose another folder" : "Choose save folder"}</button></div>
+            {!saves && <FindSaves onChoose={chooseSaves} />}
+            {saves ? <p className="status-ok">Copies are on for <span className="mono small">{saves}</span></p> : <p className="muted small">Not sure where they are? Skip this and choose it later in Settings.</p>}
           </div>
         )}
         {step === 3 && (
-          <div className="stack">
-            <p>Some mods need a loader (a hook) to run. For your build the Atlas lists:</p>
-            {game?.hooks.length ? <ul>{game.hooks.map((h) => <li key={h} className="mono">{h}</li>)}</ul> : <p className="muted">{game?.installs.length ? (game.atlas === "unknown-build" ? "HorizonMods does not know this game build yet, so it cannot say which hooks it needs. Mods that contain code may not work until it does." : "No hooks are needed for this build.") : "No game found yet, so there is nothing to list. Pick your game folder in Settings."}</p>}
-            <p className="muted small">Hook packs install like any other mod from Discover.</p>
-          </div>
-        )}
-        {step === 4 && (
           <dl className="stack">
             <div><dt><strong>Launch</strong></dt><dd>Applies your enabled mods, checks the files, then starts the game.</dd></div>
             <div><dt><strong>Launch stock</strong></dt><dd>Puts every original file back first, then starts the game without mods.</dd></div>
@@ -78,7 +84,7 @@ export function Onboarding() {
           {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep(step - 1)}>Back</button>}
           {step < STEPS.length - 1
             ? <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>Next</button>
-            : <button type="button" className="btn btn-primary" onClick={() => void finish()}>Finish</button>}
+            : <><button type="button" className="btn" onClick={() => void finish(true)}>Show me around</button><button type="button" className="btn btn-primary" onClick={() => void finish(false)}>Finish</button></>}
         </div>
         </div>
       </div>

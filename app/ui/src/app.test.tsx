@@ -412,7 +412,7 @@ describe("Onboarding", () => {
   it("walks through all steps and then lands on Home", async () => {
     const { user } = setup("/", { onboarded: false });
     expect(await screen.findByRole("heading", { name: "Welcome" })).toBeInTheDocument();
-    for (let i = 0; i < 4; i++) await user.click(screen.getByRole("button", { name: "Next" }));
+    for (let i = 0; i < 3; i++) await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("heading", { name: "How launching works" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish" }));
     expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
@@ -431,13 +431,13 @@ describe("Workshop", () => {
     const { backend, user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
-    expect(await screen.findByText(/marlow\/tide-lines/)).toBeInTheDocument(); // the repository is read from the folder
+    expect((await screen.findAllByText(/marlow\/tide-lines/)).length).toBeGreaterThan(0); // the repository is read from the folder
     const coast = await screen.findByRole("button", { name: /screenshots\/coast\.png/ });
     expect(screen.getByRole("button", { name: /raw\/huge\.png/ })).toBeDisabled(); // over 2 MiB
     await user.click(coast);
     expect(coast).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    expect(await screen.findByText(/The source of the code is missing \(see/)).toBeInTheDocument();
     const preview = within(screen.getByLabelText("Preview of the mod page"));
     expect(preview.getByText("Tide Lines")).toBeInTheDocument();
     expect(preview.getByRole("group", { name: "Screenshots" })).toBeInTheDocument();
@@ -445,15 +445,16 @@ describe("Workshop", () => {
     await user.clear(title);
     await user.type(title, "Tidal Lines");
     expect(preview.getByText("Tidal Lines")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("About this mod")); // it starts with the text players see now
     await user.type(screen.getByLabelText("About this mod"), "Long text here.");
     expect(preview.getByText("Long text here.")).toBeInTheDocument();
     const rev = screen.getByLabelText("Version");
     await user.clear(rev);
     await user.type(rev, "nope");
-    expect(await screen.findByText(/must be semver/)).toBeInTheDocument();
+    expect(await screen.findByText(/Use three numbers with dots/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await user.clear(rev);
-    await user.type(rev, "0.2.0");
+    await user.type(rev, "1.7.0");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.click(await screen.findByRole("button", { name: "Add recent commits" }));
@@ -461,7 +462,7 @@ describe("Workshop", () => {
     await user.type(screen.getByLabelText("Changelog"), "\nFirst cut");
     expect(screen.queryByRole("button", { name: "Publish version" })).toBeNull(); // uploading a pack from a folder is switched off
     const path = screen.getByRole("textbox", { name: "Path of the pack in your repository" }) as HTMLInputElement;
-    if (!path.value) await user.type(path, "packs/x-0.2.0.hzpack");
+    if (!path.value) await user.type(path, "packs/x-1.7.0.hzpack");
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     expect((await screen.findAllByText("In review")).length).toBeGreaterThan(0); // the badge and its place on the review track
     await waitFor(async () => expect((await backend.workshop.gallery("x")).items.map((i) => i.path)).toEqual(["screenshots/coast.png"])); // sent with the version
@@ -537,14 +538,14 @@ describe("Workshop publish from a repository", () => {
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     const rev = await screen.findByLabelText("Version");
     await user.clear(rev);
-    await user.type(rev, "0.2.0");
+    await user.type(rev, "1.7.0");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
     const pick = await screen.findByLabelText(/Commit to publish from/);
     await user.selectOptions(pick, "9a0c".repeat(10));
     const path = screen.getByLabelText("Path of the pack in your repository");
-    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-0.2.0.hzpack");
+    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-1.7.0.hzpack");
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     expect(fromRepo).toHaveBeenCalledWith(expect.objectContaining({ commit: "9a0c".repeat(10) }));
   });
@@ -556,7 +557,7 @@ describe("Workshop details step", () => {
     await ctx.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Continue" }));
-    await screen.findByText("Manifest is valid.");
+    await screen.findByText(/The source of the code is missing \(see/);
     return ctx;
   }
 
@@ -575,7 +576,7 @@ describe("Workshop details step", () => {
     await user.clear(rev);
     await user.type(rev, "nope");
     expect(rev).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getAllByText(/must be semver/)).toHaveLength(1);
+    expect(screen.getAllByText(/Use three numbers with dots/)).toHaveLength(1);
     await user.click(screen.getByRole("tab", { name: "Discover card" }));
     expect(within(screen.getByLabelText("Preview of the Discover card")).getByText("Tide Lines")).toBeInTheDocument();
   });
@@ -729,7 +730,7 @@ describe("Workshop import", () => {
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Manifest is valid.")).toBeInTheDocument();
+    expect(await screen.findByText(/The source of the code is missing \(see/)).toBeInTheDocument();
   });
 });
 
@@ -766,7 +767,7 @@ describe("Repository proof for an approved creator", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     const address = await screen.findByLabelText("Repository to verify");
     await user.type(address, "https://gitlab.com/lights/sub/glow/-/tree/main");
-    expect(screen.getByRole("button", { name: "Verify repository" })).toBeDisabled(); // a page inside the project, not the project
+    expect(screen.getByRole("button", { name: "Verify with GitLab" })).toBeEnabled(); // a page inside the project stands for the project
     await user.clear(address);
     await user.type(address, "https://gitlab.com/lights/sub/glow");
     expect(screen.getByText(/Maintainer or Owner/)).toBeInTheDocument();
@@ -1029,7 +1030,7 @@ describe("a session the server ended", () => {
     });
     const store = createAppStore(backend);
     await store.getState().refresh();
-    expect(store.getState().account).toEqual({ kind: "guest" });
+    await waitFor(() => expect(store.getState().account).toEqual({ kind: "guest" }));
     render(<MemoryRouter initialEntries={["/sign-in"]}><App backend={backend} /></MemoryRouter>);
     expect(await screen.findByText(/You've been logged out/)).toBeInTheDocument();
   });

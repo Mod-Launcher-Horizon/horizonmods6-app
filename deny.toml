@@ -1,9 +1,19 @@
 # Licence and source checks for the Rust side of the launcher (decision: the launcher stays MIT, so copyleft licences such
-# as GPL, LGPL and AGPL must not enter its build). Run: cargo deny check licenses sources
+# as GPL, LGPL and AGPL must not enter its build), and for known security holes. Run: cargo deny check advisories licenses sources
 # A licence missing from `allow` fails the check until someone confirms it is compatible with MIT and adds it here.
 
 [graph]
 all-features = false
+
+# A known security hole in any dependency fails the check. Crates that are only no longer maintained are reported when we use them
+# directly: the GTK 3 ones Tauri needs on Linux are not ours to replace.
+[advisories]
+unmaintained = "workspace"
+ignore = [
+  # zbus: another program of the same person can cut off our D-Bus connection (nothing leaks). Fixed in zbus 6.9, which
+  # tauri-plugin-single-instance has no stable version for yet. Remove this once it does.
+  "RUSTSEC-2026-0724",
+]
 
 [licenses]
 version = 2

@@ -1,3 +1,4 @@
+import { tabKeys } from "../lib/tabs";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ProfileMods, compact } from "../components/ModView";
@@ -68,9 +69,9 @@ export function Creator() {
           {can && <><li><b>{compact(p.followers)}</b> {p.followers === 1 ? "follower" : "followers"}</li><li><b>{p.modCount}</b> {p.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(p.installs)}</b> installs</li></>}
           <li>Joined {joinedOn(p.joined)}</li>
         </ul>
-        <div className="profile-tabs" role="tablist" aria-label="Profile sections">
+        <div className="profile-tabs" role="tablist" aria-label="Profile sections" onKeyDown={tabKeys}>
           {([["mods", "Mods"], ["about", "About"]] as const).map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}{k === "mods" && p.mods.length > 0 ? <span className="count">{p.mods.length}</span> : null}</button>
+            <button key={k} type="button" role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}{k === "mods" && p.mods.length > 0 ? <span className="count">{p.mods.length}</span> : null}</button>
           ))}
         </div>
         <div className="profile-body" key={tab} role="tabpanel">

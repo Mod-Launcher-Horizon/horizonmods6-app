@@ -46,7 +46,7 @@ fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
     }
     // a loadout from before can still hold both
     e.b.edit_entries(|entries, _| { entries.iter_mut().for_each(|x| x.enabled = true); Ok(()) }).unwrap();
-    assert!(e.b.apply_preview(LaunchMode::Modded).unwrap().warnings.iter().any(|w| w.contains("does not work together with bob/two")));
+    assert!(e.b.apply_preview(LaunchMode::Modded).unwrap().warnings.iter().any(|w| w.contains("does not work together with Two")));
 }
 
 #[test]

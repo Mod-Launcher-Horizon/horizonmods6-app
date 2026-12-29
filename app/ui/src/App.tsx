@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { Shell } from "./components/Shell";
 import type { Backend } from "./ipc/contract";
@@ -22,7 +22,19 @@ function Routed() {
   const ready = useApp((s) => s.ready);
   const onboarded = useApp((s) => s.settings?.onboarded);
   const { pathname } = useLocation();
-  useEffect(() => { void refresh(); }, [refresh]);
+  const reset = useApp((s) => s.resetToStock);
+  const toasts = useApp((s) => s.toasts);
+  const [broken, setBroken] = useState<string | null>(null);
+  const start = useCallback(() => { setBroken(null); refresh().catch((e: unknown) => setBroken(e instanceof Error ? e.message : String(e))); }, [refresh]);
+  useEffect(start, [start]);
+  if (!ready && broken !== null) return (
+    <div className="pad stack" role="alert">
+      <h1>HorizonMods could not load your library</h1>
+      <p className="muted">{broken}</p>
+      <div className="row"><button type="button" className="btn btn-primary" onClick={start}>Try again</button><button type="button" className="btn" onClick={() => void reset().catch(() => undefined)}>Reset to stock</button></div>
+      {toasts.map((t) => <p key={t.id} className="small">{t.text}</p>)}
+    </div>
+  );
   if (!ready) return <p className="muted pad" role="status">Loading</p>;
   if (!onboarded && pathname !== "/onboarding") return <Navigate to="/onboarding" replace />;
   return (

@@ -22,7 +22,7 @@ const MAIN_STEPS: Step[] = [
 ];
 
 export const WORKSHOP_STEPS: Step[] = [
-  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes three steps: choose your files and screenshots, describe the mod while a preview builds beside it, then build the pack and publish it. Nothing is public until it has been reviewed." },
+  { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes three steps: choose your files and screenshots, describe the mod while a preview builds beside it, then build the pack and publish it from your own public repository (GitHub, GitLab, Codeberg or Radicle). Nothing is public until it has been reviewed." },
   { side: "right", target: ".ws-projects, .ws-first", title: "Projects", text: "One project is one mod. Its versions live inside it, so players always get your updates under the same name." },
   { target: ".ws-steps", title: "Three steps", text: "This bar shows where you are. You can go back to any step you have finished." },
   { target: ".ws-folder", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },
@@ -36,6 +36,7 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const next = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const step = steps[i]!;
   const last = i === steps.length - 1;
 
@@ -51,12 +52,23 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
     const t = setTimeout(measure, 250);
     const t2 = setTimeout(measure, 800);
     window.addEventListener("resize", measure);
-    return () => { clearTimeout(t); clearTimeout(t2); window.removeEventListener("resize", measure); };
+    // a bar that appears above the page moves everything below it
+    const main = document.querySelector(".content > main");
+    const seen = main && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (main) seen?.observe(main);
+    return () => { seen?.disconnect(); clearTimeout(t); clearTimeout(t2); window.removeEventListener("resize", measure); };
   }, [measure]);
   useEffect(() => { next.current?.focus(); }, [i]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      else if (e.key === "Tab") {
+        // the page behind is dimmed and out of reach until the tour is closed
+        const f = [...(card.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+        const n = f.indexOf(document.activeElement as HTMLElement);
+        e.preventDefault();
+        f[(n + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
+      }
       else if (e.key === "ArrowRight") setI((n) => Math.min(n + 1, steps.length - 1));
       else if (e.key === "ArrowLeft") setI((n) => Math.max(n - 1, 0));
     };
@@ -64,22 +76,24 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const [tall, setTall] = useState(220);
+  useLayoutEffect(() => { setTall(card.current?.offsetHeight || 220); }, [i, rect]);
   const pad = 6;
   const W = 340;
   const vw = window.innerWidth, vh = window.innerHeight;
   const big = !!rect && (rect.height > vh * 0.45 || rect.width > vw * 0.6);
   const pos: React.CSSProperties = big
-    ? { left: vw - W - 24, top: vh - 262 }
+    ? { left: vw - W - 24, top: vh - tall - 40 }
     : rect && step.side === "right"
-    ? { left: rect.right + pad + 16, top: Math.min(Math.max(12, rect.top - 8), vh - 232) }
+    ? { left: rect.right + pad + 16, top: Math.min(Math.max(12, rect.top - 8), Math.max(12, vh - tall - 12)) }
     : rect
-    ? { left: Math.min(Math.max(12, rect.left), vw - W - 12), top: rect.bottom + pad + 14 + 190 > vh ? Math.max(12, rect.top - 14 - 190) : rect.bottom + pad + 14 }
+    ? { left: Math.min(Math.max(12, rect.left), vw - W - 12), top: rect.bottom + pad + 14 + tall <= vh ? rect.bottom + pad + 14 : Math.max(12, rect.top - pad - 14 - tall) }
     : { left: (vw - W) / 2, top: vh / 2 - 110 };
 
   return createPortal(
     <div className="tour" role="dialog" aria-modal="true" aria-label="Tutorial">
       {rect ? <div className="tour-hole" style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }} /> : <div className="tour-dim" />}
-      <div className="tour-card" style={{ ...pos, width: W }}>
+      <div ref={card} className="tour-card" style={{ ...pos, width: W }}>
         <span className="eyebrow">STEP {i + 1} OF {steps.length}</span>
         <h2>{step.title}</h2>
         <p>{step.text}</p>

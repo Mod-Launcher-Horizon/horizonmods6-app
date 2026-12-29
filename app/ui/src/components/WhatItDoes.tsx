@@ -1,7 +1,7 @@
 import { useApp, useBackend } from "../state/store";
 
 /** Plain words for what a mod's code may do (pack.json `permissions`). */
-const PERMISSION_TEXT: Record<string, string> = {
+export const PERMISSION_TEXT: Record<string, string> = {
   hook: "Hooks into the game's code",
   "memory.read": "Reads the game's memory",
   "memory.write": "Changes the game's memory",
@@ -10,7 +10,7 @@ const PERMISSION_TEXT: Record<string, string> = {
 };
 
 /** Plain words for what a mod does that players should know (pack.json `features`). */
-const FEATURE_TEXT: Record<string, string> = {
+export const FEATURE_TEXT: Record<string, string> = {
   menu: "Has an in-game menu",
   spawns: "Spawns people, vehicles or objects",
   playerState: "Changes your character (health, money, weapons, wanted level)",
@@ -42,7 +42,7 @@ export function WhatItDoes({ licence, permissions, features, source }: {
       )}
       <p className="muted">
         {licence && <>Licence <span className="mono">{licence}</span></>}
-        {source && <> · Source <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(source.repo))}>{source.repo.replace(/^https:\/\//, "")}</button> at <span className="mono">{source.commit.slice(0, 8)}</span></>}
+        {source && <>{licence && " · "}Source <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.system.openUrl(source.repo))}>{source.repo.replace(/^https:\/\//, "")}</button> at <span className="mono">{source.commit.slice(0, 8)}</span></>}
       </p>
     </section>
   );

@@ -13,6 +13,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 const MAX_DOWNLOAD: u64 = 1_000_000_000;
 /// A portable archive may not unpack to more than this, or to more files than this (a zip bomb stops here).
@@ -235,8 +236,14 @@ impl Backend {
     }
 
     /// Downloads the `.exe`, checks it, sets it as the launcher (it starts the game by itself) and follows the port's updates.
+    /// Stops the port download or PengVIn build that is running. Once a downloaded file is being put in place, it is too late.
+    pub fn ports_cancel(&self) {
+        self.port_cancel.store(true, Ordering::SeqCst);
+    }
+
     pub fn ports_install(&self, display: &str, url: &str, allow_unverified: bool) -> Res<PortInstalled> {
         let _one = self.one_port_at_a_time()?;
+        self.port_cancel.store(false, Ordering::SeqCst);
         if super::port_pengvin::is_pengvin(url) {
             let done = self.pengvin_install()?;
             let _ = self.ports_follow(display, url);
@@ -260,7 +267,11 @@ impl Backend {
             }
             let mut file = std::fs::File::create(&part)?;
             let (mut h, mut buf, mut n) = (Sha256::new(), vec![0u8; 256 * 1024], 0u64);
+            let mut told: Option<std::time::Instant> = None;
             loop {
+                if self.port_cancel.load(Ordering::SeqCst) {
+                    return Err(invalid("The download was stopped. Nothing was installed."));
+                }
                 let k = resp.body.read(&mut buf)?;
                 if k == 0 {
                     break;
@@ -271,6 +282,10 @@ impl Backend {
                 }
                 h.update(&buf[..k]);
                 file.write_all(&buf[..k])?;
+                if n >= f.asset.size || told.is_none_or(|t| t.elapsed().as_millis() >= 200) {
+                    told = Some(std::time::Instant::now());
+                    self.emit("portInstall", &serde_json::json!({ "done": n, "total": f.asset.size }));
+                }
             }
             Ok(hex::encode(h.finalize()))
         })();

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Saves } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
+import { FindSaves } from "./FindSaves";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -11,13 +12,14 @@ export function SavesSetting() {
   const act = useApp((s) => s.act);
   const hide = useApp((s) => s.settings?.streamerMode ?? false);
   const [saves, setSaves] = useState<Saves | null>(null);
+  const [gone, setGone] = useState<string | null>(null);
   const [sure, setSure] = useState<string | null>(null);
   useEffect(() => { backend.saves.get().then(setSaves, () => undefined); }, [backend]);
 
   const run = async (job: () => Promise<Saves>, ok: string) => {
     const s = await act(job, ok);
     if (s) setSaves(s);
-    setSure(null);
+    setSure(null); setGone(null);
   };
   const choose = async () => {
     const dir = await backend.system.pickFolder();
@@ -29,12 +31,13 @@ export function SavesSetting() {
   return (
     <div className="setting stack-s">
       <strong>Save snapshots</strong>
-      <span className="muted small">Before a launch with mods, HorizonMods copies your save folder, so a mod that breaks a save can be undone. The game keeps its saves in no fixed place, so choose the folder once. Nothing is copied until you do.</span>
+      <span className="muted small">Before a launch with mods, HorizonMods copies your save folder, so a mod that breaks a save can be undone. The game keeps its saves in no fixed place, so choose the folder once, or let HorizonMods look for it. Nothing is copied until you do.</span>
       <div className="row-between">
         <span className="mono muted small grow sv-path">{on ? (hide ? "hidden in streamer mode" : saves.dir) : "No folder chosen"}</span>
         <button type="button" className="btn" onClick={() => void choose()}>{on ? "Change folder" : "Choose save folder"}</button>
         {on && <button type="button" className="btn btn-ghost" onClick={() => void run(() => backend.saves.set("", saves.keep), "Snapshots are off")}>Turn off</button>}
       </div>
+      {!on && <FindSaves onChoose={(dir) => run(() => backend.saves.set(dir, saves.keep), "Save folder chosen")} />}
       {on && (
         <>
           <div className="row-between">
@@ -56,10 +59,16 @@ export function SavesSetting() {
                       <button type="button" className="btn btn-s btn-primary" onClick={() => void run(() => backend.saves.restore(c.id), "Saves put back")}>Yes, put it back</button>
                       <button type="button" className="btn btn-s btn-ghost" onClick={() => setSure(null)}>Cancel</button>
                     </span>
+                  ) : gone === c.id ? (
+                    <span className="sv-sure">
+                      <span className="small">Delete this copy for good?</span>
+                      <button type="button" className="btn btn-s btn-danger" onClick={() => void run(() => backend.saves.delete(c.id), "Copy deleted")}>Yes, delete it</button>
+                      <button type="button" className="btn btn-s btn-ghost" onClick={() => setGone(null)}>Cancel</button>
+                    </span>
                   ) : (
                     <span className="sv-sure">
-                      <button type="button" className="btn btn-s" aria-label={`Put back the copy from ${when(c.at)}`} onClick={() => setSure(c.id)}>Put back</button>
-                      <button type="button" className="btn btn-s btn-ghost" aria-label={`Delete the copy from ${when(c.at)}`} onClick={() => void run(() => backend.saves.delete(c.id), "Copy deleted")}>Delete</button>
+                      <button type="button" className="btn btn-s" aria-label={`Put back the copy from ${when(c.at)}`} onClick={() => { setGone(null); setSure(c.id); }}>Put back</button>
+                      <button type="button" className="btn btn-s btn-ghost" aria-label={`Delete the copy from ${when(c.at)}`} onClick={() => { setSure(null); setGone(c.id); }}>Delete</button>
                     </span>
                   )}
                 </li>

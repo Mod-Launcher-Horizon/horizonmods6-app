@@ -71,6 +71,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | loadouts | `hz_loadouts_list` | |
 | loadouts | `hz_loadouts_create` | `{ name }` |
 | loadouts | `hz_loadouts_duplicate` | `{ id }` |
+| loadouts | `hz_loadouts_rename` | `{ id, name }` |
 | loadouts | `hz_loadouts_remove` | `{ id }` |
 | loadouts | `hz_loadouts_activate` | `{ id }` |
 | loadouts | `hz_loadouts_export` | `{ id, path }` |
@@ -139,6 +140,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_capabilities` | none |
 | system | `hz_system_pick_folder` | |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
+| workshop | `hz_workshop_pack_pushed` | `{ folder, commit, path, built }`: whether the pushed pack is the one just built (`null`: cannot tell) |
+| system | `hz_system_report` | version, system and the end of the log as text |
 | system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
 | system | `hz_system_defender_scan` | `{ path }` (local Windows Defender scan of one file, nothing is uploaded or removed) |
 | ports | `hz_ports_list` | |
@@ -154,11 +157,13 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_detect` | `{ url }` (looks for a copy of an installable port the person installed themselves; the program's path or nothing) |
 | ports | `hz_ports_use_existing` | `{ name, url, path }` (uses that copy in place: its own settings, shaders and saves are left alone) |
 | ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
+| ports | `hz_ports_cancel` | |
 | ports | `hz_ports_check` | |
 | launcher | `hz_launcher_get` | |
 | launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
 | saves | `hz_saves_get` | |
 | saves | `hz_saves_set` | `{ dir, keep }` |
+| saves | `hz_saves_find` | (folders that look like saves and changed in the last half hour) |
 | saves | `hz_saves_snapshot` | |
 | saves | `hz_saves_restore` | `{ id }` |
 | saves | `hz_saves_delete` | `{ id }` |

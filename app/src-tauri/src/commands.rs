@@ -36,7 +36,7 @@ macro_rules! commands {
 }
 
 commands! {
-    hz_game_status() -> GameStatus = |b| Ok(b.game_status());
+    hz_game_status() -> GameStatus = |b| Ok(b.game_status_found());
     hz_game_rescan() -> GameStatus = |b| b.rescan();
     hz_game_add_folder(path: String) -> GameStatus = |b| b.add_game_folder(&path);
     hz_game_remove_install(id: String) -> GameStatus = |b| b.remove_install(&id);
@@ -79,6 +79,7 @@ commands! {
 
     hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();
     hz_loadouts_create(name: String) -> Loadout = |b| b.loadouts_create(&name);
+    hz_loadouts_rename(id: String, name: String) -> Loadout = |b| b.loadouts_rename(&id, &name);
     hz_loadouts_duplicate(id: String) -> Loadout = |b| b.loadouts_duplicate(&id);
     hz_loadouts_remove(id: String) -> () = |b| b.loadouts_remove(&id);
     hz_loadouts_activate(id: String) -> () = |b| b.loadouts_activate(&id);
@@ -91,7 +92,7 @@ commands! {
 
     hz_apply_preview(mode: LaunchMode) -> ApplyPreview = |b| b.apply_preview(mode);
     hz_apply_launch(mode: LaunchMode) -> () = |b| b.launch(mode);
-    hz_apply_reset_to_stock() -> () = |b| b.reset_to_stock();
+    hz_apply_reset_to_stock() -> Vec<String> = |b| b.reset_to_stock();
     hz_apply_launch_state() -> LaunchState = |b| Ok(b.launch_state());
 
     hz_transfers_list() -> Vec<Transfer> = |b| Ok(b.transfers_list());
@@ -134,6 +135,7 @@ commands! {
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref());
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
+    hz_workshop_pack_pushed(folder: String, commit: Option<String>, path: String, built: String) -> Option<bool> = |b| b.workshop_pack_pushed(&folder, commit.as_deref(), &path, &built);
     hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
@@ -161,11 +163,13 @@ commands! {
     hz_ports_mark_updated(url: String) -> Vec<crate::core::ports::Followed> = |b| b.ports_mark_updated(&url);
     hz_ports_plan(url: String) -> crate::core::port_install::PortPlan = |b| b.ports_plan(&url);
     hz_ports_install(name: String, url: String, allow_unverified: bool) -> crate::core::port_install::PortInstalled = |b| b.ports_install(&name, &url, allow_unverified);
+    hz_ports_cancel() -> () = |b| { b.ports_cancel(); Ok(()) };
     hz_ports_check() -> Vec<crate::core::ports::PortUpdate> = |b| Ok(b.ports_check());
     hz_launcher_get() -> crate::core::launcher::Launcher = |b| Ok(b.launcher_get());
     hz_launcher_set(exe: String, args: String, standalone: bool) -> crate::core::launcher::Launcher = |b| b.launcher_set(&exe, &args, standalone);
     hz_saves_get() -> crate::core::snapshots::Saves = |b| b.saves_get();
     hz_saves_set(dir: String, keep: u32) -> crate::core::snapshots::Saves = |b| b.saves_set(&dir, keep);
+    hz_saves_find() -> Vec<crate::core::saves_find::Found> = |b| Ok(b.saves_find());
     hz_saves_snapshot() -> crate::core::snapshots::Saves = |b| b.snapshot_now();
     hz_saves_restore(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_restore(&id);
     hz_saves_delete(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_delete(&id);
@@ -175,6 +179,7 @@ commands! {
     hz_system_defender_scan(path: String) -> ScanResult = |b| b.defender_scan(&path);
     hz_system_notices() -> Vec<LocalNotice> = |b| b.notices_unread();
     hz_system_notices_read(ids: Vec<i64>) -> () = |b| b.notices_read(&ids);
+    hz_system_report() -> String = |b| Ok(b.report_text());
     hz_system_file_hash(path: String) -> FileHash = |b| b.file_hash(&path);
 }
 
@@ -182,12 +187,16 @@ fn extension_ok(e: &str) -> bool {
     (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Asks the update server whether a newer, correctly signed build exists. A missing server or no release yet simply means "no update".
-async fn newer_app_version(app: &AppHandle) -> Option<String> {
+/// Asks the update server whether a newer, correctly signed build exists. No release yet means "no update".
+async fn newer_app_version(app: &AppHandle) -> Result<Option<String>, ()> {
     if cfg!(debug_assertions) {
-        return None; // development builds are never replaced
+        return Ok(None); // development builds are never replaced
     }
-    app.updater().ok()?.check().await.ok().flatten().map(|u| u.version)
+    match app.updater().map_err(|_| ())?.check().await {
+        Ok(found) => Ok(found.map(|u| u.version)),
+        Err(tauri_plugin_updater::Error::ReleaseNotFound) => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 /// The link the app was started with, once (see `PendingLink`).
@@ -199,15 +208,32 @@ pub fn hz_system_pending_link(pending: State<'_, crate::PendingLink>) -> Option<
 #[tauri::command]
 pub async fn hz_updates_check(app: AppHandle, state: Shared<'_>) -> CmdResult<UpdateReport> {
     let mut report = run(state, |b| b.updates_check()).await?;
-    report.app.available = newer_app_version(&app).await;
+    match newer_app_version(&app).await {
+        Ok(v) => report.app.available = v,
+        Err(()) => report.app.failed = true,
+    }
     Ok(report)
 }
 
 /// Downloads the signed installer, verifies its signature (done by the updater), installs it and restarts.
 #[tauri::command]
-pub async fn hz_updates_apply_app(app: AppHandle) -> CmdResult<()> {
+pub async fn hz_updates_apply_app(app: AppHandle, state: Shared<'_>) -> CmdResult<()> {
+    let backend = state.inner().clone();
+    run(state, |b| b.ready_to_restart()).await?;
     let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|_| "Could not reach the update server.".to_owned())?.ok_or_else(|| "HorizonMods is already up to date.".to_owned())?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;
+    let teller = backend.clone();
+    let (mut done, mut told) = (0u64, None::<std::time::Instant>);
+    let progress = move |chunk: usize, total: Option<u64>| {
+        done += chunk as u64;
+        if told.is_none_or(|t| t.elapsed().as_millis() >= 200) {
+            told = Some(std::time::Instant::now());
+            teller.emit("appUpdate", &serde_json::json!({ "done": done, "total": total.unwrap_or(0) }));
+        }
+    };
+    let bytes = update.download(progress, || {}).await.map_err(|_| "The update could not be downloaded. Nothing was changed.".to_owned())?;
+    // the game may have been started while it downloaded
+    tauri::async_runtime::spawn_blocking(move || backend.ready_to_restart()).await.map_err(|e| e.to_string())?.map_err(|e| user_message(&e))?;
+    update.install(bytes).map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;
     app.restart();
 }
 

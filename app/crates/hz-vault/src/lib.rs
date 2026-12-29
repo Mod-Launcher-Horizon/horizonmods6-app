@@ -45,6 +45,20 @@ impl Vault {
         Self::init(Connection::open(path)?)
     }
 
+    /// Writes a complete copy to `to`, without the settings named in `leave_out` (a sign-in token has no place in a copy).
+    pub fn copy_to(&self, to: &Path, leave_out: &[&str]) -> Result<()> {
+        let part = to.with_extension("part");
+        let _ = std::fs::remove_file(&part);
+        self.conn.execute("VACUUM INTO ?1", [part.to_string_lossy()])?;
+        let copy = Connection::open(&part)?;
+        for key in leave_out {
+            copy.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        }
+        copy.execute_batch("VACUUM")?; // what was deleted is not left in free pages
+        drop(copy);
+        std::fs::rename(&part, to).map_err(|e| VaultError::Invalid(e.to_string()))
+    }
+
     pub fn open_in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }

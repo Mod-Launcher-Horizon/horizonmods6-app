@@ -71,15 +71,18 @@ describe("fixes from the test pass", () => {
     cleanup();
   });
 
-  it("tells onboarding there is no game instead of claiming no hooks are needed", async () => {
+  it("tells the person at the start when the game was not found, and offers to copy the saves", async () => {
     const backend = new MockBackend({ simulate: false, onboarded: false });
     const status = await backend.game.status();
     vi.spyOn(backend.game, "status").mockResolvedValue({ ...status, installs: [], activeId: null, hooks: [] });
     const user = userEvent.setup();
     render(<MemoryRouter><App backend={backend} /></MemoryRouter>);
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByText(/No game found yet/)).toBeInTheDocument();
-    expect(screen.queryByText(/No hooks are needed/)).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/We did not find the game/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Choose save folder" }));
+    expect(await screen.findByText(/Copies are on for/)).toBeInTheDocument();
+    expect((await backend.saves.get()).dir).not.toBe("");
     cleanup();
   });
 

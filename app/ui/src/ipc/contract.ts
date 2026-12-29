@@ -8,7 +8,7 @@ export type ReleaseChannel = "release" | "beta" | "alpha";
 // ---- game ----
 export type Store = "steam" | "epic" | "publisher" | "manual";
 export type AtlasState = "verified" | "cached" | "stale" | "unknown-build";
-export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null; consoleBuild: boolean };
+export type GameInstall = { id: string; store: Store; path: string; build: string | null; icon: string | null; consoleBuild: boolean; /** The game cannot start by itself on this PC: it needs a port, a launcher or a mod loader. */ needsLauncher?: boolean };
 export type GameStatus = {
   installs: GameInstall[];
   activeId: string | null;
@@ -17,14 +17,17 @@ export type GameStatus = {
   running: boolean;
   /** Files changed outside the Ledger since the last apply. */
   drift: boolean;
+  /** Mod files are in the game folder now, also while the game is closed. */
+  modsPlaced?: boolean;
   /** Hook (loader) ids the Atlas declares for the active build; rendered, never hardcoded. */
   hooks: string[];
 };
 
 // ---- library ----
 export type Compat = "compatible" | "needs-update" | "incompatible" | "unknown";
-export type ScanState = "clean" | "pending" | "flagged";
-export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[] };
+/** "clean": exactly a release that was scanned and approved before it was published. Any other copy is "unscanned". */
+export type ScanState = "clean" | "unscanned";
+export type Tunable = { key: string; label: string; kind: "toggle" | "number" | "choice"; value: boolean | number | string; choices?: string[]; /** Lowest and highest value of a number. */ range?: [number, number] | null };
 export type LibraryMod = {
   ident: string;
   title: string;
@@ -44,6 +47,8 @@ export type LibraryMod = {
   verifiedCreator: boolean;
   blurb: string;
   needs: string[];
+  /** Needed mods that are on in a version this one does not accept; the launch is refused. */
+  needsOther?: { ident: string; have: string; range: string }[];
   clashes: string[];
   /** Relative game paths the mod writes; the Sequence uses them to explain clashes. */
   files: string[];
@@ -90,6 +95,8 @@ export type Loadout = {
   revokedPins?: string[];
   /** Only right after an import: revoked pins that were dropped. */
   droppedPins?: string[];
+  /** Only after an import: mods whose saved options could not be checked, so they start with their own. */
+  droppedOptions?: string[];
 };
 export type Clash = {
   kind: "file" | "declared" | "cycle";
@@ -127,7 +134,7 @@ export type UpdatePolicy = "auto" | "notify" | "never";
 export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
 /** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
 export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
-export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean } };
+export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean; /** The update server could not be asked. */ failed?: boolean } };
 
 // ---- settings / account ----
 export type DeployMethod = "hardlink" | "copy";
@@ -232,7 +239,7 @@ export type WorkshopProject = {
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
-export type FolderScan = { folder: string; files: string[]; draft: unknown; images: ImageFile[]; repo: RepoRef | null };
+export type FolderScan = { folder: string; files: string[]; /** Links in the folder; a pack cannot hold any, so they are left out. */ links?: string[]; draft: unknown; images: ImageFile[]; /** How many pictures `images` does not list. */ moreImages?: number; repo: RepoRef | null };
 /** `repoPath` is set when the pack was also saved inside your local repository (like packs/x-1.0.0.hzpack). */
 export type BuiltPack = { path: string; size: number; sha256: string; fileCount: number; repoPath: string | null };
 export type PublishRequest = { projectId: string; packPath: string; channel: ReleaseChannel; changelog: string; /** The verified repository holding the pack; only needed when there are several. */ repo?: string; /** The full commit sha to publish from; absent = the latest commit. */ commit?: string };
@@ -242,6 +249,10 @@ export type Events = {
   /** What the Garage shows about installed mods may have changed (a new index of reviewed releases): read the library again. */
   library: null;
   transfers: Transfer[];
+  /** How much of the port being installed has been downloaded. */
+  portInstall: { done: number; total: number };
+  /** How much of the app's own update has been downloaded; `total` is 0 when unknown. */
+  appUpdate: { done: number; total: number };
   game: GameStatus;
   launch: LaunchState;
   workshop: WorkshopProject[];
@@ -311,6 +322,7 @@ export interface Backend {
   loadouts: {
     list(): Promise<Loadout[]>;
     create(name: string): Promise<Loadout>;
+    rename(id: string, name: string): Promise<Loadout>;
     duplicate(id: string): Promise<Loadout>;
     remove(id: string): Promise<void>;
     activate(id: string): Promise<void>;
@@ -326,7 +338,8 @@ export interface Backend {
     preview(mode: LaunchMode): Promise<ApplyPreview>;
     launch(mode: LaunchMode): Promise<void>;
     /** Must work with a damaged database and without sign-in. */
-    resetToStock(): Promise<void>;
+    /** What could not be put back, in plain sentences; empty when the game is stock. */
+    resetToStock(): Promise<string[]>;
     launchState(): Promise<LaunchState>;
   };
   transfers: {
@@ -410,6 +423,8 @@ export interface Backend {
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
     /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
     recentCommits(folder: string): Promise<string[]>;
+    /** Whether `path` in that pushed commit (the latest when null) is the very pack at `built`; null when git cannot tell. */
+    packPushed(folder: string, commit: string | null, path: string, built: string): Promise<boolean | null>;
     /** Pushed commits of the folder's repository, newest first. */
     pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */
@@ -449,6 +464,8 @@ export interface Backend {
      * HorizonMods folder and sets it as the launcher. Without a checksum it refuses unless `allowUnverified`.
      */
     install(name: string, url: string, allowUnverified: boolean): Promise<PortInstalled>;
+    /** Stops the download of the port being installed; `install` then rejects. Too late once the file is here. */
+    cancel(): Promise<void>;
     /** A core the person already has, as an unpacked folder or the .zip it came in: any with a horizon-core.json, or larp and its forks. A folder is started in place; a .zip is unpacked into the app's ports folder. `name` is for a package that does not name itself; it may be empty. */
     useFolder(name: string, path: string): Promise<PortInstalled>;
     /** Looks for a copy of a port that can be installed here which the person installed themselves; its program's path, or null. */
@@ -473,6 +490,8 @@ export interface Backend {
     get(): Promise<Saves>;
     /** An empty `dir` turns snapshots off. `keep` is 1 to 20. Refuses a missing folder, a drive root, or HorizonMods' own data. */
     set(dir: string, keep: number): Promise<Saves>;
+    /** Folders that look like saves and changed in the last half hour, newest first. Nothing is chosen. */
+    find(): Promise<{ dir: string; changedAt: number }[]>;
     /** Copies the folder now. */
     snapshot(): Promise<Saves>;
     /** Needs the game closed. Copies the current saves first and changes nothing if that fails. */
@@ -484,6 +503,8 @@ export interface Backend {
     /** An empty list of extensions allows any file. */
     pickFile(filters: string[]): Promise<string | null>;
     /** SHA-256 (lowercase hex) and size of any file, to compare with the hash its author published. */
+    /** Version, system and the end of the log, to paste into a report. */
+    report(): Promise<string>;
     fileHash(path: string): Promise<{ sha256: string; size: number }>;
     isOnline(): Promise<boolean>;
     /** True once after a setup in which the person asked to choose a mod loader. */

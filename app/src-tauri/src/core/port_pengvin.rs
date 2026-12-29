@@ -210,6 +210,10 @@ impl Backend {
                 if let Some(s) = child.try_wait()? {
                     break s;
                 }
+                if self.port_cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                    stop(&mut child);
+                    return Err(invalid("The installation was stopped. PengVIn was not installed."));
+                }
                 if start.elapsed() > BUDGET {
                     stop(&mut child);
                     return Err(invalid("The installation took too long and was stopped. Try again."));

@@ -1,6 +1,6 @@
 # hz-app (src-tauri)
 
-The HorizonMods desktop shell: Tauri 2, one window, 48 IPC commands wired to the `hz-*` core crates.
+The HorizonMods desktop shell: Tauri 2, one window, IPC commands (listed in `src/lib.rs`) wired to the `hz-*` core crates.
 See `docs.md` for the state model, error mapping, security decisions and what is stubbed.
 
 ## Layout
@@ -55,14 +55,14 @@ All commands are implemented (E = tested in `core/tests.rs`; S = partly stubbed,
 | Area | Commands | Status |
 |---|---|---|
 | game | status, rescan, select_install | E |
-| library | list, install_from_file, uninstall, set_enabled, pin_version, set_tunable | E (tunables are stored, not yet written to the game) |
+| library | list, install_from_file, uninstall, set_enabled, pin_version, set_tunable | E (tunables are written to `horizon/options/` at every launch with mods) |
 | catalog | discover, search, detail, install | E (gateway faked) |
 | loadouts | list, create, duplicate, remove, activate, export, import | E |
 | sequence | get, set, auto_sort | E |
 | apply | preview, launch (modded/stock/safe), reset_to_stock, launch_state | E (store-specific start methods: direct exe only) |
 | transfers | list, pause, resume, cancel | E (pause/resume/cancel run through hz-wire, covered there) |
-| updates | check, apply_mod, set_policy / apply_app | E / S (app updater not wired) |
-| settings | get, update | E (deploy method stored, not yet honoured by hz-apply) |
+| updates | check, apply_mod, set_policy / apply_app | E / S |
+| settings | get, update | E |
 | account | get, sign_in, sign_out | S (no identity provider yet) |
 | workshop | projects, create_project, scan_folder, build_pack, publish | E (gateway faked) |
 | system | pick_folder, pick_file, is_online | pickers need a window (manual) |

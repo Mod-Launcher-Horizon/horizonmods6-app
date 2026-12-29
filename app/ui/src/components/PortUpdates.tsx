@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { PortUpdate } from "../ipc/contract";
+import type { PortPlan, PortUpdate } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { Installing } from "./Installing";
 import { Modal } from "./ui";
 
-/** Shown at start when a port the person follows has new commits. HorizonMods never downloads a port; it only says so. */
+/** Shown at start when a port the person follows has new commits. Installing one is always the person's choice. */
 export function PortUpdates({ updates, onClose }: { updates: PortUpdate[]; onClose(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
@@ -19,7 +20,23 @@ export function PortUpdates({ updates, onClose }: { updates: PortUpdate[]; onClo
     if (left.length === 1) onClose();
     else setHandled((h) => [...h, u.url]);
   };
-  const update = (u: PortUpdate) => run(u, () => backend.ports.install(u.name, u.url, false), `${u.name} updated`);
+  /** A release without a checksum is only installed after a yes. */
+  const [asking, setAsking] = useState<{ u: PortUpdate; plan: PortPlan } | null>(null);
+  const [installing, setInstalling] = useState<{ name: string; what: "download" | "build" } | null>(null);
+  const install = async (u: PortUpdate, plan: PortPlan) => {
+    setAsking(null);
+    setInstalling({ name: u.name, what: plan.source ? "build" : "download" });
+    await run(u, () => backend.ports.install(u.name, u.url, !plan.verified), `${u.name} updated`);
+    setInstalling(null);
+  };
+  const update = async (u: PortUpdate) => {
+    setBusy(true);
+    const plan = await act(() => backend.ports.plan(u.url));
+    setBusy(false);
+    if (!plan) return;
+    if (plan.verified || plan.source) await install(u, plan);
+    else setAsking({ u, plan });
+  };
   const done = (u: PortUpdate) => run(u, () => backend.ports.markUpdated(u.url), `${u.name} marked as updated`);
   return (
     <Modal title="Port update is ready" onClose={onClose}>
@@ -38,6 +55,11 @@ export function PortUpdates({ updates, onClose }: { updates: PortUpdate[]; onClo
           </li>
         ))}
       </ul>
+      {asking && (
+        <div className="note note-warn" role="alert"><strong>{asking.u.name} {asking.plan.tag} has no checksum, so HorizonMods cannot check the file.</strong><span>It is a program written by someone else. Continue only if you trust the author.</span>
+          <span className="ws-row"><button type="button" className="btn btn-s btn-danger" onClick={() => void install(asking.u, asking.plan)}>Install without a check</button><button type="button" className="btn btn-s btn-ghost" onClick={() => setAsking(null)}>Cancel</button></span></div>
+      )}
+      {installing && <Installing name={installing.name} what={installing.what} />}
       <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Later</button></div>
     </Modal>
   );

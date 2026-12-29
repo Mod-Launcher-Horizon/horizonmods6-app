@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { useApp, useBackend } from "../state/store";
+import { useApp, useAppStore, useBackend } from "../state/store";
 import { NotesBell } from "./NotesBell";
 import { GameIcon } from "./ui";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -13,6 +13,8 @@ import { Palette } from "./Palette";
 import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
+import { CodeAsk } from "./CodeAsk";
+import { UpdateApp } from "./UpdateApp";
 import { PasskeyAsk } from "./PasskeyAsk";
 import type { IndexStatus, PortUpdate } from "../ipc/contract";
 
@@ -28,6 +30,7 @@ const TOOLS = [
   { to: "/updates", label: "Updates" },
   { to: "/transfers", label: "Transfers" },
 ] as const;
+const PAGE_TITLE = [...TABS, ...TOOLS].filter((t) => t.to !== "/").map((t) => [t.to, t.label] as const).concat([["/settings", "Settings"], ["/sign-in", "Account"], ["/creator", "Creator"], ["/bundle", "Bundle"]] as never[]);
 // Store-like pages use the full width; library-like pages get the left list.
 const WIDE = ["/discover", "/workshop"];
 
@@ -43,13 +46,14 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
   close.current = onDismiss;
   useEffect(() => {
     if (hold || t.sticky) return;
-    const id = window.setTimeout(() => close.current(), t.kind === "error" ? 10_000 : 5_000);
+    const id = window.setTimeout(() => close.current(), t.kind === "error" || t.action ? 10_000 : 5_000);
     return () => window.clearTimeout(id);
-  }, [hold, t.id, t.kind, t.sticky]);
+  }, [hold, t.id, t.kind, t.sticky, t.action]);
   return (
     <div className={`toast toast-${t.kind}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
       <span className="toast-text">{t.text}</span>
+      {t.action && <button type="button" className="btn btn-s" onClick={() => { t.action?.run(); onDismiss(); }}>{t.action.label}</button>}
       <button type="button" className="icon-btn toast-x" onClick={onDismiss} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
     </div>
   );
@@ -87,13 +91,17 @@ export function Shell() {
     return () => window.removeEventListener(TOUR_EVENT, open);
   }, []);
   const backend = useBackend();
+  const store = useAppStore();
   const [loaders, setLoaders] = useState(false);
   const [appUpdate, setAppUpdate] = useState<{ available: string; current: string } | null>(null);
   // at start: is a newer signed build of the app ready? Nothing is downloaded until the person says so
   useEffect(() => {
-    const t = setTimeout(() => void backend.updates.check().then((r) => r.app.available && setAppUpdate({ available: r.app.available, current: r.app.current }), () => undefined), 6000);
+    const t = setTimeout(() => void backend.updates.check().then((r) => {
+      store.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length });
+      if (r.app.available) setAppUpdate({ available: r.app.available, current: r.app.current });
+    }, () => undefined), 6000);
     return () => clearTimeout(t);
-  }, [backend]);
+  }, [backend, store]);
   // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
   // When the list was fetched lately and is still too old, HorizonMods did not renew it: that is not the player's connection.
   const [indexExpired, setIndexExpired] = useState<false | "ours" | "offline">(false);
@@ -122,6 +130,8 @@ export function Shell() {
     return () => window.removeEventListener(PORTS_EVENT, open);
   }, [backend]);
   const act = useApp((s) => s.act);
+  const installFile = useApp((s) => s.installFile);
+  const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refresh);
   const [dragging, setDragging] = useState(false);
   // Dropping .hzpack files on the window installs them (desktop only; the browser preview has no file paths).
@@ -135,14 +145,19 @@ export function Shell() {
       else if (p.type === "drop") {
         setDragging(false);
         void (async () => {
-          for (const f of hzpackPaths(p.paths)) await act(() => backend.library.installFromFile(f), "Installed");
+          const packs = hzpackPaths(p.paths);
+          if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
+          for (const f of packs) await installFile(f);
           await refresh();
         })();
       } else setDragging(false);
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
-  }, [backend, act, refresh]);
+  }, [backend, installFile, refresh, toast]);
   const { pathname } = useLocation();
+  const scroller = useRef<HTMLElement>(null);
+  // every page starts at its top, not where the last one was scrolled to
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [pathname]);
   const mods = useApp((s) => s.mods);
   const transfers = useApp((s) => s.transfers);
   const loadouts = useApp((s) => s.loadouts);
@@ -173,7 +188,6 @@ export function Shell() {
   }, [backend, navigate]);
   // Messages the launcher left (a revoked mod switched off, an interrupted launch rolled back): each shown once, and they
   // stay until closed. Looked up at start, on focus, every 30 s, whenever a launch starts or ends, and when the account changes.
-  const toast = useApp((s) => s.toast);
   const phase = useApp((s) => s.launch.phase);
   const noticesBusy = useRef(false);
   useEffect(() => {
@@ -201,8 +215,11 @@ export function Shell() {
   const total = live.reduce((a, t) => a + t.bytesTotal, 0);
   const done = live.reduce((a, t) => a + t.bytesDone, 0);
   const pct = total ? Math.round((done / total) * 100) : 0;
-  const counts: Record<string, number> = { "/loadouts": loadouts.length, "/transfers": live.length };
-  const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in") || pathname.startsWith("/settings");
+  const counts: Record<string, number> = { "/loadouts": loadouts.length, "/transfers": live.length, "/updates": useApp((s) => s.updatesReady) ?? 0 };
+  // the window and screen readers name the page, not only the app
+  const page = PAGE_TITLE.find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1] ?? "Home";
+  useEffect(() => { document.title = `${page} · HorizonMods`; }, [page]);
+  const wide = WIDE.some((p) => pathname.startsWith(p)) || pathname.startsWith("/sign-in");
   const shown = mods.filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase()));
 
   const member = account.kind === "member" ? account.handle : null;
@@ -232,21 +249,9 @@ export function Shell() {
 
   return (
     <div className="shell">
-      {appUpdate && (
-        <div className="update-bar" role="status">
-          <span>HorizonMods {appUpdate.available} is ready. You have {appUpdate.current}.</span>
-          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.applyApp(), "Updating the app")}>Install and restart</button>
-          <button type="button" className="btn btn-s btn-ghost" onClick={() => setAppUpdate(null)}>Later</button>
-        </div>
-      )}
-      {indexExpired && (
-        <div className="update-bar" role="alert">
-          <span>{indexExpired === "ours" ? "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection." : "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused."} Installed mods keep working.</span>
-          <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => { if (s) seeIndex(s); })}>Try again</button>
-        </div>
-      )}
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       <PasskeyAsk />
+      <CodeAsk />
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
@@ -264,7 +269,7 @@ export function Shell() {
         </nav>
         <div className="grow" data-tauri-drag-region />
         {member && <NotesBell />}
-        <NavLink to="/settings" className="icon-btn" aria-label="Settings" title="Settings (Ctrl+,)">⚙</NavLink>
+        <NavLink to="/settings" className="icon-btn" aria-label="Settings" title="Settings (Ctrl+,)"><Icon name="settings" size={18} /></NavLink>
         <NavLink to="/sign-in" className="avatar" aria-label={account.kind === "guest" ? "Guest, sign in" : `Signed in as ${account.handle}`} title={account.kind === "guest" ? "Guest · everything works offline" : account.handle}>
           {account.kind === "guest" ? "G" : account.handle.slice(0, 1).toUpperCase()}
         </NavLink>
@@ -301,11 +306,27 @@ export function Shell() {
           </aside>
         )}
         <div className="content">
+          {appUpdate && (
+            <div className="update-bar" role="status">
+              <span>HorizonMods {appUpdate.available} is ready. You have {appUpdate.current}.</span>
+              <UpdateApp />
+              <button type="button" className="btn btn-s btn-ghost" onClick={() => setAppUpdate(null)}>Later</button>
+            </div>
+          )}
+          {indexExpired && (
+            <div className="update-bar" role="alert">
+              <span>{indexExpired === "ours" ? "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection." : "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused."} Installed mods keep working.</span>
+              <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => { if (s) seeIndex(s); })}>Try again</button>
+            </div>
+          )}
           {account.kind === "member" && account.suspended && <div role="alert" className="banner banner-warn">This account is suspended. You can still play and use your installed mods, but uploads, ratings, comments and follows are refused. Think this is a mistake? Sign out and sign in again: the page in your browser has a form to ask for another look.</div>}
           {!online && <div role="status" className="banner">You are offline. Library and Launch still work; Discover shows what it loaded earlier.</div>}
-          <main id="main" tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
+          <main id="main" ref={scroller} tabIndex={-1} className="main"><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></main>
         </div>
         <div id="panel-slot" className="panel-slot" />
+      </div>
+      <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
+        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
       </div>
       <footer className="statusbar">
         <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>
@@ -315,9 +336,6 @@ export function Shell() {
         </NavLink>
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
-      <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
-        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
-      </div>
       {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
       {paletteOpen && <Palette />}
     </div>

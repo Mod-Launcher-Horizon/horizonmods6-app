@@ -27,6 +27,7 @@ pub mod port_store;
 pub mod ports;
 pub mod sequence;
 pub mod settings;
+pub mod saves_find;
 pub mod snapshots;
 pub mod social;
 pub mod revoked;
@@ -69,7 +70,13 @@ pub trait Spawner: Send + Sync {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>>;
     /// Runs a program without a window and returns what it printed; one that has not ended after `wait` is stopped.
     fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>>;
+    /// Whether this system can run the file by itself, with no launcher; else what to do about it.
+    fn can_start(&self, _exe: &std::path::Path) -> Result<(), &'static str> {
+        Ok(())
+    }
 }
+
+const NEEDS_RUNNER: &str = "The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place.";
 
 struct StdSpawner;
 
@@ -83,11 +90,13 @@ impl GameProcess for StdProcess {
 
 impl Spawner for StdSpawner {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
-        // The game is a Windows program: Linux cannot run it by itself, so say what to do instead of "Exec format error".
-        if cfg!(not(windows)) && plan.exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
-            return Err(std::io::Error::other("The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place."));
-        }
+        self.can_start(&plan.exe).map_err(std::io::Error::other)?;
         Ok(Box::new(StdProcess(plan.to_command().spawn()?)))
+    }
+
+    /// Linux cannot run a Windows program by itself, so that is said instead of "Exec format error".
+    fn can_start(&self, exe: &std::path::Path) -> Result<(), &'static str> {
+        if cfg!(not(windows)) && exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) { Err(NEEDS_RUNNER) } else { Ok(()) }
     }
 
     fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>> {
@@ -175,11 +184,17 @@ pub struct Backend {
     pub(crate) index: hz_index::IndexCache,
     pub(crate) seal_key: keyring::KeyCell,
     pub(crate) game: Mutex<game::GameCache>,
+    /// The first look for the game, which the first answer about it waits for.
+    first_scan: std::sync::Once,
     pub(crate) launch: Mutex<apply::LaunchCtl>,
     pub(crate) queue: Queue,
     pub(crate) book: Mutex<transfers::Book>,
+    /// Downloads that were running when the app closed: row, mod and version. They go on once the index is read.
+    pub(crate) unfinished: Mutex<Vec<(i64, String, String)>>,
     /// Held while a port is installed, updated or taken off: these share folders.
     pub(crate) ports: Mutex<()>,
+    /// The person asked to stop the port download that is running.
+    pub(crate) port_cancel: AtomicBool,
     pub(crate) online: AtomicBool,
 }
 
@@ -190,8 +205,13 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Opens the database; a damaged file (not one that is only out of reach now) is moved aside so the app (and Reset to stock) keeps working.
 fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
+    let copy = path.with_extension("copy.db");
     Ok(match Vault::open(path) {
-        Ok(v) => (v, None),
+        Ok(v) => {
+            // the library as it was at the last start, for the day this file is damaged
+            let _ = v.copy_to(&copy, &[account::TOKEN_KEY]);
+            (v, None)
+        }
         Err(e @ VaultError::TooNew { .. }) => (Vault::open_in_memory()?, Some(format!("{e}. Using a temporary library for this session."))),
         Err(e) if e.is_out_of_reach() => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Nothing in it was changed. Using a temporary library for this session: close HorizonMods, make sure the disk is not full and nothing else uses the file, then start it again."))),
         Err(e) => {
@@ -201,12 +221,26 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
                 // what was written last may be in these, so they stay with the old file
                 let _ = std::fs::rename(path.with_extension(ext), aside.with_extension(ext));
             }
+            let had_copy = moved && copy.is_file() && std::fs::copy(&copy, path).is_ok();
+            if had_copy {
+                if let Ok(v) = Vault::open(path) {
+                    return Ok((v, Some(format!("The library database was damaged ({e}). Your library is back as it was when HorizonMods last started; sign in again if you had an account. The old file is kept as {}.", aside.display()))));
+                }
+                let _ = std::fs::remove_file(path);
+            }
             match (moved, Vault::open(path)) {
                 (true, Ok(v)) => (v, Some(format!("The library database was damaged ({e}); a fresh one was created and the old file kept as {}.", aside.display()))),
                 _ => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Using a temporary library for this session."))),
             }
         }
     })
+}
+
+fn without_home(line: &str) -> String {
+    match std::env::home_dir().map(|h| h.display().to_string()).filter(|h| h.len() > 3) {
+        Some(h) => line.replace(&h, "~"),
+        None => line.to_owned(),
+    }
 }
 
 impl Backend {
@@ -230,10 +264,13 @@ impl Backend {
             index: hz_index::IndexCache::default(),
             seal_key: keyring::KeyCell::default(),
             game: Mutex::default(),
+            first_scan: std::sync::Once::new(),
             launch: Mutex::default(),
             queue,
             book: Mutex::default(),
+            unfinished: Mutex::default(),
             ports: Mutex::default(),
+            port_cancel: AtomicBool::new(false),
             online: AtomicBool::new(true),
         });
         if let Some(w) = warning {
@@ -241,6 +278,7 @@ impl Backend {
         }
         me.recover_ledgers();
         me.recover_replaced();
+        me.recover_saves();
         me.load_transfer_history();
         spawn_pump(Arc::downgrade(&me), rx);
         Ok(me)
@@ -262,7 +300,36 @@ impl Backend {
 
     /// Leaves a message for the person, shown once by the UI; failing to store it must not break the caller.
     pub(crate) fn notice(&self, kind: &str, body: &str) {
+        self.log(&format!("{kind}: {body}"));
         let _ = self.vault().add_notice(kind, body, self.now());
+    }
+
+    fn log_file(&self) -> std::path::PathBuf {
+        self.dirs.root.join("logs").join("horizonmods.log")
+    }
+
+    /// One line in a small log of what went wrong, for a report. The home folder, which holds the person's name, is written as ~.
+    pub(crate) fn log(&self, line: &str) {
+        use std::io::Write;
+        const MAX: u64 = 256 * 1024;
+        let file = self.log_file();
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+        if std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX) {
+            let _ = std::fs::rename(&file, file.with_extension("old.log"));
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+            let _ = writeln!(f, "{} {}", time::iso_utc(self.now()), without_home(line).replace(['\n', '\r'], " "));
+        }
+    }
+
+    /// The version, the system and the end of the log, to paste into a report.
+    pub fn report_text(&self) -> String {
+        const LINES: usize = 60;
+        let log = std::fs::read_to_string(self.log_file()).unwrap_or_default();
+        let lines: Vec<&str> = log.lines().collect();
+        let tail = lines[lines.len().saturating_sub(LINES)..].join("\n");
+        let build = self.active_install().ok().and_then(|i| i.dto.build).unwrap_or_else(|| "unknown".into());
+        format!("HorizonMods {}\nSystem: {} {}\nGame build: {build}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, if tail.is_empty() { "The log is empty." } else { &tail })
     }
 
     /// Messages not shown yet, oldest first. The UI shows each once, then marks it read.
@@ -311,12 +378,14 @@ impl Backend {
         });
         std::thread::spawn(move || {
             if let Some(b) = weak.upgrade() {
+                b.first_scan(); // before the network, which may be slow or away
                 let _ = b.refresh_atlas();
                 let _ = b.trust_refresh(); // before anything is verified against it
                 let _ = b.index_refresh();
                 let _ = b.rescan();
                 b.take_out_revoked();
                 b.hold_adult_mods();
+                b.continue_downloads();
             }
             loop {
                 std::thread::sleep(Duration::from_secs(30));
@@ -324,6 +393,20 @@ impl Backend {
                 b.tick();
             }
         });
+    }
+
+    fn first_scan(&self) {
+        self.first_scan.call_once(|| {
+            if let Err(e) = self.rescan() {
+                self.log(&format!("the game could not be looked for: {}", crate::error::user_message(&e)));
+            }
+        });
+    }
+
+    /// What the UI asks for: never "no game" only because nobody has looked yet.
+    pub fn game_status_found(&self) -> dto::GameStatus {
+        self.first_scan();
+        self.game_status()
     }
 
     fn tick(&self) {

@@ -158,7 +158,8 @@ fn is_private_key(folder: &Path, rel: &str) -> bool {
     (text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----")) || text.starts_with("PuTTY-User-Key-File-")
 }
 
-fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()> {
+/// The files below `dir`, and apart from them the links, which a pack cannot contain.
+fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, links: &mut Vec<String>) -> Res<()> {
     if depth > MAX_SCAN_DEPTH {
         return Err(invalid("The folder is nested too deeply."));
     }
@@ -167,14 +168,15 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Res<()
         let name = e.file_name().into_string().map_err(|_| invalid("A file name is not valid text."))?;
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
-        if (ty.is_dir() && name == ".git") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+        if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue; // not part of a pack, see hz_pack::build
         }
         if ty.is_symlink() {
-            return Err(invalid(format!("{rel} is a link; packs cannot contain links.")));
+            links.push(rel);
+            continue;
         }
         if ty.is_dir() {
-            walk(&e.path(), &format!("{rel}/"), depth + 1, out)?;
+            walk(&e.path(), &format!("{rel}/"), depth + 1, out, links)?;
         } else {
             if out.len() >= MAX_SCAN_FILES {
                 return Err(invalid("The folder has too many files for one pack."));
@@ -402,12 +404,19 @@ fn stays_inside(git: &Path) -> bool {
 /// signature check (`gpg.program`), no fetch of missing objects (`core.sshCommand`, remote helpers), and the settings above.
 /// None when the folder is in no repository below the home folder (a `.git` there or above it is not the creator's mod).
 fn git_log(folder: &Path, args: &[&str]) -> Option<Command> {
+    let mut cmd = git_in(folder)?;
+    cmd.args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    Some(cmd)
+}
+
+/// Git in the repository of `folder`, with nothing its config could make it run.
+fn git_in(folder: &Path) -> Option<Command> {
     let root = repo_root(folder, home_dir().as_deref()).filter(|r| stays_inside(&r.join(".git")))?;
     let mut cmd = Command::new("git");
     hz_locate::launch::without_appimage(&mut cmd);
     // exactly the repository just looked at: git does not search for one, nor move to a `core.worktree`
     cmd.env("GIT_DIR", ".git").env("GIT_WORK_TREE", ".");
-    cmd.arg("-C").arg(root).args(["-c", "protocol.allow=never"]).args(GIT_SAFE).args(["log", "--no-show-signature", "-n", "20", "--no-merges"]).args(args);
+    cmd.arg("-C").arg(root).args(["-c", "protocol.allow=never"]).args(GIT_SAFE);
     cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
     no_window(&mut cmd);
     Some(cmd)
@@ -428,6 +437,21 @@ fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
             is_commit_sha(sha).then(|| PushedCommit { sha: sha.to_owned(), at: at.to_owned(), subject: subject.trim().chars().take(120).collect() })
         })
         .collect()
+}
+
+/// Whether `path` in a pushed commit (the upstream branch when none is named) is the very file `built`. What git said when it cannot tell.
+pub(super) fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Result<bool, String> {
+    let run = |args: &[&str], input: Stdio| -> Result<String, String> {
+        let mut cmd = git_in(folder).ok_or("not in a repository")?;
+        let out = cmd.args(args).stdin(input).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("git {}: {}", args[0], String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let there = run(&["ls-tree", "--full-tree", commit.unwrap_or("@{upstream}"), "--", path], Stdio::null())?;
+    let mine = run(&["hash-object", "--stdin"], std::fs::File::open(built).map_err(|e| e.to_string())?.into())?;
+    Ok(there.split_whitespace().nth(2) == Some(mine.as_str()))
 }
 
 fn is_commit_sha(s: &str) -> bool {
@@ -598,10 +622,12 @@ impl Backend {
     pub fn workshop_scan_folder(&self, raw: &str) -> Res<FolderScan> {
         let folder = existing_dir(raw)?;
         let mut files = Vec::new();
-        walk(&folder, "", 0, &mut files)?;
+        let mut links = Vec::new();
+        walk(&folder, "", 0, &mut files, &mut links)?;
         files.sort();
+        links.sort();
         let existing = std::fs::read(folder.join("pack.json")).ok().filter(|b| b.len() < 1024 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-        let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("my-mod").to_lowercase();
+        let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("My mod").replace(['-', '_'], " ").trim().chars().take(60).collect::<String>();
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let draft = existing.unwrap_or_else(|| {
             json!({
@@ -609,9 +635,13 @@ impl Backend {
                 "topics": [], "target": { "game": "horizon", "builds": build.into_iter().collect::<Vec<_>>() }, "place": [], "entry": []
             })
         });
-        let images = files.iter().filter(|f| is_image_name(f)).take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
+        // a mod's own pictures can be hundreds: those in a folder for screenshots come first
+        let mut pictures: Vec<&String> = files.iter().filter(|f| is_image_name(f)).collect();
+        pictures.sort_by_key(|f| !["screenshot", "gallery", "preview", "shots"].iter().any(|w| f.to_lowercase().contains(w)));
+        let more_images = pictures.len().saturating_sub(MAX_IMAGES_LISTED);
+        let images = pictures.into_iter().take(MAX_IMAGES_LISTED).filter_map(|f| Some(ImageFile { path: f.clone(), size: std::fs::metadata(folder.join(f)).ok()?.len() })).collect();
         let repo = self.repo_of(&folder).map(|(r, _)| r);
-        Ok(FolderScan { folder: folder.display().to_string(), files, draft, images, repo })
+        Ok(FolderScan { folder: folder.display().to_string(), files, links, draft, images, more_images, repo })
     }
 
     /// Imports a creator's repository (GitHub, GitLab, Codeberg or Radicle) and scans it like a chosen folder. The repository itself is never
@@ -796,6 +826,17 @@ impl Backend {
         Ok(if self.in_imports(&folder) { Vec::new() } else { recent_commits(&folder) })
     }
 
+    /// Whether the pack that would be published is the one that was just built; see `pack_pushed`.
+    pub fn workshop_pack_pushed(&self, raw: &str, commit: Option<&str>, path: &str, built: &str) -> Res<Option<bool>> {
+        let folder = existing_dir(raw)?;
+        let path = repo_pack_path(path)?;
+        let built = existing_file(built, "hzpack")?;
+        if self.in_imports(&folder) || commit.is_some_and(|c| !is_commit_sha(c)) {
+            return Ok(None);
+        }
+        Ok(pack_pushed(&folder, commit, &path, &built).inspect_err(|e| self.log(&format!("the pushed pack could not be compared: {e}"))).ok())
+    }
+
     /// Pushed commits of the repository the folder is in, to pick the one a pack is published from.
     pub fn workshop_pushed_commits(&self, raw: &str) -> Res<Vec<PushedCommit>> {
         let folder = existing_dir(raw)?;
@@ -841,7 +882,9 @@ impl Backend {
         let folder = existing_dir(raw)?;
         let m = hz_pack::validate(manifest).map_err(|issues| invalid(describe_issues(&issues)))?;
         let mut files = Vec::new();
-        walk(&folder, "", 0, &mut files)?;
+        let mut links = Vec::new();
+        walk(&folder, "", 0, &mut files, &mut links)?;
+        let exclude = &[exclude, &links].concat();
         // in name order, so the file named below is the same on every system (directory listings come in any order)
         files.sort();
         // A key or password in the folder must never reach players: every file of the pack goes to everyone who installs it.
@@ -849,7 +892,11 @@ impl Backend {
             return Err(invalid(format!("{f} looks like a private key, so it can't go into a pack: everyone who installs the mod would get it. Leave it out (untick it in the file list), or move it out of the folder, and build again.")));
         }
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
-        write_atomic(&folder.join("pack.json"), &text)?;
+        // Written only when it says something else: a file kept by hand keeps its own order and layout.
+        let at = folder.join("pack.json");
+        if std::fs::read(&at).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).as_ref() != Some(manifest) {
+            write_atomic(&at, &text)?;
+        }
         let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
         check_pack_size(bytes.len() as u64)?;
         let slug = m.ident.rsplit('/').next().unwrap_or("pack");

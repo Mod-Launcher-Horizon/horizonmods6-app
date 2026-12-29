@@ -53,10 +53,21 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
 }
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange(v: T): void; label: string }) {
+  // One stop for Tab, then the arrow keys: how every radio group works.
+  const box = useRef<HTMLDivElement>(null);
+  const at = Math.max(options.findIndex((o) => o.id === value), 0);
+  const onKey = (e: React.KeyboardEvent) => {
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: options.length - 1 }[e.key];
+    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const n = (to + options.length) % options.length;
+    onChange(options[n]!.id);
+    box.current?.querySelectorAll<HTMLElement>("[role=radio]")[n]?.focus();
+  };
   return (
-    <div role="radiogroup" aria-label={label} className="segmented">
-      {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} className={o.id === value ? "on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>
+    <div ref={box} role="radiogroup" aria-label={label} className="segmented" onKeyDown={onKey}>
+      {options.map((o, n) => (
+        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} tabIndex={n === at ? 0 : -1} className={o.id === value ? "on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>
       ))}
     </div>
   );
@@ -75,6 +86,19 @@ export function Modal({ title, onClose, children, wide, mid }: { title: string; 
     (ref.current?.querySelector<HTMLElement>("[data-autofocus]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus();
     return () => prev?.focus();
   }, []);
+  // A click on plain text takes the focus out of the dialog; the keys still belong to the one on top.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const box = ref.current;
+      if (!box || box.contains(document.activeElement) || [...document.querySelectorAll('[role="dialog"]')].at(-1) !== box) return;
+      if (e.key === "Escape") close.current();
+      else if (e.key === "Tab") { e.preventDefault(); box.querySelector<HTMLElement>("a[href],button:not(:disabled),input,select,textarea")?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const trap = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); }
     if (e.key !== "Tab" || !ref.current) return;
@@ -86,7 +110,7 @@ export function Modal({ title, onClose, children, wide, mid }: { title: string; 
   // Rendered on <body>: a fixed overlay inside an animated page would be sized by that page, not by the window.
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className={wide ? "dialog dialog-wide" : mid ? "dialog dialog-mid" : "dialog"} onKeyDown={trap}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id} className={wide ? "dialog dialog-wide" : mid ? "dialog dialog-mid" : "dialog"} onKeyDown={trap}>
         <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" size={16} /></button></div>
         <div className="dialog-body">{children}</div>
       </div>

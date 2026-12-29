@@ -14,6 +14,9 @@ const EMIT_EVERY: Duration = Duration::from_millis(150);
 /// Prefix of a stored copy set aside while its replacement is unpacked.
 const REPLACED: &str = ".old-";
 
+/// Marks the row of an interrupted download that a new one took over.
+const CONTINUED: &str = "continued";
+
 fn replaced_path(dir: &std::path::Path) -> std::path::PathBuf {
     dir.with_file_name(format!("{REPLACED}{}", dir.file_name().unwrap_or_default().to_string_lossy()))
 }
@@ -91,12 +94,20 @@ impl Backend {
         let rows = self.vault().transfers().unwrap_or_default();
         let mut book = lock(&self.book);
         for r in rows {
+            if r.error.as_deref() == Some(CONTINUED) {
+                continue; // the download that took over has a row of its own
+            }
             let rev = std::path::Path::new(&r.dest).file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit_once('@')).map(|(_, rev)| rev.to_owned()).unwrap_or_default();
             let mut state = ui_state(r.state);
             let mut error = r.error.clone();
+            if matches!(state, Ui::Queued | Ui::Active)
+                && let Some(ident) = &r.ident
+            {
+                lock(&self.unfinished).push((r.id, ident.clone(), rev.clone()));
+            }
             if matches!(state, Ui::Queued | Ui::Active | Ui::Paused) {
                 state = Ui::Failed;
-                error = Some("Interrupted when the app closed. Install it again to continue the download.".into());
+                error = Some("Interrupted when the app closed. Try again to continue the download.".into());
                 let _ = self.vault().update_transfer(r.id, Db::Failed, r.bytes_done, r.bytes_total, error.as_deref());
             }
             book.items.push(Xfer {
@@ -112,6 +123,21 @@ impl Backend {
                 error,
                 sample: None,
             });
+        }
+    }
+
+    /// Goes on with what was downloading when the app closed; the part that is here already is used. What was paused stays
+    /// stopped, and one that cannot start keeps its "Try again".
+    pub(crate) fn continue_downloads(&self) {
+        for (row, ident, rev) in std::mem::take(&mut *lock(&self.unfinished)) {
+            // the person may have tried again already
+            if lock(&self.book).items.iter().any(|x| x.vault_id != row && x.ident == ident && x.rev == rev) || self.catalog_install(&ident, Some(&rev)).is_err() {
+                continue;
+            }
+            let mut book = lock(&self.book);
+            book.items.retain(|x| x.vault_id != row);
+            let _ = self.vault().update_transfer(row, Db::Cancelled, 0, None, Some(CONTINUED));
+            self.emit_transfers(&mut book, true);
         }
     }
 

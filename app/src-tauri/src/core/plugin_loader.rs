@@ -122,6 +122,20 @@ fn runner_dir(launcher: &Launcher, core: Option<&super::core_api::Core>, game: &
 }
 
 impl Backend {
+    /// The plugin loader's own log, in the game folder and beside the port, once it is longer than `over` bytes. The loader only
+    /// ever adds to it. The folders go too when nothing else is in them.
+    pub(crate) fn remove_loader_logs(&self, over: u64) {
+        let runner = self.kv_json::<String>(RUNNER_KEY).filter(|d| !d.is_empty()).map(PathBuf::from);
+        for root in self.active_install().ok().map(|i| i.raw.root).into_iter().chain(runner) {
+            let logs = root.join("horizon").join("logs");
+            let log = logs.join("loader.log");
+            if std::fs::symlink_metadata(&log).is_ok_and(|m| m.is_file() && m.len() > over) && std::fs::remove_file(&log).is_ok() {
+                let _ = std::fs::remove_dir(&logs);
+                let _ = std::fs::remove_dir(root.join("horizon"));
+            }
+        }
+    }
+
     /// Takes our proxy and list back out of the port folder they were put in (the game folder is the Ledger's, not ours). The folder
     /// stays remembered until the proxy is really gone (a running game holds it open), so the next call tries again.
     pub(crate) fn runner_proxy_remove(&self) {

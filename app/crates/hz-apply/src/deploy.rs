@@ -15,6 +15,8 @@ const BACKUP_DIR: &str = ".hz-backup";
 const GAMES_DIR: &str = "games";
 /// Files found where a mod's file was, but that are not the ones placed there: moved here, never deleted.
 const KEPT_DIR: &str = ".hz-kept";
+/// Beside the Ledger: settings files of mods as the player changed them. The next apply of the same stored file uses them again.
+const EDITS_DIR: &str = "edits";
 /// The folder only HorizonMods writes mods to. Everything else in the game folder belongs to the game or to other tools.
 const MOD_DIR: &str = "horizon/";
 
@@ -31,6 +33,8 @@ pub struct ApplyReport {
     pub backed_up: usize,
     /// Changed files the previous deployment's undo did not delete.
     pub kept: Vec<Kept>,
+    /// See `Undone::lost`.
+    pub lost: Vec<SafePath>,
 }
 
 /// A file at a path HorizonMods had written to that is no longer the one it placed (another tool replaced it, say). It is
@@ -40,6 +44,8 @@ pub struct Kept {
     pub dest: SafePath,
     /// Where it was moved to; `None` when it was left where it is.
     pub moved_to: Option<PathBuf>,
+    /// A changed settings file: it goes back in when the same version of the mod is placed again.
+    pub again: bool,
 }
 
 /// What an undo did.
@@ -48,6 +54,8 @@ pub struct Undone {
     /// Mod files removed and originals put back.
     pub files: usize,
     pub kept: Vec<Kept>,
+    /// Game files whose original is no longer in the backup folder (somebody deleted it). The mod's file was left in place.
+    pub lost: Vec<SafePath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +119,17 @@ fn state_of(records: &[Record]) -> LedgerState {
     }
 }
 
+/// Settings and scripts: small text files a player or the game itself changes in place.
+fn people_edit(dest: &SafePath) -> bool {
+    const TEXT: [&str; 13] = ["ini", "cfg", "conf", "config", "json", "xml", "toml", "yaml", "yml", "txt", "lua", "csv", "properties"];
+    dest.as_str().rsplit('/').next().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, ext)| TEXT.iter().any(|t| ext.eq_ignore_ascii_case(t)))
+}
+
+/// Whether `dest` is in the mods' own folder, however that is spelled on disk.
+fn in_mod_dir(dest: &SafePath) -> bool {
+    dest.as_str().get(..MOD_DIR.len()).is_some_and(|d| d.eq_ignore_ascii_case(MOD_DIR))
+}
+
 /// What `Placed` recorded about a file.
 struct PlacedAs<'a> {
     src: &'a Path,
@@ -118,10 +137,13 @@ struct PlacedAs<'a> {
     mtime_ms: i64,
 }
 
+fn same_stat(p: &Path, placed: &PlacedAs<'_>) -> bool {
+    fs::metadata(p).is_ok_and(|m| m.len() == placed.size && meta_mtime_ms(&m) == placed.mtime_ms)
+}
+
 /// Whether the file at `p` is still the one HorizonMods placed: the same size and time, or the same bytes as the stored copy.
 fn still_ours(p: &Path, placed: &PlacedAs<'_>) -> bool {
-    let Ok(m) = fs::metadata(p) else { return false };
-    (m.len() == placed.size && meta_mtime_ms(&m) == placed.mtime_ms) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
+    same_stat(p, placed) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
 }
 
 fn not_plain(dir: &SafePath) -> ApplyError {
@@ -144,6 +166,31 @@ fn plain_parents(game_root: &Path, path: &SafePath) -> Result<()> {
         cur = d.parent();
     }
     Ok(())
+}
+
+/// Where the changed copy of a settings file is stored. The time of the mod's stored file is part of the name, so a mod that
+/// was installed again (or a file the launcher wrote anew) starts from its own settings. `None` when there is no such file.
+fn edit_slot(state_dir: &Path, src: &Path, dest: &SafePath) -> Option<PathBuf> {
+    let time = meta_mtime_ms(&fs::metadata(src).ok()?);
+    let key: String = Sha256::digest(format!("{}\0{}\0{time}", src.display(), dest.as_str().to_lowercase())).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Some(state_dir.join(EDITS_DIR).join(key).join(dest.file_name()))
+}
+
+/// The slot for a changed file, when it is one the next apply may use: a settings file whose stored original is still the one
+/// that was placed.
+fn edit_slot_of(state_dir: &Path, dest: &SafePath, placed: &PlacedAs<'_>) -> Option<PathBuf> {
+    let same = fs::metadata(placed.src).is_ok_and(|m| meta_mtime_ms(&m) <= placed.mtime_ms);
+    (people_edit(dest) && same).then(|| edit_slot(state_dir, placed.src, dest)).flatten()
+}
+
+/// Stores the changed file at `p` in `slot`, complete or not at all, and then takes it out of the game folder.
+fn store_edit(fs_: &dyn Fs, p: &Path, slot: &Path) -> Result<()> {
+    let dir = slot.parent().unwrap_or(slot);
+    fs::create_dir_all(dir).ctx(|| format!("create {}", dir.display()))?;
+    let part = dir.join(".part");
+    fs_.copy(p, &part).ctx(|| format!("copy {}", p.display()))?;
+    fs_.rename(&part, slot).ctx(|| format!("store {}", slot.display()))?;
+    fs_.remove_file(p).ctx(|| format!("remove {}", p.display()))
 }
 
 /// Moves a file that is not ours out of the way, into the game folder's own `.hz-kept`.
@@ -197,7 +244,8 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     if !game_root.is_dir() {
         return Err(ApplyError::GameMissing(game_root));
     }
-    if !matches!(records.last(), Some(Record::ResetBegin { .. })) {
+    let first_try = !matches!(records.last(), Some(Record::ResetBegin { .. }));
+    if first_try {
         ledger::append(fs_, &path, &Record::ResetBegin { ts: now }, true)?;
     }
     // Once a backup has been moved back, the file at its dest is the user's original and must survive
@@ -215,18 +263,34 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                 let p = dest.join_to(&game_root);
                 let held = held_by_dest.get(dest);
                 // `symlink_metadata`, not `exists`: an original that is itself a link may lead nowhere from the backup folder
+                // On the first try nothing was moved back yet: an original that is not in the backup folder is gone.
+                if first_try && held.is_some_and(|h| fs::symlink_metadata(h).is_err()) {
+                    undone.lost.push(dest.clone());
+                    continue;
+                }
                 let original_back = held.is_some_and(|h| fs::symlink_metadata(h).is_err());
+                let slot = placed_as.get(dest).and_then(|w| edit_slot_of(state_dir, dest, w));
+                // Deleting a settings file, or undoing the change, means going back to the mod's own. A second try finds files
+                // missing because the first one took them out.
+                if let (true, Some(slot), Some(w)) = (first_try, &slot, placed_as.get(dest))
+                    && if p.exists() { still_ours(&p, w) && !same_stat(&p, w) } else { p.parent().is_some_and(Path::is_dir) }
+                {
+                    let _ = fs_.remove_file(slot);
+                }
                 if !original_back && fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
                     plain_parents(&game_root, dest)?;
                     // Without a `Placed` record the apply stopped halfway through this very file: it is ours.
                     if placed_as.get(dest).is_none_or(|w| still_ours(&p, w)) {
                         fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
                         undone.files += 1;
-                    } else if held.is_some() || dest.as_str().starts_with(MOD_DIR) {
+                    } else if let Some(slot) = slot.filter(|_| in_mod_dir(dest)) {
+                        store_edit(fs_, &p, &slot)?;
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(slot), again: true });
+                    } else if held.is_some() || in_mod_dir(dest) {
                         let moved = keep_aside(fs_, &game_root, &id, dest)?;
-                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved) });
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved), again: false });
                     } else {
-                        undone.kept.push(Kept { dest: dest.clone(), moved_to: None });
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: None, again: false });
                     }
                 }
             }
@@ -257,7 +321,30 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     }
     let archived = state_dir.join(format!("ledger-{id}.archived.jsonl"));
     fs_.rename(&path, &archived).ctx(|| format!("archive ledger to {}", archived.display()))?;
+    prune_archives(fs_, state_dir);
     Ok(undone)
+}
+
+/// How many finished ledgers stay, for looking into a problem afterwards. Nothing reads them back.
+const ARCHIVES: usize = 20;
+
+/// Removes all but the newest finished ledgers. One that cannot be removed simply stays; the undo is already done.
+fn prune_archives(fs_: &dyn Fs, state_dir: &Path) {
+    let mut old: Vec<(u64, PathBuf)> = fs::read_dir(state_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let ts = name.strip_prefix("ledger-a")?.strip_suffix(".archived.jsonl")?.parse().ok()?;
+            Some((ts, e.path()))
+        })
+        .collect();
+    old.sort_unstable();
+    old.truncate(old.len().saturating_sub(ARCHIVES));
+    for (_, p) in old {
+        let _ = fs_.remove_file(&p);
+    }
 }
 
 /// Emergency reset: returns the game folder to its pre-apply state using only the Ledger in
@@ -335,6 +422,7 @@ pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>
         if to != dir {
             fs::create_dir_all(&to).ctx(|| format!("create {}", to.display()))?;
             fs::rename(ledger::path_in(&dir), ledger::path_in(&to)).ctx(|| format!("move the ledger to {}", to.display()))?;
+            let _ = fs::rename(dir.join(EDITS_DIR), to.join(EDITS_DIR));
         }
         ledger::rewrite(&ledger::path_in(&to), &records)?;
         return Ok(Some(old));
@@ -405,9 +493,16 @@ impl Deployer {
     pub fn apply(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken) -> Result<ApplyReport> {
         let _lock = self.guard()?;
         let now = self.clock.now_unix();
+        if let Some(same) = self.already_applied(plan)? {
+            return Ok(same);
+        }
         let before = undo(self.fs.as_ref(), &self.state_dir, now)?;
         match self.apply_locked(plan, sink, cancel, now) {
-            Ok(r) => Ok(ApplyReport { kept: before.kept, ..r }),
+            Ok(r) => {
+                // a change that is back in the game folder is nothing to tell the person about
+                let back = |k: &Kept| k.again && plan.files.iter().any(|f| f.dest == k.dest && edit_slot(&self.state_dir, &f.src, &f.dest) == k.moved_to);
+                Ok(ApplyReport { kept: before.kept.into_iter().filter(|k| !back(k)).collect(), lost: before.lost, ..r })
+            }
             Err(e) => {
                 if let Err(re) = undo(self.fs.as_ref(), &self.state_dir, now) {
                     sink.log(&format!("rollback incomplete ({re}); run recover"));
@@ -415,6 +510,47 @@ impl Deployer {
                 Err(e)
             }
         }
+    }
+
+    /// The report of the apply that is in place, when it is this very plan and every file is still as it was placed. Thousands
+    /// of files need not be taken out and put in again at each launch then.
+    fn already_applied(&self, plan: &Plan) -> Result<Option<ApplyReport>> {
+        let records = ledger::read(&ledger::path_in(&self.state_dir))?;
+        let LedgerState::Applied { id, mods, .. } = state_of(&records) else { return Ok(None) };
+        let root = records.iter().find_map(|r| if let Record::Begin { game_root, .. } = r { Some(game_root) } else { None });
+        if root != Some(&self.game_root) || mods != plan.mods {
+            return Ok(None);
+        }
+        let mut placed = std::collections::HashMap::new();
+        let (mut linked, mut backed_up) = (0, 0);
+        for r in &records {
+            match r {
+                Record::Placed { dest, src, method, size, mtime_ms } => {
+                    linked += usize::from(*method == Method::Link);
+                    placed.insert(dest, PlacedAs { src, size: *size, mtime_ms: *mtime_ms });
+                }
+                Record::Backup { backup, .. } => {
+                    backed_up += 1;
+                    if fs::symlink_metadata(backup.join_to(&self.game_root)).is_err() {
+                        return Ok(None); // the undo says that an original is gone
+                    }
+                }
+                _ => {}
+            }
+        }
+        if placed.len() != plan.files.len() || (self.copy_only && linked > 0) {
+            return Ok(None);
+        }
+        for f in &plan.files {
+            let Some(w) = placed.get(&f.dest).filter(|w| w.src == f.src) else { return Ok(None) };
+            let target = f.dest.join_to(&self.game_root);
+            // the stored file is the one that was placed, or one with the same bytes (the launcher writes some anew each time)
+            let unchanged = fs::metadata(&f.src).is_ok_and(|m| meta_mtime_ms(&m) <= w.mtime_ms) || matches!((sha256_of(&target), sha256_of(&f.src)), (Ok(a), Ok(b)) if a == b);
+            if !same_stat(&target, w) || !unchanged || plain_parents(&self.game_root, &f.dest).is_err() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(ApplyReport { id, placed: placed.len(), linked, backed_up, kept: Vec::new(), lost: Vec::new() }))
     }
 
     fn apply_locked(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken, now: i64) -> Result<ApplyReport> {
@@ -467,19 +603,22 @@ impl Deployer {
                 Err(source) => return Err(ApplyError::Io { what: format!("stat {}", target.display()), source }),
             }
             ledger::append(fs_, &lpath, &Record::Place { dest: f.dest.clone() }, true)?;
-            // Links are free and instant; copying is the fallback for other volumes and FAT.
-            let method = if !self.copy_only && fs_.hard_link(&f.src, &target).is_ok() {
+            // Links are free and instant; copying is the fallback for other volumes and FAT. A file people edit in the game
+            // folder is always a copy: through a link the edit would change the stored file, and Reset to stock would not see it.
+            let method = if !self.copy_only && !people_edit(&f.dest) && fs_.hard_link(&f.src, &target).is_ok() {
                 linked += 1;
                 Method::Link
             } else {
-                fs_.copy(&f.src, &target).ctx(|| format!("copy {} -> {}", f.src.display(), target.display()))?;
+                let edited = people_edit(&f.dest).then(|| edit_slot(&self.state_dir, &f.src, &f.dest)).flatten().filter(|s| s.is_file());
+                let from = edited.as_deref().unwrap_or(&f.src);
+                fs_.copy(from, &target).ctx(|| format!("copy {} -> {}", from.display(), target.display()))?;
                 Method::Copy
             };
             let m = fs::metadata(&target).ctx(|| format!("stat {}", target.display()))?;
             ledger::append(fs_, &lpath, &Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
         }
         ledger::append(fs_, &lpath, &Record::Commit { ts: now, files: plan.files.len() }, true)?;
-        Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new() })
+        Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new(), lost: Vec::new() })
     }
 
     fn ensure_dir(&self, lpath: &Path, dir: &SafePath) -> Result<()> {
@@ -517,5 +656,26 @@ impl Deployer {
             }
         }
         Ok(drift)
+    }
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_newest_finished_ledgers_stay_and_nothing_else_is_touched() {
+        let dir = tempfile::tempdir().unwrap();
+        // 9 and 100 would sort the wrong way round as text
+        for n in 81..=105 {
+            fs::write(dir.path().join(format!("ledger-a{n}.archived.jsonl")), "x").unwrap();
+        }
+        for other in ["ledger.jsonl", "ledger-aX.archived.jsonl", "notes.txt"] {
+            fs::write(dir.path().join(other), "x").unwrap();
+        }
+        prune_archives(&RealFs, dir.path());
+        let left = |n: u32| dir.path().join(format!("ledger-a{n}.archived.jsonl")).exists();
+        assert!((81..=85).all(|n| !left(n)) && (86..=105).all(left));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 23);
     }
 }

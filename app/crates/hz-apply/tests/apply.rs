@@ -19,7 +19,7 @@ fn normal_apply_places_files_backs_up_originals_and_resets_exactly() {
     assert!(matches!(d.state().unwrap(), LedgerState::Applied { files: 3, .. }));
     assert!(d.verify(true).unwrap().is_empty());
 
-    assert_eq!(d.reset_to_stock().unwrap(), Undone { files: 4, kept: vec![] });
+    assert_eq!(d.reset_to_stock().unwrap(), Undone { files: 4, kept: vec![], lost: vec![] });
     assert_eq!(f.t.snapshot(), f.stock);
     assert_eq!(d.state().unwrap(), LedgerState::Stock);
     assert_eq!(d.recover().unwrap(), Recovery::Clean);
@@ -59,7 +59,7 @@ fn cross_volume_fallback_copies_and_still_resets() {
 #[test]
 fn links_are_used_when_possible() {
     let f = fixture();
-    assert_eq!(apply(&deployer(&f, None), &f).unwrap().linked, 3);
+    assert_eq!(apply(&deployer(&f, None), &f).unwrap().linked, 2, "all but the .cfg file, which people edit");
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn a_foreign_file_in_the_games_own_folder_is_left_in_place() {
     std::fs::remove_file(f.t.root.join("proxy.dll")).unwrap();
     f.t.write("proxy.dll", b"THEIRS, and longer");
     let undone = d.reset_to_stock().unwrap();
-    assert_eq!(undone.kept, [Kept { dest: SafePath::parse("proxy.dll").unwrap(), moved_to: None }]);
+    assert_eq!(undone.kept, [Kept { dest: SafePath::parse("proxy.dll").unwrap(), moved_to: None, again: false }]);
     assert_eq!(f.t.read("proxy.dll").unwrap(), b"THEIRS, and longer");
 
     // our own file, only touched (another time, the same bytes), still goes
@@ -420,4 +420,138 @@ fn an_original_that_is_a_link_is_put_back() {
     deployer(&f, None).reset_to_stock().unwrap();
     assert!(std::fs::symlink_metadata(&target).unwrap().is_symlink(), "the link is back");
     assert_eq!(std::fs::read(&target).unwrap(), before);
+}
+
+#[test]
+fn an_edited_settings_file_leaves_the_stored_one_alone_and_is_kept_on_reset() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    let (rel, edit) = ("horizon/cfg/same.cfg", b"edited in the game folder");
+    let src = f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src.clone();
+    std::fs::write(f.t.root.join(rel), edit).unwrap();
+    assert_eq!(std::fs::read(src).unwrap(), b"B-CFG");
+    let undone = d.reset_to_stock().unwrap();
+    let kept = undone.kept.iter().find(|k| k.dest.as_str() == rel).expect("the edit is kept");
+    assert_eq!(f.t.read(kept.moved_to.as_ref().unwrap().to_str().unwrap()).unwrap(), edit);
+}
+
+#[test]
+fn a_changed_setting_stays_through_later_applies_until_it_is_undone_or_the_mod_is_installed_again() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    let rel = "horizon/cfg/same.cfg";
+    let at = f.t.root.join(rel);
+    let read = || std::fs::read(&at).unwrap();
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(15));
+    apply(&d, &f).unwrap();
+    pause();
+    std::fs::write(&at, b"mine").unwrap();
+    assert!(apply(&d, &f).unwrap().kept.is_empty(), "nothing to tell: the change is still in the game");
+    assert_eq!(read(), b"mine");
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"mine", "also when nothing changed since");
+    d.reset_to_stock().unwrap();
+    assert!(!at.exists());
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"mine", "and after a reset");
+    // changed back by hand
+    pause();
+    std::fs::write(&at, b"B-CFG").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"B-CFG");
+    // changed again and then deleted: the mod's own file returns
+    pause();
+    std::fs::write(&at, b"mine 2").unwrap();
+    apply(&d, &f).unwrap();
+    std::fs::remove_file(&at).unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"B-CFG");
+    // the mod is installed again: its stored file is a new one
+    pause();
+    std::fs::write(&at, b"mine 3").unwrap();
+    d.reset_to_stock().unwrap();
+    pause();
+    let src = f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src.clone();
+    std::fs::remove_file(&src).unwrap();
+    std::fs::write(&src, b"B-CFG").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(read(), b"B-CFG");
+}
+
+/// Whatever step fails, a changed setting is in the game folder or in the store afterwards.
+#[test]
+fn a_changed_setting_survives_a_failure_at_every_step() {
+    let rel = "horizon/cfg/same.cfg";
+    for (step, sticky) in (0..200).flat_map(|n| [(n, false), (n, true)]) {
+        let f = fixture();
+        apply(&deployer(&f, None), &f).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        std::fs::write(f.t.root.join(rel), b"mine").unwrap();
+        let failed = apply(&deployer(&f, Some(FlakyFs::new(Some(step), sticky, false))), &f).is_err();
+        apply(&deployer(&f, None), &f).unwrap();
+        assert_eq!(std::fs::read(f.t.root.join(rel)).unwrap(), b"mine", "step {step}, sticky {sticky}");
+        if !failed && sticky {
+            assert!(step > 20, "the failures were injected");
+            return;
+        }
+    }
+    panic!("never got past the last step");
+}
+
+#[test]
+fn an_original_that_is_gone_from_the_backup_folder_is_reported() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    let backed_up = apply(&d, &f).unwrap().backed_up;
+    assert!(backed_up > 0);
+    std::fs::remove_dir_all(f.t.root.join(".hz-backup")).unwrap();
+    let undone = d.reset_to_stock().unwrap();
+    assert_eq!(undone.lost.len(), backed_up);
+    for l in &undone.lost {
+        assert!(l.join_to(&f.t.root).is_file(), "the game still has a file there");
+    }
+    assert!(d.reset_to_stock().unwrap().lost.is_empty());
+}
+
+#[test]
+fn an_unchanged_apply_touches_nothing_and_any_change_makes_it_run_again() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    let first = apply(&d, &f).unwrap();
+    let counter = FlakyFs::new(None, false, false);
+    let ops = std::sync::Arc::clone(&counter.ops);
+    let counted = deployer(&f, Some(counter));
+    assert_eq!(apply(&counted, &f).unwrap(), first);
+    assert_eq!(ops.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(d.verify(true).unwrap().is_empty());
+    let file = f.plan.files[0].dest.join_to(&f.t.root);
+    std::fs::remove_file(&file).unwrap();
+    apply(&counted, &f).unwrap();
+    assert!(file.is_file() && ops.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    // a stored file with new content is placed again
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    let p = f.plan.files.iter().find(|p| p.dest.as_str() == "horizon/cfg/same.cfg").unwrap();
+    std::fs::write(&p.src, b"NEW").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(std::fs::read(p.dest.join_to(&f.t.root)).unwrap(), b"NEW");
+}
+
+#[test]
+fn a_changed_setting_stays_when_the_mod_folder_is_spelled_with_a_capital() {
+    let mut f = fixture();
+    for p in &mut f.plan.files {
+        if let Some(rest) = p.dest.as_str().strip_prefix("horizon/") {
+            p.dest = SafePath::parse(&format!("Horizon/{rest}")).unwrap();
+        }
+    }
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    let at = f.t.root.join("Horizon/cfg/same.cfg");
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(&at, b"mine").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(std::fs::read(&at).unwrap(), b"mine");
+    d.reset_to_stock().unwrap();
+    assert!(!at.exists());
 }

@@ -37,6 +37,7 @@ export function Transfers() {
         </div>
         {(t.state === "active" || t.state === "queued") && <button type="button" className="btn btn-s" onClick={() => void act(() => backend.transfers.pause(t.id))}>Pause</button>}
         {t.state === "paused" && <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.transfers.resume(t.id))}>Resume</button>}
+        {t.state === "failed" && <button type="button" className="btn btn-s btn-primary" aria-label={`Try ${nice(t.ident)} again`} onClick={() => void act(() => backend.catalog.install(t.ident, t.rev))}>Try again</button>}
         {running && <button type="button" className="btn btn-s btn-ghost btn-danger" onClick={() => void act(() => backend.transfers.cancel(t.id))}>Cancel</button>}
       </li>
     );

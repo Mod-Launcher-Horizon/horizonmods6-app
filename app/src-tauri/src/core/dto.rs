@@ -13,6 +13,8 @@ pub struct GameInstall {
     pub icon: Option<String>,
     /// The Xbox Series build, which needs a port or launcher to start on a PC.
     pub console_build: bool,
+    /// The game cannot start by itself on this PC: it needs a port, a launcher or a mod loader.
+    pub needs_launcher: bool,
 }
 
 /// What the website's confirm page needs: the one-time `code` for its address, and `match`, the short number (like "12 34") the page
@@ -54,6 +56,8 @@ pub struct GameStatus {
     pub atlas_issued_at: Option<String>,
     pub running: bool,
     pub drift: bool,
+    /// Mod files are in the game folder now, also while the game is closed.
+    pub mods_placed: bool,
     pub hooks: Vec<String>,
 }
 
@@ -75,6 +79,16 @@ pub struct Tunable {
     pub value: Value,
     /// What a "choice" can be set to; empty for the other kinds.
     pub choices: Vec<String>,
+    /// The lowest and highest value of a "number".
+    pub range: Option<[f64; 2]>,
+}
+
+/// A needed mod that is on in a version outside the range its dependent accepts.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct NeedsOther {
+    pub ident: String,
+    pub have: String,
+    pub range: String,
 }
 
 /// What Windows Defender said about one file.
@@ -112,6 +126,8 @@ pub struct LibraryMod {
     pub verified_creator: bool,
     pub blurb: String,
     pub needs: Vec<String>,
+    /// Needed mods that are on, but in a version this one does not accept: the launch is refused.
+    pub needs_other: Vec<NeedsOther>,
     pub clashes: Vec<String>,
     pub files: Vec<String>,
     pub load_after: Vec<String>,
@@ -173,6 +189,8 @@ pub struct Loadout {
     /// Only after an import: pins on revoked versions that were dropped ("ident rev (reason)").
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped_pins: Vec<String>,
+    /// Only after an import: mods whose saved options could not be checked, so they start with their own defaults.
+    pub dropped_options: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -305,6 +323,8 @@ pub struct AppUpdate {
     pub current: String,
     pub available: Option<String>,
     pub forced: bool,
+    /// The update server could not be asked, or its answer was refused.
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -442,9 +462,13 @@ pub struct Deletion {
 pub struct FolderScan {
     pub folder: String,
     pub files: Vec<String>,
+    /// Links in the folder. A pack cannot hold any, so they are left out.
+    pub links: Vec<String>,
     pub draft: Value,
     /// PNG and JPEG files in the folder (paths relative to it), for the screenshot picker.
     pub images: Vec<ImageFile>,
+    /// How many more pictures there are than `images` lists.
+    pub more_images: usize,
     /// The GitHub, GitLab, Codeberg or Radicle repository the folder belongs to, when it could be told.
     pub repo: Option<RepoRef>,
 }

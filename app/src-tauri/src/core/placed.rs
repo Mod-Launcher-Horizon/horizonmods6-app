@@ -27,7 +27,7 @@ fn listed(names: &[String]) -> String {
 /// What to say about files that were not deleted, if any.
 fn kept_text(kept: &[Kept]) -> Option<String> {
     let left: Vec<String> = kept.iter().filter(|k| k.moved_to.is_none()).map(|k| k.dest.as_str().to_owned()).collect();
-    let moved: Vec<String> = kept.iter().filter_map(|k| k.moved_to.as_ref()).map(|p| p.display().to_string()).collect();
+    let moved: Vec<String> = kept.iter().filter(|k| !k.again).filter_map(|k| k.moved_to.as_ref()).map(|p| p.display().to_string()).collect();
     let mut out = Vec::new();
     if !left.is_empty() {
         out.push(format!("{} in the game folder is no longer the file HorizonMods put there (another program probably replaced it), so it was left alone.", listed(&left)));
@@ -35,12 +35,29 @@ fn kept_text(kept: &[Kept]) -> Option<String> {
     if !moved.is_empty() {
         out.push(format!("Files in the mods folder were changed or replaced by something else since the last launch. They were not deleted, only moved: {}.", listed(&moved)));
     }
+    let edits: Vec<String> = kept.iter().filter(|k| k.again).filter_map(|k| Some(format!("{} (saved as {})", k.dest.as_str(), k.moved_to.as_ref()?.display()))).collect();
+    if !edits.is_empty() {
+        out.push(format!("Your changes to mod settings were saved: {}. They go back in when the same version of the mod is placed again.", listed(&edits)));
+    }
     (!out.is_empty()).then(|| out.join(" "))
+}
+
+/// What to say about originals that are gone, if any.
+pub(crate) fn lost_text(lost: &[hz_apply::SafePath]) -> Option<String> {
+    let names: Vec<String> = lost.iter().map(|d| d.as_str().to_owned()).collect();
+    (!names.is_empty()).then(|| format!("The originals of these game files are gone from the .hz-backup folder in the game folder, so a mod's version is still in place: {}. Let your game store verify the game files to get the originals back.", listed(&names)))
 }
 
 impl Backend {
     pub(crate) fn tell_kept(&self, kept: &[Kept]) {
         if let Some(text) = kept_text(kept) {
+            self.notice("files", &text);
+        }
+    }
+
+    pub(crate) fn tell_undone(&self, u: &Undone) {
+        self.tell_kept(&u.kept);
+        if let Some(text) = lost_text(&u.lost) {
             self.notice("files", &text);
         }
     }
@@ -83,6 +100,7 @@ impl Backend {
                 Ok(u) => {
                     done.files += u.files;
                     done.kept.extend(u.kept);
+                    done.lost.extend(u.lost);
                 }
                 Err(ApplyError::GameMissing(root)) => missing.push(root),
                 Err(e) => return Err(e),
@@ -101,7 +119,7 @@ impl Backend {
             if these.is_empty() || !root.is_dir() {
                 continue;
             }
-            self.tell_kept(&d.reset_to_stock()?.kept);
+            self.tell_undone(&d.reset_to_stock()?);
             out.extend(these);
             if self.put_back(&root, &d, &mods, gone).is_err() {
                 self.notice("files", "The other mods were taken out of the game folder too. The next launch with mods puts them back.");
@@ -204,10 +222,12 @@ mod tests {
     #[test]
     fn what_was_kept_is_said_in_plain_words() {
         assert_eq!(kept_text(&[]), None);
-        let k = |d: &str, to: Option<&str>| Kept { dest: SafePath::parse(d).unwrap(), moved_to: to.map(PathBuf::from) };
+        let k = |d: &str, to: Option<&str>| Kept { dest: SafePath::parse(d).unwrap(), moved_to: to.map(PathBuf::from), again: false };
         let left = kept_text(&[k("xinput1_4.dll", None)]).unwrap();
         assert!(left.starts_with("xinput1_4.dll in the game folder") && left.ends_with("left alone."), "{left}");
         let many: Vec<Kept> = (0..5).map(|n| k(&format!("horizon/{n}"), Some(&format!("kept/{n}")))).collect();
         assert!(kept_text(&many).unwrap().contains("kept/2 and 2 more"));
+        let edit = kept_text(&[Kept { again: true, ..k("horizon/a.ini", Some("edits/a.ini")) }]).unwrap();
+        assert_eq!(edit, "Your changes to mod settings were saved: horizon/a.ini (saved as edits/a.ini). They go back in when the same version of the mod is placed again.");
     }
 }
