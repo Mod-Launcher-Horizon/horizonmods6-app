@@ -157,11 +157,15 @@ function TeamCard({ ident }: { ident: string }) {
   );
 }
 
+/** Page texts typed for other people's mods and not sent yet. */
+const unsent = new Map<string, string>();
+
 /** Other people's mods this account was invited to. */
 function SharedMods() {
   const backend = useBackend();
   const [mods, setMods] = useState<TeamMod[]>([]);
-  const load = () => { backend.workshop.invitations().then(setMods, () => setMods([])); };
+  // a failed look keeps the list, and with it whatever is being typed
+  const load = () => { backend.workshop.invitations().then(setMods, () => undefined); };
   const { key } = useLocation();
   useEffect(load, [backend, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); }, [backend]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,9 +177,11 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
   const backend = useBackend();
   const navigate = useNavigate();
   const act = useApp((s) => s.act);
-  const [text, setText] = useState(mod.pendingDescription ?? mod.description ?? "");
-  const [leaving, setLeaving] = useState(false);
   const theirs = (mod.pendingDescription ?? mod.description ?? "").trim();
+  const [text, setText] = useState(() => unsent.get(mod.ident) ?? mod.pendingDescription ?? mod.description ?? "");
+  const [leaving, setLeaving] = useState(false);
+  // what is typed and not sent survives a look at another screen
+  useEffect(() => { if (mod.accepted && text.trim() !== theirs) unsent.set(mod.ident, text); else unsent.delete(mod.ident); }, [mod.ident, mod.accepted, text, theirs]);
   const seen = useRef(theirs);
   useEffect(() => {
     const before = seen.current;
@@ -652,7 +658,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
   const send = async (publish: () => Promise<unknown>, done: string) => {
     // only a text that differs: sending the approved one again would withdraw a change that waits for a moderator
-    if (description.trim() && description.trim() !== (base.current ?? "").trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
+    if (description.trim() && description.trim() !== TEMPLATE.trim() && description.trim() !== (base.current ?? "").trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
     const sent = await act(publish, done);
     if (!sent) return;
     // this version is on its way: its notes and pictures do not belong to the next one

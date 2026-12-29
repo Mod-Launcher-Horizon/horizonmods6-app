@@ -204,7 +204,7 @@ export type Bundle = { code: string; title: string; blurb: string; curator: stri
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 /** What the team tells this one person: something about their account, or that a report they sent was handled. */
-export type Notice = { id: string; kind: string; title: string; body: string; /** The mod it is about, if it is about one. */ ident?: string; createdAt: string; read: boolean };
+export type Notice = { id: string; kind: string; title: string; body: string; /** The mod it is about, if it is about one. */ ident?: string; /** A reply, mention or like in a bug report. */ bug?: boolean; createdAt: string; read: boolean };
 export type Notes = { items: Note[]; unread: number; /** Absent from older servers. */ notices?: Notice[] };
 
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */

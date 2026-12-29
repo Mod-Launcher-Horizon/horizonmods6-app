@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ReactNode, useId } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -16,7 +16,7 @@ export function videoAddress(raw: string): string | null {
   if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
   const host = url.hostname.replace(/^(www|m)\./, "");
   const id = host === "youtu.be" ? url.pathname.slice(1)
-    : host !== "youtube.com" ? "" : url.pathname === "/watch" ? url.searchParams.get("v") ?? "" : /^\/shorts\/([^/]+)$/.exec(url.pathname)?.[1] ?? "";
+    : host !== "youtube.com" ? "" : url.pathname === "/watch" ? url.searchParams.get("v") ?? "" : /^\/(?:shorts|live)\/([^/]+)$/.exec(url.pathname)?.[1] ?? "";
   // a start time comes as seconds or as 1h2m3s
   const t = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(url.searchParams.get("t") ?? "");
   const at = t ? Number(t[1] ?? 0) * 3600 + Number(t[2] ?? 0) * 60 + Number(t[3] ?? 0) : 0;
@@ -27,19 +27,29 @@ export function videoAddress(raw: string): string | null {
 function videoIn(node: { children: { type: string; tagName?: string; properties?: { href?: unknown } }[] } | undefined): string | null {
   const [only, more] = node?.children ?? [];
   const href = !more && only?.tagName === "a" ? only.properties?.href : undefined;
-  return typeof href === "string" ? videoAddress(href) : null;
+  // a link with words of its own keeps them: only a bare address becomes the video line
+  const words = (only as { children?: { value?: string }[] } | undefined)?.children?.map((x) => x.value ?? "").join("");
+  return typeof href === "string" && words === href ? videoAddress(href) : null;
 }
 
 /** Where a link really goes, when its words do not already say so. */
 function elsewhere(href: string, words: string): string {
   let host = "";
-  try { host = new URL(href).host; } catch { return ""; }
+  try {
+    const url = new URL(href);
+    host = url.host;
+    // "https://github.com@elsewhere" reads as github and is not: always say where that goes
+    if (url.username || url.password) return host;
+  } catch { return ""; }
   const said = words.trim().replace(/^https:\/\//i, "").replace(/\/$/, "").toLowerCase();
   return said === href.slice(8).replace(/\/$/, "").toLowerCase() || said === host ? "" : host;
 }
 
 /** One kind of line ending and no byte order mark: the checks below must see the lines the parser sees. */
-export const plainLines = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+export const plainLines = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(TURNING, "");
+
+/** Marks that turn the reading direction round, typed or written as a character reference: they make words read as others. */
+const TURNING = /[\u202A-\u202E\u2066-\u2069]|&#(?:x0*20(?:2[a-e]|6[6-9])|0*(?:823[4-8]|829[4-7]));/gi;
 
 /**
  * List or quote markers piled up further than anyone writes, anywhere in a line: a footnote or definition can start a list in
@@ -63,11 +73,13 @@ export function tooMuch(raw: string): boolean {
   return widest > 1 && (widest > 30 || widest * lines.length > 4000);
 }
 
+const asTyped = (text: string) => plainLines(text).replace(/\n{3,}/g, "\n\n");
+
 /** A text nested so deeply that drawing it fails is shown as it was typed. */
 class AsTyped extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <p className="md-raw">{this.props.text}</p> : this.props.children; }
+  render() { return this.state.failed ? <p className="md-raw">{asTyped(this.props.text)}</p> : this.props.children; }
 }
 
 /**
@@ -77,6 +89,8 @@ class AsTyped extends Component<{ text: string; children: ReactNode }, { failed:
 export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
+  // two texts on one page must not share the ids of their footnotes
+  const clobberPrefix = `md${useId().replace(/\W/g, "")}-`;
   const H1 = `h${top}` as "h3", H2 = `h${Math.min(top + 1, 6)}` as "h4";
   const components: Components = {
     h1: ({ children }) => <H1>{children}</H1>, h2: ({ children }) => <H1>{children}</H1>,
@@ -87,7 +101,9 @@ export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
       return <p>{video ? <button type="button" className="md-video linkish" title={video} onClick={() => void act(() => backend.system.openUrl(video))}>▶ Watch the video on YouTube</button> : children}</p>;
     },
     table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
-    a: ({ href, children }) => {
+    a: ({ href, children, node }) => {
+      // the way back from a footnote leads nowhere without its link
+      if (node?.properties && "dataFootnoteBackref" in node.properties) return null;
       if (!href) return <>{children}</>;
       const host = elsewhere(href, flat(children));
       return <><button type="button" className="linkish" title={href} onClick={() => void act(() => backend.system.openUrl(href))}>{children}</button>{host && <span className="md-host"> ({host.length > 60 ? `…${host.slice(-60)}` : host})</span>}</>;
@@ -95,9 +111,9 @@ export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
   };
   return (
     <div className="md">
-      {tooMuch(text) ? <p className="md-raw">{text}</p> : (
+      {tooMuch(text) ? <p className="md-raw">{asTyped(text)}</p> : (
         <AsTyped key={text} text={text}>
-          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={httpsOnly} components={components}>{plainLines(text)}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={httpsOnly} components={components} remarkRehypeOptions={{ clobberPrefix, footnoteLabel: "Notes" }}>{plainLines(text)}</ReactMarkdown>
         </AsTyped>
       )}
     </div>

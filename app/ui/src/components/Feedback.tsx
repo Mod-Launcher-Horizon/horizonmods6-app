@@ -87,6 +87,7 @@ export function Feedback({ ident }: { ident: string }) {
   const [unread, setUnread] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownAsked = useRef(false);
+  const typed = useRef(new Map<string, string>());
   const [canSolve, setCanSolve] = useState(false);
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -126,6 +127,7 @@ export function Feedback({ ident }: { ident: string }) {
     const c = await act(() => backend.catalog.addComment(ident, replying.text, replying.id), "Reply posted");
     if (!c) return;
     setComments((l) => (l ?? []).map((p) => (p.id === replying.id || p.replies?.some((r) => r.id === replying.id) ? { ...p, replies: [...(p.replies ?? []), c] } : p)));
+    typed.current.delete(replying.id);
     setReplying(null);
   };
   const like = async (c: ModComment) => {
@@ -161,12 +163,18 @@ export function Feedback({ ident }: { ident: string }) {
     if (await act(async () => { await backend.catalog.solveComment(c.id, !c.solved); return true; }, c.solved ? "Report reopened" : "Marked as fixed")) change(c.id, (x) => ({ ...x, solved: !c.solved }));
   };
   const shut = closed && !bugs;
+  // one reply box at a time; what was typed in another one is kept for when it is opened again
+  const answer = (c: ModComment) => {
+    if (replying?.id === c.id) return;
+    if (replying) typed.current.set(replying.id, replying.text);
+    setReplying({ id: c.id, text: typed.current.get(c.id) ?? (c.author === me ? "" : `@${c.author} `) });
+  };
   const one = (c: ModComment) => (
     <>
       <div className="row-between"><span><strong>{c.removed ? "Removed" : c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
         {me !== null && !c.removed && (
           <span className="fb-actions">
-            {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing({ id: c.id, text: c.body })}>Edit</button>}
+            {c.author === me && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => { if (editing?.id !== c.id) setEditing({ id: c.id, text: c.body }); }}>Edit</button>}
             {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "comment", id: c.id, title: "Report this comment", about: `${c.author}: ${c.body.slice(0, 160)}` })}>Report</button>}
             {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>}
           </span>
@@ -182,13 +190,13 @@ export function Feedback({ ident }: { ident: string }) {
       {c.likes !== undefined && !c.removed && (
         <div className="fb-social">
           <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={`Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{"♥"} {c.likes}</button>
-          {me !== null && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying({ id: c.id, text: c.author === me ? "" : `@${c.author} ` })}>Reply</button>}
+          {me !== null && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => answer(c)}>Reply</button>}
         </div>
       )}
       {replying?.id === c.id && (
         <div className="fb-form">
           <Write label="Your reply" rows={2} people={people} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
-          <div className="row-between"><span className="muted small">{replying.text.length}/{MAX}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
+          <div className="row-between"><span className="muted small">{replying.text.length}/{MAX}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
     </>
@@ -222,7 +230,7 @@ export function Feedback({ ident }: { ident: string }) {
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
       <h4 ref={heading} tabIndex={-1}>{bugs ? "Bug reports" : "Comments"}{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
       {(hasBugs || bugs) && <div className="toolbar" role="group" aria-label="What to read">
-        {[false, true].map((b) => <button key={String(b)} type="button" className={bugs === b ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={bugs === b} onClick={() => { if (bugs === b) return; setComments(null); setNext(null); setReplying(null); setBugs(b); }}>{b ? "Bug reports" : "Comments"}</button>)}
+        {[false, true].map((b) => <button key={String(b)} type="button" className={bugs === b ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={bugs === b} onClick={() => { if (bugs === b) return; setComments(null); setNext(null); if (replying) typed.current.set(replying.id, replying.text); setReplying(null); setBugs(b); }}>{b ? "Bug reports" : "Comments"}</button>)}
       </div>}
       {shut && <p className="muted small">The creator closed comments under this mod.</p>}
       {me !== null && !shut && (
