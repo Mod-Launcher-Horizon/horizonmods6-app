@@ -70,8 +70,14 @@ commands! {
     hz_account_image_remove(kind: String) -> Value = |b| b.account_image_remove(&kind);
     hz_account_set_look(avatar: Option<String>, banner: Option<String>, theme: Option<String>) -> Value = |b| b.account_set_look(avatar.as_deref(), banner.as_deref(), theme.as_deref());
     hz_catalog_notes_read(ids: Vec<String>) -> () = |b| b.catalog_notes_read(&ids);
-    hz_catalog_comments(ident: String, page: Option<u32>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1));
-    hz_catalog_comment_add(ident: String, body: String, parent: Option<String>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref());
+    hz_catalog_comments(ident: String, page: Option<u32>, bugs: Option<bool>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1), bugs.unwrap_or(false));
+    hz_catalog_comment_add(ident: String, body: String, parent: Option<String>, bug: Option<bool>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref(), bug.unwrap_or(false));
+    hz_catalog_comment_solved(id: String, solved: bool) -> () = |b| b.catalog_comment_solved(&id, solved);
+    hz_workshop_team(ident: String) -> Value = |b| b.workshop_team(&ident);
+    hz_workshop_team_set(ident: String, handle: String, on: bool) -> () = |b| b.workshop_team_set(&ident, &handle, on);
+    hz_team_list() -> Value = |b| b.team_list();
+    hz_team_answer(ident: String, accept: bool) -> () = |b| b.team_answer(&ident, accept);
+    hz_team_describe(ident: String, text: String) -> () = |b| b.team_describe(&ident, &text);
     hz_catalog_comment_like(id: String, on: bool) -> Value = |b| b.catalog_comment_like(&id, on);
     hz_catalog_recommend(ident: String, on: Option<bool>) -> Value = |b| b.catalog_recommend(&ident, on);
     hz_catalog_notice_level(level: Option<String>) -> Value = |b| b.catalog_notice_level(level.as_deref());

@@ -9,6 +9,15 @@ const httpsOnly = (url: string) => (/^https:\/\/[^\s]+$/i.test(url) ? url : "");
 
 const flat = (n: ReactNode): string => (typeof n === "string" ? n : Array.isArray(n) ? n.map(flat).join("") : "");
 
+const VIDEO = /^https:\/\/(?:www\.youtube\.com\/watch\?v=|youtu\.be\/)[\w-]{11}(?:[?&]t=\d+s?)?$/;
+
+/** The address, when a paragraph is nothing but one YouTube video. */
+function videoIn(node: { children: { type: string; tagName?: string; properties?: { href?: unknown } }[] } | undefined): string | null {
+  const [only, more] = node?.children ?? [];
+  const href = !more && only?.tagName === "a" ? only.properties?.href : undefined;
+  return typeof href === "string" && VIDEO.test(href) ? href : null;
+}
+
 /** Where a link really goes, when its words do not already say so. */
 function elsewhere(href: string, words: string): string {
   let host = "";
@@ -39,6 +48,10 @@ export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
     h1: ({ children }) => <H1>{children}</H1>, h2: ({ children }) => <H1>{children}</H1>,
     h3: ({ children }) => <H2>{children}</H2>, h4: ({ children }) => <H2>{children}</H2>, h5: ({ children }) => <H2>{children}</H2>, h6: ({ children }) => <H2>{children}</H2>,
     img: ({ alt }) => <>{alt}</>,
+    p: ({ node, children }) => {
+      const video = videoIn(node);
+      return <p>{video ? <button type="button" className="md-video linkish" title={video} onClick={() => void act(() => backend.system.openUrl(video))}>▶ Watch the video on YouTube</button> : children}</p>;
+    },
     table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
     a: ({ href, children }) => {
       if (!href) return <>{children}</>;

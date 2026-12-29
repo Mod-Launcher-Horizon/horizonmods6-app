@@ -848,3 +848,7 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .md blockquote { margin-inline: 0; padding-left: 12px; border-left: 3px solid rgba(127, 127, 127, .45); }
 .md-table { overflow-x: auto; } .md th, .md td { padding: 4px 8px; border: 1px solid rgba(127, 127, 127, .3); }
 .md-host { opacity: .75; font-size: .9em; } .md-raw { white-space: pre-wrap; }
+
+.compare { margin: 12px 0; } .compare-stage { position: relative; } .compare-stage img { display: block; width: 100%; height: auto; border-radius: 10px; }
+.compare-stage .compare-over { position: absolute; inset: 0; height: 100%; object-fit: cover; } .compare input { width: 100%; }
+.md-video { display: inline-flex; gap: 8px; align-items: center; padding: 14px 18px; border-radius: 10px; border: 1px solid rgba(127, 127, 127, .4); }

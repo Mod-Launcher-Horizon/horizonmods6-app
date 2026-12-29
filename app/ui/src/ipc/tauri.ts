@@ -1,5 +1,6 @@
 // Maps every Backend method to a Tauri command named hz_<area>_<verb>. Arguments are sent as one
 // camelCase object (Tauri maps them to snake_case Rust parameters). Events arrive on `hz://<event>`.
+import type { TeamMod } from "./contract";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, Events, Unsubscribe } from "./contract";
@@ -40,8 +41,9 @@ export const tauriBackend: Backend = {
     unfollow: (target) => call("hz_catalog_unfollow", { target }),
     bundle: (code) => call("hz_catalog_bundle", { code }),
     notesRead: (ids) => call("hz_catalog_notes_read", { ids: ids ?? [] }),
-    comments: (ident, page) => call("hz_catalog_comments", { ident, page: page ?? 1 }),
-    addComment: (ident, body, parent) => call("hz_catalog_comment_add", { ident, body, parent: parent ?? null }),
+    comments: (ident, page, bugs) => call("hz_catalog_comments", { ident, page: page ?? 1, bugs: !!bugs }),
+    addComment: (ident, body, parent, bug) => call("hz_catalog_comment_add", { ident, body, parent: parent ?? null, bug: !!bug }),
+    solveComment: async (id, solved) => { await call("hz_catalog_comment_solved", { id, solved }); },
     likeComment: (id, on) => call("hz_catalog_comment_like", { id, on }),
     recommend: (ident, on) => call("hz_catalog_recommend", { ident, on: on ?? null }),
     noticeLevel: (level) => call("hz_catalog_notice_level", { level: level ?? null }),
@@ -127,6 +129,11 @@ export const tauriBackend: Backend = {
     pushedCommits: (folder) => call("hz_workshop_pushed_commits", { folder }),
     image: (folder, path) => call("hz_workshop_image", { folder, rel: path }),
     setDescription: async (ident, text) => { await call("hz_workshop_set_description", { ident, text }); },
+    team: async (ident) => (await call<{ items?: { handle: string; accepted: boolean }[] }>("hz_workshop_team", { ident })).items ?? [],
+    setTeam: async (ident, handle, on) => { await call("hz_workshop_team_set", { ident, handle, on }); },
+    invitations: async () => (await call<{ items?: TeamMod[] }>("hz_team_list", {})).items ?? [],
+    answerInvite: async (ident, accept) => { await call("hz_team_answer", { ident, accept }); },
+    setTeamDescription: async (ident, text) => { await call("hz_team_describe", { ident, text }); },
     setComments: async (ident, off) => { await call("hz_workshop_set_comments", { ident, off }); },
     importRepo: (url) => call("hz_workshop_import_repo", { url }),
     creatorStatus: () => call("hz_workshop_creator_status"),

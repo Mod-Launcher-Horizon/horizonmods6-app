@@ -175,10 +175,17 @@ impl Backend {
             .enumerate()
             .take(limit.unwrap_or(usize::MAX))
             .map(|(n, it)| {
-                if !adult {
-                    return it["url"].as_str().map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."));
-                }
-                super::data_url(&self.gateway_get_json(&format!("mods/{ident}/images/{n}/data"))?)
+                // a before/after pair is marked on the address, which changes nothing about what is loaded
+                let mark = match (it["pair"]["side"].as_str(), it["pair"]["n"].as_u64()) {
+                    (Some(side @ ("before" | "after")), Some(pair)) => format!("#{side}={pair}"),
+                    _ => String::new(),
+                };
+                let source = if adult {
+                    super::data_url(&self.gateway_get_json(&format!("mods/{ident}/images/{n}/data"))?)?
+                } else {
+                    it["url"].as_str().map(str::to_owned).ok_or_else(|| invalid("The server sent something unexpected."))?
+                };
+                Ok(source + &mark)
             })
             .collect()
     }

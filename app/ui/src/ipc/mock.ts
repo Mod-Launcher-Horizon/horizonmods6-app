@@ -60,6 +60,7 @@ export type MockOptions = { onboarded?: boolean; online?: boolean; simulate?: bo
 export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), portInstall: new Set(), appUpdate: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
+  private teams = new Map<string, Set<string>>();
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
   private savesDir = "";
   private savesKeep = 5;
@@ -250,10 +251,11 @@ export class MockBackend implements Backend {
       this.stars.set(ident, stars);
       return { stars, average: stars, count: 13 };
     },
-    comments: async (ident) => ({ items: this.talk.get(ident) ?? [], next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff) }),
-    addComment: async (ident, body, parent) => {
+    comments: async (ident, _page, bugs) => ({ items: (this.talk.get(ident) ?? []).filter((c) => !!c.bug === !!bugs), next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff), canSolve: this.acct.kind === "member" && ident.startsWith(`${this.acct.handle}/`) }),
+    solveComment: async (id, solved) => { for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, solved } : c))); },
+    addComment: async (ident, body, parent, bug) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
-      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
+      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, ...(bug && !parent ? { bug: true, solved: false } : {}), mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
       const list = this.talk.get(ident) ?? [];
       this.talk.set(ident, parent ? list.map((p) => (p.id === parent || p.replies?.some((r) => r.id === parent) ? { ...p, replies: [...(p.replies ?? []), c] } : p)) : [c, ...list]);
       return c;
@@ -630,6 +632,15 @@ export class MockBackend implements Backend {
     ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
     // like the server: the text waits for a moderator, and sending the approved text again withdraws the change
+    team: async (ident) => [...(this.teams.get(ident) ?? [])].map((handle) => ({ handle, accepted: false })),
+    setTeam: async (ident, handle, on) => {
+      const t = this.teams.get(ident) ?? new Set<string>();
+      if (on) t.add(handle.replace(/^@/, "")); else t.delete(handle);
+      this.teams.set(ident, t);
+    },
+    invitations: async () => [],
+    answerInvite: async () => {},
+    setTeamDescription: async () => {},
     setComments: async (ident, off) => {
       const p = this.projects.find((x) => x.ident === ident);
       if (p) p.commentsOff = off;

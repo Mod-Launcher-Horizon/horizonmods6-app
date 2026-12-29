@@ -73,6 +73,9 @@ export function Feedback({ ident }: { ident: string }) {
   const [text, setText] = useState("");
   /** The creator closed comments: what was written stays, nothing new is taken. */
   const [closed, setClosed] = useState(false);
+  /** Bug reports are read and written apart from comments, and stay open when comments are closed. */
+  const [bugs, setBugs] = useState(false);
+  const [canSolve, setCanSolve] = useState(false);
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [replying, setReplying] = useState<{ id: string; text: string } | null>(null);
@@ -81,9 +84,9 @@ export function Feedback({ ident }: { ident: string }) {
   const load = () => {
     backend.catalog.rating(ident).then(setRating, () => setRating(null));
     backend.catalog.recommend(ident).then(setRecommended, () => setRecommended(null));
-    backend.catalog.comments(ident).then((r) => { setComments(r.items); setNext(r.next); setClosed(!!r.closed); }, () => { setComments([]); setNext(null); setClosed(false); });
+    backend.catalog.comments(ident, 1, bugs).then((r) => { setComments(r.items); setNext(r.next); setClosed(!!r.closed); setCanSolve(!!r.canSolve); }, () => { setComments([]); setNext(null); setClosed(false); });
   };
-  useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [backend, ident, me, bugs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const left = rating && rating.minutes !== null ? Math.max(0, rating.needed - rating.minutes) : null;
   const own = rating?.own === true;
@@ -93,7 +96,7 @@ export function Feedback({ ident }: { ident: string }) {
     if (r) backend.catalog.rating(ident).then(setRating, () => undefined);
   };
   const older = async () => {
-    const r = next !== null && await act(() => backend.catalog.comments(ident, next));
+    const r = next !== null && await act(() => backend.catalog.comments(ident, next, bugs));
     // a comment posted meanwhile moves one to the next page, so it can come twice
     if (r) { setComments((l) => [...(l ?? []), ...r.items.filter((c) => !l?.some((x) => x.id === c.id))]); setNext(r.next); }
   };
@@ -117,7 +120,7 @@ export function Feedback({ ident }: { ident: string }) {
     if (r) setRecommended(r);
   };
   const post = async () => {
-    const c = await act(() => backend.catalog.addComment(ident, text), "Comment posted");
+    const c = await act(() => backend.catalog.addComment(ident, text, undefined, bugs), bugs ? "Bug report sent" : "Comment posted");
     if (c) { setComments((l) => [c, ...(l ?? [])]); setText(""); }
   };
   const remove = async (id: string) => {
@@ -137,8 +140,13 @@ export function Feedback({ ident }: { ident: string }) {
 
   // the people a "@" can offer: who already wrote here
   const people = [...new Set((comments ?? []).flatMap((c) => [c, ...(c.replies ?? [])]).map((c) => c.author))].filter((a) => a && a !== me);
+  const solve = async (c: ModComment) => {
+    if (await act(async () => { await backend.catalog.solveComment(c.id, !c.solved); return true; })) change(c.id, (x) => ({ ...x, solved: !c.solved }));
+  };
+  const shut = closed && !bugs;
   const one = (c: ModComment) => (
     <>
+      {c.bug && !c.removed && <p className="small"><span className="pill">{c.solved ? "Fixed" : "Open"}</span> {canSolve && <button type="button" className="btn btn-s btn-ghost" onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>}</p>}
       <div className="row-between"><span><strong>{c.removed ? "Removed" : c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
         {me !== null && !c.removed && (
           <span className="fb-actions">
@@ -157,7 +165,7 @@ export function Feedback({ ident }: { ident: string }) {
       {c.likes !== undefined && !c.removed && (
         <div className="fb-social">
           <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={`Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{"♥"} {c.likes}</button>
-          {me !== null && !closed && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying({ id: c.id, text: c.author === me ? "" : `@${c.author} ` })}>Reply</button>}
+          {me !== null && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying({ id: c.id, text: c.author === me ? "" : `@${c.author} ` })}>Reply</button>}
         </div>
       )}
       {replying?.id === c.id && (
@@ -195,15 +203,18 @@ export function Feedback({ ident }: { ident: string }) {
 
       {me === null && <p className="small"><a href="#/sign-in">Sign in to report this mod</a></p>}
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
-      <h4>Comments{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
-      {closed && <p className="muted small">The creator closed comments under this mod.</p>}
-      {me !== null && !closed && (
+      <h4>{bugs ? "Bug reports" : "Comments"}{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
+      <div className="toolbar" role="group" aria-label="What to read">
+        {[false, true].map((b) => <button key={String(b)} type="button" className={bugs === b ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={bugs === b} onClick={() => { if (bugs === b) return; setComments(null); setNext(null); setText(""); setReplying(null); setBugs(b); }}>{b ? "Bug reports" : "Comments"}</button>)}
+      </div>
+      {shut && <p className="muted small">The creator closed comments under this mod.</p>}
+      {me !== null && !shut && (
         <div className="fb-form">
-          <Write label="Write a comment" people={people} value={text} onChange={setText} placeholder="What worked, what did not. Be kind." />
+          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} value={text} onChange={setText} placeholder={bugs ? "What happens, what you did before it, and your game version." : "What worked, what did not. Be kind."} />
           <div className="row-between"><span className="muted small">{text.length}/{MAX}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim()} onClick={() => void post()}>Post</button></div>
         </div>
       )}
-      {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">No comments yet.</p> : (
+      {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{bugs ? "No bug reports." : "No comments yet."}</p> : (
         <ul className="fb-list">
           {comments.map((c) => (
             <li key={c.id}>
