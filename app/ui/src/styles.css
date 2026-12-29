@@ -841,3 +841,10 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .ws-rowitem { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px; padding: 10px 12px; background: var(--hz-panel-2, var(--hz-panel)); border-radius: var(--hz-radius-m); }
 .ws-rowitem > .btn { justify-self: end; grid-column: 2; }
 .ws-num { width: 90px; display: inline-block; }
+
+/* a creator's Markdown */
+.md { overflow-wrap: anywhere; } .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md pre { white-space: pre-wrap; padding: 10px 12px; border-radius: 8px; background: rgba(127, 127, 127, .12); }
+.md blockquote { margin-inline: 0; padding-left: 12px; border-left: 3px solid rgba(127, 127, 127, .45); }
+.md-table { overflow-x: auto; } .md th, .md td { padding: 4px 8px; border: 1px solid rgba(127, 127, 127, .3); }
+.md-host { opacity: .75; font-size: .9em; } .md-raw { white-space: pre-wrap; }
