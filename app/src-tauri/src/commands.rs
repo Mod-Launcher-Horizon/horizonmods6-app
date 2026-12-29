@@ -71,7 +71,10 @@ commands! {
     hz_account_set_look(avatar: Option<String>, banner: Option<String>, theme: Option<String>) -> Value = |b| b.account_set_look(avatar.as_deref(), banner.as_deref(), theme.as_deref());
     hz_catalog_notes_read(ids: Vec<String>) -> () = |b| b.catalog_notes_read(&ids);
     hz_catalog_comments(ident: String, page: Option<u32>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1));
-    hz_catalog_comment_add(ident: String, body: String) -> Value = |b| b.catalog_comment_add(&ident, &body);
+    hz_catalog_comment_add(ident: String, body: String, parent: Option<String>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref());
+    hz_catalog_comment_like(id: String, on: bool) -> Value = |b| b.catalog_comment_like(&id, on);
+    hz_catalog_recommend(ident: String, on: Option<bool>) -> Value = |b| b.catalog_recommend(&ident, on);
+    hz_catalog_notice_level(level: Option<String>) -> Value = |b| b.catalog_notice_level(level.as_deref());
     hz_catalog_comment_edit(id: String, body: String) -> Value = |b| b.catalog_comment_edit(&id, &body);
     hz_catalog_comment_delete(id: String) -> () = |b| b.catalog_comment_delete(&id);
     hz_catalog_report(kind: String, target: String, reason: String, detail: String) -> () = |b| b.catalog_report(&kind, &target, &reason, &detail);

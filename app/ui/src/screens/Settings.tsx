@@ -1,6 +1,6 @@
 import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../components/ui";
-import type { DeployMethod, GameInstall, Settings as S, UpdatePolicy } from "../ipc/contract";
-import { useState } from "react";
+import type { DeployMethod, GameInstall, NoticeLevel, Settings as S, UpdatePolicy } from "../ipc/contract";
+import { useEffect, useState } from "react";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
@@ -24,6 +24,16 @@ export function Settings() {
   const member = useApp((s) => s.account.kind === "member");
   const [askBirth, setAskBirth] = useState(false);
   const [theme, setTheme] = useState<Theme>(getTheme);
+  // Kept on the account, not on this PC. Null while signed out, and on a server that has no such setting yet.
+  const [level, setLevel] = useState<NoticeLevel | null>(null);
+  useEffect(() => {
+    if (member) backend.catalog.noticeLevel().then((r) => setLevel(r.level), () => setLevel(null));
+    else setLevel(null);
+  }, [backend, member]);
+  const choose = async (to: NoticeLevel) => {
+    const r = await act(() => backend.catalog.noticeLevel(to));
+    if (r) setLevel(r.level);
+  };
   if (!settings) return null;
   const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
@@ -100,6 +110,12 @@ export function Settings() {
         {askBirth && <BirthGate onDone={born} onCancel={() => setAskBirth(false)} />}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>
+      {level && (
+        <section className="stack card-section"><h2>Notifications</h2>
+          <Segmented label="Notifications about comments, likes and ratings" value={level} onChange={(v) => void choose(v)} options={[{ id: "all", label: "All" }, { id: "important", label: "Important only" }, { id: "off", label: "Off" }]} />
+          <p className="muted small">{level === "all" ? "Replies, mentions, new comments on your mods, likes and ratings." : level === "important" ? "Only replies, mentions and new comments on your mods." : "Nothing about comments, likes or ratings."} Messages from the team always arrive.</p>
+        </section>
+      )}
       <section className="stack card-section"><h2>Keyboard</h2>
         <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
       </section>

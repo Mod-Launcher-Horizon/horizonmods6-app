@@ -272,10 +272,15 @@ impl Backend {
         Ok(json!({ "items": items, "next": next }))
     }
 
-    pub fn catalog_comment_add(&self, ident: &str, body: &str) -> Res<Value> {
+    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>) -> Res<Value> {
         require_ident(ident)?;
         let token = self.signed_in()?;
-        let req = ApiRequest::json("POST", String::new(), &json!({ "body": body.trim() })).with_token(Some(token));
+        let mut sent = json!({ "body": body.trim() });
+        if let Some(parent) = parent {
+            comment_id(parent)?;
+            sent["parentId"] = json!(parent);
+        }
+        let req = ApiRequest::json("POST", String::new(), &sent).with_token(Some(token));
         let text = self.gateway(req, &format!("mods/{ident}/comments"))?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
@@ -294,6 +299,37 @@ impl Backend {
         comment_id(id)?;
         self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("comments/{id}"))?;
         Ok(())
+    }
+
+    /// Likes a comment or takes the like back, as `{ likes, liked }`.
+    pub fn catalog_comment_like(&self, id: &str, on: bool) -> Res<Value> {
+        let token = self.signed_in()?;
+        comment_id(id)?;
+        let req = ApiRequest::json(if on { "PUT" } else { "DELETE" }, String::new(), &json!({})).with_token(Some(token));
+        let text = self.gateway(req, &format!("comments/{id}/like"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// "I recommend this mod", as `{ count, mine, own }`. With `on` it is set or taken back first.
+    pub fn catalog_recommend(&self, ident: &str, on: Option<bool>) -> Res<Value> {
+        require_ident(ident)?;
+        let path = format!("mods/{ident}/recommend");
+        let Some(on) = on else { return self.gateway_get_json(&path) };
+        let req = ApiRequest::json(if on { "PUT" } else { "DELETE" }, String::new(), &json!({})).with_token(Some(self.signed_in()?));
+        let text = self.gateway(req, &path)?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Which notices about comments, likes and ratings the person wants, as `{ level }`. With `level` it is changed.
+    pub fn catalog_notice_level(&self, level: Option<&str>) -> Res<Value> {
+        let token = self.signed_in()?;
+        let req = match level {
+            None => ApiRequest::json("GET", String::new(), &json!({})),
+            Some(level @ ("all" | "important" | "off")) => ApiRequest::json("PUT", String::new(), &json!({ "level": level })),
+            Some(_) => return Err(invalid("No such notification level.")),
+        };
+        let text = self.gateway(req.with_token(Some(token)), "me/social-notices")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
     /// `kind` is mod, comment, user or bundle; the server checks the target exists.

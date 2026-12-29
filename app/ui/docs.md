@@ -63,7 +63,10 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_set_look` | `{ avatar?, banner?, theme? }` |
 | catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
 | catalog | `hz_catalog_comments` | `{ ident, page }` → `{ items, next }` (newest first; `next` is the page with older ones, or null) |
-| catalog | `hz_catalog_comment_add` | `{ ident, body }` |
+| catalog | `hz_catalog_comment_add` | `{ ident, body, parent }` (`parent` is the comment replied to, or null) |
+| catalog | `hz_catalog_comment_like` | `{ id, on }` → `{ likes, liked }` |
+| catalog | `hz_catalog_recommend` | `{ ident, on }` → `{ count, mine, own }` (`on` null only reads) |
+| catalog | `hz_catalog_notice_level` | `{ level }` → `{ level }`: `all`, `important` or `off` (null only reads) |
 | catalog | `hz_catalog_comment_edit` | `{ id, body }` |
 | catalog | `hz_catalog_comment_delete` | `{ id }` |
 | catalog | `hz_catalog_report` | `{ kind, target, reason, detail }` |
