@@ -93,4 +93,37 @@ describe("installing a mod with something to know", () => {
     await store.getState().refresh();
     expect(said()).toHaveLength(1);
   });
+
+  it("names each mod of a chain, not the deepest one twice", async () => {
+    const { store, detail, first, one } = await setup({});
+    const page = await detail.getMockImplementation()!(one);
+    const chain: Record<string, string> = { "a/a": "b/b", "b/b": "c/c" };
+    detail.mockImplementation(async (id) => ({ ...page, title: `T ${id}`, externalNeeds: [], needs: chain[id] ? [{ ident: chain[id]!, range: "*" }] : [] }));
+    await store.getState().installFromCatalog("a/a");
+    expect(first().needs).toEqual([{ ident: "b/b", title: "T b/b" }, { ident: "c/c", title: "T c/c" }]);
+  });
+
+  it("leaves out only the mod of a bundle whose page can't be read", async () => {
+    const { store, install, detail, one, two } = await setup({});
+    const page = await detail.getMockImplementation()!(one);
+    detail.mockImplementation(async (id) => {
+      if (id === one) throw new Error("the server is busy");
+      return { ...page, externalNeeds: [] };
+    });
+    await store.getState().installMany([one, two]);
+    expect(install.mock.calls).toEqual([[two]]);
+    expect(store.getState().toasts.some((t) => t.text.startsWith("Left out"))).toBe(true);
+  });
+
+  it("says it right after a download, and its button asks to show the mod", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = backend.library.list.bind(backend.library);
+    vi.spyOn(backend.library, "list").mockImplementation(async () => (await list()).map((m, i) => (i === 0 ? { ...m, externalNeeds: [VISE] } : m)));
+    const store = createAppStore(backend);
+    (backend as unknown as { emit(e: string, p: unknown): void }).emit("library", undefined);
+    await vi.waitFor(() => expect(store.getState().toasts.at(-1)?.action?.label).toBe("Show"));
+    store.getState().toasts.at(-1)!.action!.run();
+    expect(store.getState().reveal).toBe(store.getState().mods[0]!.ident);
+    expect(store.getState().selected).toBe(store.getState().mods[0]!.ident);
+  });
 });

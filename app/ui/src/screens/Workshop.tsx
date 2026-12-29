@@ -119,7 +119,7 @@ const SAY: [RegExp, string][] = [
   [/^launch/, "Give the path of the program inside the pack."],
   [/^clashes/, "Write each mod as author/name."],
   [/^place/, "Each file or folder needs a place below game:/horizon/, for example game:/horizon/tex/."],
-  [/^externalNeeds/, "Each needs a name and an https link to GitHub, GitLab, Codeberg, Radicle or git.gtahub.st."],
+  [/^externalNeeds/, "Each needs a name (up to 60 characters) and an https link to GitHub, GitLab, Codeberg, Radicle or git.gtahub.st. Version (up to 30) and note (up to 200) are one line each."],
   [/^needs/, "Write each mod as author/name, or author/name@^1.2.0 for certain versions."],
   [/^source\.repo$/, "Give the public https address of the repository on GitHub, GitLab or Codeberg, or a rad: id."],
   [/^source\.commit$/, "Give the full 40-character id of the commit, not a branch."],

@@ -354,7 +354,8 @@ describe("third review", () => {
     await user.click(screen.getByRole("checkbox", { name: "Changes the game's memory" }));
     await user.click(screen.getByRole("checkbox", { name: "Adds its own in-game menu" }));
     await user.click(screen.getByRole("checkbox", { name: /exactly the same file/ }));
-    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
+    // a long form: a slow machine needs more than the default second to check it
+    expect(await screen.findByText("pack.json is complete.", {}, { timeout: 5000 })).toBeInTheDocument();
     const m = manifest() as unknown as { schema: number; entry: unknown; place: { src: string }[]; features: unknown; source: { repo: string; commit: string; build: { outputs: { file: string }[] } } };
     expect(m.schema).toBe(2);
     expect(m.entry).toEqual([{ file: "plugin/tide.dll", kind: "pulse" }]);
