@@ -128,7 +128,7 @@ describe("replies, likes, mentions and recommendations", () => {
     await user.click(screen.getByRole("button", { name: "Reply" }));
     await user.type(screen.getByLabelText("Your reply"), "hello @rook");
     await user.click(screen.getByRole("button", { name: "Send reply" }));
-    expect(await screen.findByText("@rook")).toHaveClass("fb-mention");
+    expect(await screen.findByRole("link", { name: "@rook" })).toHaveAttribute("href", "#/creator/rook");
     expect(add).toHaveBeenCalledWith(PLAYED, "hello @rook", expect.any(String));
     expect(screen.queryByLabelText("Your reply")).toBeNull();
   });

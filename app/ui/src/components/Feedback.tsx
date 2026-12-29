@@ -18,7 +18,7 @@ export function CommentBody({ text, mentions = [] }: { text: string; mentions?: 
   return (
     <>
       <p className={long && !open ? "fb-body fb-short" : "fb-body"}>
-        {mentions.length === 0 ? shown : shown.split(/(@[a-z0-9_]+)/gi).map((part, i) => (part.startsWith("@") && mentions.includes(part.slice(1).toLowerCase()) ? <strong key={i} className="fb-mention">{part}</strong> : part))}
+        {mentions.length === 0 ? shown : shown.split(/(@[a-z0-9_]+)/gi).map((part, i) => (part.startsWith("@") && mentions.includes(part.slice(1).toLowerCase()) ? <a key={i} className="fb-mention" href={`#/creator/${part.slice(1).toLowerCase()}`}>{part}</a> : part))}
       </p>
       {long && <button type="button" className="linkish small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
     </>
