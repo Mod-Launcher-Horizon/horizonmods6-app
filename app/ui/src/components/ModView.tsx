@@ -107,7 +107,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
   ];
   if (mod.licence !== undefined) facts.splice(2, 0, ["Licence", mod.licence || "not set"]);
   if (mod.installs !== undefined) facts.push(["Installs", compact(mod.installs)]);
-  if (mod.rating != null) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
+  if (mod.rating != null && !community) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
   return (
     <div className="mv">
       {sources.length > 0 ? <Carousel sources={unpaired(sources)} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}

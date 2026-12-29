@@ -102,7 +102,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
               <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
               <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
             </>}
-            community={(tab, tell) => <Feedback ident={d.ident} part={tab} onInfo={tell} rev={installed ?? d.latestRev} versions={d.versions.map((v) => v.rev)} />} />
+            community={(tab, tell) => <Feedback ident={d.ident} part={tab} onInfo={tell} rev={installed} versions={d.versions.map((v) => v.rev)} />} />
           <div className="mv-action">
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">

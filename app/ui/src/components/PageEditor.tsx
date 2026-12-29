@@ -18,7 +18,9 @@ export function PageEditor({ label, value, onChange, rows = 12, hideLabel }: { l
     const el = box.current;
     if (!el) return;
     const from = line ? value.lastIndexOf("\n", el.selectionStart - 1) + 1 : el.selectionStart;
-    const end = line ? value.indexOf("\n", el.selectionEnd) : el.selectionEnd;
+    // a selection that ends with the line break does not reach into the next line
+    const last = el.selectionEnd > el.selectionStart && value[el.selectionEnd - 1] === "\n" ? el.selectionEnd - 1 : el.selectionEnd;
+    const end = line ? value.indexOf("\n", last) : el.selectionEnd;
     const to = end < 0 ? value.length : end;
     const picked = value.slice(from, to);
     // every chosen line gets the mark once: pressing Heading again does not pile them up

@@ -243,8 +243,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {(!part || part === "about") && <>
       <h4>Rating</h4>
       <div className="fb-rate">
-        {/* on the mod page the average stands with the other facts at the top */}
-        {(!part || rating?.average == null) && <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>}
+        <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>
         {!own && (
           <div className="fb-stars" role="radiogroup" aria-label="Your rating">
             {[1, 2, 3, 4, 5].map((n) => (

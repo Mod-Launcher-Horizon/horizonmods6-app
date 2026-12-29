@@ -127,3 +127,25 @@ describe("what the reviews found", () => {
     expect(change).toHaveBeenCalledWith("- one\n- two");
   });
 });
+
+describe("what the second review found", () => {
+  it("does not put a mod version into the report of someone who has not installed it", async () => {
+    const backend = new MockBackend({ simulate: false });
+    await backend.account.signIn();
+    const have = new Set((await backend.library.list()).map((m) => m.ident));
+    const ident = (await backend.catalog.search({})).items.find((m) => !have.has(m.ident))!.ident;
+    render(<MemoryRouter initialEntries={[`/discover?mod=${ident}&tab=bugs`]}><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("textbox", { name: "Report a bug" });
+    expect(screen.queryByText(/Added to your report:.*mod /)).toBeNull();
+  });
+
+  it("leaves the line after the selection alone", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const change = vi.fn();
+    const user = userEvent.setup();
+    render(<MemoryRouter><StoreContext.Provider value={{ store: createAppStore(backend), backend }}><PageEditor label="About" value={"one\ntwo"} onChange={change} /></StoreContext.Provider></MemoryRouter>);
+    (screen.getByRole("textbox", { name: "About" }) as HTMLTextAreaElement).setSelectionRange(0, 4);
+    await user.click(screen.getByRole("button", { name: "List" }));
+    expect(change).toHaveBeenCalledWith("- one\ntwo");
+  });
+});

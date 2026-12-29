@@ -1177,7 +1177,7 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator && (asked || projects.length > 0) && !former && (projects.some((p) => p.versions.some((v) => v.status === "published"))
+        {creator && asked && !former && (projects.some((p) => p.versions.some((v) => v.status === "published"))
           ? <details className="ws-card ws-own" aria-label="Repository"><summary>{creator.repos.length > 0 ? "Your verified repositories" : "Verify your repository"} <span className="muted small">{creator.repos.length > 0 ? "add or remove one" : "needed to publish from GitHub, GitLab, Codeberg or Radicle"}</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>
           : creator.repos.length > 0
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
