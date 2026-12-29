@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
+import { Markdown } from "./Markdown";
 import { ExternalNeeds } from "./ExternalNeeds";
 import type { ExternalNeed } from "../lib/externalNeeds";
 import { useBackend } from "../state/store";
@@ -76,7 +77,7 @@ const NEWEST = 5;
 export function ModView({ mod, sources, emptyAbout, children, versionAction }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode; /** What can be done with one version, beside its size. */ versionAction?: (v: { rev: string; channel: string }) => ReactNode }) {
   const backend = useBackend();
   const navigate = useNavigate();
-  const paras = (mod.description ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const about = (mod.description ?? "").trim();
   const [everyVersion, setEveryVersion] = useState(false);
   const versions = mod.versions ?? [];
   const facts: [string, ReactNode][] = [
@@ -111,11 +112,11 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
       )}
       </div>
       <div className="mv-main">
-      {paras.length > 0 ? <section><h4>About</h4>{paras.map((p, n) => <p key={n} className="mv-para">{p}</p>)}</section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
+      {about ? <section><h4>About</h4><Markdown text={about} top={5} /></section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
       {versions.length > 0 && (
         <section><h4>Versions</h4>
           <ol className="mv-versions">{(everyVersion ? versions : versions.slice(0, NEWEST)).map((v) => (
-            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)} {versionAction?.(v)}</span></div>{v.changelog && <p className="small">{v.changelog}</p>}</li>
+            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)} {versionAction?.(v)}</span></div>{v.changelog && <div className="small"><Markdown text={v.changelog} top={5} /></div>}</li>
           ))}</ol>
           {!everyVersion && versions.length > NEWEST && <button type="button" className="btn btn-s" onClick={() => setEveryVersion(true)}>Show all {versions.length} versions</button>}
         </section>
