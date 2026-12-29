@@ -85,6 +85,8 @@ export function Feedback({ ident }: { ident: string }) {
   /** A server without bug reports does not say who may mark them. */
   const [hasBugs, setHasBugs] = useState(false);
   const [unread, setUnread] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownAsked = useRef(false);
   const [canSolve, setCanSolve] = useState(false);
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -95,7 +97,10 @@ export function Feedback({ ident }: { ident: string }) {
     backend.catalog.rating(ident).then(setRating, () => setRating(null));
     backend.catalog.recommend(ident).then(setRecommended, () => setRecommended(null));
     backend.catalog.comments(ident, 1, bugs).then(
-      (r) => { if (shownList.current !== bugs) return; setUnread(false); setComments(r.items); setNext(r.next); setClosed(!!r.closed); setCanSolve(!!r.canSolve); setHasBugs(r.canSolve !== undefined); },
+      (r) => { if (shownList.current !== bugs) return; setUnread(false); setComments(r.items); setNext(r.next); setClosed(!!r.closed); setCanSolve(!!r.canSolve); setHasBugs(r.canSolve !== undefined);
+        // a server without bug reports answers with the comments: never offer to "report a bug" into those
+        if (bugs && r.canSolve === undefined) { setBugs(false); return; }
+        if (bugs && params.get("tab") === "bugs" && !shownAsked.current) { shownAsked.current = true; requestAnimationFrame(() => { heading.current?.scrollIntoView({ block: "start" }); heading.current?.focus({ preventScroll: true }); }); } },
       () => { if (shownList.current !== bugs) return; setUnread(true); setComments([]); setNext(null); setClosed(false); });
   };
   useEffect(load, [backend, ident, me, bugs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -167,7 +172,7 @@ export function Feedback({ ident }: { ident: string }) {
           </span>
         )}
       </div>
-      {c.bug && !c.removed && <p className="small"><span className="pill">{c.solved ? "Fixed" : "Open"}</span> {canSolve && <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>}</p>}
+      {c.bug && !c.removed && <p className="small"><span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? "Fixed" : "Open"}</span> {canSolve && <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>}</p>}
       {editing?.id === c.id ? (
         <div className="fb-form">
           <Write label="Edit your comment" people={people} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
@@ -215,8 +220,8 @@ export function Feedback({ ident }: { ident: string }) {
 
       {me === null && <p className="small"><a href="#/sign-in">Sign in to report this mod</a></p>}
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
-      <h4>{bugs ? "Bug reports" : "Comments"}{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
-      {hasBugs && <div className="toolbar" role="group" aria-label="What to read">
+      <h4 ref={heading} tabIndex={-1}>{bugs ? "Bug reports" : "Comments"}{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
+      {(hasBugs || bugs) && <div className="toolbar" role="group" aria-label="What to read">
         {[false, true].map((b) => <button key={String(b)} type="button" className={bugs === b ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={bugs === b} onClick={() => { if (bugs === b) return; setComments(null); setNext(null); setReplying(null); setBugs(b); }}>{b ? "Bug reports" : "Comments"}</button>)}
       </div>}
       {shut && <p className="muted small">The creator closed comments under this mod.</p>}

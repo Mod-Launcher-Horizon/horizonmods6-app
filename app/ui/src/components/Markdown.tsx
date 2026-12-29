@@ -17,8 +17,10 @@ export function videoAddress(raw: string): string | null {
   const host = url.hostname.replace(/^(www|m)\./, "");
   const id = host === "youtu.be" ? url.pathname.slice(1)
     : host !== "youtube.com" ? "" : url.pathname === "/watch" ? url.searchParams.get("v") ?? "" : /^\/shorts\/([^/]+)$/.exec(url.pathname)?.[1] ?? "";
-  const at = url.searchParams.get("t");
-  return /^[\w-]{11}$/.test(id) ? `https://youtu.be/${id}${at && /^\d+s?$/.test(at) ? `?t=${at}` : ""}` : null;
+  // a start time comes as seconds or as 1h2m3s
+  const t = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(url.searchParams.get("t") ?? "");
+  const at = t ? Number(t[1] ?? 0) * 3600 + Number(t[2] ?? 0) * 60 + Number(t[3] ?? 0) : 0;
+  return /^[\w-]{11}$/.test(id) ? `https://youtu.be/${id}${at ? `?t=${at}` : ""}` : null;
 }
 
 /** The address, when a paragraph is nothing but one YouTube video. */
@@ -36,15 +38,26 @@ function elsewhere(href: string, words: string): string {
   return said === href.slice(8).replace(/\/$/, "").toLowerCase() || said === host ? "" : host;
 }
 
-/** Marks piled up further than anyone writes. Each marker is one step for the expression, so it can't backtrack. */
-const PILED = /(?:^|\n)(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])){24,}|\[{24,}/;
+/** One kind of line ending and no byte order mark: the checks below must see the lines the parser sees. */
+export const plainLines = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+
+/**
+ * List or quote markers piled up further than anyone writes, anywhere in a line: a footnote or definition can start a list in
+ * the middle of one. A list marker counts only with a space after it, so a rule of dashes does not. Each step consumes its
+ * marker, so the expression can't backtrack.
+ */
+const PILED = /(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]*){24,}|\[{24,}/;
+
+/** Runs of emphasis marks: reading them nested takes seconds in the thousands, and nobody writes hundreds. */
+const MAX_MARK_RUNS = 800;
 
 /**
  * Text that would freeze the page or use up its memory is shown as typed. A table pads every row out to the width of its
  * head, so its size is the widest line times all the lines.
  */
-export function tooMuch(text: string): boolean {
-  if (PILED.test(text)) return true;
+export function tooMuch(raw: string): boolean {
+  const text = plainLines(raw);
+  if (PILED.test(text) || (text.match(/\*+|_+|~+/g)?.length ?? 0) > MAX_MARK_RUNS) return true;
   const lines = text.split("\n");
   const widest = lines.reduce((w, l) => Math.max(w, l.split("|").length - 1), 0);
   return widest > 1 && (widest > 30 || widest * lines.length > 4000);
@@ -77,14 +90,14 @@ export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
     a: ({ href, children }) => {
       if (!href) return <>{children}</>;
       const host = elsewhere(href, flat(children));
-      return <><button type="button" className="linkish" title={href} onClick={() => void act(() => backend.system.openUrl(href))}>{children}</button>{host && <span className="md-host"> ({host})</span>}</>;
+      return <><button type="button" className="linkish" title={href} onClick={() => void act(() => backend.system.openUrl(href))}>{children}</button>{host && <span className="md-host"> ({host.length > 60 ? `…${host.slice(-60)}` : host})</span>}</>;
     },
   };
   return (
     <div className="md">
       {tooMuch(text) ? <p className="md-raw">{text}</p> : (
         <AsTyped key={text} text={text}>
-          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={httpsOnly} components={components}>{text}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={httpsOnly} components={components}>{plainLines(text)}</ReactMarkdown>
         </AsTyped>
       )}
     </div>

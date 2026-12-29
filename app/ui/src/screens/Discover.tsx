@@ -136,7 +136,7 @@ export function Discover() {
   const linked = params.get("mod");
   useEffect(() => { if (linked) setOpen(linked); }, [linked]);
   // the address lets go of the mod too, or following the same link again would change nothing
-  const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); return p; }, { replace: true }); };
+  const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); p.delete("tab"); return p; }, { replace: true }); };
   const [retry, setRetry] = useState(0);
   const navigate = useNavigate();
   const shared = bundleCode(q);
