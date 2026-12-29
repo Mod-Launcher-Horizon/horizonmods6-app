@@ -2026,7 +2026,7 @@ fn a_project_never_sent_to_review_stays_on_this_computer_until_its_first_version
     e.b.workshop_mark_adult("ann/tide").unwrap();
     e.b.workshop_set_description("ann/tide", "  Long text.  ").unwrap();
     assert!(e.b.workshop_set_hidden("ann/tide", true).is_err(), "nothing on the site to hide");
-    assert!(e.b.workshop_set_gallery("ann/tide", &["a.png".to_owned()], None).is_err(), "screenshots wait for the first version");
+    assert!(e.b.workshop_set_gallery("ann/tide", &["a.png".to_owned()], None, &[]).is_err(), "screenshots wait for the first version");
     assert_eq!(e.b.workshop_gallery("ann/tide").unwrap()["items"], json!([]));
     assert!(e.b.workshop_projects().unwrap().iter().any(|p| p.ident == "ann/tide" && p.adult));
     assert!(lock(&e.api.seen).iter().all(|s| !s.starts_with("POST ") && !s.starts_with("PATCH ") && !s.starts_with("DELETE ")), "nothing was sent to the server: {:?}", lock(&e.api.seen));

@@ -251,8 +251,8 @@ export class MockBackend implements Backend {
       this.stars.set(ident, stars);
       return { stars, average: stars, count: 13 };
     },
-    comments: async (ident, _page, bugs) => ({ items: (this.talk.get(ident) ?? []).filter((c) => !!c.bug === !!bugs), next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff), canSolve: this.acct.kind === "member" && ident.startsWith(`${this.acct.handle}/`) }),
-    solveComment: async (id, solved) => { for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, solved } : c))); },
+    comments: async (ident, _page, bugs) => ({ items: (this.talk.get(ident) ?? []).filter((c) => !!c.bug === !!bugs), next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff), canSolve: this.acct.kind === "member" && ident.startsWith(`${this.acct.handle}/`), counts: { comments: (this.talk.get(ident) ?? []).filter((c) => !c.bug).reduce((n, c) => n + 1 + (c.replies?.length ?? 0), 0), openBugs: (this.talk.get(ident) ?? []).filter((c) => c.bug && !c.solved).length } }),
+    solveComment: async (id, solved, rev) => { for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, solved, fixedIn: solved ? rev : undefined } : c))); },
     addComment: async (ident, body, parent, bug) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, ...(bug && !parent ? { bug: true, solved: false } : {}), mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
@@ -639,6 +639,7 @@ export class MockBackend implements Backend {
       this.teams.set(ident, t);
     },
     invitations: async () => [],
+    creators: async () => ["sable", "kestrel", "lumen", "tern"],
     answerInvite: async () => {},
     setTeamDescription: async () => {},
     setComments: async (ident, off) => {

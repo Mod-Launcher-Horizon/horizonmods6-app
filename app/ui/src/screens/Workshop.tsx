@@ -8,6 +8,8 @@ import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
+import { PageEditor } from "../components/PageEditor";
+import { Tabs } from "../components/Tabs";
 import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
@@ -102,7 +104,7 @@ function PageText({ project }: { project: WorkshopProject }) {
       <p className="ws-help">The long description players read on your mod page. You can change it at any time without a new version; a moderator reads each change before players see it.</p>
       {pending && <p className="ws-note" role="status">Your new text is waiting for a moderator. Players still read the approved text until then.</p>}
       {!pending && rejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down your last text: {rejected}</p>}
-      <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <PageEditor label="Text of the mod page" hideLabel value={text} onChange={setText} />
       <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links. Pictures go in the screenshots.</p>
       {!text.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setText(TEMPLATE)}>Start from a template</button></p>}
       <VideoLink add={(url) => setText((t) => `${t.trim()}\n\n${url}\n`.trimStart())} />
@@ -136,6 +138,11 @@ function TeamCard({ ident }: { ident: string }) {
   const [people, setPeople] = useState<{ handle: string; accepted: boolean }[] | "failed" | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
   const nameBox = useRef<HTMLInputElement>(null);
+  const names = useId();
+  const [creators, setCreators] = useState<string[]>([]);
+  // asked for only when someone is about to type a name
+  const listed = useRef(false);
+  const suggest = () => { if (listed.current) return; listed.current = true; backend.workshop.creators().then(setCreators, () => { listed.current = false; }); };
   const [name, setName] = useState("");
   const load = () => { backend.workshop.team(ident).then(setPeople, () => setPeople("failed")); };
   useEffect(load, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -150,7 +157,8 @@ function TeamCard({ ident }: { ident: string }) {
       <ul className="mv-list">{(Array.isArray(people) ? people : []).map((p) => <li key={p.handle}>{p.handle} <span className="muted small">{p.accepted ? "" : "invited, not accepted yet"}</span> <button type="button" className="btn btn-s btn-ghost" aria-label={`Remove ${p.handle}`} onClick={() => setLeaving(p.handle)}>Remove</button></li>)}</ul>
       {leaving && <Confirm title={`Remove ${leaving}?`} confirmLabel="Remove" onClose={() => setLeaving(null)} onConfirm={() => { void set(leaving, false).then(() => nameBox.current?.focus()); setLeaving(null); }}><p>They lose access to this mod. You can invite them again.</p></Confirm>}
       <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void set(name.trim(), true); }}>
-        <label className="field">Creator name<input ref={nameBox} className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field">Creator name<input ref={nameBox} onFocus={suggest} className="input" list={names} autoComplete="off" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <datalist id={names}>{creators.filter((c) => c !== ident.split("/")[0] && !(Array.isArray(people) && people.some((p) => p.handle === c))).map((c) => <option key={c} value={c} />)}</datalist>
         <button type="submit" className="btn btn-s" disabled={!name.trim()}>Invite</button>
       </form>
     </section>
@@ -200,7 +208,7 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
         {!mod.pendingDescription && mod.descriptionRejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down the last text: {mod.descriptionRejected}</p>}
         <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links.</p>
         <VideoLink add={(url) => setText((t) => `${t.trim()}\n\n${url}\n`.trimStart())} />
-        <label className="field">Text of the mod page<textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <PageEditor label="Text of the mod page" value={text} onChange={setText} />
         <div className="row-end">
           <button type="button" className="btn btn-s btn-ghost" onClick={() => setLeaving(true)}>Leave</button>
           {leaving && <Confirm title={`Leave ${mod.title}?`} confirmLabel="Leave" onClose={() => setLeaving(false)} onConfirm={() => { setLeaving(false); void answer(false); }}><p>You need a new invitation to come back. A text you have not sent is lost.</p></Confirm>}
@@ -292,6 +300,7 @@ const PLAIN: Record<string, string> = { ł: "l", đ: "d", ø: "o", ß: "ss", æ:
 export const slug = (s: string) => s.toLowerCase().replace(/[łđøßæœıþð]/g, (c) => PLAIN[c]!).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
+type Part = "version" | "versions" | "text" | "talk" | "team";
 const STEPS = ["Source and screenshots", "Details", "Publish"];
 const MAX_SHOTS = 5;
 const MAX_SHOT_BYTES = 2 * 1024 * 1024;
@@ -352,7 +361,7 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
-type Draft = { text: string; description: string; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[]; /** Every file that was in the folder then. */ files?: string[]; /** What the server had as the page text when this was written: a draft of an older text does not replace a newer one. */ base?: string | null; shots?: string[]; changelog?: string };
+type Draft = { text: string; description: string; pairs?: [string, string][]; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[]; /** Every file that was in the folder then. */ files?: string[]; /** What the server had as the page text when this was written: a draft of an older text does not replace a newer one. */ base?: string | null; shots?: string[]; changelog?: string };
 /** Uploading a pack made from a folder is switched off until the server has storage for it: packs are published from your repository. */
 const FOLDER_UPLOAD = false;
 const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
@@ -459,6 +468,15 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [repo, setRepoRef] = useState<RepoRef | null>(null);
   const [out, setOut] = useState<Set<string>>(new Set());
   const [shots, setShots] = useState<string[]>([]);
+  /** Before and after pictures the creator paired, as paths. */
+  const [pairs, setPairs] = useState<[string, string][]>([]);
+  const [pickBefore, setPickBefore] = useState("");
+  const [pickAfter, setPickAfter] = useState("");
+  const paired = pairs.filter(([b, a]) => shots.includes(b) && shots.includes(a));
+  const unpicked = shots.filter((p) => !paired.some((x) => x.includes(p)));
+  /** The file name, or the whole path where two folders have the same one. */
+  const short = (p: string) => { const name = p.split("/").pop()!; return shots.filter((x) => x.split("/").pop() === name).length > 1 ? p : name; };
+  const pairIndexes = () => paired.map(([b, a]): [number, number] => [shots.indexOf(b), shots.indexOf(a)]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
   const [text, setText] = useState("{}");
@@ -553,7 +571,22 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
   const from = matches && repo ? repoArg(repo.kind, repo.name) : undefined;
   const prefix = repo?.prefix ?? "";
-  const sources = useMemo(() => shots.map((p) => thumbs[p]).filter((s): s is string => !!s), [shots, thumbs]);
+  // marked like the server marks them, so the preview shows the slider
+  const marks = JSON.stringify(paired);
+  const sources = useMemo(() => shots.flatMap((p) => {
+    const src = thumbs[p];
+    if (!src) return [];
+    const list = JSON.parse(marks) as [string, string][];
+    const n = list.findIndex((x) => x.includes(p));
+    if (n >= 0) return [`${src}#${list[n]![0] === p ? "before" : "after"}=${n}`];
+    const named = /^(.*)[-_](before|after)(\.(?:png|jpe?g))$/i.exec(p);
+    if (!named) return [src];
+    const [, stem, side] = named;
+    const other = side!.toLowerCase() === "before" ? "after" : "before";
+    const mate = shots.find((x) => !list.some((pair) => pair.includes(x)) && new RegExp(`[-_]${other}\\.(?:png|jpe?g)$`, "i").test(x) && x.replace(/[-_](before|after)\.[^.]+$/i, "").toLowerCase() === stem!.toLowerCase());
+    // numbered after the chosen ones, one number for both halves
+    return [mate ? `${src}#${side!.toLowerCase()}=${list.length + shots.indexOf(side!.toLowerCase() === "before" ? p : mate)}` : src];
+  }), [shots, thumbs, marks]);
 
   const ask = (p: string) => {
     if (!folder || asked.current.has(p)) return;
@@ -587,6 +620,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
       else if ((saved.base ?? "") === base.current) setDescription(saved.description);
     }
     setShots((saved?.shots ?? []).filter((p) => scan.images.some((i) => i.path === p)).slice(0, MAX_SHOTS));
+    setPairs(Array.isArray(saved?.pairs) ? saved.pairs.filter((x) => Array.isArray(x) && x.length === 2) : []);
     setChangelog(saved?.changelog ?? "");
     // files that came into the folder since the draft was written get the suggestion, like all of them did at first
     const known = saved?.files ? new Set(saved.files) : null;
@@ -595,7 +629,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     setBuilt(null);
   };
   // Edits survive leaving the screen: they are kept on this computer, per project and folder.
-  useEffect(() => { if (folder && !kept.current) writeDraft(projectId, folder, { text, description, out: [...out], files, base: base.current, shots, changelog }); }, [projectId, folder, files, text, description, out, shots, changelog]);
+  useEffect(() => { if (folder && !kept.current) writeDraft(projectId, folder, { text, description, out: [...out], files, base: base.current, shots, pairs, changelog }); }, [projectId, folder, files, text, description, out, shots, pairs, changelog]);
   useEffect(() => { if (folder) places.set(projectId, { folder, step, built, repoPath, channel }); }, [projectId, folder, step, built, repoPath, channel]);
   const lastKey = `hz.folder.${projectId}`;
   const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
@@ -663,13 +697,13 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     if (!sent) return;
     // this version is on its way: its notes and pictures do not belong to the next one
     setChangelog("");
-    if (shots.length > 0 && await act(async () => { await backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from); return true; }, "Screenshots sent for review")) setShots([]);
+    if (shots.length > 0 && await act(async () => { await backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from, pairIndexes()); return true; }, "Screenshots sent for review")) { setShots([]); setPairs([]); }
     forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
   /** Screenshots on their own: for a version that is already out, or when they did not go with it. */
   const sendShots = async () => {
-    await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from), "Screenshots sent for review");
+    await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from, pairIndexes()), "Screenshots sent for review");
     forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
@@ -734,7 +768,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
 
           <div className="ws-card ws-shots">
             <h3>Screenshots <span className="muted small">optional, up to {MAX_SHOTS}</span></h3>
-            <p className="ws-hint">Two pictures named like <span className="mono">road-before.png</span> and <span className="mono">road-after.png</span> become a before and after slider on your page.</p>
+            <p className="ws-hint">Two pictures of the same spot can be paired into a before and after slider: choose both, then pair them below, or name them like <span className="mono">road-before.png</span> and <span className="mono">road-after.png</span>.</p>
             {!folder ? <p className="ws-help">Choose a folder to see its PNG and JPEG pictures here.</p>
               : images.length === 0 ? <p className="ws-help">No PNG or JPEG pictures in this folder. Add some (2 MiB each at most), commit them, and choose the folder again.</p>
               : (
@@ -748,6 +782,14 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                           <button type="button" className="icon-btn" aria-label={`Move ${p} later`} disabled={n === shots.length - 1} onClick={() => move(p, 1)}>↓</button></li>
                       ))}
                     </ol>
+                  )}
+                  {paired.length > 0 && <ul className="mv-list small" aria-label="Before and after pairs">{paired.map(([b, a]) => <li key={b}>Before: {short(b)}, after: {short(a)} <button type="button" className="btn btn-s btn-ghost" aria-label={`Unpair ${b} and ${a}`} onClick={(e) => { const box = e.currentTarget.closest(".ws-shots"); setPairs((p) => p.filter((x) => x[0] !== b)); requestAnimationFrame(() => box?.querySelector("select")?.focus()); }}>Unpair</button></li>)}</ul>}
+                  {unpicked.length > 1 && paired.length < 2 && (
+                    <div className="ws-pairs">
+                      <label className="field">Before<select className="input" value={pickBefore} onChange={(e) => setPickBefore(e.target.value)}><option value="">Choose</option>{unpicked.map((p) => <option key={p} value={p}>{short(p)}</option>)}</select></label>
+                      <label className="field">After<select className="input" value={pickAfter} onChange={(e) => setPickAfter(e.target.value)}><option value="">Choose</option>{unpicked.filter((p) => p !== pickBefore).map((p) => <option key={p} value={p}>{short(p)}</option>)}</select></label>
+                      <button type="button" className="btn btn-s" disabled={!unpicked.includes(pickBefore) || !unpicked.includes(pickAfter) || pickBefore === pickAfter} onClick={(e) => { const box = e.currentTarget.closest(".ws-shots"); setPairs([...paired, [pickBefore, pickAfter]]); setPickBefore(""); setPickAfter(""); requestAnimationFrame(() => [...(box?.querySelectorAll<HTMLElement>('[aria-label^="Unpair"]') ?? [])].at(-1)?.focus()); }}>Make pair</button>
+                    </div>
                   )}
                   {moreImages > 0 && <p className="ws-hint">{moreImages} more {moreImages === 1 ? "picture is" : "pictures are"} not shown. Put your screenshots in a folder called screenshots and they are listed first.</p>}
                   <div className="ws-tiles">
@@ -802,7 +844,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                 onChange={(c) => setJson("clashes", c.length ? c : undefined)} />
               {folder && v.json && hasCode(v.json) && <CodeFields json={v.json} files={files.filter((f) => !out.has(f))} folder={folder} repo={repo} err={err} place={(f) => rulesFromLayout([f], new Set())} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
               {v.json && <MoreFields json={v.json} locked={noSource} err={err} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
-              <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+              <PageEditor label="About this mod" value={description} onChange={setDescription} />
               <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
               <span className="ws-hint">The long text on your mod page. Markdown works: **bold**, # headings, - lists and https links. It is sent when you publish.</span>
               {!description.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setDescription(TEMPLATE)}>Start from a template</button></p>}
@@ -955,6 +997,9 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   const [link, setLink] = useState("");
   const proof = status.request?.verified;
   const repos = status.repos ?? [];
+  // once another repository is on the list, the fields are empty for the next one
+  const had = useRef(repos.length);
+  useEffect(() => { if (repos.length > had.current) { setLink(""); setRid(""); } had.current = repos.length; }, [repos.length]);
   // The forge sign-in finishes in the browser: look again when this window gets the focus back.
   useEffect(() => {
     if (!choose) return;
@@ -1068,6 +1113,9 @@ export function Workshop() {
   const refresh = useApp((s) => s.refresh);
   const [creator, setCreator] = useState<CreatorStatus | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  const [part, setPart] = useState<Part>("version");
+  /** The tab the creator was on before the tutorial moved it. */
+  const before = useRef<Part | null>(null);
   const [adding, setAdding] = useState(false);
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1086,8 +1134,10 @@ export function Workshop() {
   // since the app started. Offline, the projects already shown stay.
   const store = useAppStore();
   useEffect(() => {
-    if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined);
+    if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined).finally(() => setListed(true));
   }, [member, backend, store, arrived]);
+  /** Whether the server has said what was published: the repository box must not open and then shut under someone's hands. */
+  const [asked, setListed] = useState(false);
   const [again, setAgain] = useState(0);
   const [allFor, setAllFor] = useState<string | null>(null); // the project whose older versions are shown too
   useEffect(() => {
@@ -1107,6 +1157,8 @@ export function Workshop() {
   const former = creator?.role === "user" && projects.some((p) => p.versions.length > 0);
   const listed = former ? projects.filter((p) => p.versions.length > 0) : projects;
   const project = listed.find((p) => p.id === sel) ?? listed[0];
+  // a project never published has nothing under the last two
+  const shownPart: Part = (part === "talk" || part === "team") && !project?.versions.length ? "version" : part;
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
   const lastStatus = (p: WorkshopProject) => p.versions[0]?.status;
 
@@ -1136,7 +1188,9 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator && !former && (creator.repos.length > 0
+        {creator && asked && !former && (projects.some((p) => p.versions.some((v) => v.status === "published"))
+          ? <details className="ws-card ws-own" aria-label="Repository"><summary>{creator.repos.length > 0 ? "Your verified repositories" : "Verify your repository"} <span className="muted small">{creator.repos.length > 0 ? "add or remove one" : "needed to publish from GitHub, GitLab, Codeberg or Radicle"}</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>
+          : creator.repos.length > 0
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
           : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub, GitLab, Codeberg or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
@@ -1159,11 +1213,6 @@ export function Workshop() {
 
           {project && (
             <div className="ws-main">
-              {!former && <nav className="ws-jump" aria-label="Parts of this project">
-                {([["New version", ".ws-steps"], ["Page text", ".ws-pagetext"], ["Versions", ".ws-timeline"], ["Comments", ".ws-talk"], ["Co-authors", ".ws-team"]] as const).filter(([, at]) => at === ".ws-steps" || at === ".ws-pagetext" || project.versions.length > 0).map(([label, at]) => (
-                  <button key={at} type="button" className="btn btn-s" onClick={(e) => { const part = e.currentTarget.closest(".ws-main")?.querySelector<HTMLElement>(at); part?.scrollIntoView?.({ block: "center" }); part?.querySelector<HTMLElement>("button, textarea, input")?.focus({ preventScroll: true }); }}>{label}</button>
-                ))}
-              </nav>}
               <section aria-label="Versions" className="ws-card ws-versions">
                 <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
                 {project.deletion?.status === "requested" && (
@@ -1192,8 +1241,11 @@ export function Workshop() {
                   <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
+                {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
+                <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
-                  <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />
+                  former ? null : <p className="muted small">No versions yet.</p>
                 ) : (
                   <ul className="ws-timeline">{project.versions.slice(0, allFor === project.id ? undefined : FEW).map((v) => (
                     <li key={v.rev}>
@@ -1235,18 +1287,22 @@ export function Workshop() {
                   ))}
                   {project.versions.length > FEW && allFor !== project.id && <li><button type="button" className="btn btn-s btn-ghost" onClick={() => setAllFor(project.id)}>Show all {project.versions.length} versions</button></li>}</ul>
                 )}
+                </div>
               </section>
-              {!former && <PageText key={`text-${project.id}`} project={project} />}
-              {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} />}
-              {!former && project.versions.length > 0 && <CommentsSwitch key={`talk-${project.id}`} project={project} />}
-              {!former && project.versions.length > 0 && <TeamCard key={`team-${project.id}`} ident={project.ident} />}
-              {!former && project.versions.length === 0 && <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
+              {!former && <>
+                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
+                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} /></div>
+                {project.versions.length > 0 ? <>
+                  <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} /></div>
+                  <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
+                </> : <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
+              </>}
             </div>
           )}
         </div>
         </>
       )}
-      {tour && <Tour steps={WORKSHOP_STEPS} onClose={() => { globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
+      {tour && <Tour steps={WORKSHOP_STEPS} onStep={(s) => { if (s.tab) { before.current ??= part; setPart(s.tab); } }} onClose={() => { if (before.current) setPart(before.current); before.current = null; globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
     </div>
   );
 }

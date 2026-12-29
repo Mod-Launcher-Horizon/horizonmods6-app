@@ -179,7 +179,7 @@ export type TeamDecision = {
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 /** The fields after `editedAt` are absent from older servers, which have no replies or likes. */
-export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
+export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
 export type Recommendation = { count: number; mine: boolean; own: boolean };
 export type NoticeLevel = "all" | "important" | "off";
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
@@ -320,11 +320,11 @@ export interface Backend {
     /** Refused until the player has had the mod applied in a running game for `needed` minutes. */
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
     /** Newest first, a page at a time; `next` is the page with older ones, or null. */
-    comments(ident: string, page?: number, bugs?: boolean): Promise<{ items: ModComment[]; next: number | null; closed?: boolean; canSolve?: boolean }>;
+    comments(ident: string, page?: number, bugs?: boolean): Promise<{ items: ModComment[]; next: number | null; closed?: boolean; canSolve?: boolean; counts?: { comments: number; openBugs: number } }>;
     /** With `parent`, a reply to that comment. */
     addComment(ident: string, body: string, parent?: string, bug?: boolean): Promise<ModComment>;
     /** A bug report fixed, or open again: for the mod's creator and co-authors. */
-    solveComment(id: string, solved: boolean): Promise<void>;
+    solveComment(id: string, solved: boolean, rev?: string): Promise<void>;
     likeComment(id: string, on: boolean): Promise<{ likes: number; liked: boolean }>;
     /** Without `on`, only reads. */
     recommend(ident: string, on?: boolean): Promise<Recommendation>;
@@ -436,7 +436,9 @@ export interface Backend {
     gallery(ident: string): Promise<GalleryState>;
     /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */
     /** `repo`: which verified repository the images come from; only needed when there are several. */
-    setGallery(ident: string, paths: string[], repo?: string): Promise<void>;
+    setGallery(ident: string, paths: string[], repo?: string, pairs?: [number, number][]): Promise<void>;
+    /** Names of creators, to suggest one to invite. */
+    creators(): Promise<string[]>;
     scanFolder(folder: string): Promise<FolderScan>;
     /** One PNG or JPEG of the chosen folder (up to 2 MiB) for the screenshot picker and the live preview. */
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;

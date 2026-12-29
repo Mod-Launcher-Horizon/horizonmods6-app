@@ -278,6 +278,9 @@ impl Backend {
         let next = got.get("next").cloned().unwrap_or_else(|| if full { json!(page + 1) } else { Value::Null });
         let closed = got.get("closed").and_then(Value::as_bool).unwrap_or(false);
         let mut page = json!({ "items": items, "next": next, "closed": closed });
+        if let Some(counts) = got.get("counts") {
+            page["counts"] = counts.clone();
+        }
         // only a server that knows bug reports says who may mark them: the app offers them by this
         if let Some(can) = got.get("canSolve").and_then(Value::as_bool) {
             page["canSolve"] = json!(can);
@@ -301,11 +304,30 @@ impl Backend {
     }
 
     /// Marks a bug report fixed, or open again. The server says who may.
-    pub fn catalog_comment_solved(&self, id: &str, solved: bool) -> Res<()> {
+    pub fn catalog_comment_solved(&self, id: &str, solved: bool, rev: Option<&str>) -> Res<()> {
         let token = self.signed_in()?;
         comment_id(id)?;
-        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "solved": solved })).with_token(Some(token)), &format!("comments/{id}/solved"))?;
+        let mut body = json!({ "solved": solved });
+        if let Some(rev) = rev {
+            body["rev"] = json!(rev);
+        }
+        self.gateway(ApiRequest::json("PUT", String::new(), &body).with_token(Some(token)), &format!("comments/{id}/solved"))?;
         Ok(())
+    }
+
+    /// The names of creators, for suggesting one to invite.
+    pub fn workshop_creators(&self) -> Res<Value> {
+        let mut names: Vec<Value> = Vec::new();
+        // the list comes a page at a time; ten pages are plenty to suggest from
+        for page in 1..=10 {
+            let got = self.gateway_get_json(&format!("creators?page={page}"))?;
+            let Some(items) = got["items"].as_array().filter(|i| !i.is_empty()) else { break };
+            names.extend(items.iter().filter_map(|c| c.get("handle").cloned()));
+            if names.len() as u64 >= got["total"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
+        Ok(json!(names))
     }
 
     /// The co-authors of your own mod.

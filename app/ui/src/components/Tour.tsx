@@ -7,7 +7,7 @@ export const TOUR_EVENT = "hz:tour";
 export const WORKSHOP_TOUR_KEY = "hz.tour.workshop";
 export const WORKSHOP_TOUR_EVENT = "hz:tour-workshop";
 
-type Step = { side?: "right"; target?: string; route?: string; title: string; text: string };
+type Step = { side?: "right"; target?: string; route?: string; /** The Workshop tab the target is on. */ tab?: "version" | "versions"; title: string; text: string };
 
 const MAIN_STEPS: Step[] = [
   { route: "/", title: "Welcome to HorizonMods", text: "A two-minute tour of the places you will use most. Nothing here changes your game files, and you can leave at any time with Esc." },
@@ -24,14 +24,14 @@ const MAIN_STEPS: Step[] = [
 export const WORKSHOP_STEPS: Step[] = [
   { route: "/workshop", title: "Welcome to the Workshop", text: "This is where you share your own mods. It takes three steps: choose your files and screenshots, describe the mod while a preview builds beside it, then build the pack and publish it from your own public repository (GitHub, GitLab, Codeberg or Radicle). Nothing is public until it has been reviewed." },
   { side: "right", target: ".ws-projects, .ws-first", title: "Projects", text: "One project is one mod. Its versions live inside it, so players always get your updates under the same name." },
-  { target: ".ws-steps", title: "Three steps", text: "This bar shows where you are. You can go back to any step you have finished." },
-  { target: ".ws-folder", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },
-  { target: ".ws-shots", title: "Screenshots", text: "The pictures found in your folder show up here. Click the ones players should see, in the order you want. They are optional, and a reviewer approves them before anyone sees them." },
-  { target: ".ws-versions", title: "Review and status", text: "After you publish, a version goes through Uploading, Processing and In review before it is Published. If changes are needed, the note explains what to fix and you publish a new version." },
+  { target: ".ws-steps", tab: "version", title: "Three steps", text: "This bar shows where you are. You can go back to any step you have finished." },
+  { target: ".ws-folder", tab: "version", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },
+  { target: ".ws-shots", tab: "version", title: "Screenshots", text: "The pictures found in your folder show up here. Click the ones players should see, in the order you want. They are optional, and a reviewer approves them before anyone sees them." },
+  { target: ".ws-versions", tab: "versions", title: "Review and status", text: "After you publish, a version goes through Uploading, Processing and In review before it is Published. If changes are needed, the note explains what to fix and you publish a new version." },
   { target: ".ws-head .btn", title: "Come back any time", text: "This tutorial is always one click away from here." },
 ];
 
-export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?: Step[] }) {
+export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void; steps?: Step[]; onStep?(step: Step): void }) {
   const navigate = useNavigate();
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -42,10 +42,12 @@ export function Tour({ onClose, steps = MAIN_STEPS }: { onClose(): void; steps?:
 
   const measure = useCallback(() => {
     const el = step.target ? document.querySelector(step.target) : null;
+    el?.scrollIntoView?.({ block: "nearest" });
     setRect(el ? el.getBoundingClientRect() : null);
   }, [step]);
 
   useEffect(() => { if (step.route) navigate(step.route); }, [step, navigate]);
+  useEffect(() => { onStep?.(step); }, [step]); // eslint-disable-line react-hooks/exhaustive-deps -- once a step
   // the page may still be mounting after a route change, so measure again shortly after
   useLayoutEffect(() => {
     measure();

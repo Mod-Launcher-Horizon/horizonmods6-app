@@ -488,6 +488,7 @@ describe("Workshop mod page text", () => {
   it("is sent for review, shows as waiting until a moderator decides, can be withdrawn, and a turned-down text says why", async () => {
     const { backend, user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: "Page text" }));
     const card = within(await screen.findByRole("region", { name: "Mod page text" }));
     expect(card.getByText(/a moderator reads each change before players see it/)).toBeInTheDocument();
     const box = card.getByRole("textbox", { name: "Text of the mod page" });
@@ -765,6 +766,7 @@ describe("Repository proof for an approved creator", () => {
   it("names the forge from the address: GitLab projects in groups and Codeberg repositories", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByText("Verify your repository"));
     const address = await screen.findByLabelText("Repository to verify");
     await user.type(address, "https://gitlab.com/lights/sub/glow/-/tree/main");
     expect(screen.getByRole("button", { name: "Verify with GitLab" })).toBeEnabled(); // a page inside the project stands for the project
@@ -787,6 +789,7 @@ describe("Several verified repositories", () => {
   it("adds a second repository next to the first, and takes one off the list", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByText("Verify your repository"));
     await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/maps");
     await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/maps");
@@ -835,6 +838,7 @@ describe("Withdrawing a version", () => {
     const { backend, user } = setup("/workshop");
     const withdraw = vi.spyOn(backend.workshop, "withdrawVersion");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: /^Versions/ }));
     await user.click(await screen.findByRole("button", { name: "Withdraw 1.4.2…" }));
     const send = screen.getByRole("button", { name: "Withdraw version" });
     expect(send).toBeDisabled();
@@ -848,6 +852,7 @@ describe("Withdrawing a version", () => {
     const { backend, user } = setup("/workshop");
     const del = vi.spyOn(backend.workshop, "deleteVersion");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: /^Versions/ }));
     expect(screen.queryByRole("button", { name: "Delete 1.4.2…" })).toBeNull(); // published: withdrawn, not deleted
     await user.click(await screen.findByRole("button", { name: "Delete 1.5.0-beta.1…" }));
     expect(screen.getByText(/the pack you uploaded for it from the server/)).toBeInTheDocument();

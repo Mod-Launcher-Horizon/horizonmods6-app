@@ -110,6 +110,7 @@ describe("Workshop", () => {
   it("does not send the page text again with a version, so a change that waits for a moderator stays", async () => {
     const { backend, user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: "Page text" }));
     const card = within(await screen.findByRole("region", { name: "Mod page text" }));
     const box = card.getByRole("textbox", { name: "Text of the mod page" });
     await user.clear(box);
@@ -118,6 +119,7 @@ describe("Workshop", () => {
     await card.findByText(/waiting for a moderator/);
     const again = vi.spyOn(backend.workshop, "setDescription");
     const out = vi.spyOn(backend.workshop, "publishFromRepo");
+    await user.click(screen.getByRole("tab", { name: "New version" }));
     await user.click(screen.getByRole("button", { name: "Choose folder" }));
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByLabelText("About this mod")).toHaveValue("A brand new text.");
@@ -423,10 +425,12 @@ it("the preview tabs of the Workshop answer to the arrow keys, and a long list o
   vi.spyOn(backend.workshop, "projects").mockImplementation(async () => (await list()).map((p) => ({ ...p, versions: Array.from({ length: 5 }, (_, n) => ({ ...p.versions[0]!, rev: `1.0.${9 - n}` })) })));
   const { user } = setup("/workshop", backend);
   await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+  await user.click(await screen.findByRole("tab", { name: "Versions (5)" }));
   expect(await screen.findByText("1.0.9")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("1.0.5")).toBeNull());
   await user.click(screen.getByRole("button", { name: "Show all 5 versions" }));
   expect(screen.getByText("1.0.5")).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "New version" }));
   await user.click(await screen.findByRole("button", { name: "Choose folder" }));
   await user.click(await screen.findByRole("button", { name: "Continue" }));
   await user.click(await screen.findByRole("tab", { name: "Mod page" }));
