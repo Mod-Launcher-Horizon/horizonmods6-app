@@ -58,6 +58,19 @@ function Track({ status }: { status: WorkshopStatus }) {
   );
 }
 
+/** The headings players look for, to fill in instead of facing an empty box. */
+export const TEMPLATE = `## What it does
+
+## Main features
+- 
+
+## How to use it
+
+## Needs
+
+## Thanks
+`;
+
 /** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
 function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
@@ -81,11 +94,26 @@ function PageText({ project }: { project: WorkshopProject }) {
       {!pending && rejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down your last text: {rejected}</p>}
       <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
       <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links. Pictures go in the screenshots.</p>
+      {!text.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setText(TEMPLATE)}>Start from a template</button></p>}
       <div className="row-end">
         {pending && <button type="button" className="btn btn-s btn-ghost" disabled={known === null} title={known === null ? "The approved text could not be loaded, so there is nothing to go back to yet" : undefined} onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
         <button type="button" className="btn btn-s" disabled={text.trim() === current}
           onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setLast(text.trim()); return true; }, text.trim() && text.trim() !== approved.trim() ? "Sent for review" : "Page text saved")}>{text.trim() && text.trim() !== approved.trim() ? "Send for review" : "Save text"}</button>
       </div>
+    </section>
+  );
+}
+
+/** Whether players can write under this mod. */
+function CommentsSwitch({ project }: { project: WorkshopProject }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const open = !project.commentsOff;
+  return (
+    <section className="ws-card" aria-label="Comments">
+      <h3>Comments</h3>
+      <label className="check"><input type="checkbox" checked={open} onChange={() => void act(async () => { await backend.workshop.setComments(project.ident, open); return true; }, open ? "Comments closed" : "Comments open")} /> Players can comment on this mod</label>
+      <p className="ws-help">Closing them stops new comments and replies. What was already written stays on the page.</p>
     </section>
   );
 }
@@ -1094,6 +1122,7 @@ export function Workshop() {
                 )}
               </section>
               {!former && <PageText key={`text-${project.id}`} project={project} />}
+              {!former && project.versions.length > 0 && <CommentsSwitch key={`talk-${project.id}`} project={project} />}
               {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} />}
             </div>
           )}

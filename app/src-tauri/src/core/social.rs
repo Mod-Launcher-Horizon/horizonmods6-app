@@ -269,7 +269,8 @@ impl Backend {
         // a server that does not say if there is more sends full pages of 50 until the last one
         let full = items.as_array().is_some_and(|i| i.len() >= 50);
         let next = got.get("next").cloned().unwrap_or_else(|| if full { json!(page + 1) } else { Value::Null });
-        Ok(json!({ "items": items, "next": next }))
+        let closed = got.get("closed").and_then(Value::as_bool).unwrap_or(false);
+        Ok(json!({ "items": items, "next": next, "closed": closed }))
     }
 
     pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>) -> Res<Value> {

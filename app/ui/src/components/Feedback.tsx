@@ -71,6 +71,8 @@ export function Feedback({ ident }: { ident: string }) {
   /** The page with older comments, if there are any. */
   const [next, setNext] = useState<number | null>(null);
   const [text, setText] = useState("");
+  /** The creator closed comments: what was written stays, nothing new is taken. */
+  const [closed, setClosed] = useState(false);
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [replying, setReplying] = useState<{ id: string; text: string } | null>(null);
@@ -79,7 +81,7 @@ export function Feedback({ ident }: { ident: string }) {
   const load = () => {
     backend.catalog.rating(ident).then(setRating, () => setRating(null));
     backend.catalog.recommend(ident).then(setRecommended, () => setRecommended(null));
-    backend.catalog.comments(ident).then((r) => { setComments(r.items); setNext(r.next); }, () => { setComments([]); setNext(null); });
+    backend.catalog.comments(ident).then((r) => { setComments(r.items); setNext(r.next); setClosed(!!r.closed); }, () => { setComments([]); setNext(null); setClosed(false); });
   };
   useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -155,7 +157,7 @@ export function Feedback({ ident }: { ident: string }) {
       {c.likes !== undefined && !c.removed && (
         <div className="fb-social">
           <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={`Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{"♥"} {c.likes}</button>
-          {me !== null && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying({ id: c.id, text: c.author === me ? "" : `@${c.author} ` })}>Reply</button>}
+          {me !== null && !closed && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying({ id: c.id, text: c.author === me ? "" : `@${c.author} ` })}>Reply</button>}
         </div>
       )}
       {replying?.id === c.id && (
@@ -194,7 +196,8 @@ export function Feedback({ ident }: { ident: string }) {
       {me === null && <p className="small"><a href="#/sign-in">Sign in to report this mod</a></p>}
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
       <h4>Comments{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
-      {me !== null && (
+      {closed && <p className="muted small">The creator closed comments under this mod.</p>}
+      {me !== null && !closed && (
         <div className="fb-form">
           <Write label="Write a comment" people={people} value={text} onChange={setText} placeholder="What worked, what did not. Be kind." />
           <div className="row-between"><span className="muted small">{text.length}/{MAX}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim()} onClick={() => void post()}>Post</button></div>

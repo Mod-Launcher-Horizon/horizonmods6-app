@@ -250,7 +250,7 @@ export class MockBackend implements Backend {
       this.stars.set(ident, stars);
       return { stars, average: stars, count: 13 };
     },
-    comments: async (ident) => ({ items: this.talk.get(ident) ?? [], next: null }),
+    comments: async (ident) => ({ items: this.talk.get(ident) ?? [], next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff) }),
     addComment: async (ident, body, parent) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
       const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
@@ -630,6 +630,11 @@ export class MockBackend implements Backend {
     ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
     // like the server: the text waits for a moderator, and sending the approved text again withdraws the change
+    setComments: async (ident, off) => {
+      const p = this.projects.find((x) => x.ident === ident);
+      if (p) p.commentsOff = off;
+      this.emit("workshop", structuredClone(this.projects));
+    },
     setDescription: async (ident, text) => {
       this.descriptions.set(ident, text);
       const p = this.projects.find((x) => x.ident === ident);

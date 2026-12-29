@@ -266,6 +266,7 @@ pub fn run() {
             commands::hz_workshop_pack_pushed,
             commands::hz_workshop_pushed_commits,
             commands::hz_workshop_set_description,
+            commands::hz_workshop_set_comments,
             commands::hz_workshop_publish_repo,
             commands::hz_workshop_capabilities,
             commands::hz_workshop_set_gallery,

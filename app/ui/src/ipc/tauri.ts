@@ -127,6 +127,7 @@ export const tauriBackend: Backend = {
     pushedCommits: (folder) => call("hz_workshop_pushed_commits", { folder }),
     image: (folder, path) => call("hz_workshop_image", { folder, rel: path }),
     setDescription: async (ident, text) => { await call("hz_workshop_set_description", { ident, text }); },
+    setComments: async (ident, off) => { await call("hz_workshop_set_comments", { ident, off }); },
     importRepo: (url) => call("hz_workshop_import_repo", { url }),
     creatorStatus: () => call("hz_workshop_creator_status"),
     applyCreator: (about, link) => call("hz_workshop_creator_apply", { about, link }),

@@ -236,6 +236,8 @@ export type WorkshopProject = {
   description?: string | null;
   /** Why a moderator turned down the last text sent, until a new one is sent. */
   descriptionRejected: string | null;
+  /** The creator closed comments under it; absent when the server did not say. */
+  commentsOff?: boolean;
   /** Published at some point, even if withdrawn since: deleting it goes through a moderator. */
   released?: boolean;
   /** Set while a request to delete the mod waits for a moderator, or after it was turned down (`message` says why). */
@@ -314,7 +316,7 @@ export interface Backend {
     /** Refused until the player has had the mod applied in a running game for `needed` minutes. */
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
     /** Newest first, a page at a time; `next` is the page with older ones, or null. */
-    comments(ident: string, page?: number): Promise<{ items: ModComment[]; next: number | null }>;
+    comments(ident: string, page?: number): Promise<{ items: ModComment[]; next: number | null; closed?: boolean }>;
     /** With `parent`, a reply to that comment. */
     addComment(ident: string, body: string, parent?: string): Promise<ModComment>;
     likeComment(id: string, on: boolean): Promise<{ likes: number; liked: boolean }>;
@@ -440,6 +442,7 @@ export interface Backend {
     pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
+    setComments(ident: string, off: boolean): Promise<void>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */
