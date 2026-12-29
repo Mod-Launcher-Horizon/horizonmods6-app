@@ -80,6 +80,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const install = useApp((s) => s.installFromCatalog);
   const act = useApp((s) => s.act);
   const state = useInstallState()(ident);
+  const [params] = useSearchParams();
+  const installed = useApp((s) => s.mods.find((m) => m.ident === ident)?.rev);
   const [d, setD] = useState<ModDetail | null>(null);
   const other = useOtherBuild(d?.builds);
   const code = d?.class === "plugin" || d?.class === "hook" || (d?.permissions?.length ?? 0) > 0;
@@ -94,10 +96,13 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, coauthors: (d as { coauthors?: string[] }).coauthors, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
-            versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button>} />
-          <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
-          <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
-          <Feedback ident={d.ident} />
+            versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button>}
+            initialTab={params.get("tab") === "bugs" ? "bugs" : "about"}
+            aboutExtra={<>
+              <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
+              <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
+            </>}
+            community={(tab, tell) => <Feedback ident={d.ident} part={tab} onInfo={tell} rev={installed ?? d.latestRev} versions={d.versions.map((v) => v.rev)} />} />
           <div className="mv-action">
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">

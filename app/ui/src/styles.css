@@ -864,3 +864,22 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .md-table { margin: 0 0 12px; }
 .ws-inline { align-items: flex-end; }
 .bug-fixed { border: 1px solid #3fa66a; color: #3fa66a; }
+
+.compare { margin-bottom: 20px; }
+.compare-grip { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #111; font-weight: 700; box-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
+.compare-hint { margin: 6px 0 0; }
+.pe { display: flex; flex-direction: column; gap: 6px; }
+.pe-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.pe textarea { width: 100%; resize: vertical; }
+.pe-preview { min-height: 200px; max-height: 480px; overflow: auto; border: 1px solid rgba(255, 255, 255, .1); border-radius: 10px; padding: 8px 14px; }
+.mv .gallery-stage { max-height: min(32vh, 360px); }
+/* a class that sets display would otherwise show what is meant to be hidden */
+[hidden] { display: none !important; }
+.mv-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.mv .mv-tabs { position: sticky; top: -1px; background: var(--hz-surface, #121117); z-index: 2; }
+.mv-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: inherit; opacity: .7; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.mv-tabs button[aria-selected="true"] { opacity: 1; border-bottom-color: var(--hz-accent, #a78bfa); }
+.fb-fix { display: inline-flex; gap: 6px; align-items: center; }
+.fb-fix .input { width: auto; }
+.fb-fix .btn { white-space: nowrap; }
+.ws-pairs { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }

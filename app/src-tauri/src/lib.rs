@@ -287,6 +287,7 @@ pub fn run() {
             commands::hz_catalog_notes_read,
             commands::hz_catalog_comments,
             commands::hz_catalog_comment_solved,
+            commands::hz_workshop_creators,
             commands::hz_workshop_team,
             commands::hz_workshop_team_set,
             commands::hz_team_list,

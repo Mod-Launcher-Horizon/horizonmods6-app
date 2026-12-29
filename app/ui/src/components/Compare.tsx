@@ -24,9 +24,9 @@ export function Compare({ before, after, label = "Before and after" }: Compariso
         <span className="compare-tag compare-tag-after" aria-hidden="true">After</span>
         {/* lies over the picture, so dragging anywhere on it moves the line; the keyboard works it as any slider */}
         <input type="range" min={0} max={100} value={at} onChange={(e) => setAt(Number(e.target.value))} aria-label={label} aria-valuetext={`${at}% before`} />
-        <span className="compare-line" aria-hidden="true" style={{ left: `${at}%` }} />
+        <span className="compare-line" aria-hidden="true" style={{ left: `${at}%` }}><span className="compare-grip">‹›</span></span>
       </div>
-      <figcaption className="sr-only">Before on the left, after on the right.</figcaption>
+      <figcaption className="muted small compare-hint">Drag to compare: before on the left, after on the right.</figcaption>
     </figure>
   );
 }

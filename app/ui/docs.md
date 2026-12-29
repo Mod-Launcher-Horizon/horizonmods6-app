@@ -121,16 +121,17 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_delete_version` | `{ ident, rev }` (deletes one of your versions that is in review or was sent back for changes: the server removes it and its stored pack, and the version number is free again) |
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
-| workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo }` (repo optional: which verified repository the images are read from) |
+| workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo, pairs }` (repo optional: which verified repository the images are read from; pairs: `[before, after]` positions in paths) |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_image` | `{ folder, rel }` |
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
 | workshop | `hz_workshop_pushed_commits` | `{ folder }` → `{ sha, subject, at }[]` (commits on the folder's upstream branch, newest first: what a pack can be published from) |
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
 | workshop | `hz_workshop_set_comments` | `{ ident, off }` |
-| catalog | `hz_catalog_comment_solved` | `{ id, solved }` |
+| catalog | `hz_catalog_comment_solved` | `{ id, solved, rev }` |
 | workshop | `hz_workshop_team` | `{ ident }` |
 | workshop | `hz_workshop_team_set` | `{ ident, handle, on }` |
+| workshop | `hz_workshop_creators` | `{}` |
 | workshop | `hz_team_list` | `{}` |
 | workshop | `hz_team_answer` | `{ ident, accept }` |
 | workshop | `hz_team_describe` | `{ ident, text }` |

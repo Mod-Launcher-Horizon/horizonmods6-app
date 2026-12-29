@@ -1,8 +1,9 @@
 import type { ModSummary } from "@horizon/contracts";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
+import { Tabs } from "./Tabs";
 import { Compare, comparisons, unpaired } from "./Compare";
 import { Markdown } from "./Markdown";
 import { ExternalNeeds } from "./ExternalNeeds";
@@ -75,13 +76,24 @@ export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => 
 /** How many versions a mod page lists before "Show all": the text and the comments come after them. */
 const NEWEST = 5;
 
+export type PageTab = "about" | "versions" | "comments" | "bugs";
+/** What the comments know: how many there are (null until the server said), and whether it takes bug reports. */
+export type TalkInfo = { comments: number | null; openBugs: number | null; bugs: boolean };
+
 /** The mod page: pictures, who made it, the facts players check before installing, then the text. */
-export function ModView({ mod, sources, emptyAbout, children, versionAction }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode; /** What can be done with one version, beside its size. */ versionAction?: (v: { rev: string; channel: string }) => ReactNode }) {
+export function ModView({ mod, sources, emptyAbout, children, versionAction, community, aboutExtra, initialTab = "about" }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode; /** What can be done with one version, beside its size. */ versionAction?: (v: { rev: string; channel: string }) => ReactNode; /** Rating and comments. With it the page is split into tabs. */ community?: (tab: PageTab, tell: (info: TalkInfo) => void) => ReactNode; /** Shown under the About tab. */ aboutExtra?: ReactNode; initialTab?: PageTab }) {
   const backend = useBackend();
   const navigate = useNavigate();
   const about = (mod.description ?? "").trim();
   const [everyVersion, setEveryVersion] = useState(false);
   const versions = mod.versions ?? [];
+  const [picked, setTab] = useState<PageTab>(initialTab);
+  const [talk, setTalk] = useState<TalkInfo | null>(null);
+  const tab = picked === "bugs" && talk && !talk.bugs ? "comments" : picked;
+  const top = useRef<HTMLDivElement>(null);
+  // opened from a notice about a bug: take the person there, not to the pictures
+  useEffect(() => { setTab(initialTab); if (initialTab !== "about") top.current?.scrollIntoView?.({ block: "start" }); }, [initialTab]);
+  const counted = (name: string, n: number | null | undefined) => (n == null ? name : `${name} (${n})`);
   const facts: [string, ReactNode][] = [
     ["Version", <span className="mono">{mod.rev || "not set"}</span>],
     ["Game builds", mod.builds.length ? <span className="mono">{mod.builds.join(", ")}</span> : "not set"],
@@ -89,17 +101,18 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
   ];
   if (mod.licence !== undefined) facts.splice(2, 0, ["Licence", mod.licence || "not set"]);
   if (mod.installs !== undefined) facts.push(["Installs", compact(mod.installs)]);
-  if (mod.rating != null) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
+  if (mod.rating != null && !community) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
   return (
     <div className="mv">
       {sources.length > 0 ? <Carousel sources={unpaired(sources)} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
       <header className="mv-head">
         <h3>{mod.title || "Untitled mod"}{mod.nsfw && <span className="pill adult-pill">18+</span>}</h3>
-        <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button>{mod.coauthors?.map((h) => <span key={h}>, <button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>{h}</button></span>)}</span>
+        <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button>{!!mod.coauthors?.length && <> with {mod.coauthors.map((h, i, all) => <span key={h}>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>{h}</button></span>)}</>}</span>
         {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
       </header>
-      <div className="mv-cols">
-      <div className="mv-aside">
+      {community && <div ref={top}><Tabs<PageTab> label="Parts of the mod page" value={tab} onChange={setTab} tabs={[["about", "About"], ["versions", counted("Versions", versions.length || null)], ["comments", counted("Comments", talk?.comments)], ...(talk?.bugs ? [["bugs", talk.openBugs ? `Bug reports (${talk.openBugs} open)` : "Bug reports"] as const] : [])]} /></div>}
+      <div className="mv-cols" hidden={!!community && (tab === "comments" || tab === "bugs")}>
+      <div className="mv-aside" hidden={!!community && tab !== "about"}>
       <dl className="mv-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {children}
       {mod.topics.length > 0 && <div className="ws-chips">{mod.topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
@@ -114,9 +127,11 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
       )}
       </div>
       <div className="mv-main">
+      {(!community || tab === "about") && <>
       {comparisons(sources).map((pair, i, all) => <Compare key={pair.before} {...pair} label={all.length > 1 ? `Before and after ${i + 1}` : "Before and after"} />)}
       {about ? <section><h4>About</h4><Markdown text={about} top={5} /></section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
-      {versions.length > 0 && (
+      </>}
+      {versions.length > 0 && (!community || tab === "versions") && (
         <section><h4>Versions</h4>
           <ol className="mv-versions">{(everyVersion ? versions : versions.slice(0, NEWEST)).map((v) => (
             <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)} {versionAction?.(v)}</span></div>{v.changelog && <div className="small"><Markdown text={v.changelog} top={5} /></div>}</li>
@@ -126,6 +141,8 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
       )}
       </div>
       </div>
+      {(!community || tab === "about") && aboutExtra}
+      {community?.(tab, setTalk)}
     </div>
   );
 }

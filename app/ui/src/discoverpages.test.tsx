@@ -80,6 +80,7 @@ describe("mod pages", () => {
     const user = userEvent.setup();
     const ident = (await backend.catalog.search({})).items[0]!.ident;
     render(<MemoryRouter initialEntries={[`/discover?mod=${ident}`]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("tab", { name: /^Comments/ }));
     await user.click(await screen.findByRole("button", { name: "Older comments" }));
     expect(await screen.findByText("comment 3")).toBeInTheDocument();
     expect(screen.getAllByText("comment 2")).toHaveLength(1);

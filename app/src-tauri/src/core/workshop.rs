@@ -746,13 +746,16 @@ impl Backend {
     }
 
     /// Replaces the waiting screenshots with these files of your verified repository. The server reads them itself, nothing is uploaded from here.
-    pub fn workshop_set_gallery(&self, ident: &str, paths: &[String], repo: Option<&str>) -> Res<Value> {
+    pub fn workshop_set_gallery(&self, ident: &str, paths: &[String], repo: Option<&str>, pairs: &[(u8, u8)]) -> Res<Value> {
         let (token, slug) = self.own_slug(ident)?;
         if self.unsent(ident).is_some() {
             return Err(invalid("Send the first version to review first. Screenshots can be added right after it."));
         }
         let paths: Vec<&str> = paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
         let mut body = json!({ "paths": paths });
+        if !pairs.is_empty() {
+            body["pairs"] = json!(pairs);
+        }
         if let Some(repo) = repo.map(str::trim).filter(|r| !r.is_empty()) {
             body["repo"] = json!(repo);
         }
