@@ -335,6 +335,9 @@ it("a loadout that has an unreviewed program on asks before it stays on", async 
 describe("third review", () => {
   const openDetails = async (backend: MockBackend, change: (d: Record<string, unknown>) => void) => {
     localStorage.clear();
+    // cleared, the first-run tours would start on a slow machine and take the page away from under the test
+    localStorage.setItem("hz.tour", "1");
+    localStorage.setItem("hz.tour.workshop", "1");
     const scan = backend.workshop.scanFolder.bind(backend.workshop);
     vi.spyOn(backend.workshop, "scanFolder").mockImplementation(async (f) => { const r = await scan(f); const draft = structuredClone(r.draft) as Record<string, unknown>; change(draft); return { ...r, draft } as typeof r; });
     const { user } = setup("/workshop", backend);
@@ -354,8 +357,7 @@ describe("third review", () => {
     await user.click(screen.getByRole("checkbox", { name: "Changes the game's memory" }));
     await user.click(screen.getByRole("checkbox", { name: "Adds its own in-game menu" }));
     await user.click(screen.getByRole("checkbox", { name: /exactly the same file/ }));
-    // a long form: a slow machine needs more than the default second to check it
-    expect(await screen.findByText("pack.json is complete.", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText("pack.json is complete.")).toBeInTheDocument();
     const m = manifest() as unknown as { schema: number; entry: unknown; place: { src: string }[]; features: unknown; source: { repo: string; commit: string; build: { outputs: { file: string }[] } } };
     expect(m.schema).toBe(2);
     expect(m.entry).toEqual([{ file: "plugin/tide.dll", kind: "pulse" }]);
