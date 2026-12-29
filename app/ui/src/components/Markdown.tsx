@@ -9,13 +9,23 @@ const httpsOnly = (url: string) => (/^https:\/\/[^\s]+$/i.test(url) ? url : "");
 
 const flat = (n: ReactNode): string => (typeof n === "string" ? n : Array.isArray(n) ? n.map(flat).join("") : "");
 
-const VIDEO = /^https:\/\/(?:www\.youtube\.com\/watch\?v=|youtu\.be\/)[\w-]{11}(?:[?&]t=\d+s?)?$/;
+/** The address of a video in the one short form, for every way YouTube hands it out; null for anything else. */
+export function videoAddress(raw: string): string | null {
+  let url: URL;
+  try { url = new URL(raw.trim()); } catch { return null; }
+  if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
+  const host = url.hostname.replace(/^(www|m)\./, "");
+  const id = host === "youtu.be" ? url.pathname.slice(1)
+    : host !== "youtube.com" ? "" : url.pathname === "/watch" ? url.searchParams.get("v") ?? "" : /^\/shorts\/([^/]+)$/.exec(url.pathname)?.[1] ?? "";
+  const at = url.searchParams.get("t");
+  return /^[\w-]{11}$/.test(id) ? `https://youtu.be/${id}${at && /^\d+s?$/.test(at) ? `?t=${at}` : ""}` : null;
+}
 
 /** The address, when a paragraph is nothing but one YouTube video. */
 function videoIn(node: { children: { type: string; tagName?: string; properties?: { href?: unknown } }[] } | undefined): string | null {
   const [only, more] = node?.children ?? [];
   const href = !more && only?.tagName === "a" ? only.properties?.href : undefined;
-  return typeof href === "string" && VIDEO.test(href) ? href : null;
+  return typeof href === "string" ? videoAddress(href) : null;
 }
 
 /** Where a link really goes, when its words do not already say so. */
@@ -26,8 +36,19 @@ function elsewhere(href: string, words: string): string {
   return said === href.slice(8).replace(/\/$/, "").toLowerCase() || said === host ? "" : host;
 }
 
-/** Marks piled up further than anyone writes: reading them would freeze the page, so such a text is shown as typed. */
-const PILED = /(?:^|\n)(?:[ \t]{0,3}(?:>|[-*+]|\d{1,9}[.)])[ \t]*){24,}|\[{24,}/;
+/** Marks piled up further than anyone writes. Each marker is one step for the expression, so it can't backtrack. */
+const PILED = /(?:^|\n)(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])){24,}|\[{24,}/;
+
+/**
+ * Text that would freeze the page or use up its memory is shown as typed. A table pads every row out to the width of its
+ * head, so its size is the widest line times all the lines.
+ */
+export function tooMuch(text: string): boolean {
+  if (PILED.test(text)) return true;
+  const lines = text.split("\n");
+  const widest = lines.reduce((w, l) => Math.max(w, l.split("|").length - 1), 0);
+  return widest > 1 && (widest > 30 || widest * lines.length > 4000);
+}
 
 /** A text nested so deeply that drawing it fails is shown as it was typed. */
 class AsTyped extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
@@ -61,7 +82,7 @@ export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
   };
   return (
     <div className="md">
-      {PILED.test(text) ? <p className="md-raw">{text}</p> : (
+      {tooMuch(text) ? <p className="md-raw">{text}</p> : (
         <AsTyped key={text} text={text}>
           <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={httpsOnly} components={components}>{text}</ReactMarkdown>
         </AsTyped>

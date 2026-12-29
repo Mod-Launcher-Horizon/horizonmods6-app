@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -10,7 +11,7 @@ import { createAppStore, StoreContext } from "./state/store";
 const shell = (backend: MockBackend, child: React.ReactNode) => {
   const store = createAppStore(backend);
   store.setState({ account: { kind: "member", handle: "marlow" } as never });
-  return <StoreContext.Provider value={{ store, backend }}>{child}</StoreContext.Provider>;
+  return <MemoryRouter><StoreContext.Provider value={{ store, backend }}>{child}</StoreContext.Provider></MemoryRouter>;
 };
 
 describe("creator tools", () => {
@@ -21,7 +22,7 @@ describe("creator tools", () => {
     render(shell(backend, <Feedback ident="marlow/low-tide-traffic" />));
     await userEvent.click(await screen.findByRole("button", { name: "Bug reports" }));
     expect(await screen.findByText("It crashes")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Mark as fixed" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Mark as fixed/ }));
     expect(await screen.findByText("Fixed")).toBeInTheDocument();
   });
 

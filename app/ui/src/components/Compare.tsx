@@ -21,7 +21,7 @@ export function Compare({ before, after }: Comparison) {
         <img src={after} alt="With the mod" />
         <img src={before} alt="Without the mod" className="compare-over" style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }} />
       </div>
-      <input type="range" min={0} max={100} value={at} onChange={(e) => setAt(Number(e.target.value))} aria-label="Before and after" />
+      <input type="range" min={0} max={100} value={at} onChange={(e) => setAt(Number(e.target.value))} aria-label="Before and after" aria-valuetext={`${at}% before`} />
       <figcaption>Before on the left, after on the right.</figcaption>
     </figure>
   );

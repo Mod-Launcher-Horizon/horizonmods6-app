@@ -277,8 +277,12 @@ impl Backend {
         let full = items.as_array().is_some_and(|i| i.len() >= 50);
         let next = got.get("next").cloned().unwrap_or_else(|| if full { json!(page + 1) } else { Value::Null });
         let closed = got.get("closed").and_then(Value::as_bool).unwrap_or(false);
-        let can_solve = got.get("canSolve").and_then(Value::as_bool).unwrap_or(false);
-        Ok(json!({ "items": items, "next": next, "closed": closed, "canSolve": can_solve }))
+        let mut page = json!({ "items": items, "next": next, "closed": closed });
+        // only a server that knows bug reports says who may mark them: the app offers them by this
+        if let Some(can) = got.get("canSolve").and_then(Value::as_bool) {
+            page["canSolve"] = json!(can);
+        }
+        Ok(page)
     }
 
     pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool) -> Res<Value> {

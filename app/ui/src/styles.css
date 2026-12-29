@@ -586,7 +586,7 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .mv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: .8rem; }
 .mv-more summary { cursor: pointer; font-size: .85rem; color: var(--hz-muted); } .mv-more .mv-list { margin-top: 8px; }
 .mv-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.mv-versions li { padding: 10px 12px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); background: var(--hz-panel); }
+.mv-versions > li { padding: 10px 12px; border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-m); background: var(--hz-panel); }
 .mv-versions p { margin: 4px 0 0; color: var(--hz-muted); }
 .mv-action { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 4px -20px -20px; padding: 12px 20px; background: var(--hz-panel); border-top: 1px solid var(--hz-line-soft); }
 .mv-action .btn { min-width: 160px; }
@@ -852,3 +852,7 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .compare { margin: 12px 0; } .compare-stage { position: relative; } .compare-stage img { display: block; width: 100%; height: auto; border-radius: 10px; }
 .compare-stage .compare-over { position: absolute; inset: 0; height: 100%; object-fit: cover; } .compare input { width: 100%; }
 .md-video { display: inline-flex; gap: 8px; align-items: center; padding: 14px 18px; border-radius: 10px; border: 1px solid rgba(127, 127, 127, .4); }
+
+.md ul { list-style: disc; padding-left: 1.4em; } .md ol { list-style: decimal; padding-left: 1.7em; }
+.md h5, .md h6 { font-size: 1em; margin: 10px 0 4px; }
+.compare input { accent-color: var(--hz-accent, currentColor); }

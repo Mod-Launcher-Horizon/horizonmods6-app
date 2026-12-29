@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ async function shown(ident: string, signedIn: boolean) {
   const store = createAppStore(backend);
   if (signedIn) await backend.account.signIn();
   store.setState({ account: await backend.account.get() });
-  render(<StoreContext.Provider value={{ store, backend }}><Feedback ident={ident} /></StoreContext.Provider>);
+  render(<MemoryRouter><StoreContext.Provider value={{ store, backend }}><Feedback ident={ident} /></StoreContext.Provider></MemoryRouter>);
   return { backend, user: userEvent.setup() };
 }
 
@@ -37,7 +38,7 @@ describe("ratings and comments", () => {
     await backend.account.signIn();
     store.setState({ account: await backend.account.get() });
     vi.spyOn(backend.catalog, "rating").mockResolvedValue({ average: 4.5, count: 3, mine: null, minutes: 40, needed: 15, own: true });
-    render(<StoreContext.Provider value={{ store, backend }}><Feedback ident={NOT_PLAYED} /></StoreContext.Provider>);
+    render(<MemoryRouter><StoreContext.Provider value={{ store, backend }}><Feedback ident={NOT_PLAYED} /></StoreContext.Provider></MemoryRouter>);
     expect(await screen.findByText(/This is your mod/)).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: "Your rating" })).toBeNull();
     expect(screen.queryByText(/more minutes/)).toBeNull();
@@ -82,7 +83,7 @@ describe("ratings and comments", () => {
     await backend.account.signIn();
     store.setState({ account: await backend.account.get() });
     const spy = vi.spyOn(backend.catalog, "report");
-    render(<StoreContext.Provider value={{ store, backend }}><Feedback ident={PLAYED} /></StoreContext.Provider>);
+    render(<MemoryRouter><StoreContext.Provider value={{ store, backend }}><Feedback ident={PLAYED} /></StoreContext.Provider></MemoryRouter>);
     const user = userEvent.setup();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     await user.click(await screen.findByRole("button", { name: "Report" }));
@@ -96,7 +97,7 @@ describe("ratings and comments", () => {
     await backend.account.signIn();
     store.setState({ account: await backend.account.get() });
     const spy = vi.spyOn(backend.catalog, "report");
-    render(<StoreContext.Provider value={{ store, backend }}><Feedback ident={PLAYED} /></StoreContext.Provider>);
+    render(<MemoryRouter><StoreContext.Provider value={{ store, backend }}><Feedback ident={PLAYED} /></StoreContext.Provider></MemoryRouter>);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Report this mod" }));
     await user.selectOptions(screen.getByLabelText("Reason"), "malware");
