@@ -73,4 +73,24 @@ describe("installing a mod with something to know", () => {
     await store.getState().installFromCatalog(two);
     expect(store.getState().installAsks).toHaveLength(1);
   });
+
+  it("asks about what the chosen version needs, not the newest", async () => {
+    const { store, detail, first, one } = await setup({});
+    const page = await detail.getMockImplementation()!(one);
+    const old = { name: "Old Loader", url: "https://github.com/a/old" };
+    detail.mockResolvedValue({ ...page, externalNeeds: [VISE], versions: [{ ...page.versions[0]!, rev: "0.9.0", requires: { needs: [], externalNeeds: [old] } }] });
+    await store.getState().installFromCatalog(one, "0.9.0");
+    expect(first().external).toEqual([old]);
+  });
+
+  it("says once what an installed mod needs from outside, however it got there", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const list = backend.library.list.bind(backend.library);
+    vi.spyOn(backend.library, "list").mockImplementation(async () => (await list()).map((m, i) => (i === 0 ? { ...m, externalNeeds: [VISE] } : m)));
+    const store = createAppStore(backend);
+    const said = () => store.getState().toasts.filter((t) => t.text.includes("from outside HorizonMods"));
+    await store.getState().refresh();
+    await store.getState().refresh();
+    expect(said()).toHaveLength(1);
+  });
 });

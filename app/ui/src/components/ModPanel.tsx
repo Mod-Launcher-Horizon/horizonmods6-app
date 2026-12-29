@@ -7,6 +7,7 @@ import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
 import { modStatus, revokedReason } from "../lib/status";
 import { lacks } from "../lib/needs";
+import { ExternalNeeds } from "./ExternalNeeds";
 import { useOpenClashes } from "../lib/settled";
 import { useGameHero } from "../lib/hero";
 
@@ -84,6 +85,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
             : " No other version is offered."}
         </div>
       )}
+      {(mod.externalNeeds?.length ?? 0) > 0 && <div className="note" role="note"><strong>Needs from outside HorizonMods</strong> Not checked by it; you get these yourself.<ExternalNeeds needs={mod.externalNeeds!} /></div>}
       {mod.codeChanged && <div className="note note-bad" role="alert"><strong>Files changed on this PC</strong> A file of this mod is no longer the reviewed one, so it cannot be launched. Repair downloads the reviewed copy again.</div>}
       {mod.review !== "reviewed" && mod.nativeCode && <div className="note note-warn" role="note"><strong>Unreviewed code</strong> This copy holds a DLL or program that HorizonMods moderators have not reviewed (for example a pack you installed from a file). Only switch it on if you trust where it came from.</div>}
       <WhatItDoes licence={mod.licence} permissions={mod.permissions} features={mod.features} />

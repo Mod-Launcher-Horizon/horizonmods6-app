@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { ModDetail } from "@horizon/contracts";
-import { externalKey, readHave, type ExternalNeed } from "../lib/externalNeeds";
+import { externalKey, markTold, newToThem, readHave, type ExternalNeed } from "../lib/externalNeeds";
 import { agreeToCode, chainOf, unagreedCode } from "../lib/needs";
 import { readSettled, settle, writeSettled } from "../lib/settled";
 import type { AgeStatus,
@@ -103,6 +103,11 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       const status = backend.game.status().then((game) => { if (asked === gameEvents) set({ game }); });
       const [mods, sequence, loadouts] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), status]);
       set({ mods, sequence, loadouts });
+      // however a mod got here (an update, a file), what it needs from outside is said once
+      for (const m of mods) {
+        const fresh = newToThem(m.externalNeeds ?? []);
+        if (fresh.length > 0) get().toast("info", `${m.title} needs ${fresh.map((n) => n.name).join(", ")} from outside HorizonMods.`, true, { label: "Show", run: () => get().select(m.ident) });
+      }
     };
     const busy = (id: string) => get().mods.some((m) => m.ident === id) || get().transfers.some((t) => t.ident === id && ["queued", "active", "paused", "verifying"].includes(t.state));
     /** Queues the mods and what they need; the launch would be refused without them. */
@@ -127,11 +132,14 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const titles: string[] = [];
         const seen = new Set(items.map((i) => i.ident));
         // A page that can't be read stops the install: what it needs would be neither brought nor said.
-        const walk = async (id: string): Promise<boolean> => {
-          const d = await act(() => backend.catalog.detail(id));
-          if (!d) return false;
+        const walk = async (id: string, rev?: string): Promise<boolean> => {
+          const page = await act(() => backend.catalog.detail(id));
+          if (!page) return false;
+          // another version than the offered one may need other things; an older server says only what the newest needs
+          const own = rev === undefined ? undefined : page.versions.find((v) => v.rev === rev)?.requires;
+          const d = own ? { title: page.title, needs: own.needs, externalNeeds: own.externalNeeds, closedSource: own.closedSource } : (page as ModDetail & { closedSource?: boolean });
           titles.push(d.title);
-          if ((d as ModDetail & { closedSource?: boolean }).closedSource) closed.push(d.title);
+          if (d.closedSource) closed.push(d.title);
           for (const e of d.externalNeeds ?? []) external.set(externalKey(e), e);
           for (const n of d.needs) {
             if (seen.has(n.ident) || busy(n.ident)) continue;
@@ -146,7 +154,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const own: string[] = [];
         for (const i of items) {
           const at = titles.length;
-          if (!(await walk(i.ident))) return;
+          if (!(await walk(i.ident, i.rev))) return;
           own.push(titles[at]!);
         }
         const have = readHave();
@@ -241,6 +249,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const ask = get().installAsks.find((a) => a.key === key);
         if (!ask) return;
         set((s) => ({ installAsks: s.installAsks.filter((a) => a !== ask) }));
+        if (yes) markTold(ask.external);
         if (yes) void installAll(ask.items, ask.needs.map((n) => n.ident), ask.done);
       },
       setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },

@@ -149,6 +149,8 @@ pub struct LibraryMod {
     pub withdrawn: bool,
     /// For a withdrawn release: the newest version still offered, if any (it may be older).
     pub offered_rev: Option<String>,
+    /// What this mod needs that HorizonMods does not offer, from its own pack.json: also after an update or an install from a file.
+    pub external_needs: Vec<hz_pack::manifest::ExternalNeed>,
     /// The pack holds native code (a DLL, ASI plugin or program).
     pub native_code: bool,
     /// A launch was refused because this reviewed release's code changed on disk: Repair downloads it again.
