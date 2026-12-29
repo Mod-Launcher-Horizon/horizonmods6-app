@@ -5,7 +5,10 @@ export type ExternalNeed = NonNullable<ModDetail["externalNeeds"]>[number];
 
 const KEY = "hz.externalHave";
 
-/** The links the person said they already have, so they are not asked about them again. HorizonMods cannot check this. */
+/** One requirement: the same address for another version is another thing. */
+export const externalKey = (n: ExternalNeed) => [n.url, n.name, n.version ?? ""].join("\n");
+
+/** What the person said they already have, so they are not asked about them again. HorizonMods cannot check this. */
 export function readHave(): string[] {
   try {
     const v = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? "[]") as unknown;
@@ -15,7 +18,7 @@ export function readHave(): string[] {
   }
 }
 
-export function setHave(url: string, have: boolean) {
-  const rest = readHave().filter((u) => u !== url);
-  try { globalThis.localStorage?.setItem(KEY, JSON.stringify((have ? [...rest, url] : rest).slice(-500))); } catch { /* asked again next time */ }
+export function setHave(need: ExternalNeed, have: boolean) {
+  const key = externalKey(need), rest = readHave().filter((k) => k !== key);
+  try { globalThis.localStorage?.setItem(KEY, JSON.stringify((have ? [...rest, key] : rest).slice(-500))); } catch { /* asked again next time */ }
 }

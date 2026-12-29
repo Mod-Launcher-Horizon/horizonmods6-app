@@ -225,9 +225,9 @@ pub struct PackManifest {
 pub struct ExternalNeed {
     pub name: String,
     pub url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "not_null", skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "not_null", skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
@@ -457,12 +457,12 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
         bad("provides".into(), "pulse-1 and/or asi-loader");
     }
     if let Some(list) = &m.external_needs {
-        let plain = |s: &str, max: usize| !s.is_empty() && s.chars().count() <= max && PLAIN_RE.is_match(s);
+        let plain = |s: &str, max: usize| !s.is_empty() && s.chars().count() <= max && PLAIN_RE.is_match(s) && SEEN_RE.is_match(s);
         if list.len() > 8 {
             bad("externalNeeds".into(), "at most 8");
         }
         for (i, n) in list.iter().enumerate() {
-            let ok = plain(&n.name, 60) && n.url.len() <= 200 && EXTERNAL_URL_RE.is_match(&n.url) && n.version.as_deref().is_none_or(|v| plain(v, 30)) && n.note.as_deref().is_none_or(|v| plain(v, 200));
+            let ok = plain(&n.name, 60) && n.url.len() <= 200 && EXTERNAL_URL_RE.is_match(&n.url) && !DOT_SEGMENT_RE.is_match(&n.url) && n.version.as_deref().is_none_or(|v| plain(v, 30)) && n.note.as_deref().is_none_or(|v| plain(v, 200));
             if !ok {
                 bad(format!("externalNeeds.{i}"), "a name of one line, an https link to GitHub, GitLab, Codeberg, Radicle or git.gtahub.st, and optionally a version and a note");
             }
@@ -478,8 +478,16 @@ static EXTERNAL_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// One line of plain text, as PLAIN_RE there.
 static PLAIN_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[^\x00-\x1f\x7f-\x9f\x{200b}-\x{200f}\x{2028}-\x{202e}\x{2060}-\x{2069}\x{feff}]+$").expect("static regex")
+    Regex::new(r"^[^\x00-\x1f\x7f-\x9f\x{ad}\x{61c}\x{115f}\x{1160}\x{200b}-\x{200f}\x{2028}-\x{202e}\x{2060}-\x{2069}\x{3164}\x{feff}\x{ffa0}\x{e0000}-\x{e007f}]+$").expect("static regex")
 });
+static SEEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]").expect("static regex"));
+/// DOT_SEGMENT_RE there.
+static DOT_SEGMENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)/(\.|%2e){1,2}([/?#]|$)").expect("static regex"));
+
+/// An optional text that may be left out but not written as `null`, which the server's rules refuse.
+fn not_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
 static COMMIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("static regex"));
 static SHA256_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("static regex"));
 static RAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^rad:z[1-9A-HJ-NP-Za-km-z]{20,60}$").expect("static regex"));
@@ -763,5 +771,22 @@ mod tests {
         assert!(!dest_ok("game:/horizon/"));
         assert!(!dest_ok("game:/horizon/../x"));
         assert!(!dest_ok("C:/Windows/"));
+    }
+}
+
+#[cfg(test)]
+mod external_need_tests {
+    use super::{DOT_SEGMENT_RE, PLAIN_RE, SEEN_RE};
+
+    #[test]
+    fn folding_paths_and_unseen_names_are_refused() {
+        for bad in ["https://github.com/a/../b", "https://github.com/a/%2E%2e/b", "https://github.com/a/."] {
+            assert!(DOT_SEGMENT_RE.is_match(bad), "{bad}");
+        }
+        assert!(!DOT_SEGMENT_RE.is_match("https://github.com/a/b/.github/x..y"));
+        for bad in ["\u{3164}", "VI\u{61c}SE", "VISE\u{e0041}"] {
+            assert!(!PLAIN_RE.is_match(bad), "{bad:?}");
+        }
+        assert!(!SEEN_RE.is_match("   "));
     }
 }

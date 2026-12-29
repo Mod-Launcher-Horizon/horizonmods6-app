@@ -28,6 +28,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   };
   const game = useApp((s) => s.game);
   const toast = useApp((s) => s.toast);
+  const install = useApp((s) => s.installFromCatalog);
   const [confirm, setConfirm] = useState(false);
   const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const refresh = useApp((s) => s.refresh);
@@ -79,7 +80,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <div className="note note-warn" role="note">
           <strong>Withdrawn by its creator</strong> Version {mod.rev} is no longer offered. It still works, but it won't get fixes.
           {mod.offeredRev && mod.offeredRev !== mod.rev
-            ? <> Version {mod.offeredRev} is the one offered now. <button type="button" className="btn btn-s" onClick={() => void act(() => backend.catalog.install(mod.ident, mod.offeredRev ?? undefined).then(() => true), `Downloading ${mod.offeredRev}`)}>Install {mod.offeredRev}</button></>
+            ? <> Version {mod.offeredRev} is the one offered now. <button type="button" className="btn btn-s" onClick={() => void install(mod.ident, mod.offeredRev ?? undefined, `Downloading ${mod.offeredRev}`)}>Install {mod.offeredRev}</button></>
             : " No other version is offered."}
         </div>
       )}

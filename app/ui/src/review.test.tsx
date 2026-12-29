@@ -230,8 +230,8 @@ describe("what a mod needs", () => {
     await store.getState().refresh();
     await store.getState().installFromCatalog("ann/new");
     expect(got).not.toHaveBeenCalled();
-    expect(store.getState().installAsk?.needs.map((x) => x.ident)).toEqual([lib.ident]);
-    store.getState().answerInstall(true);
+    expect(store.getState().installAsks[0]?.needs.map((x) => x.ident)).toEqual([lib.ident]);
+    store.getState().answerInstall(store.getState().installAsks[0]!.key, true);
     await vi.waitFor(() => expect(store.getState().toasts.at(-1)?.text).toBe("Added to Transfers, with 1 mod it needs"));
     expect(got.mock.calls.map((c) => c[0])).toEqual(["ann/new", lib.ident]);
   });

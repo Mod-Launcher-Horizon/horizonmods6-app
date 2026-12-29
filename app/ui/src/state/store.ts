@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { ModDetail } from "@horizon/contracts";
-import { readHave, type ExternalNeed } from "../lib/externalNeeds";
+import { externalKey, readHave, type ExternalNeed } from "../lib/externalNeeds";
 import { agreeToCode, chainOf, unagreedCode } from "../lib/needs";
 import { readSettled, settle, writeSettled } from "../lib/settled";
 import type { AgeStatus,
@@ -10,6 +10,11 @@ import type { AgeStatus,
 
 /** `sticky`: stays until closed (messages the launcher left while no one was looking). */
 export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean; /** One thing to do about it, right there. */ action?: { label: string; run(): void } };
+
+type Item = { ident: string; rev?: string };
+/** Several asked for at once: say how many went in, also when it is one. */
+const COUNTED = "counted";
+export type InstallAsk = { key: string; title: string; items: Item[]; needs: { ident: string; title: string }[]; external: ExternalNeed[]; closed: string[]; done?: string };
 
 export type AppState = {
   ready: boolean;
@@ -53,10 +58,13 @@ export type AppState = {
   setEnabled(ident: string, on: boolean): Promise<void>;
   uninstall(...idents: string[]): Promise<void>;
   pin(ident: string, rev: string | null): Promise<void>;
-  installFromCatalog(ident: string): Promise<void>;
-  /** A mod waiting for a yes because it needs other mods, or something from outside HorizonMods. */
-  installAsk: { ident: string; title: string; needs: { ident: string; title: string }[]; external: ExternalNeed[] } | null;
-  answerInstall(yes: boolean): void;
+  /** Gets a mod (or one version of it) with what it needs; asks first when there is something to know. */
+  installFromCatalog(ident: string, rev?: string, done?: string): Promise<void>;
+  /** The same for several at once (a bundle), asked about once. */
+  installMany(idents: string[]): Promise<void>;
+  /** Installs waiting for a yes: other mods come along, something is needed from outside, or the source is not published. */
+  installAsks: InstallAsk[];
+  answerInstall(key: string, yes: boolean): void;
   /** Installs a `.hzpack` from disk; false when it could not be installed. */
   installFile(path: string): Promise<boolean>;
   setSequence(order: string[], locked: string[]): Promise<void>;
@@ -96,16 +104,63 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       const [mods, sequence, loadouts] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), status]);
       set({ mods, sequence, loadouts });
     };
-    /** Queues a mod and what it needs; the launch would be refused without them. */
-    const installAll = async (ident: string, needs: string[]) => {
-      if (!(await act(() => backend.catalog.install(ident)))) return;
-      let extra = 0;
-      for (const n of needs) if (await act(() => backend.catalog.install(n))) extra++;
-      get().toast("ok", extra === 0 ? "Added to Transfers" : `Added to Transfers, with ${extra} ${extra === 1 ? "mod" : "mods"} it needs`);
+    const busy = (id: string) => get().mods.some((m) => m.ident === id) || get().transfers.some((t) => t.ident === id && ["queued", "active", "paused", "verifying"].includes(t.state));
+    /** Queues the mods and what they need; the launch would be refused without them. */
+    const installAll = async (items: Item[], needs: string[], done?: string) => {
+      let got = 0, extra = 0;
+      for (const i of items) if (await act(async () => { await (i.rev === undefined ? backend.catalog.install(i.ident) : backend.catalog.install(i.ident, i.rev)); return true; })) got++;
+      if (got === 0) return;
+      for (const n of needs) if (!busy(n) && (await act(async () => { await backend.catalog.install(n); return true; }))) extra++;
+      const added = done === COUNTED || items.length > 1 ? `Added ${got} ${got === 1 ? "mod" : "mods"} to Transfers` : "Added to Transfers";
+      get().toast("ok", extra === 0 ? (done && done !== COUNTED ? done : added) : `${added}, with ${extra} ${extra === 1 ? "mod" : "mods"} ${got === 1 ? "it needs" : "they need"}`);
     };
+    /** Being read right now, so a second click does not start over. */
+    const reading = new Set<string>();
+    const request = async (items: Item[], done?: string) => {
+      const key = items.map((i) => `${i.ident}@${i.rev ?? ""}`).join(" ");
+      if (items.length === 0 || reading.has(key) || get().installAsks.some((a) => a.key === key)) return;
+      reading.add(key);
+      try {
+        const needs: { ident: string; title: string }[] = [];
+        const external = new Map<string, ExternalNeed>();
+        const closed: string[] = [];
+        const titles: string[] = [];
+        const seen = new Set(items.map((i) => i.ident));
+        // A page that can't be read stops the install: what it needs would be neither brought nor said.
+        const walk = async (id: string): Promise<boolean> => {
+          const d = await act(() => backend.catalog.detail(id));
+          if (!d) return false;
+          titles.push(d.title);
+          if ((d as ModDetail & { closedSource?: boolean }).closedSource) closed.push(d.title);
+          for (const e of d.externalNeeds ?? []) external.set(externalKey(e), e);
+          for (const n of d.needs) {
+            if (seen.has(n.ident) || busy(n.ident)) continue;
+            seen.add(n.ident);
+            const at = needs.length;
+            needs.push({ ident: n.ident, title: n.ident });
+            if (!(await walk(n.ident))) return false;
+            needs[at]!.title = titles.at(-1)!;
+          }
+          return true;
+        };
+        const own: string[] = [];
+        for (const i of items) {
+          const at = titles.length;
+          if (!(await walk(i.ident))) return;
+          own.push(titles[at]!);
+        }
+        const have = readHave();
+        const missing = [...external].filter(([k]) => !have.includes(k)).map(([, e]) => e);
+        if (needs.length === 0 && missing.length === 0 && closed.length === 0) await installAll(items, [], done);
+        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items, needs, external: missing, closed, done }] }));
+      } finally {
+        reading.delete(key);
+      }
+    };
+
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, codeAsk: [], updating: null, installAsk: null, passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       // Only passing messages make room for a new one: a sticky one stays until the person closes it.
@@ -180,35 +235,13 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         else get().toast("ok", `${m.title} installed from file. It is switched off.`, false, { label: "Turn on", run: () => void get().setEnabled(m.ident, true) });
         return true;
       },
-      installFromCatalog: async (ident) => {
-        const busy = (id: string) => get().mods.some((m) => m.ident === id) || get().transfers.some((t) => t.ident === id && ["queued", "active", "paused", "verifying"].includes(t.state));
-        // what it needs, and what that needs; an unreadable page asks nothing, and the install itself says what is wrong
-        const read = (id: string) => backend.catalog.detail(id).then((d) => d, () => null);
-        const top = await read(ident);
-        const needs: { ident: string; title: string }[] = [];
-        const external = new Map<string, ExternalNeed>();
-        const seen = new Set([ident]);
-        const walk = async (d: ModDetail | null): Promise<void> => {
-          for (const e of d?.externalNeeds ?? []) external.set(e.url, e);
-          for (const n of d?.needs ?? []) {
-            if (seen.has(n.ident) || busy(n.ident)) continue;
-            seen.add(n.ident);
-            const next = await read(n.ident);
-            needs.push({ ident: n.ident, title: next?.title ?? n.ident });
-            await walk(next);
-          }
-        };
-        await walk(top);
-        const have = readHave();
-        const missing = [...external.values()].filter((e) => !have.includes(e.url));
-        if (needs.length === 0 && missing.length === 0) await installAll(ident, []);
-        else set({ installAsk: { ident, title: top?.title ?? ident, needs, external: missing } });
-      },
-      answerInstall: (yes) => {
-        const ask = get().installAsk;
+      installFromCatalog: (ident, rev, done) => request([rev === undefined ? { ident } : { ident, rev }], done),
+      installMany: (idents) => request(idents.map((ident) => ({ ident })), COUNTED),
+      answerInstall: (key, yes) => {
+        const ask = get().installAsks.find((a) => a.key === key);
         if (!ask) return;
-        set({ installAsk: null });
-        if (yes) void installAll(ask.ident, ask.needs.map((n) => n.ident));
+        set((s) => ({ installAsks: s.installAsks.filter((a) => a !== ask) }));
+        if (yes) void installAll(ask.items, ask.needs.map((n) => n.ident), ask.done);
       },
       setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
       autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },

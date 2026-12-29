@@ -275,7 +275,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   const needs = listOf(j.needs, isNeed);
   const place = listOf(j.place, isPlaced);
   const look: ModLook = { ident: id, title: String(j.title ?? "").trim() || "Untitled mod", blurb: String(j.blurb ?? ""), class: String(j.class ?? ""), nsfw: adult, owner: author ?? "", rev: String(j.rev ?? ""),
-    builds: listOf(part(j.target, "builds"), isText), topics, licence: String(j.licence ?? ""), description, needs, installsTo: place.map((p) => p.dest), cover: sources[0] ?? null };
+    builds: listOf(part(j.target, "builds"), isText), topics, licence: String(j.licence ?? ""), description, needs, externalNeeds: listOf(j.externalNeeds, (n): n is { name: string; url: string; version?: string; note?: string } => isText(part(n, "name")) && isText(part(n, "url"))), installsTo: place.map((p) => p.dest), cover: sources[0] ?? null };
   const flags = Object.fromEntries(["menu", "spawns", "playerState", "economy", "network"].map((f) => [f, part(j.features, f) === true]));
   const repo = part(j.source, "repo"), commit = part(j.source, "commit");
   const does = <WhatItDoes permissions={listOf(j.permissions, isText)} features={flags} source={isText(repo) && isText(commit) && repo ? { repo, commit } : undefined} />;
