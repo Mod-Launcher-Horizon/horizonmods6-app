@@ -1,18 +1,10 @@
-import type { KeyboardEvent } from "react";
+import { tabKeys } from "../lib/tabs";
 
-/** A row of tabs: the arrows move between them, as screen reader users expect. */
-export function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: readonly (readonly [T, string])[]; value: T; onChange(v: T): void }) {
-  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const at = (tabs.findIndex(([id]) => id === value) + step + tabs.length) % tabs.length;
-    onChange(tabs[at]![0]);
-    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[at]?.focus();
-  };
+/** A row of tabs; the arrows, Home and End move between them. `id` names them, so the panels can say which tab they belong to. */
+export function Tabs<T extends string>({ id, label, tabs, value, onChange, panel }: { id: string; label: string; tabs: readonly (readonly [T, string])[]; value: T; onChange(v: T): void; panel(v: T): string }) {
   return (
-    <div className="mv-tabs" role="tablist" aria-label={label} onKeyDown={keys}>
-      {tabs.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)}>{text}</button>)}
+    <div className="mv-tabs" role="tablist" aria-label={label} onKeyDown={tabKeys}>
+      {tabs.map(([t, text]) => <button key={t} id={`${id}-tab-${t}`} type="button" role="tab" aria-controls={panel(t)} aria-selected={value === t} tabIndex={value === t ? 0 : -1} onClick={() => onChange(t)}>{text}</button>)}
     </div>
   );
 }

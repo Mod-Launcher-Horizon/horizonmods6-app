@@ -90,7 +90,9 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const shownList = useRef(bugs);
   shownList.current = bugs;
   /** A server without bug reports does not say who may mark them. */
-  const [hasBugs, setHasBugs] = useState(false);
+  const [hasBugs, setHasBugs] = useState<boolean | null>(null);
+  /** Marking a report moves it in the list, so the next page has to be read with the one before it. */
+  const moved = useRef(false);
   const [unread, setUnread] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownAsked = useRef(false);
@@ -116,9 +118,10 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const show = (b: boolean) => { if (bugs === b) return; setComments(null); setNext(null); if (replying) typed.current.set(replying.id, replying.text); setReplying(null); setBugs(b); };
   useEffect(() => { if (part === "comments" || part === "bugs") show(part === "bugs"); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps -- follows the tab
   useEffect(() => {
+    if (hasBugs === null) return;
     onInfo?.({ comments: counts?.comments ?? (!bugs && comments && next === null ? comments.reduce((n, c) => n + 1 + (c.replies?.length ?? 0), 0) : null), openBugs: counts?.openBugs ?? null, bugs: hasBugs });
-  }, [counts, hasBugs, comments === null]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (fresh) document.getElementById(`comment-${fresh}`)?.scrollIntoView?.({ block: "center", behavior: "smooth" }); }, [fresh]);
+  }, [counts, hasBugs, comments]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (fresh) document.getElementById(`comment-${fresh}`)?.scrollIntoView?.({ block: "center" }); }, [fresh]);
 
   const left = rating && rating.minutes !== null ? Math.max(0, rating.needed - rating.minutes) : null;
   const own = rating?.own === true;
@@ -128,7 +131,11 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
     if (r) backend.catalog.rating(ident).then(setRating, () => undefined);
   };
   const older = async () => {
-    const r = next !== null && await act(() => backend.catalog.comments(ident, next, bugs));
+    const r = next !== null && await act(async () => {
+      const again = moved.current && next > 1 ? (await backend.catalog.comments(ident, next - 1, bugs)).items : [];
+      const got = await backend.catalog.comments(ident, next, bugs);
+      return { ...got, items: [...again, ...got.items] };
+    });
     // a comment posted meanwhile moves one to the next page, so it can come twice
     if (r && shownList.current === bugs) { setComments((l) => [...(l ?? []), ...r.items.filter((c) => !l?.some((x) => x.id === c.id))]); setNext(r.next); }
   };
@@ -160,7 +167,9 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
     if (c) { setComments((l) => [c, ...(l ?? [])]); setText(""); setFresh(c.id); setCounts((n) => n && (bugs ? { ...n, openBugs: n.openBugs + 1 } : { ...n, comments: n.comments + 1 })); }
   };
   const remove = async (id: string) => {
+    const top = comments?.find((c) => c.id === id);
     if (!(await act(async () => { await backend.catalog.deleteComment(id); return true; }, "Comment deleted"))) return;
+    setCounts((n) => n && (!bugs ? { ...n, comments: Math.max(0, n.comments - 1) } : top && !top.solved ? { ...n, openBugs: Math.max(0, n.openBugs - 1) } : n));
     // one with replies stays as a placeholder, like the server shows it
     setComments((l) => (l ?? []).flatMap((c) => {
       const replies = c.replies?.filter((r) => r.id !== id);
@@ -179,11 +188,14 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const solve = async (c: ModComment) => {
     const fixedIn = c.solved ? undefined : fixIn[c.id] || undefined;
     if (await act(async () => { await backend.catalog.solveComment(c.id, !c.solved, fixedIn); return true; }, c.solved ? "Report reopened" : "Marked as fixed")) {
+      moved.current = true;
       change(c.id, (x) => ({ ...x, solved: !c.solved, fixedIn }));
       setCounts((n) => n && { ...n, openBugs: Math.max(0, n.openBugs + (c.solved ? 1 : -1)) });
     }
   };
   const shut = closed && !bugs;
+  // the line with the versions has to fit under the limit too
+  const max = bugs && context ? MAX - context.length - 4 : MAX;
   // one reply box at a time; what was typed in another one is kept for when it is opened again
   const answer = (c: ModComment) => {
     if (replying?.id === c.id) return;
@@ -202,7 +214,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
         )}
       </div>
       {c.bug && !c.removed && canSolve && <p className="small fb-fix">
-        {!c.solved && versions.length > 0 && <select className="input" aria-label={`Fixed in which version: report by ${c.author}`} value={fixIn[c.id] ?? ""} onChange={(e) => setFixIn((v) => ({ ...v, [c.id]: e.target.value }))}><option value="">Fixed in: not said</option>{versions.map((v) => <option key={v} value={v}>Fixed in {v}</option>)}</select>}
+        {!c.solved && versions.length > 0 && <select className="input" aria-label={`Fixed in which version: report by ${c.author}`} value={fixIn[c.id] ?? ""} onChange={(e) => setFixIn((v) => ({ ...v, [c.id]: e.target.value }))}><option value="">Version not given</option>{versions.map((v) => <option key={v} value={v}>Fixed in {v}</option>)}</select>}
         <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>
       </p>}
       {editing?.id === c.id ? (
@@ -213,7 +225,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
       {c.likes !== undefined && !c.removed && (
         <div className="fb-social">
-          <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={c.bug ? `I have this too, ${c.likes} so far` : `Like, ${c.likes} so far`} disabled={me === null || (!!c.bug && c.author === me)} onClick={() => void like(c)}>{c.bug ? "I have this too ·" : "♥"} {c.likes}</button>
+          {c.bug && c.author === me ? c.likes > 0 && <span className="muted small">{c.likes === 1 ? "1 player has" : `${c.likes} players have`} this too</span> : <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={c.bug ? `I have this too, ${c.likes} so far` : `Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{c.bug ? "I have this too ·" : "♥"} {c.likes}</button>}
           {me !== null && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => answer(c)}>Reply</button>}
         </div>
       )}
@@ -227,11 +239,12 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   );
 
   return (
-    <section className="fb" aria-label="Ratings and comments">
+    <section className="fb" aria-label="Ratings and comments" hidden={part === "versions"}>
       {(!part || part === "about") && <>
       <h4>Rating</h4>
       <div className="fb-rate">
-        <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>
+        {/* on the mod page the average stands with the other facts at the top */}
+        {(!part || rating?.average == null) && <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>}
         {!own && (
           <div className="fb-stars" role="radiogroup" aria-label="Your rating">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -255,16 +268,17 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {me !== null && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "mod", id: ident, title: "Report this mod", about: ident })}>Report this mod</button></p>}
       </>}
       {(!part || part === "comments" || part === "bugs") && <>
-      <h4 ref={heading} tabIndex={-1} className={part ? "sr-only" : undefined}>{bugs ? "Bug reports" : "Comments"}{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
+      <h4 ref={heading} tabIndex={-1} className={part ? "sr-only" : undefined}>{bugs ? "Bug reports" : "Comments"}{!part && comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
       {!part && (hasBugs || bugs) && <div className="toolbar" role="group" aria-label="What to read">
         {[false, true].map((b) => <button key={String(b)} type="button" className={bugs === b ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={bugs === b} onClick={() => show(b)}>{b ? "Bug reports" : "Comments"}</button>)}
       </div>}
       {shut && <p className="muted small">The creator closed comments under this mod.</p>}
+      {part && me === null && !shut && <p className="small"><a href="#/sign-in">{bugs ? "Sign in to report a bug" : "Sign in to comment"}</a></p>}
       {me !== null && !shut && (
         <div className="fb-form">
-          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} value={text} onChange={setText} max={bugs && context ? MAX - context.length - 4 : MAX} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
+          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
           {bugs && context && <span className="muted small">Added to your report: {context}.</span>}
-          <div className="row-between"><span className="muted small">{text.length}/{MAX}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim()} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
+          <div className="row-between"><span className="muted small">{text.length}/{max}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
         </div>
       )}
       {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{unread ? "Could not load this list. Open the mod again to retry." : bugs ? "No bug reports." : shut ? "No comments." : "No comments yet."}</p> : (

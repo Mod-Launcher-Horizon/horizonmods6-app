@@ -317,8 +317,16 @@ impl Backend {
 
     /// The names of creators, for suggesting one to invite.
     pub fn workshop_creators(&self) -> Res<Value> {
-        let got = self.gateway_get_json("creators")?;
-        let names: Vec<Value> = got["items"].as_array().map(|i| i.iter().filter_map(|c| c.get("handle").cloned()).collect()).unwrap_or_default();
+        let mut names: Vec<Value> = Vec::new();
+        // the list comes a page at a time; ten pages are plenty to suggest from
+        for page in 1..=10 {
+            let got = self.gateway_get_json(&format!("creators?page={page}"))?;
+            let Some(items) = got["items"].as_array().filter(|i| !i.is_empty()) else { break };
+            names.extend(items.iter().filter_map(|c| c.get("handle").cloned()));
+            if names.len() as u64 >= got["total"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
         Ok(json!(names))
     }
 

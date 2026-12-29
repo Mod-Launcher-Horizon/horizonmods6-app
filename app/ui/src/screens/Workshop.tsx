@@ -472,6 +472,8 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const [pickAfter, setPickAfter] = useState("");
   const paired = pairs.filter(([b, a]) => shots.includes(b) && shots.includes(a));
   const unpicked = shots.filter((p) => !paired.some((x) => x.includes(p)));
+  /** The file name, or the whole path where two folders have the same one. */
+  const short = (p: string) => { const name = p.split("/").pop()!; return shots.filter((x) => x.split("/").pop() === name).length > 1 ? p : name; };
   const pairIndexes = () => paired.map(([b, a]): [number, number] => [shots.indexOf(b), shots.indexOf(a)]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -567,7 +569,15 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   /** With several verified repositories the server needs to know which one; the folder's own repository is the natural answer. */
   const from = matches && repo ? repoArg(repo.kind, repo.name) : undefined;
   const prefix = repo?.prefix ?? "";
-  const sources = useMemo(() => shots.map((p) => thumbs[p]).filter((s): s is string => !!s), [shots, thumbs]);
+  // marked like the server marks them, so the preview shows the slider
+  const marks = JSON.stringify(paired);
+  const sources = useMemo(() => shots.flatMap((p) => {
+    const src = thumbs[p];
+    if (!src) return [];
+    const list = JSON.parse(marks) as [string, string][];
+    const n = list.findIndex((x) => x.includes(p));
+    return [n < 0 ? src : `${src}#${list[n]![0] === p ? "before" : "after"}=${n}`];
+  }), [shots, thumbs, marks]);
 
   const ask = (p: string) => {
     if (!folder || asked.current.has(p)) return;
@@ -678,7 +688,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     if (!sent) return;
     // this version is on its way: its notes and pictures do not belong to the next one
     setChangelog("");
-    if (shots.length > 0 && await act(async () => { await backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from, pairIndexes()); return true; }, "Screenshots sent for review")) setShots([]);
+    if (shots.length > 0 && await act(async () => { await backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from, pairIndexes()); return true; }, "Screenshots sent for review")) { setShots([]); setPairs([]); }
     forgetShots(projectId);
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
@@ -749,7 +759,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
 
           <div className="ws-card ws-shots">
             <h3>Screenshots <span className="muted small">optional, up to {MAX_SHOTS}</span></h3>
-            <p className="ws-hint">Two pictures of the same spot can be paired into a before and after slider: choose them below, or name them like <span className="mono">road-before.png</span> and <span className="mono">road-after.png</span>.</p>
+            <p className="ws-hint">Two pictures of the same spot can be paired into a before and after slider: choose both, then pair them below, or name them like <span className="mono">road-before.png</span> and <span className="mono">road-after.png</span>.</p>
             {!folder ? <p className="ws-help">Choose a folder to see its PNG and JPEG pictures here.</p>
               : images.length === 0 ? <p className="ws-help">No PNG or JPEG pictures in this folder. Add some (2 MiB each at most), commit them, and choose the folder again.</p>
               : (
@@ -764,12 +774,12 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                       ))}
                     </ol>
                   )}
-                  {paired.length > 0 && <ul className="mv-list small" aria-label="Before and after pairs">{paired.map(([b, a]) => <li key={b}>{b.split("/").pop()} → {a.split("/").pop()} <button type="button" className="btn btn-s btn-ghost" aria-label={`Unpair ${b} and ${a}`} onClick={() => setPairs((p) => p.filter((x) => x[0] !== b))}>Unpair</button></li>)}</ul>}
+                  {paired.length > 0 && <ul className="mv-list small" aria-label="Before and after pairs">{paired.map(([b, a]) => <li key={b}>Before: {short(b)}, after: {short(a)} <button type="button" className="btn btn-s btn-ghost" aria-label={`Unpair ${b} and ${a}`} onClick={(e) => { const box = e.currentTarget.closest(".ws-shots"); setPairs((p) => p.filter((x) => x[0] !== b)); requestAnimationFrame(() => box?.querySelector("select")?.focus()); }}>Unpair</button></li>)}</ul>}
                   {unpicked.length > 1 && paired.length < 2 && (
                     <div className="ws-pairs">
-                      <label className="field">Before<select className="input" value={pickBefore} onChange={(e) => setPickBefore(e.target.value)}><option value="">Choose</option>{unpicked.map((p) => <option key={p} value={p}>{p.split("/").pop()}</option>)}</select></label>
-                      <label className="field">After<select className="input" value={pickAfter} onChange={(e) => setPickAfter(e.target.value)}><option value="">Choose</option>{unpicked.filter((p) => p !== pickBefore).map((p) => <option key={p} value={p}>{p.split("/").pop()}</option>)}</select></label>
-                      <button type="button" className="btn btn-s" disabled={!unpicked.includes(pickBefore) || !unpicked.includes(pickAfter) || pickBefore === pickAfter} onClick={() => { setPairs([...paired, [pickBefore, pickAfter]]); setPickBefore(""); setPickAfter(""); }}>Make pair</button>
+                      <label className="field">Before<select className="input" value={pickBefore} onChange={(e) => setPickBefore(e.target.value)}><option value="">Choose</option>{unpicked.map((p) => <option key={p} value={p}>{short(p)}</option>)}</select></label>
+                      <label className="field">After<select className="input" value={pickAfter} onChange={(e) => setPickAfter(e.target.value)}><option value="">Choose</option>{unpicked.filter((p) => p !== pickBefore).map((p) => <option key={p} value={p}>{short(p)}</option>)}</select></label>
+                      <button type="button" className="btn btn-s" disabled={!unpicked.includes(pickBefore) || !unpicked.includes(pickAfter) || pickBefore === pickAfter} onClick={(e) => { const box = e.currentTarget.closest(".ws-shots"); setPairs([...paired, [pickBefore, pickAfter]]); setPickBefore(""); setPickAfter(""); requestAnimationFrame(() => [...(box?.querySelectorAll<HTMLElement>('[aria-label^="Unpair"]') ?? [])].at(-1)?.focus()); }}>Make pair</button>
                     </div>
                   )}
                   {moreImages > 0 && <p className="ws-hint">{moreImages} more {moreImages === 1 ? "picture is" : "pictures are"} not shown. Put your screenshots in a folder called screenshots and they are listed first.</p>}
@@ -978,6 +988,9 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   const [link, setLink] = useState("");
   const proof = status.request?.verified;
   const repos = status.repos ?? [];
+  // once another repository is on the list, the fields are empty for the next one
+  const had = useRef(repos.length);
+  useEffect(() => { if (repos.length > had.current) { setLink(""); setRid(""); } had.current = repos.length; }, [repos.length]);
   // The forge sign-in finishes in the browser: look again when this window gets the focus back.
   useEffect(() => {
     if (!choose) return;
@@ -1110,8 +1123,10 @@ export function Workshop() {
   // since the app started. Offline, the projects already shown stay.
   const store = useAppStore();
   useEffect(() => {
-    if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined);
+    if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined).finally(() => setListed(true));
   }, [member, backend, store, arrived]);
+  /** Whether the server has said what was published: the repository box must not open and then shut under someone's hands. */
+  const [asked, setListed] = useState(false);
   const [again, setAgain] = useState(0);
   const [allFor, setAllFor] = useState<string | null>(null); // the project whose older versions are shown too
   useEffect(() => {
@@ -1162,9 +1177,11 @@ export function Workshop() {
         </section>
       ) : (
         <>
-        {creator && !former && (creator.repos.length > 0
+        {creator && (asked || projects.length > 0) && !former && (projects.some((p) => p.versions.some((v) => v.status === "published"))
+          ? <details className="ws-card ws-own" aria-label="Repository"><summary>{creator.repos.length > 0 ? "Your verified repositories" : "Verify your repository"} <span className="muted small">{creator.repos.length > 0 ? "add or remove one" : "needed to publish from GitHub, GitLab, Codeberg or Radicle"}</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>
+          : creator.repos.length > 0
           ? <section className="ws-card ws-own" aria-label="Repository"><Ownership status={creator} onChange={setCreator} choose /></section>
-          : <details className="ws-card ws-own" aria-label="Repository" open={!projects.some((p) => p.versions.some((v) => v.status === "published"))}><summary>Verify your repository <span className="muted small">needed to publish from GitHub, GitLab, Codeberg or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
+          : <details className="ws-card ws-own" aria-label="Repository" open><summary>Verify your repository <span className="muted small">needed to publish from GitHub, GitLab, Codeberg or Radicle</span></summary><Ownership status={creator} onChange={setCreator} choose /></details>)}
         <div className="ws-layout">
           <aside className="ws-projects" aria-label="Projects">
             <div className="sec-head"><h2>{former ? "Your mods" : "Projects"}</h2>{!former && <button type="button" className="btn btn-s" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ New"}</button>}</div>
@@ -1213,10 +1230,11 @@ export function Workshop() {
                   <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
-                {!former && <Tabs<Part> label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.status === "changes_requested") ? "Versions (changes asked)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
-                <div hidden={!former && shownPart !== "versions"}>
+                {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.status === "changes_requested") ? "Versions (changes asked)" : project.versions.some((v) => v.status === "rejected") ? "Versions (one rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
+                <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
-                  <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />
+                  former ? null : <p className="muted small">No versions yet.</p>
                 ) : (
                   <ul className="ws-timeline">{project.versions.slice(0, allFor === project.id ? undefined : FEW).map((v) => (
                     <li key={v.rev}>
@@ -1261,11 +1279,11 @@ export function Workshop() {
                 </div>
               </section>
               {!former && <>
-                <div hidden={shownPart !== "version"}><PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
-                <div hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} /></div>
+                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
+                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} /></div>
                 {project.versions.length > 0 ? <>
-                  <div hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} /></div>
-                  <div hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
+                  <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} /></div>
+                  <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
                 </> : <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
               </>}
             </div>
@@ -1273,7 +1291,7 @@ export function Workshop() {
         </div>
         </>
       )}
-      {tour && <Tour steps={WORKSHOP_STEPS} onClose={() => { globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
+      {tour && <Tour steps={WORKSHOP_STEPS} onStep={(s) => { if (s.tab) setPart(s.tab); }} onClose={() => { globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
     </div>
   );
 }

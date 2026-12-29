@@ -72,7 +72,7 @@ describe("Mod page text", () => {
     const { backend, user } = app("/workshop");
     const set = await waiting(backend, "The approved text");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    await user.click(await screen.findByRole("tab", { name: "Page text" }));
+    await user.click(await screen.findByRole("tab", { name: /^Page text/ }));
     await user.click(await screen.findByRole("button", { name: "Withdraw change" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith(expect.any(String), "The approved text"));
   });
@@ -81,7 +81,7 @@ describe("Mod page text", () => {
     const { backend, user } = app("/workshop");
     await waiting(backend);
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
-    await user.click(await screen.findByRole("tab", { name: "Page text" }));
+    await user.click(await screen.findByRole("tab", { name: /^Page text/ }));
     expect(await screen.findByRole("button", { name: "Withdraw change" })).toBeDisabled();
   });
 });

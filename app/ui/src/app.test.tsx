@@ -766,6 +766,7 @@ describe("Repository proof for an approved creator", () => {
   it("names the forge from the address: GitLab projects in groups and Codeberg repositories", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByText("Verify your repository"));
     const address = await screen.findByLabelText("Repository to verify");
     await user.type(address, "https://gitlab.com/lights/sub/glow/-/tree/main");
     expect(screen.getByRole("button", { name: "Verify with GitLab" })).toBeEnabled(); // a page inside the project stands for the project
@@ -788,6 +789,7 @@ describe("Several verified repositories", () => {
   it("adds a second repository next to the first, and takes one off the list", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByText("Verify your repository"));
     await user.type(screen.getByLabelText("Repository to verify"), "https://github.com/ThunRamiel/maps");
     await user.click(screen.getByRole("button", { name: "Verify with GitHub" }));
     expect(await screen.findByText(/you own/)).toHaveTextContent("ThunRamiel/maps");

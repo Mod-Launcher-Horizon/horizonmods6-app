@@ -832,7 +832,6 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .seq-to { width: 64px; }
 .ws-code { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 14px 16px; margin: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ws-code legend { padding: 0 6px; font-weight: 600; }
-.ws-jump { display: flex; flex-wrap: wrap; gap: 8px; }
 .home-main { max-width: 1500px; margin-inline: auto; }
 .input::placeholder, textarea::placeholder { color: var(--hz-muted); opacity: 1; }
 
@@ -876,7 +875,11 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 /* a class that sets display would otherwise show what is meant to be hidden */
 [hidden] { display: none !important; }
 .mv-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
-.mv .mv-tabs { position: sticky; top: -1px; background: var(--hz-surface, #121117); z-index: 2; }
+/* clear of the dialog header when a notice scrolls here */
+.mv .mv-tabs { scroll-margin-top: 70px; }
+.mv-panel { display: flex; flex-direction: column; gap: inherit; }
+.mv-cols.one { grid-template-columns: minmax(0, 1fr); }
+.pe-bar [aria-pressed="true"] { background: var(--hz-panel-2); color: var(--hz-text); }
 .mv-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: inherit; opacity: .7; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
 .mv-tabs button[aria-selected="true"] { opacity: 1; border-bottom-color: var(--hz-accent, #a78bfa); }
 .fb-fix { display: inline-flex; gap: 6px; align-items: center; }

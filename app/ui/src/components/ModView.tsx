@@ -1,5 +1,5 @@
 import type { ModSummary } from "@horizon/contracts";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
@@ -91,8 +91,14 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
   const [talk, setTalk] = useState<TalkInfo | null>(null);
   const tab = picked === "bugs" && talk && !talk.bugs ? "comments" : picked;
   const top = useRef<HTMLDivElement>(null);
+  const id = useId();
   // opened from a notice about a bug: take the person there, not to the pictures
-  useEffect(() => { setTab(initialTab); if (initialTab !== "about") top.current?.scrollIntoView?.({ block: "start" }); }, [initialTab]);
+  useEffect(() => {
+    setTab(initialTab);
+    if (initialTab === "about") return;
+    top.current?.scrollIntoView?.({ block: "start" });
+    top.current?.querySelector<HTMLElement>(`[id$="-tab-${initialTab}"]`)?.focus({ preventScroll: true });
+  }, [initialTab]);
   const counted = (name: string, n: number | null | undefined) => (n == null ? name : `${name} (${n})`);
   const facts: [string, ReactNode][] = [
     ["Version", <span className="mono">{mod.rev || "not set"}</span>],
@@ -101,7 +107,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
   ];
   if (mod.licence !== undefined) facts.splice(2, 0, ["Licence", mod.licence || "not set"]);
   if (mod.installs !== undefined) facts.push(["Installs", compact(mod.installs)]);
-  if (mod.rating != null && !community) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
+  if (mod.rating != null) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
   return (
     <div className="mv">
       {sources.length > 0 ? <Carousel sources={unpaired(sources)} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
@@ -110,8 +116,9 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
         <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button>{!!mod.coauthors?.length && <> with {mod.coauthors.map((h, i, all) => <span key={h}>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>{h}</button></span>)}</>}</span>
         {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
       </header>
-      {community && <div ref={top}><Tabs<PageTab> label="Parts of the mod page" value={tab} onChange={setTab} tabs={[["about", "About"], ["versions", counted("Versions", versions.length || null)], ["comments", counted("Comments", talk?.comments)], ...(talk?.bugs ? [["bugs", talk.openBugs ? `Bug reports (${talk.openBugs} open)` : "Bug reports"] as const] : [])]} /></div>}
-      <div className="mv-cols" hidden={!!community && (tab === "comments" || tab === "bugs")}>
+      {community && <div ref={top}><Tabs<PageTab> id={id} panel={() => `${id}-panel`} label="Parts of the mod page" value={tab} onChange={setTab} tabs={[["about", "About"], ["versions", counted("Versions", versions.length || null)], ["comments", counted("Comments", talk?.comments)], ...((talk ? talk.bugs : picked === "bugs") ? [["bugs", talk?.openBugs ? `Bug reports (${talk.openBugs} open)` : "Bug reports"] as const] : [])]} /></div>}
+      <div className={community ? "mv-panel" : "mv-plain"} id={community ? `${id}-panel` : undefined} role={community ? "tabpanel" : undefined} aria-labelledby={community ? `${id}-tab-${tab}` : undefined}>
+      <div className={community && tab !== "about" ? "mv-cols one" : "mv-cols"} hidden={!!community && (tab === "comments" || tab === "bugs")}>
       <div className="mv-aside" hidden={!!community && tab !== "about"}>
       <dl className="mv-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {children}
@@ -143,6 +150,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
       </div>
       {(!community || tab === "about") && aboutExtra}
       {community?.(tab, setTalk)}
+      </div>
     </div>
   );
 }

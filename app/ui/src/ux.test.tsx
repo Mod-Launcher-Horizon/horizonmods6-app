@@ -6,6 +6,7 @@ import { App } from "./App";
 import { PageEditor } from "./components/PageEditor";
 import { Feedback } from "./components/Feedback";
 import { MockBackend } from "./ipc/mock";
+import { WORKSHOP_TOUR_EVENT } from "./components/Tour";
 import { StoreContext, createAppStore } from "./state/store";
 
 describe("mod page tabs", () => {
@@ -63,5 +64,66 @@ describe("Workshop", () => {
     await user.click(screen.getByRole("button", { name: "Make pair" }));
     await user.click(screen.getByRole("button", { name: "Send screenshots now" }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(expect.any(String), expect.any(Array), undefined, [[1, 0]]));
+  });
+});
+
+describe("what the reviews found", () => {
+  const alone = async (props: Partial<Parameters<typeof Feedback>[0]>, signedIn: boolean) => {
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    if (signedIn) await backend.account.signIn();
+    store.setState({ account: await backend.account.get() });
+    const user = userEvent.setup();
+    const onInfo = vi.fn();
+    const draw = () => render(<MemoryRouter><StoreContext.Provider value={{ store, backend }}><Feedback ident="sable/x" onInfo={onInfo} {...props} /></StoreContext.Provider></MemoryRouter>);
+    return { backend, user, onInfo, draw };
+  };
+
+  it("tells a guest how to write on the comments tab", async () => {
+    (await alone({ part: "comments" }, false)).draw();
+    expect(await screen.findByRole("link", { name: "Sign in to comment" })).toBeInTheDocument();
+  });
+
+  it("counts one less after a comment is deleted", async () => {
+    const { backend, user, onInfo, draw } = await alone({ part: "comments" }, true);
+    await backend.catalog.addComment("sable/x", "to be removed");
+    draw();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(onInfo).toHaveBeenLastCalledWith(expect.objectContaining({ comments: 0 })));
+  });
+
+  it("opens straight on the bug list, asking for it once", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const asked = vi.spyOn(backend.catalog, "comments");
+    const ident = (await backend.catalog.search({})).items[0]!.ident;
+    render(<MemoryRouter initialEntries={[`/discover?mod=${ident}&tab=bugs`]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByRole("tab", { name: /^Bug reports/ })).toHaveAttribute("aria-selected", "true");
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(asked.mock.calls.map((c) => c[2])).toEqual([true]);
+  });
+
+  it("switches the Workshop to the tab the tutorial is talking about", async () => {
+    localStorage.clear();
+    const backend = new MockBackend({ simulate: false });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/workshop"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: "Page text" }));
+    window.dispatchEvent(new Event(WORKSHOP_TOUR_EVENT));
+    const tour = within(await screen.findByRole("dialog", { name: "Tutorial" }));
+    await user.click(tour.getByRole("button", { name: "Next" }));
+    await user.click(tour.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("tab", { name: "New version" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("marks every chosen line, once", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const change = vi.fn();
+    const user = userEvent.setup();
+    render(<MemoryRouter><StoreContext.Provider value={{ store: createAppStore(backend), backend }}><PageEditor label="About" value={"one\n- two"} onChange={change} /></StoreContext.Provider></MemoryRouter>);
+    const box = screen.getByRole("textbox", { name: "About" }) as HTMLTextAreaElement;
+    box.setSelectionRange(0, box.value.length);
+    await user.click(screen.getByRole("button", { name: "List" }));
+    expect(change).toHaveBeenCalledWith("- one\n- two");
   });
 });
