@@ -13,7 +13,7 @@ const HOST = { github: "https://github.com/", gitlab: "https://gitlab.com/", cod
 /** Files of a pack the game can load as a plugin. */
 export const isProgram = (f: string) => /\.(dll|so|asi)$/i.test(f);
 export const entriesOf = (json: Json | null) => list<unknown>(json?.entry).map((e) => text(obj(e).file)).filter(Boolean);
-/** Whether the server's rules for code apply: public source, how it was built, an open-source licence. */
+/** Whether the server's rules for code apply: it says what it does, and either shows its source or is marked closed. */
 export const hasCode = (json: Json | null) => !!json && (json.class === "plugin" || json.class === "hook" || entriesOf(json).length > 0 || json.launch !== undefined);
 
 /** The programs a pack lists, with the hash each has right now. The launcher program of a hook counts too. */
@@ -27,8 +27,8 @@ export async function withOutputs(json: Json, hash: (file: string) => Promise<st
 }
 
 /**
- * What a mod with a program in it has to say about itself (pack.json schema 2): which files the game loads, what they do, and
- * where their source is. The hashes are worked out by the app.
+ * What a mod with a program in it has to say about itself (pack.json schema 2): which files the game loads and what they do.
+ * Publishing the source is the creator's choice; with it, where it is and how it was built. The hashes are worked out by the app.
  */
 export function CodeFields({ json, files, folder, repo, place, err, onChange }: {
   json: Json; files: string[]; folder: string; repo: RepoRef | null; place(file: string): { src: string; dest: string }[]; err(path: string): string | undefined; onChange(json: Json): void;
@@ -41,10 +41,17 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
   const source = obj(json.source), build = obj(source.build);
   const perms = list<string>(json.permissions);
   const hash = (f: string) => backend.system.fileHash(`${folder}/${f}`).then((h) => h.sha256);
+  /** Schema 2 without a source: the creator keeps the code to themselves. */
+  const closed = json.schema === 2 && json.source === undefined;
+  const close = () => {
+    const { source: _source, ...rest } = json;
+    onChange({ ...rest, schema: 2 });
+  };
 
   const complete = async (next: Json) => {
     setBusy(true);
     const done = await act(async () => {
+      if (closed && next.source === undefined) return next;
       const src = obj(next.source);
       const commit = text(src.commit) || (await backend.workshop.pushedCommits(folder).then((c) => c[0]?.sha ?? "", () => ""));
       const from = text(src.repo) || (repo ? HOST[repo.kind] + repo.name : "");
@@ -88,7 +95,7 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
   return (
     <fieldset className="ws-code" disabled={busy}>
       <legend>Code in this mod</legend>
-      <p className="ws-help">A mod with a program in it needs an open-source licence, public source and a note on how it was built, so reviewers and players can check it.</p>
+      <p className="ws-help">Say which files the game loads and what they do. You choose whether to publish the source; players see it if you keep it private.</p>
       <div className="ws-fld">
         <strong className="small">Files the game loads</strong>
         {programs.length === 0 ? <p className="ws-hint">No .dll, .so or .asi file in this folder. Build the plugin, copy it here and choose the folder again.</p> : (
@@ -98,8 +105,9 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
       </div>
       {json.class === "hook" && <p className="ws-hint">A hook also needs <span className="mono">launch</span> or <span className="mono">provides</span>. They are under More, below.</p>}
       {json.schema !== 2 ? (
-        <div className="note note-warn"><strong>The source is missing.</strong> pack.json does not say where the code comes from, so the server can refuse this version.{" "}
-          <button type="button" className="btn btn-s" onClick={() => void complete(json)}>Add the source</button></div>
+        <div className="note note-warn"><strong>pack.json says nothing about the code yet,</strong> so the server can refuse this version.{" "}
+          <button type="button" className="btn btn-s" onClick={() => void complete(json)}>Publish the source</button>{" "}
+          <button type="button" className="btn btn-s btn-ghost" onClick={close}>Keep the source private</button></div>
       ) : (
         <>
           <div className="ws-fld">
@@ -109,6 +117,8 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
             {obj(json.features).network === true && <span className="ws-hint">Say in the changelog what the mod connects to and why. Reviewers look at this closely.</span>}
             <span className={err("permissions") ? "ws-hint ws-err" : "ws-hint"}>{err("permissions") ?? "Players see this before they install the mod."}</span>
           </div>
+          <label className="ws-chip"><input type="checkbox" checked={!closed} onChange={(e) => (e.target.checked ? void complete({ ...json, source: {} }) : close())} /> Publish the source code</label>
+          {closed ? <p className="ws-hint">Players are told that the source of this mod is not published.</p> : <>
           <div className="form-grid">
             {line("Source repository", "source.repo", "Public, on GitHub, GitLab, Codeberg or Radicle.", text(source.repo), (v) => setSource("repo", v.trim()), "https://github.com/you/your-mod")}
             {line("Commit it was built from", "source.commit", "The full id. Your latest pushed commit is filled in; change it if you built another one.", text(source.commit), (v) => setSource("commit", v.trim().toLowerCase()))}
@@ -119,6 +129,7 @@ export function CodeFields({ json, files, folder, repo, place, err, onChange }: 
           {build.reproducible !== true && line("GitHub Actions workflow that built it", "source.build.workflow", "Needed when a second build differs: the workflow must publish a GitHub attestation of the file.", text(build.workflow),
             (v) => setBuild(v.trim() ? { workflow: v.trim(), attestation: "github" } : { workflow: undefined, attestation: undefined }), ".github/workflows/release.yml")}
           {err("source.build") && <span className="ws-hint ws-err">{err("source.build")}</span>}
+          </>}
         </>
       )}
     </fieldset>

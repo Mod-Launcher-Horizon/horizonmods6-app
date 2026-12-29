@@ -83,7 +83,7 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
             {input(label("link"), text(c.link), (v) => put({ link: v || undefined }), "https:// link (optional)")}
           </>}
         </Rows>
-        {locked ? <p className="ws-hint">To name other people&apos;s work in this mod, first choose Add the source above.</p> : (
+        {locked ? <p className="ws-hint">To name other people&apos;s work in this mod, first choose Publish the source or Keep the source private above.</p> : (
           <Rows title="Work by others in this mod" hint="Anything you did not make: models, textures, code. Players and reviewers see where it comes from." add="Add a work" name="Work" error={err("reuses")}
             items={rows(json.reuses)} blank={{ name: "", url: "", author: "", licence: "" }} onChange={(r) => (r.length ? onChange({ ...json, schema: 2, reuses: r }) : set("reuses", undefined))}>
             {(r, put, label) => <>
