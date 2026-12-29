@@ -45,7 +45,7 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
   };
   const credits = rows(json.credits);
   const person = credits.slice(1).map((_, i) => err(`credits.${i + 1}`)).find(Boolean);
-  const bad = [person, ...["tunables", "reuses", "launch", "provides"].map(err)].some(Boolean);
+  const bad = [person, ...["tunables", "reuses", "launch", "provides", "externalNeeds"].map(err)].some(Boolean);
   const launch = rows([json.launch])[0]!;
   const provides = Array.isArray(json.provides) ? json.provides : [];
   const kindOf = (kind: string): Json => (kind === "toggle" ? { kind, default: true, min: undefined, max: undefined, choices: undefined }
@@ -74,6 +74,15 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
               </>
             );
           }}
+        </Rows>
+        <Rows title="What players need from elsewhere" hint="Something your mod needs that is not on HorizonMods, like a script extender. Players get the link and are told it is not checked. A mod that is on HorizonMods goes in Needs instead." add="Add a requirement" name="Requirement" error={err("externalNeeds")}
+          items={rows(json.externalNeeds)} blank={{ name: "", url: "" }} onChange={(e) => (e.length ? onChange({ ...json, schema: 2, externalNeeds: e }) : set("externalNeeds", undefined))}>
+          {(e, put, label) => <>
+            {input(label("name"), text(e.name), (v) => put({ name: v }), "Name, like VISE")}
+            {input(label("address"), text(e.url), (v) => put({ url: v }), "https://github.com/… (or GitLab, Codeberg, Radicle, git.gtahub.st)")}
+            {input(label("version"), text(e.version), (v) => put({ version: v || undefined }), "Version (optional)")}
+            {input(label("note"), text(e.note), (v) => put({ note: v || undefined }), "Where to put it (optional)")}
+          </>}
         </Rows>
         <Rows title="More people to credit" hint="Everyone besides the author who worked on this mod." add="Add a person" name="Person" error={person} items={credits.slice(1)} blank={{ who: "", role: "" }}
           onChange={(more) => set("credits", [...credits.slice(0, 1), ...more])}>

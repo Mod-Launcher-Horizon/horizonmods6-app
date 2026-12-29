@@ -119,6 +119,7 @@ const SAY: [RegExp, string][] = [
   [/^launch/, "Give the path of the program inside the pack."],
   [/^clashes/, "Write each mod as author/name."],
   [/^place/, "Each file or folder needs a place below game:/horizon/, for example game:/horizon/tex/."],
+  [/^externalNeeds/, "Each needs a name and an https link to GitHub, GitLab, Codeberg, Radicle or git.gtahub.st."],
   [/^needs/, "Write each mod as author/name, or author/name@^1.2.0 for certain versions."],
   [/^source\.repo$/, "Give the public https address of the repository on GitHub, GitLab or Codeberg, or a rad: id."],
   [/^source\.commit$/, "Give the full 40-character id of the commit, not a branch."],
@@ -536,7 +537,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   };
   /** The first problem the validator found for a field (its own path or anything below it). */
   const err = (p: string) => (p === "rev" && taken ? used.includes(rev) ? `Version ${rev} was already sent. Raise the number for a new one.` : `Version ${rev} is lower than one you already sent. Use a higher number.` : undefined) ?? v.issues.find((i) => i.path === p || i.path.startsWith(p + "."))?.message;
-  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics", "requires.ports", "needs", "clashes", "tunables", "reuses", ...(v.json?.class === "hook" ? ["launch", "provides"] : []), ...(hasCode(v.json) ? ["entry", "permissions", ...(v.json?.schema === 2 ? ["source.repo", "source.commit", "source.build"] : [])] : [])];
+  const COVERED = ["title", "rev", "ident", "blurb", "licence", "class", "target", "credits", "topics", "requires.ports", "needs", "clashes", "tunables", "reuses", "externalNeeds", ...(v.json?.class === "hook" ? ["launch", "provides"] : []), ...(hasCode(v.json) ? ["entry", "permissions", ...(v.json?.schema === 2 ? ["source.repo", "source.commit", "source.build"] : [])] : [])];
   const other = v.issues.filter((i) => !COVERED.some((p) => i.path === p || i.path.startsWith(p + ".")));
   const field = (k: "ident" | "title" | "rev" | "blurb", label: string, hint: string, max?: number, locked = false) => {
     const e = err(k), val = String(v.json?.[k] ?? "");

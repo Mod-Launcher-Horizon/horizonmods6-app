@@ -215,6 +215,20 @@ pub struct PackManifest {
     pub features: Option<Features>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provides: Option<Vec<String>>,
+    #[serde(default, rename = "externalNeeds", skip_serializing_if = "Option::is_none")]
+    pub external_needs: Option<Vec<ExternalNeed>>,
+}
+
+/// Something the mod needs that HorizonMods does not offer: the player fetches it from `url`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalNeed {
+    pub name: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -277,6 +291,7 @@ pub fn validate_full(input: &serde_json::Value) -> Result<(PackManifest, Vec<Pac
             ("permissions", m.permissions.is_some()),
             ("features", m.features.is_some()),
             ("provides", m.provides.is_some()),
+            ("externalNeeds", m.external_needs.is_some()),
         ] {
             if used {
                 all.push(issue("needs_schema_2", field, format!("{field} needs \"schema\": 2")));
@@ -441,10 +456,30 @@ fn schema_issues(m: &PackManifest) -> Vec<PackIssue> {
     {
         bad("provides".into(), "pulse-1 and/or asi-loader");
     }
+    if let Some(list) = &m.external_needs {
+        let plain = |s: &str, max: usize| !s.is_empty() && s.chars().count() <= max && PLAIN_RE.is_match(s);
+        if list.len() > 8 {
+            bad("externalNeeds".into(), "at most 8");
+        }
+        for (i, n) in list.iter().enumerate() {
+            let ok = plain(&n.name, 60) && n.url.len() <= 200 && EXTERNAL_URL_RE.is_match(&n.url) && n.version.as_deref().is_none_or(|v| plain(v, 30)) && n.note.as_deref().is_none_or(|v| plain(v, 200));
+            if !ok {
+                bad(format!("externalNeeds.{i}"), "a name of one line, an https link to GitHub, GitLab, Codeberg, Radicle or git.gtahub.st, and optionally a version and a note");
+            }
+        }
+    }
     out
 }
 
 const PERMISSIONS: [&str; 5] = ["hook", "memory.read", "memory.write", "frame", "menu"];
+/// The hosts and characters of contracts/src/pack.ts EXTERNAL_URL_RE.
+static EXTERNAL_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^https://(github\.com|gitlab\.com|codeberg\.org|app\.radicle\.xyz|radicle\.network|git\.gtahub\.st)/[A-Za-z0-9._~%!$&'()*+,;=:@/?#-]+$").expect("static regex")
+});
+/// One line of plain text, as PLAIN_RE there.
+static PLAIN_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[^\x00-\x1f\x7f-\x9f\x{200b}-\x{200f}\x{2028}-\x{202e}\x{2060}-\x{2069}\x{feff}]+$").expect("static regex")
+});
 static COMMIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("static regex"));
 static SHA256_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("static regex"));
 static RAD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^rad:z[1-9A-HJ-NP-Za-km-z]{20,60}$").expect("static regex"));
@@ -626,6 +661,9 @@ fn v2_issues(m: &PackManifest) -> Vec<PackIssue> {
     let features = m.features.clone().unwrap_or_default();
     if features.menu.unwrap_or(false) != perms.iter().any(|p| p == "menu") {
         out.push(issue("menu_perm", "features.menu", "features.menu and the menu permission must agree"));
+    }
+    if m.external_needs.as_ref().is_some_and(|n| !n.is_empty()) {
+        out.push(note("external_needs", "externalNeeds", "open every link: players are sent there, so it must be what its name says"));
     }
     if features.network.unwrap_or(false) {
         out.push(note("network_declared", "features.network", "the pack opens its own network connections: the release notes must say what it connects to and why"));

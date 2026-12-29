@@ -14,6 +14,7 @@ import { TOUR_EVENT, TOUR_KEY, Tour } from "./Tour";
 import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
 import { CodeAsk } from "./CodeAsk";
+import { InstallAsk } from "./InstallAsk";
 import { UpdateApp } from "./UpdateApp";
 import { PasskeyAsk } from "./PasskeyAsk";
 import type { IndexStatus, PortUpdate } from "../ipc/contract";
@@ -252,6 +253,7 @@ export function Shell() {
       {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       <PasskeyAsk />
       <CodeAsk />
+      <InstallAsk />
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
       {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>

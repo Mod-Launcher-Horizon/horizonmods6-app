@@ -93,7 +93,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {!d && !err && <div className="gallery-stage mv-skel" role="status" aria-label="Loading" />}
       {d && (
         <div className="stack">
-          <ModView mod={{ ...look(d), description: d.description, needs: d.needs, versions: d.versions }} sources={shots}
+          <ModView mod={{ ...look(d), description: d.description, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
             versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void act(() => backend.catalog.install(d.ident, v.rev), `Test version ${v.rev} added to Transfers`)}>Get</button>} />
           <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
           <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
