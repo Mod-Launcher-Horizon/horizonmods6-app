@@ -82,6 +82,8 @@ export type LibraryMod = {
   features?: string[];
   /** What it needs from outside HorizonMods, as its installed pack says. */
   externalNeeds?: { name: string; url: string; version?: string; note?: string }[];
+  /** People who accepted the creator's invitation to help with this mod. */
+  coauthors?: string[];
 };
 /** The signed index of reviewed releases. "expired": new installs and updates are paused until it is refreshed. */
 export type IndexStatus = { enabled: boolean; state: "off" | "missing" | "fresh" | "stale" | "expired"; seq: number | null; fetchedAt: string | null };
@@ -177,7 +179,7 @@ export type TeamDecision = {
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 /** The fields after `editedAt` are absent from older servers, which have no replies or likes. */
-export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
+export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
 export type Recommendation = { count: number; mine: boolean; own: boolean };
 export type NoticeLevel = "all" | "important" | "off";
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
@@ -202,7 +204,7 @@ export type Bundle = { code: string; title: string; blurb: string; curator: stri
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 /** What the team tells this one person: something about their account, or that a report they sent was handled. */
-export type Notice = { id: string; kind: string; title: string; body: string; /** The mod it is about, if it is about one. */ ident?: string; createdAt: string; read: boolean };
+export type Notice = { id: string; kind: string; title: string; body: string; /** The mod it is about, if it is about one. */ ident?: string; /** A reply, mention or like in a bug report. */ bug?: boolean; createdAt: string; read: boolean };
 export type Notes = { items: Note[]; unread: number; /** Absent from older servers. */ notices?: Notice[] };
 
 /** A port the person follows: `seen` is the repository's newest commit when they followed it or last updated. */
@@ -236,11 +238,15 @@ export type WorkshopProject = {
   description?: string | null;
   /** Why a moderator turned down the last text sent, until a new one is sent. */
   descriptionRejected: string | null;
+  /** The creator closed comments under it; absent when the server did not say. */
+  commentsOff?: boolean;
   /** Published at some point, even if withdrawn since: deleting it goes through a moderator. */
   released?: boolean;
   /** Set while a request to delete the mod waits for a moderator, or after it was turned down (`message` says why). */
   deletion?: { status: "requested" | "rejected"; at: string; message: string } | null;
 };
+/** Someone else's mod you help with; the text comes once you accepted. */
+export type TeamMod = { ident: string; title: string; accepted: boolean; description?: string; pendingDescription?: string | null; descriptionRejected?: string | null };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
@@ -314,9 +320,11 @@ export interface Backend {
     /** Refused until the player has had the mod applied in a running game for `needed` minutes. */
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
     /** Newest first, a page at a time; `next` is the page with older ones, or null. */
-    comments(ident: string, page?: number): Promise<{ items: ModComment[]; next: number | null }>;
+    comments(ident: string, page?: number, bugs?: boolean): Promise<{ items: ModComment[]; next: number | null; closed?: boolean; canSolve?: boolean }>;
     /** With `parent`, a reply to that comment. */
-    addComment(ident: string, body: string, parent?: string): Promise<ModComment>;
+    addComment(ident: string, body: string, parent?: string, bug?: boolean): Promise<ModComment>;
+    /** A bug report fixed, or open again: for the mod's creator and co-authors. */
+    solveComment(id: string, solved: boolean): Promise<void>;
     likeComment(id: string, on: boolean): Promise<{ likes: number; liked: boolean }>;
     /** Without `on`, only reads. */
     recommend(ident: string, on?: boolean): Promise<Recommendation>;
@@ -440,6 +448,14 @@ export interface Backend {
     pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
+    setComments(ident: string, off: boolean): Promise<void>;
+    /** The co-authors of your own mod. */
+    team(ident: string): Promise<{ handle: string; accepted: boolean }[]>;
+    setTeam(ident: string, handle: string, on: boolean): Promise<void>;
+    /** Other people's mods you were invited to help with. */
+    invitations(): Promise<TeamMod[]>;
+    answerInvite(ident: string, accept: boolean): Promise<void>;
+    setTeamDescription(ident: string, text: string): Promise<void>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */

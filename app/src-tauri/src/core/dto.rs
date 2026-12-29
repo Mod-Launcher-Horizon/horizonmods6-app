@@ -440,6 +440,8 @@ pub struct WorkshopProject {
     pub adult: bool,
     /// Hidden from the site by its creator; installed copies are not affected.
     pub hidden: bool,
+    /// The creator closed comments under it.
+    pub comments_off: bool,
     /// The approved mod page text players read now; none when the server did not say.
     pub description: Option<String>,
     /// A new mod page text sent to the server and waiting for a moderator; players still read the approved one.

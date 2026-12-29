@@ -1,3 +1,5 @@
+import { useNavigate, useLocation } from "react-router";
+import { videoAddress } from "../components/Markdown";
 import { MoreFields } from "../components/MoreFields";
 import { WhatItDoes } from "../components/WhatItDoes";
 import { checkPack } from "@horizon/contracts";
@@ -10,7 +12,7 @@ import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
-import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
+import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, TeamMod, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend, useAppStore } from "../state/store";
 import { SignInPanel } from "./SignIn";
@@ -58,6 +60,19 @@ function Track({ status }: { status: WorkshopStatus }) {
   );
 }
 
+/** The headings players look for, to fill in instead of facing an empty box. */
+export const TEMPLATE = `## What it does
+
+## Main features
+- 
+
+## How to use it
+
+## Needs
+
+## Thanks
+`;
+
 /** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
 function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
@@ -71,21 +86,143 @@ function PageText({ project }: { project: WorkshopProject }) {
   const [last, setLast] = useState<string | null>(null);
   useEffect(() => { backend.catalog.detail(ident).then((d) => { setApproved(d.description); setText((t) => t || pending || d.description); }, () => undefined); }, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (project.description !== undefined && project.description !== null) setApproved(project.description); }, [project.description]);
+  useEffect(() => { setLast(null); }, [pending, project.description]);
   // what the server holds for this project: the waiting text, or else the approved one
   const current = (pending ?? last ?? approved).trim();
+  // a text sent by a co-author while this is open: an untouched box follows it, so "Send" can't put the old one back by accident
+  const seen = useRef(current);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = current;
+    setText((t) => (t.trim() === before ? current : t));
+  }, [current]);
   return (
     <section className="ws-card ws-pagetext" aria-label="Mod page text">
       <h3>Mod page text</h3>
-      <p className="ws-help">The long description players read on your mod page. Separate paragraphs with a blank line. You can change it at any time without a new version; a moderator reads each change before players see it.</p>
+      <p className="ws-help">The long description players read on your mod page. You can change it at any time without a new version; a moderator reads each change before players see it.</p>
       {pending && <p className="ws-note" role="status">Your new text is waiting for a moderator. Players still read the approved text until then.</p>}
       {!pending && rejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down your last text: {rejected}</p>}
       <label className="field"><span className="sr-only">Text of the mod page</span><textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
       <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links. Pictures go in the screenshots.</p>
+      {!text.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setText(TEMPLATE)}>Start from a template</button></p>}
+      <VideoLink add={(url) => setText((t) => `${t.trim()}\n\n${url}\n`.trimStart())} />
       <div className="row-end">
         {pending && <button type="button" className="btn btn-s btn-ghost" disabled={known === null} title={known === null ? "The approved text could not be loaded, so there is nothing to go back to yet" : undefined} onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
-        <button type="button" className="btn btn-s" disabled={text.trim() === current}
+        <button type="button" className="btn btn-s" disabled={text.trim() === current || text.trim() === TEMPLATE.trim()}
           onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setLast(text.trim()); return true; }, text.trim() && text.trim() !== approved.trim() ? "Sent for review" : "Page text saved")}>{text.trim() && text.trim() !== approved.trim() ? "Send for review" : "Save text"}</button>
       </div>
+    </section>
+  );
+}
+
+/** A video goes into the page text as an address on its own line, so a moderator reads it with the rest. */
+function VideoLink({ add }: { add(url: string): void }) {
+  const [url, setUrl] = useState("");
+  const video = videoAddress(url);
+  const good = video !== null;
+  return (
+    <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (video) { add(video); setUrl(""); } }}>
+      <label className="field">Video (YouTube address)<input className="input" value={url} maxLength={100} onChange={(e) => setUrl(e.target.value)} placeholder="https://youtu.be/..." /></label>
+      <button type="submit" className="btn btn-s" disabled={!good}>Add video</button>
+      {url.trim() !== "" && !good && <span className="ws-hint text-warn" role="status">Paste the address of a YouTube video.</span>}
+    </form>
+  );
+}
+
+/** Who helps with this mod. They change the page text and mark bugs fixed; publishing stays with you. */
+function TeamCard({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [people, setPeople] = useState<{ handle: string; accepted: boolean }[] | "failed" | null>(null);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const nameBox = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const load = () => { backend.workshop.team(ident).then(setPeople, () => setPeople("failed")); };
+  useEffect(load, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = async (handle: string, on: boolean) => {
+    if (await act(async () => { await backend.workshop.setTeam(ident, handle, on); return true; }, on ? "Invitation sent" : "Removed")) { setName(""); load(); }
+  };
+  return (
+    <section className="ws-card ws-team" aria-label="Co-authors">
+      <h3>Co-authors</h3>
+      <p className="ws-help">A co-author can change the mod page text (a moderator still reads it) and mark bug reports fixed. They cannot publish versions, change screenshots or delete the mod. Up to five people; their names appear on the mod page once they accept.</p>
+      {people === null ? <p className="muted small">Loading</p> : people === "failed" ? <p className="ws-help">Could not load the list. <button type="button" className="btn btn-s btn-ghost" onClick={load}>Retry</button></p> : people.length === 0 && <p className="muted small">No co-authors yet.</p>}
+      <ul className="mv-list">{(Array.isArray(people) ? people : []).map((p) => <li key={p.handle}>{p.handle} <span className="muted small">{p.accepted ? "" : "invited, not accepted yet"}</span> <button type="button" className="btn btn-s btn-ghost" aria-label={`Remove ${p.handle}`} onClick={() => setLeaving(p.handle)}>Remove</button></li>)}</ul>
+      {leaving && <Confirm title={`Remove ${leaving}?`} confirmLabel="Remove" onClose={() => setLeaving(null)} onConfirm={() => { void set(leaving, false).then(() => nameBox.current?.focus()); setLeaving(null); }}><p>They lose access to this mod. You can invite them again.</p></Confirm>}
+      <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void set(name.trim(), true); }}>
+        <label className="field">Creator name<input ref={nameBox} className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <button type="submit" className="btn btn-s" disabled={!name.trim()}>Invite</button>
+      </form>
+    </section>
+  );
+}
+
+/** Page texts typed for other people's mods and not sent yet. */
+const unsent = new Map<string, string>();
+
+/** Other people's mods this account was invited to. */
+function SharedMods() {
+  const backend = useBackend();
+  const [mods, setMods] = useState<TeamMod[]>([]);
+  // a failed look keeps the list, and with it whatever is being typed
+  const load = () => { backend.workshop.invitations().then(setMods, () => undefined); };
+  const { key } = useLocation();
+  useEffect(load, [backend, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); }, [backend]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (mods.length === 0) return null;
+  return <>{mods.map((m) => <SharedMod key={`${m.ident}-${m.accepted}`} mod={m} changed={load} />)}</>;
+}
+
+function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
+  const backend = useBackend();
+  const navigate = useNavigate();
+  const act = useApp((s) => s.act);
+  const theirs = (mod.pendingDescription ?? mod.description ?? "").trim();
+  const [text, setText] = useState(() => unsent.get(mod.ident) ?? mod.pendingDescription ?? mod.description ?? "");
+  const [leaving, setLeaving] = useState(false);
+  // what is typed and not sent survives a look at another screen
+  useEffect(() => { if (mod.accepted && text.trim() !== theirs) unsent.set(mod.ident, text); else unsent.delete(mod.ident); }, [mod.ident, mod.accepted, text, theirs]);
+  const seen = useRef(theirs);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = theirs;
+    setText((t) => (t.trim() === before ? theirs : t));
+  }, [theirs]);
+  const answer = async (accept: boolean) => {
+    if (await act(async () => { await backend.workshop.answerInvite(mod.ident, accept); return true; }, accept ? "You are now a co-author" : "Removed from your list")) changed();
+  };
+  return (
+    <section className="ws-card" aria-label={`Shared mod ${mod.title}`}>
+      <h3>{mod.title} <span className="muted small mono">{mod.ident}</span></h3>
+      {!mod.accepted ? <p className="ws-help">{mod.ident.split("/")[0]} invited you to co-author this mod. If you accept, your name appears on its page; you can edit the page text and mark bug reports fixed. <button type="button" className="btn btn-s" onClick={() => void answer(true)}>Accept</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => void answer(false)}>Decline</button></p> : <>
+        <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}`)}>Open mod page</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=bugs`)}>Read bug reports</button></p>
+        {mod.pendingDescription && <p className="ws-note" role="status">A new text is waiting for a moderator.</p>}
+        {!mod.pendingDescription && mod.descriptionRejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down the last text: {mod.descriptionRejected}</p>}
+        <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links.</p>
+        <VideoLink add={(url) => setText((t) => `${t.trim()}\n\n${url}\n`.trimStart())} />
+        <label className="field">Text of the mod page<textarea className="input" rows={5} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <div className="row-end">
+          <button type="button" className="btn btn-s btn-ghost" onClick={() => setLeaving(true)}>Leave</button>
+          {leaving && <Confirm title={`Leave ${mod.title}?`} confirmLabel="Leave" onClose={() => setLeaving(false)} onConfirm={() => { setLeaving(false); void answer(false); }}><p>You need a new invitation to come back. A text you have not sent is lost.</p></Confirm>}
+          <button type="button" className="btn btn-s" disabled={!text.trim() || text.trim() === TEMPLATE.trim() || text.trim() === (mod.pendingDescription ?? mod.description ?? "").trim()} onClick={() => void act(async () => { await backend.workshop.setTeamDescription(mod.ident, text.trim()); return true; }, "Sent for review").then((ok) => { if (ok) changed(); })}>Send for review</button>
+        </div>
+      </>}
+    </section>
+  );
+}
+
+/** Whether players can write under this mod. */
+function CommentsSwitch({ project }: { project: WorkshopProject }) {
+  const backend = useBackend();
+  const navigate = useNavigate();
+  const act = useApp((s) => s.act);
+  const open = !project.commentsOff;
+  return (
+    <section className="ws-card ws-talk" aria-label="Comments">
+      <h3>Comments</h3>
+      <label className="check"><input type="checkbox" checked={open} onChange={() => void act(async () => { await backend.workshop.setComments(project.ident, open); return true; }, open ? "Comments closed" : "Comments open")} /> Players can comment on this mod</label>
+      <p className="ws-help">Closing them stops new comments and replies. What was already written stays on the page, and players can still report bugs.</p>
+      {project.versions.some((v) => v.status === "published") && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${project.ident}&tab=bugs`)}>Read bug reports</button></p>}
     </section>
   );
 }
@@ -521,7 +658,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   /** The long description first, then the version, then the screenshots (the server reads them from the same repository). */
   const send = async (publish: () => Promise<unknown>, done: string) => {
     // only a text that differs: sending the approved one again would withdraw a change that waits for a moderator
-    if (description.trim() && description.trim() !== (base.current ?? "").trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
+    if (description.trim() && description.trim() !== TEMPLATE.trim() && description.trim() !== (base.current ?? "").trim() && !(await act(async () => { await backend.workshop.setDescription(projectId, description.trim()); return true; }))) return;
     const sent = await act(publish, done);
     if (!sent) return;
     // this version is on its way: its notes and pictures do not belong to the next one
@@ -597,6 +734,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
 
           <div className="ws-card ws-shots">
             <h3>Screenshots <span className="muted small">optional, up to {MAX_SHOTS}</span></h3>
+            <p className="ws-hint">Two pictures named like <span className="mono">road-before.png</span> and <span className="mono">road-after.png</span> become a before and after slider on your page.</p>
             {!folder ? <p className="ws-help">Choose a folder to see its PNG and JPEG pictures here.</p>
               : images.length === 0 ? <p className="ws-help">No PNG or JPEG pictures in this folder. Add some (2 MiB each at most), commit them, and choose the folder again.</p>
               : (
@@ -666,7 +804,9 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
               {v.json && <MoreFields json={v.json} locked={noSource} err={err} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
               <label className="field">About this mod<textarea className="input" rows={6} maxLength={20000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
               <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
-              <span className="ws-hint">The long text on your mod page. Separate paragraphs with a blank line. It is sent when you publish.</span>
+              <span className="ws-hint">The long text on your mod page. Markdown works: **bold**, # headings, - lists and https links. It is sent when you publish.</span>
+              {!description.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setDescription(TEMPLATE)}>Start from a template</button></p>}
+              <VideoLink add={(url) => setDescription(`${description.trim()}\n\n${url}\n`.trimStart())} />
               <details className="ws-adv">
                 <summary>Advanced: edit pack.json by hand</summary>
                 <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
@@ -940,12 +1080,14 @@ export function Workshop() {
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
   const member = account.kind !== "guest";
+  // a notice clicked while already here must fetch again
+  const arrived = useLocation().key;
   // Opening the Workshop always shows what the server says now: a reviewer may have decided, or a version been withdrawn,
   // since the app started. Offline, the projects already shown stay.
   const store = useAppStore();
   useEffect(() => {
     if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined);
-  }, [member, backend, store]);
+  }, [member, backend, store, arrived]);
   const [again, setAgain] = useState(0);
   const [allFor, setAllFor] = useState<string | null>(null); // the project whose older versions are shown too
   useEffect(() => {
@@ -982,6 +1124,7 @@ export function Workshop() {
 
       {creatorFailed && <div className="note note-warn" role="alert">Your creator account could not be loaded, so your repositories are not shown. <button type="button" className="btn btn-s" onClick={() => setAgain((n) => n + 1)}>Try again</button></div>}
       {creator?.role === "user" && <CreatorApply status={creator} onChange={(s) => { setCreator(s); if (s.role !== "user") void refresh(); }} />}
+      {member && <SharedMods />}
       {creator?.role === "user" && !former ? null : projects.length === 0 ? (
         <section className="ws-first" aria-label="First project">
           <Cover ident="horizonmods/workshop" size="panel" />
@@ -1017,7 +1160,7 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               {!former && <nav className="ws-jump" aria-label="Parts of this project">
-                {([["New version", ".ws-steps"], ["Page text", ".ws-pagetext"], ["Versions", ".ws-timeline"]] as const).filter(([, at]) => at !== ".ws-timeline" || project.versions.length > 0).map(([label, at]) => (
+                {([["New version", ".ws-steps"], ["Page text", ".ws-pagetext"], ["Versions", ".ws-timeline"], ["Comments", ".ws-talk"], ["Co-authors", ".ws-team"]] as const).filter(([, at]) => at === ".ws-steps" || at === ".ws-pagetext" || project.versions.length > 0).map(([label, at]) => (
                   <button key={at} type="button" className="btn btn-s" onClick={(e) => { const part = e.currentTarget.closest(".ws-main")?.querySelector<HTMLElement>(at); part?.scrollIntoView?.({ block: "center" }); part?.querySelector<HTMLElement>("button, textarea, input")?.focus({ preventScroll: true }); }}>{label}</button>
                 ))}
               </nav>}
@@ -1095,6 +1238,9 @@ export function Workshop() {
               </section>
               {!former && <PageText key={`text-${project.id}`} project={project} />}
               {!former && <PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} />}
+              {!former && project.versions.length > 0 && <CommentsSwitch key={`talk-${project.id}`} project={project} />}
+              {!former && project.versions.length > 0 && <TeamCard key={`team-${project.id}`} ident={project.ident} />}
+              {!former && project.versions.length === 0 && <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
             </div>
           )}
         </div>

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { formatBytes } from "../lib/status";
 import { Carousel } from "./Gallery";
+import { Compare, comparisons, unpaired } from "./Compare";
 import { Markdown } from "./Markdown";
 import { ExternalNeeds } from "./ExternalNeeds";
 import type { ExternalNeed } from "../lib/externalNeeds";
@@ -19,6 +20,7 @@ export type ModLook = {
   class: string;
   nsfw: boolean;
   owner: string;
+  coauthors?: string[];
   rev: string;
   builds: string[];
   topics: string[];
@@ -90,10 +92,10 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
   if (mod.rating != null) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
   return (
     <div className="mv">
-      {sources.length > 0 ? <Carousel sources={sources} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
+      {sources.length > 0 ? <Carousel sources={unpaired(sources)} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
       <header className="mv-head">
         <h3>{mod.title || "Untitled mod"}{mod.nsfw && <span className="pill adult-pill">18+</span>}</h3>
-        <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button></span>
+        <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button>{mod.coauthors?.map((h) => <span key={h}>, <button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>{h}</button></span>)}</span>
         {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
       </header>
       <div className="mv-cols">
@@ -112,6 +114,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction }: {
       )}
       </div>
       <div className="mv-main">
+      {comparisons(sources).map((pair, i, all) => <Compare key={pair.before} {...pair} label={all.length > 1 ? `Before and after ${i + 1}` : "Before and after"} />)}
       {about ? <section><h4>About</h4><Markdown text={about} top={5} /></section> : emptyAbout && <section><h4>About</h4><p className="muted small">{emptyAbout}</p></section>}
       {versions.length > 0 && (
         <section><h4>Versions</h4>

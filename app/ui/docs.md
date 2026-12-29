@@ -127,6 +127,13 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
 | workshop | `hz_workshop_pushed_commits` | `{ folder }` → `{ sha, subject, at }[]` (commits on the folder's upstream branch, newest first: what a pack can be published from) |
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
+| workshop | `hz_workshop_set_comments` | `{ ident, off }` |
+| catalog | `hz_catalog_comment_solved` | `{ id, solved }` |
+| workshop | `hz_workshop_team` | `{ ident }` |
+| workshop | `hz_workshop_team_set` | `{ ident, handle, on }` |
+| workshop | `hz_team_list` | `{}` |
+| workshop | `hz_team_answer` | `{ ident, accept }` |
+| workshop | `hz_team_describe` | `{ ident, text }` |
 | workshop | `hz_workshop_import_repo` | `{ url }` (GitHub, GitLab, Codeberg or Radicle; cloned with the creator's own git sign-in) |
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
 | workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |

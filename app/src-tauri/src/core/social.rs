@@ -57,6 +57,12 @@ fn follow_path(target: &str) -> Res<String> {
     Ok(format!("creators/{target}/follow"))
 }
 
+/// The name part of one of your own idents, safe to put in a path.
+fn own_name(ident: &str) -> Res<&str> {
+    require_ident(ident)?;
+    ident.split_once('/').map(|(_, slug)| slug).ok_or_else(|| invalid("The id must be owner/name."))
+}
+
 fn comment_id(id: &str) -> Res<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err(invalid("That is not a comment id."));
@@ -258,31 +264,92 @@ impl Backend {
     }
 
     /// A page of comments, newest first, as `{ items, next }`; `next` is the page with older ones, or null.
-    pub fn catalog_comments(&self, ident: &str, page: u32) -> Res<Value> {
+    pub fn catalog_comments(&self, ident: &str, page: u32, bugs: bool) -> Res<Value> {
         require_ident(ident)?;
         if !(1..=1000).contains(&page) {
             return Err(invalid("Page out of range."));
         }
-        let query = if page > 1 { format!("?page={page}") } else { String::new() };
+        let query = [bugs.then(|| "bugs=1".to_owned()), (page > 1).then(|| format!("page={page}"))].into_iter().flatten().collect::<Vec<_>>().join("&");
+        let query = if query.is_empty() { query } else { format!("?{query}") };
         let got = self.gateway_get_json(&format!("mods/{ident}/comments{query}"))?;
         let items = got.get("items").cloned().unwrap_or_else(|| json!([]));
         // a server that does not say if there is more sends full pages of 50 until the last one
         let full = items.as_array().is_some_and(|i| i.len() >= 50);
         let next = got.get("next").cloned().unwrap_or_else(|| if full { json!(page + 1) } else { Value::Null });
-        Ok(json!({ "items": items, "next": next }))
+        let closed = got.get("closed").and_then(Value::as_bool).unwrap_or(false);
+        let mut page = json!({ "items": items, "next": next, "closed": closed });
+        // only a server that knows bug reports says who may mark them: the app offers them by this
+        if let Some(can) = got.get("canSolve").and_then(Value::as_bool) {
+            page["canSolve"] = json!(can);
+        }
+        Ok(page)
     }
 
-    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>) -> Res<Value> {
+    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool) -> Res<Value> {
         require_ident(ident)?;
         let token = self.signed_in()?;
         let mut sent = json!({ "body": body.trim() });
         if let Some(parent) = parent {
             comment_id(parent)?;
             sent["parentId"] = json!(parent);
+        } else if bug {
+            sent["bug"] = json!(true);
         }
         let req = ApiRequest::json("POST", String::new(), &sent).with_token(Some(token));
         let text = self.gateway(req, &format!("mods/{ident}/comments"))?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Marks a bug report fixed, or open again. The server says who may.
+    pub fn catalog_comment_solved(&self, id: &str, solved: bool) -> Res<()> {
+        let token = self.signed_in()?;
+        comment_id(id)?;
+        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "solved": solved })).with_token(Some(token)), &format!("comments/{id}/solved"))?;
+        Ok(())
+    }
+
+    /// The co-authors of your own mod.
+    pub fn workshop_team(&self, ident: &str) -> Res<Value> {
+        let token = self.signed_in()?;
+        let slug = own_name(ident)?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/projects/{slug}/team"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    pub fn workshop_team_set(&self, ident: &str, handle: &str, on: bool) -> Res<()> {
+        let token = self.signed_in()?;
+        let slug = own_name(ident)?;
+        // it becomes part of a request path
+        let handle = handle.trim().trim_start_matches('@');
+        if handle.is_empty() || handle.len() > 40 || !handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(invalid("That is not a creator name."));
+        }
+        let req = ApiRequest::json(if on { "PUT" } else { "DELETE" }, String::new(), &json!({})).with_token(Some(token));
+        self.gateway(req, &format!("creator/projects/{slug}/team/{handle}"))?;
+        Ok(())
+    }
+
+    /// Other people's mods you were invited to help with.
+    pub fn team_list(&self) -> Res<Value> {
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/team")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    /// Accepts an invitation; `false` declines it, or leaves.
+    pub fn team_answer(&self, ident: &str, accept: bool) -> Res<()> {
+        let token = self.signed_in()?;
+        require_ident(ident)?;
+        let req = ApiRequest::json(if accept { "PUT" } else { "DELETE" }, String::new(), &json!({})).with_token(Some(token));
+        self.gateway(req, &format!("creator/team/{ident}"))?;
+        Ok(())
+    }
+
+    pub fn team_describe(&self, ident: &str, text: &str) -> Res<()> {
+        let token = self.signed_in()?;
+        require_ident(ident)?;
+        self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "description": text })).with_token(Some(token)), &format!("creator/team/{ident}"))?;
+        Ok(())
     }
 
     pub fn catalog_comment_edit(&self, id: &str, body: &str) -> Res<Value> {

@@ -93,7 +93,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {!d && !err && <div className="gallery-stage mv-skel" role="status" aria-label="Loading" />}
       {d && (
         <div className="stack">
-          <ModView mod={{ ...look(d), description: d.description, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
+          <ModView mod={{ ...look(d), description: d.description, coauthors: (d as { coauthors?: string[] }).coauthors, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
             versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button>} />
           <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
           <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
@@ -136,7 +136,7 @@ export function Discover() {
   const linked = params.get("mod");
   useEffect(() => { if (linked) setOpen(linked); }, [linked]);
   // the address lets go of the mod too, or following the same link again would change nothing
-  const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); return p; }, { replace: true }); };
+  const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); p.delete("tab"); return p; }, { replace: true }); };
   const [retry, setRetry] = useState(0);
   const navigate = useNavigate();
   const shared = bundleCode(q);
