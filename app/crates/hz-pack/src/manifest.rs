@@ -558,10 +558,11 @@ fn v2_issues(m: &PackManifest) -> Vec<PackIssue> {
         }
     };
     let code = !m.entry.is_empty() || matches!(m.class, PackClass::Plugin | PackClass::Hook) || m.launch.is_some();
-    if let Some(e) = &lic {
-        if spdx::ids(e).iter().any(|id| id.starts_with("LicenseRef-")) && m.licence_file.is_none() {
-            out.push(issue("licence_file", "licenceFile", "a LicenseRef licence needs licenceFile, the file in the pack with its text"));
-        }
+    if let Some(e) = &lic
+        && spdx::ids(e).iter().any(|id| id.starts_with("LicenseRef-"))
+        && m.licence_file.is_none()
+    {
+        out.push(issue("licence_file", "licenceFile", "a LicenseRef licence needs licenceFile, the file in the pack with its text"));
     }
 
     let build = m.source.as_ref().and_then(|s| s.build.as_ref());
