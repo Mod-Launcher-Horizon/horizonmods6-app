@@ -683,7 +683,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   <div className="note"><strong>{loose.length === 1 ? "This file is" : "These files are"} in the pack but will not be installed</strong><span className="mono">{loose.slice(0, 5).join(", ")}{loose.length > 5 ? ` and ${loose.length - 5} more` : ""}</span>
                     <button type="button" className="btn btn-s" onClick={() => setJson("place", [...rules, ...rulesFromLayout(loose, new Set())])}>Install {loose.length === 1 ? "it" : "them"} too</button></div>
                 )}
-                {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? (noSource ? <p className="status-warn small">The source of the code is missing (see above). The server can refuse this version.</p> : <p className="status-ok">pack.json is complete.</p>) : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
+                {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? (noSource ? <p className="status-warn small">pack.json says nothing about the code yet (see above). The server can refuse this version.</p> : <p className="status-ok">pack.json is complete.</p>) : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
                   <ul className="issues">{other.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
                 )}
               </div>
@@ -701,7 +701,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
             <h3><i>3</i> Build the pack</h3>
             <ul className="ws-check small">
               <li className="status-ok">Manifest is valid.</li>
-              {noSource && <li className="status-warn">The source of the code is missing. The server can refuse this version; add it in step 2.</li>}
+              {noSource && <li className="status-warn">pack.json says nothing about the code yet. The server can refuse this version; see step 2.</li>}
               {loose.length > 0 && <li className="status-warn">In the pack but not installed: <span className="mono">{loose.slice(0, 3).join(", ")}{loose.length > 3 ? ` and ${loose.length - 3} more` : ""}</span>.</li>}
               {v.notes.map((n) => <li key={n} className="muted">Reviewers will look at this: {n}.</li>)}
               <li className={matches ? "status-ok" : "status-warn"}>{matches ? `Repository ${repo?.name}, one of those you verified.` : repo ? `Repository ${repo.name} is not one you verified. Put the pack in a verified one to publish it.` : "No repository found for this folder."}</li>

@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { CodeFields } from "./components/CodeFields";
 import { MockBackend } from "./ipc/mock";
+import { StoreContext, createAppStore } from "./state/store";
 
 beforeEach(() => localStorage.setItem("hz.tour", "1"));
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -14,7 +16,7 @@ const toBuild = async (backend: MockBackend) => {
   await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
   await user.click(await screen.findByRole("button", { name: "Choose folder" }));
   await user.click(await screen.findByRole("button", { name: "Continue" }));
-  await screen.findByText(/The source of the code is missing \(see/);
+  await screen.findByText(/pack.json says nothing about the code yet \(see/);
   await user.click(screen.getByRole("button", { name: "Continue" }));
   return user;
 };
@@ -98,5 +100,26 @@ describe("a folder made for another mod", () => {
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
     expect(await screen.findByText(/is for another mod/)).toBeInTheDocument();
     expect(screen.getByText("someone/else")).toBeInTheDocument();
+  });
+});
+
+describe("code without published source", () => {
+  it("can be kept private, and published again", async () => {
+    const onChange = vi.fn();
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    const json = { class: "plugin", schema: 2, entry: [{ file: "a.dll", kind: "pulse" }], source: { repo: "https://github.com/a/b" } };
+    const show = (j: Record<string, unknown>) => (
+      <StoreContext.Provider value={{ store, backend }}><CodeFields json={j} files={["a.dll"]} folder="C:/mods/t" repo={null} place={() => []} err={() => undefined} onChange={onChange} /></StoreContext.Provider>
+    );
+    const { rerender } = render(show(json));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: "Publish the source code" }));
+    const closed = onChange.mock.calls[0]![0] as Record<string, unknown>;
+    expect(closed).not.toHaveProperty("source");
+    expect(closed.schema).toBe(2);
+    rerender(show(closed));
+    expect(screen.getByText(/Players are told that the source/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Source repository")).toBeNull();
   });
 });

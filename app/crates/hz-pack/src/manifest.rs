@@ -558,18 +558,16 @@ fn v2_issues(m: &PackManifest) -> Vec<PackIssue> {
         }
     };
     let code = !m.entry.is_empty() || matches!(m.class, PackClass::Plugin | PackClass::Hook) || m.launch.is_some();
-    if let Some(e) = &lic {
-        if code && !spdx::is_osi(e) {
-            out.push(issue("code_licence", "licence", "a pack with code needs an open-source (OSI-approved) licence; CC licences and LicenseRef do not qualify"));
-        }
-        if spdx::ids(e).iter().any(|id| id.starts_with("LicenseRef-")) && m.licence_file.is_none() {
-            out.push(issue("licence_file", "licenceFile", "a LicenseRef licence needs licenceFile, the file in the pack with its text"));
-        }
+    if let Some(e) = &lic
+        && spdx::ids(e).iter().any(|id| id.starts_with("LicenseRef-"))
+        && m.licence_file.is_none()
+    {
+        out.push(issue("licence_file", "licenceFile", "a LicenseRef licence needs licenceFile, the file in the pack with its text"));
     }
 
     let build = m.source.as_ref().and_then(|s| s.build.as_ref());
     if code && m.source.is_none() {
-        out.push(issue("source_required", "source", "a pack with code needs source: the public repository and commit it was built from"));
+        out.push(note("closed_source", "source", "the code has no public source: nobody can read what it does, so test it with extra care"));
     }
     if !m.entry.is_empty() && m.source.is_some() && build.is_none() {
         out.push(issue("pulse_build", "source.build", "a pack with entries needs source.build: how the binaries were built"));
@@ -597,6 +595,7 @@ fn v2_issues(m: &PackManifest) -> Vec<PackIssue> {
         }
     }
     if let Some(l) = &m.launch
+        && m.source.is_some()
         && !outputs.contains(l.exe.as_str())
     {
         out.push(issue("launch_unlisted", "launch.exe", format!("{} must be listed in source.build.outputs", l.exe)));

@@ -437,7 +437,7 @@ describe("Workshop", () => {
     await user.click(coast);
     expect(coast).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText(/The source of the code is missing \(see/)).toBeInTheDocument();
+    expect(await screen.findByText(/pack.json says nothing about the code yet \(see/)).toBeInTheDocument();
     const preview = within(screen.getByLabelText("Preview of the mod page"));
     expect(preview.getByText("Tide Lines")).toBeInTheDocument();
     expect(preview.getByRole("group", { name: "Screenshots" })).toBeInTheDocument();
@@ -557,7 +557,7 @@ describe("Workshop details step", () => {
     await ctx.user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await ctx.user.click(await screen.findByRole("button", { name: "Continue" }));
-    await screen.findByText(/The source of the code is missing \(see/);
+    await screen.findByText(/pack.json says nothing about the code yet \(see/);
     return ctx;
   }
 
@@ -730,7 +730,7 @@ describe("Workshop import", () => {
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByText(/3 files found/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText(/The source of the code is missing \(see/)).toBeInTheDocument();
+    expect(await screen.findByText(/pack.json says nothing about the code yet \(see/)).toBeInTheDocument();
   });
 });
 

@@ -94,7 +94,7 @@ describe("Workshop", () => {
     await user.click(await screen.findByRole("button", { name: "Choose folder" }));
     await user.click(await screen.findByRole("button", { name: /screenshots\/coast\.png/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText(/The source of the code is missing \(see/);
+    await screen.findByText(/pack.json says nothing about the code yet \(see/);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Build pack" }));
     await user.type(await screen.findByLabelText("Changelog"), "First cut");
