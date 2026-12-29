@@ -1,24 +1,42 @@
 import { useEffect, useState } from "react";
-import type { ModComment, RatingState, ReportReason } from "../ipc/contract";
+import type { ModComment, RatingState, Recommendation, ReportReason } from "../ipc/contract";
 import { ago } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 import { Modal } from "./ui";
 
 const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or harassment"], ["nsfw", "Adult content"], ["malware", "Malware"], ["copyright", "Copyright"], ["other", "Something else"]];
-const MAX = 2000;
+const MAX = 500;
 
 /** Characters that turn the reading direction around, which can make a file name look like another one. */
 const TURNING = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** A comment as people read it: no long runs of blank lines, and a long one opens with "Show more". */
-export function CommentBody({ text }: { text: string }) {
+export function CommentBody({ text, mentions = [] }: { text: string; mentions?: string[] }) {
   const [open, setOpen] = useState(false);
   const shown = text.replace(TURNING, "").replace(/\s*\n\s*\n\s*/g, "\n\n");
   const long = shown.length > 600 || shown.split("\n").length > 8;
   return (
     <>
-      <p className={long && !open ? "fb-body fb-short" : "fb-body"}>{shown}</p>
+      <p className={long && !open ? "fb-body fb-short" : "fb-body"}>
+        {mentions.length === 0 ? shown : shown.split(/(@[a-z0-9_]+)/gi).map((part, i) => (part.startsWith("@") && mentions.includes(part.slice(1).toLowerCase()) ? <a key={i} className="fb-mention" href={`#/creator/${part.slice(1).toLowerCase()}`}>{part}</a> : part))}
+      </p>
       {long && <button type="button" className="linkish small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
+    </>
+  );
+}
+
+/** A comment field. Typing "@" offers the people already in the talk; any other name can be typed in full. */
+function Write({ label, value, onChange, people, rows = 3, placeholder }: { label: string; value: string; onChange(v: string): void; people: string[]; rows?: number; placeholder?: string }) {
+  const at = /(?:^|\s)@([a-z0-9_]*)$/i.exec(value)?.[1]?.toLowerCase();
+  const offered = at === undefined ? [] : people.filter((p) => p.startsWith(at) && p !== at).slice(0, 5);
+  return (
+    <>
+      <label className="field">{label}<textarea className="input" rows={rows} maxLength={MAX} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} /></label>
+      {offered.length > 0 && (
+        <div className="fb-people" aria-label="People to mention">
+          {offered.map((p) => <button key={p} type="button" className="btn btn-s btn-ghost" onClick={() => onChange(`${value.slice(0, value.length - (at?.length ?? 0))}${p} `)}>@{p}</button>)}
+        </div>
+      )}
     </>
   );
 }
@@ -55,8 +73,12 @@ export function Feedback({ ident }: { ident: string }) {
   const [text, setText] = useState("");
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [replying, setReplying] = useState<{ id: string; text: string } | null>(null);
+  /** Null on a server that does not take recommendations yet. */
+  const [recommended, setRecommended] = useState<Recommendation | null>(null);
   const load = () => {
     backend.catalog.rating(ident).then(setRating, () => setRating(null));
+    backend.catalog.recommend(ident).then(setRecommended, () => setRecommended(null));
     backend.catalog.comments(ident).then((r) => { setComments(r.items); setNext(r.next); }, () => { setComments([]); setNext(null); });
   };
   useEffect(load, [backend, ident, me]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,18 +95,77 @@ export function Feedback({ ident }: { ident: string }) {
     // a comment posted meanwhile moves one to the next page, so it can come twice
     if (r) { setComments((l) => [...(l ?? []), ...r.items.filter((c) => !l?.some((x) => x.id === c.id))]); setNext(r.next); }
   };
+  const change = (id: string, to: (c: ModComment) => ModComment) => {
+    const walk = (c: ModComment): ModComment => (c.id === id ? to(c) : { ...c, replies: c.replies?.map(walk) });
+    setComments((l) => (l ?? []).map(walk));
+  };
+  const reply = async () => {
+    if (!replying) return;
+    const c = await act(() => backend.catalog.addComment(ident, replying.text, replying.id), "Reply posted");
+    if (!c) return;
+    setComments((l) => (l ?? []).map((p) => (p.id === replying.id || p.replies?.some((r) => r.id === replying.id) ? { ...p, replies: [...(p.replies ?? []), c] } : p)));
+    setReplying(null);
+  };
+  const like = async (c: ModComment) => {
+    const r = await act(() => backend.catalog.likeComment(c.id, !c.liked));
+    if (r) change(c.id, (x) => ({ ...x, likes: r.likes, liked: r.liked }));
+  };
+  const recommend = async () => {
+    const r = await act(() => backend.catalog.recommend(ident, !recommended?.mine));
+    if (r) setRecommended(r);
+  };
   const post = async () => {
     const c = await act(() => backend.catalog.addComment(ident, text), "Comment posted");
     if (c) { setComments((l) => [c, ...(l ?? [])]); setText(""); }
   };
   const remove = async (id: string) => {
-    if (await act(async () => { await backend.catalog.deleteComment(id); return true; }, "Comment deleted")) setComments((l) => (l ?? []).filter((c) => c.id !== id));
+    if (!(await act(async () => { await backend.catalog.deleteComment(id); return true; }, "Comment deleted"))) return;
+    // one with replies stays as a placeholder, like the server shows it
+    setComments((l) => (l ?? []).flatMap((c) => {
+      const replies = c.replies?.filter((r) => r.id !== id);
+      if (c.id !== id) return [{ ...c, replies }];
+      return replies?.length ? [{ ...c, replies, author: "", body: "This comment was removed.", removed: true, mentions: [] }] : [];
+    }));
   };
   const save = async () => {
     if (!editing) return;
     const r = await act(() => backend.catalog.editComment(editing.id, editing.text), "Comment changed");
-    if (r) { setComments((l) => (l ?? []).map((c) => (c.id === r.id ? { ...c, body: r.body, editedAt: r.editedAt } : c))); setEditing(null); }
+    if (r) { change(r.id, (c) => ({ ...c, body: r.body, editedAt: r.editedAt })); setEditing(null); }
   };
+
+  // the people a "@" can offer: who already wrote here
+  const people = [...new Set((comments ?? []).flatMap((c) => [c, ...(c.replies ?? [])]).map((c) => c.author))].filter((a) => a && a !== me);
+  const one = (c: ModComment) => (
+    <>
+      <div className="row-between"><span><strong>{c.removed ? "Removed" : c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
+        {me !== null && !c.removed && (
+          <span className="fb-actions">
+            {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing({ id: c.id, text: c.body })}>Edit</button>}
+            {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "comment", id: c.id, title: "Report this comment", about: `${c.author}: ${c.body.slice(0, 160)}` })}>Report</button>}
+            {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>}
+          </span>
+        )}
+      </div>
+      {editing?.id === c.id ? (
+        <div className="fb-form">
+          <Write label="Edit your comment" people={people} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
+          <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
+        </div>
+      ) : <CommentBody text={c.body} mentions={c.mentions} />}
+      {c.likes !== undefined && !c.removed && (
+        <div className="fb-social">
+          <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={`Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{"♥"} {c.likes}</button>
+          {me !== null && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying({ id: c.id, text: c.author === me ? "" : `@${c.author} ` })}>Reply</button>}
+        </div>
+      )}
+      {replying?.id === c.id && (
+        <div className="fb-form">
+          <Write label="Your reply" rows={2} people={people} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
+          <div className="row-between"><span className="muted small">{replying.text.length}/{MAX}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => setReplying(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <section className="fb" aria-label="Ratings and comments">
@@ -99,6 +180,9 @@ export function Feedback({ ident }: { ident: string }) {
           </div>
         )}
       </div>
+      {recommended && !recommended.own && (
+        <p><button type="button" className={recommended.mine ? "btn btn-s btn-ghost on" : "btn btn-s"} aria-pressed={recommended.mine} disabled={me === null} onClick={() => void recommend()}>{recommended.mine ? "You recommend this" : "Recommend this mod"}</button> <span className="muted small">{recommended.count} {recommended.count === 1 ? "player recommends" : "players recommend"} it</span></p>
+      )}
       <p className="muted small">
         {me === null ? "Sign in to rate and comment."
           : own ? "This is your mod: players rate it, its creator doesn't."
@@ -112,7 +196,7 @@ export function Feedback({ ident }: { ident: string }) {
       <h4>Comments{comments ? ` (${comments.length}${next === null ? "" : "+"})` : ""}</h4>
       {me !== null && (
         <div className="fb-form">
-          <label className="field">Write a comment<textarea className="input" rows={3} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="What worked, what did not. Be kind." /></label>
+          <Write label="Write a comment" people={people} value={text} onChange={setText} placeholder="What worked, what did not. Be kind." />
           <div className="row-between"><span className="muted small">{text.length}/{MAX}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim()} onClick={() => void post()}>Post</button></div>
         </div>
       )}
@@ -120,21 +204,8 @@ export function Feedback({ ident }: { ident: string }) {
         <ul className="fb-list">
           {comments.map((c) => (
             <li key={c.id}>
-              <div className="row-between"><span><strong>{c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
-                {me !== null && (
-                  <span className="fb-actions">
-                    {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing({ id: c.id, text: c.body })}>Edit</button>}
-                    {c.author !== me && <button type="button" className="btn btn-s btn-ghost" onClick={() => setReporting({ kind: "comment", id: c.id, title: "Report this comment", about: `${c.author}: ${c.body.slice(0, 160)}` })}>Report</button>}
-                    {c.author === me && <button type="button" className="btn btn-s btn-ghost" onClick={() => void remove(c.id)}>Delete</button>}
-                  </span>
-                )}
-              </div>
-              {editing?.id === c.id ? (
-                <div className="fb-form">
-                  <label className="field">Edit your comment<textarea className="input" rows={3} maxLength={MAX} value={editing.text} onChange={(e) => setEditing({ id: c.id, text: e.target.value })} /></label>
-                  <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
-                </div>
-              ) : <CommentBody text={c.body} />}
+              {one(c)}
+              {!!c.replies?.length && <ul className="fb-list fb-replies">{c.replies.map((r) => <li key={r.id}>{one(r)}</li>)}</ul>}
             </li>
           ))}
         </ul>
