@@ -886,3 +886,4 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .fb-fix .input { width: auto; }
 .fb-fix .btn { white-space: nowrap; }
 .ws-pairs { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.fb-stars > span { align-self: center; margin-right: 6px; }

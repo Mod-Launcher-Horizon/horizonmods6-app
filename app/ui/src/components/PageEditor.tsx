@@ -17,14 +17,14 @@ export function PageEditor({ label, value, onChange, rows = 12, hideLabel }: { l
   const put = ({ label: kind, before, after, line }: (typeof MARKS)[number]) => {
     const el = box.current;
     if (!el) return;
-    const from = line ? value.lastIndexOf("\n", el.selectionStart - 1) + 1 : el.selectionStart;
+    const from = line ? (el.selectionStart === 0 ? 0 : value.lastIndexOf("\n", el.selectionStart - 1) + 1) : el.selectionStart;
     // a selection that ends with the line break does not reach into the next line
     const last = el.selectionEnd > el.selectionStart && value[el.selectionEnd - 1] === "\n" ? el.selectionEnd - 1 : el.selectionEnd;
     const end = line ? value.indexOf("\n", last) : el.selectionEnd;
     const to = end < 0 ? value.length : end;
     const picked = value.slice(from, to);
     // every chosen line gets the mark once: pressing Heading again does not pile them up
-    const marked = line ? picked.split("\n").map((l) => before + (kind === "Heading" ? l.replace(/^#{1,6}\s+/, "") : l.startsWith(before) ? l.slice(before.length) : l)).join("\n") : before + picked + after;
+    const marked = line ? picked.split("\n").map((l, _, all) => (all.length > 1 && !l.trim() ? l : before + (kind === "Heading" ? l.replace(/^#{1,6}\s+/, "") : l.startsWith(before) ? l.slice(before.length) : l))).join("\n") : before + picked + after;
     const next = value.slice(0, from) + marked + value.slice(to);
     if (next.length > 20000) return;
     onChange(next);

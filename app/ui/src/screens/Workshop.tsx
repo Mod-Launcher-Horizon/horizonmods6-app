@@ -140,7 +140,9 @@ function TeamCard({ ident }: { ident: string }) {
   const nameBox = useRef<HTMLInputElement>(null);
   const names = useId();
   const [creators, setCreators] = useState<string[]>([]);
-  useEffect(() => { backend.workshop.creators().then(setCreators, () => undefined); }, [backend]);
+  // asked for only when someone is about to type a name
+  const listed = useRef(false);
+  const suggest = () => { if (listed.current) return; listed.current = true; backend.workshop.creators().then(setCreators, () => { listed.current = false; }); };
   const [name, setName] = useState("");
   const load = () => { backend.workshop.team(ident).then(setPeople, () => setPeople("failed")); };
   useEffect(load, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -155,7 +157,7 @@ function TeamCard({ ident }: { ident: string }) {
       <ul className="mv-list">{(Array.isArray(people) ? people : []).map((p) => <li key={p.handle}>{p.handle} <span className="muted small">{p.accepted ? "" : "invited, not accepted yet"}</span> <button type="button" className="btn btn-s btn-ghost" aria-label={`Remove ${p.handle}`} onClick={() => setLeaving(p.handle)}>Remove</button></li>)}</ul>
       {leaving && <Confirm title={`Remove ${leaving}?`} confirmLabel="Remove" onClose={() => setLeaving(null)} onConfirm={() => { void set(leaving, false).then(() => nameBox.current?.focus()); setLeaving(null); }}><p>They lose access to this mod. You can invite them again.</p></Confirm>}
       <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void set(name.trim(), true); }}>
-        <label className="field">Creator name<input ref={nameBox} className="input" list={names} autoComplete="off" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field">Creator name<input ref={nameBox} onFocus={suggest} className="input" list={names} autoComplete="off" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
         <datalist id={names}>{creators.filter((c) => c !== ident.split("/")[0] && !(Array.isArray(people) && people.some((p) => p.handle === c))).map((c) => <option key={c} value={c} />)}</datalist>
         <button type="submit" className="btn btn-s" disabled={!name.trim()}>Invite</button>
       </form>
@@ -576,7 +578,14 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
     if (!src) return [];
     const list = JSON.parse(marks) as [string, string][];
     const n = list.findIndex((x) => x.includes(p));
-    return [n < 0 ? src : `${src}#${list[n]![0] === p ? "before" : "after"}=${n}`];
+    if (n >= 0) return [`${src}#${list[n]![0] === p ? "before" : "after"}=${n}`];
+    const named = /^(.*)[-_](before|after)(\.(?:png|jpe?g))$/i.exec(p);
+    if (!named) return [src];
+    const [, stem, side] = named;
+    const other = side!.toLowerCase() === "before" ? "after" : "before";
+    const mate = shots.find((x) => !list.some((pair) => pair.includes(x)) && new RegExp(`[-_]${other}\\.(?:png|jpe?g)$`, "i").test(x) && x.replace(/[-_](before|after)\.[^.]+$/i, "").toLowerCase() === stem!.toLowerCase());
+    // numbered after the chosen ones, one number for both halves
+    return [mate ? `${src}#${side!.toLowerCase()}=${list.length + shots.indexOf(side!.toLowerCase() === "before" ? p : mate)}` : src];
   }), [shots, thumbs, marks]);
 
   const ask = (p: string) => {
@@ -1105,6 +1114,8 @@ export function Workshop() {
   const [creator, setCreator] = useState<CreatorStatus | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [part, setPart] = useState<Part>("version");
+  /** The tab the creator was on before the tutorial moved it. */
+  const before = useRef<Part | null>(null);
   const [adding, setAdding] = useState(false);
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1231,7 +1242,7 @@ export function Workshop() {
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.status === "changes_requested") ? "Versions (changes asked)" : project.versions.some((v) => v.status === "rejected") ? "Versions (one rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>
@@ -1291,7 +1302,7 @@ export function Workshop() {
         </div>
         </>
       )}
-      {tour && <Tour steps={WORKSHOP_STEPS} onStep={(s) => { if (s.tab) setPart(s.tab); }} onClose={() => { globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
+      {tour && <Tour steps={WORKSHOP_STEPS} onStep={(s) => { if (s.tab) { before.current ??= part; setPart(s.tab); } }} onClose={() => { if (before.current) setPart(before.current); before.current = null; globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
     </div>
   );
 }

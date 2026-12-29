@@ -246,6 +246,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
         <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>
         {!own && (
           <div className="fb-stars" role="radiogroup" aria-label="Your rating">
+            <span className="muted small" aria-hidden="true">Your rating</span>
             {[1, 2, 3, 4, 5].map((n) => (
               <button key={n} type="button" role="radio" aria-checked={rating?.mine === n} aria-label={`${n} ${n === 1 ? "star" : "stars"}`} className={(rating?.mine ?? 0) >= n ? "on" : ""} disabled={!canRate} onClick={() => void rate(n)}>{"★"}</button>
             ))}

@@ -42,6 +42,7 @@ export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void;
 
   const measure = useCallback(() => {
     const el = step.target ? document.querySelector(step.target) : null;
+    el?.scrollIntoView?.({ block: "nearest" });
     setRect(el ? el.getBoundingClientRect() : null);
   }, [step]);
 
