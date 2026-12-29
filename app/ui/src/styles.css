@@ -856,3 +856,4 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .md ul { list-style: disc; padding-left: 1.4em; } .md ol { list-style: decimal; padding-left: 1.7em; }
 .md h5, .md h6 { font-size: 1em; margin: 10px 0 4px; }
 .compare input { accent-color: var(--hz-accent, currentColor); }
+.compare-tag { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: #fff; font-size: .8em; } .compare-tag-after { left: auto; right: 8px; }

@@ -107,7 +107,7 @@ function PageText({ project }: { project: WorkshopProject }) {
       <VideoLink add={(url) => setText((t) => `${t.trim()}\n\n${url}\n`.trimStart())} />
       <div className="row-end">
         {pending && <button type="button" className="btn btn-s btn-ghost" disabled={known === null} title={known === null ? "The approved text could not be loaded, so there is nothing to go back to yet" : undefined} onClick={() => void act(async () => { await backend.workshop.setDescription(ident, approved); setText(approved); setLast(approved); return true; }, "Change withdrawn")}>Withdraw change</button>}
-        <button type="button" className="btn btn-s" disabled={text.trim() === current}
+        <button type="button" className="btn btn-s" disabled={text.trim() === current || text.trim() === TEMPLATE.trim()}
           onClick={() => void act(async () => { await backend.workshop.setDescription(ident, text.trim()); setLast(text.trim()); return true; }, text.trim() && text.trim() !== approved.trim() ? "Sent for review" : "Page text saved")}>{text.trim() && text.trim() !== approved.trim() ? "Send for review" : "Save text"}</button>
       </div>
     </section>
@@ -167,6 +167,7 @@ function SharedMods() {
 
 function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
   const backend = useBackend();
+  const navigate = useNavigate();
   const act = useApp((s) => s.act);
   const [text, setText] = useState(mod.pendingDescription ?? mod.description ?? "");
   const [leaving, setLeaving] = useState(false);
@@ -177,6 +178,7 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
     <section className="ws-card" aria-label={`Shared mod ${mod.title}`}>
       <h3>{mod.title} <span className="muted small mono">{mod.ident}</span></h3>
       {!mod.accepted ? <p className="ws-help">You were invited to co-author this mod. <button type="button" className="btn btn-s" onClick={() => void answer(true)}>Accept</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => void answer(false)}>Decline</button></p> : <>
+        <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}`)}>Open mod page</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=bugs`)}>Read bug reports</button></p>
         {mod.pendingDescription && <p className="ws-note" role="status">A new text is waiting for a moderator.</p>}
         {!mod.pendingDescription && mod.descriptionRejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down the last text: {mod.descriptionRejected}</p>}
         <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links.</p>
@@ -185,7 +187,7 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
         <div className="row-end">
           <button type="button" className="btn btn-s btn-ghost" onClick={() => setLeaving(true)}>Leave</button>
           {leaving && <Confirm title={`Leave ${mod.title}?`} confirmLabel="Leave" onClose={() => setLeaving(false)} onConfirm={() => { setLeaving(false); void answer(false); }}><p>You need a new invitation to come back. A text you have not sent is lost.</p></Confirm>}
-          <button type="button" className="btn btn-s" disabled={!text.trim() || text.trim() === (mod.pendingDescription ?? mod.description ?? "").trim()} onClick={() => void act(async () => { await backend.workshop.setTeamDescription(mod.ident, text.trim()); return true; }, "Sent for review").then((ok) => { if (ok) changed(); })}>Send for review</button>
+          <button type="button" className="btn btn-s" disabled={!text.trim() || text.trim() === TEMPLATE.trim() || text.trim() === (mod.pendingDescription ?? mod.description ?? "").trim()} onClick={() => void act(async () => { await backend.workshop.setTeamDescription(mod.ident, text.trim()); return true; }, "Sent for review").then((ok) => { if (ok) changed(); })}>Send for review</button>
         </div>
       </>}
     </section>

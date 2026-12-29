@@ -21,7 +21,7 @@ async function shown(ident: string, signedIn: boolean) {
 describe("ratings and comments", () => {
   it("ask a guest to sign in and keep the stars closed", async () => {
     await shown(PLAYED, false);
-    expect(await screen.findByText("Sign in to rate and comment.")).toBeInTheDocument();
+    expect(await screen.findByText("Sign in to rate, comment and report bugs.")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "5 stars" })).toBeDisabled();
     expect(screen.queryByLabelText("Write a comment")).toBeNull();
   });

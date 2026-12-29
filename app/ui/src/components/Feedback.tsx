@@ -153,12 +153,11 @@ export function Feedback({ ident }: { ident: string }) {
   // the people a "@" can offer: who already wrote here
   const people = [...new Set((comments ?? []).flatMap((c) => [c, ...(c.replies ?? [])]).map((c) => c.author))].filter((a) => a && a !== me);
   const solve = async (c: ModComment) => {
-    if (await act(async () => { await backend.catalog.solveComment(c.id, !c.solved); return true; })) change(c.id, (x) => ({ ...x, solved: !c.solved }));
+    if (await act(async () => { await backend.catalog.solveComment(c.id, !c.solved); return true; }, c.solved ? "Report reopened" : "Marked as fixed")) change(c.id, (x) => ({ ...x, solved: !c.solved }));
   };
   const shut = closed && !bugs;
   const one = (c: ModComment) => (
     <>
-      {c.bug && !c.removed && <p className="small"><span className="pill">{c.solved ? "Fixed" : "Open"}</span> {canSolve && <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>}</p>}
       <div className="row-between"><span><strong>{c.removed ? "Removed" : c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span></span>
         {me !== null && !c.removed && (
           <span className="fb-actions">
@@ -168,6 +167,7 @@ export function Feedback({ ident }: { ident: string }) {
           </span>
         )}
       </div>
+      {c.bug && !c.removed && <p className="small"><span className="pill">{c.solved ? "Fixed" : "Open"}</span> {canSolve && <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>}</p>}
       {editing?.id === c.id ? (
         <div className="fb-form">
           <Write label="Edit your comment" people={people} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
@@ -206,7 +206,7 @@ export function Feedback({ ident }: { ident: string }) {
         <p><button type="button" className={recommended.mine ? "btn btn-s btn-ghost on" : "btn btn-s"} aria-pressed={recommended.mine} disabled={me === null} onClick={() => void recommend()}>{recommended.mine ? "You recommend this" : "Recommend this mod"}</button> <span className="muted small">{recommended.count} {recommended.count === 1 ? "player recommends" : "players recommend"} it</span></p>
       )}
       <p className="muted small">
-        {me === null ? "Sign in to rate and comment."
+        {me === null ? "Sign in to rate, comment and report bugs."
           : own ? "This is your mod: players rate it, its creator doesn't."
           : left === null ? ""
           : left > 0 ? `Play with this mod for ${left} more ${left === 1 ? "minute" : "minutes"} to rate it. Time counts while the game runs with the mod switched on.`

@@ -20,9 +20,11 @@ export function Compare({ before, after }: Comparison) {
       <div className="compare-stage">
         <img src={after} alt="With the mod" />
         <img src={before} alt="Without the mod" className="compare-over" style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }} />
+        <span className="compare-tag" aria-hidden="true">Before</span>
+        <span className="compare-tag compare-tag-after" aria-hidden="true">After</span>
       </div>
       <input type="range" min={0} max={100} value={at} onChange={(e) => setAt(Number(e.target.value))} aria-label="Before and after" aria-valuetext={`${at}% before`} />
-      <figcaption>Before on the left, after on the right.</figcaption>
+      <figcaption className="sr-only">Before on the left, after on the right.</figcaption>
     </figure>
   );
 }
