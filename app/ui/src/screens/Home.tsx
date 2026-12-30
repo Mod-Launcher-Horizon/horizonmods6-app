@@ -1,7 +1,7 @@
 import { TroubleActions } from "../components/LaunchTrouble";
 import { useChanged } from "../lib/motion";
 import { Link, useNavigate } from "react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
 import { PORTS_EVENT } from "../components/GamePorts";
 import { LAUNCHER_EVENT } from "../components/LauncherSetting";
@@ -130,13 +130,12 @@ export function Home() {
   const [launcherSet, setLauncherSet] = useState(true);
   const [custom, setCustom] = useState(false); // something else starts the game, so a crash may look like a normal exit
   const [asking, setAsking] = useState<"crash?" | "crashed" | null>(null);
-  const was = useRef(launch.phase);
+  const played = useApp((s) => s.modsPlayed);
+  const answered = useApp((s) => s.answeredCrash);
   useEffect(() => {
-    const before = was.current;
-    was.current = launch.phase;
-    if (custom && before === "running" && launch.phase === "idle" && launch.mode === "modded") setAsking("crash?");
+    if (custom && played) { setAsking("crash?"); answered(); }
     else if (launch.phase !== "idle") setAsking(null);
-  }, [custom, launch.phase, launch.mode]);
+  }, [custom, played, launch.phase, answered]);
   const [portOffered, setPortOffered] = useState(false); // a port found on the PC is on offer, so "install a port" would only confuse
   useEffect(() => {
     const look = () => void backend.launcher.get().then((l) => { setLauncherSet(l.exe !== ""); setCustom(l.exe !== ""); }, () => undefined);
@@ -157,7 +156,8 @@ export function Home() {
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
   const stale = mods.filter((m) => m.enabled && (m.compat === "needs-update" || m.compat === "incompatible")).length;
-  const toCheck = mode === "stock" ? [] : [open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
+  const broken = mods.filter((m) => m.enabled && m.damaged).length;
+  const toCheck = mode === "stock" ? [] : [waiting.length > 0 ? `${waiting.length} ${waiting.length === 1 ? "mod is" : "mods are"} missing something` : "", broken > 0 ? `${broken} damaged` : "", open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
   const title = running ? "Game is running" : !install ? "No game found" : (waiting.length > 0 && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
 

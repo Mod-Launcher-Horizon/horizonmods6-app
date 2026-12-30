@@ -734,7 +734,7 @@ export class MockBackend implements Backend {
     },
     // like the server: players keep the old text until a moderator approves the new one
     setWorks: async (ident, rev, build, works) => {
-      this.projects = this.projects.map((p) => (p.ident === ident ? { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, builds: works ? [...(v.builds ?? []), build] : (v.builds ?? []).filter((b) => b !== build) } : v)) } : p));
+      this.projects = this.projects.map((p) => (p.ident === ident ? { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, builds: works ? [...(v.builds ?? []), build] : (v.builds ?? []).filter((b) => b !== build), alsoBuilds: works ? [...(v.alsoBuilds ?? []), build] : (v.alsoBuilds ?? []).filter((b) => b !== build) } : v)) } : p));
     },
     setChangelog: async (ident, rev, changelog) => {
       const v = this.projects.find((x) => x.ident === ident)?.versions.find((x) => x.rev === rev);

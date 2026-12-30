@@ -1,3 +1,4 @@
+import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
 import { moves, useChanged } from "../lib/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -155,7 +156,8 @@ export function Shell() {
     let dead = false;
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
-      if (p.type === "over") setDragging(true);
+      // a saves drop zone on the screen shows its own highlight
+      if (p.type === "over") setDragging(!document.querySelector("[data-save-drop]"));
       else if (p.type === "drop") {
         setDragging(false);
         void (async () => {
@@ -184,6 +186,8 @@ export function Shell() {
   const paletteOpen = useApp((s) => s.paletteOpen);
   const clashes = useOpenClashes();
   const flagged = new Set(clashes.flatMap((c) => c.idents));
+  // the same things Home asks you to check
+  const needsLook = (m: (typeof mods)[number]) => flagged.has(m.ident) || m.damaged || m.compat === "needs-update" || m.compat === "incompatible" || lacks(m, mods).length > 0;
   // how tall the messages at the bottom are right now, so windows over the app end above them
   const [toastRow, setToastRow] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -332,9 +336,9 @@ export function Shell() {
               {shown.map((m) => (
                 <li key={m.ident}>
                   <button type="button" className="side-link" onClick={() => { select(m.ident); navigate("/garage"); }}>
-                    <span className={!m.enabled ? "dot" : flagged.has(m.ident) || m.compat !== "compatible" ? "dot dot-warn" : "dot dot-on"} aria-hidden="true" /><span className="side-title">{m.title}</span>
+                    <span className={!m.enabled ? "dot" : needsLook(m) ? "dot dot-warn" : "dot dot-on"} aria-hidden="true" /><span className="side-title">{m.title}</span>
                     {m.review === "unreviewed" && <span className="side-flag" title="Not a reviewed release">unreviewed</span>}
-                    <span className="sr-only">{!m.enabled ? "off" : flagged.has(m.ident) || m.compat !== "compatible" ? "on, needs a look" : "on"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
+                    <span className="sr-only">{!m.enabled ? "off" : needsLook(m) ? "on, needs a look" : "on"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
                   </button>
                 </li>
               ))}

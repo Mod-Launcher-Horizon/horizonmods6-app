@@ -216,7 +216,7 @@ impl Backend {
             class: class_name(&m.class),
             compat: match build {
                 // what the creator said after the pack was made
-                Some(b) if self.kv(&super::updates::works_key(&e.ident, &rev, b)).is_some() => Compat::Compatible,
+                Some(b) if self.kv(&super::updates::works_key(&e.ident, &rev, b)).as_deref() == Some("1") => Compat::Compatible,
                 _ => compat_dto(hz_atlas::compare_builds(build, &m.target.builds)),
             },
             blurb: m.blurb,

@@ -1153,3 +1153,16 @@ describe("Sequence with the mouse", () => {
     await waitFor(async () => expect((await backend.sequence.get()).order.indexOf(before[0]!)).toBe(2));
   });
 });
+
+describe("after a game with mods closes", () => {
+  it("asks whether it crashed, as the launcher reports it: the idle state no longer names the mode", async () => {
+    const backend = new MockBackend({ onboarded: true });
+    vi.spyOn(backend.launcher, "get").mockResolvedValue({ ...(await backend.launcher.get()), exe: "/opt/port/run" });
+    render(<MemoryRouter><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("region", { name: "Game status" });
+    const emit = (launch: object) => act(() => (backend as unknown as { emit(n: string, v: object): void }).emit("launch", launch));
+    await emit({ phase: "running", mode: "modded", message: "", suspect: null });
+    await emit({ phase: "idle", mode: null, message: "", suspect: null });
+    expect(await screen.findByText(/Did the game crash\?/)).toBeInTheDocument();
+  });
+});

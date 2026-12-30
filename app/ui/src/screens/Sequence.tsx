@@ -84,7 +84,7 @@ export function Sequence() {
           <button type="button" className="btn btn-primary" onClick={() => void autoSort()}>Auto-sort</button>
         </div>
         <p className="muted small">Mods lower in the list load later and win when two mods write the same file. Drag a row, click its number to type a new place, or focus it and press Alt with the arrow keys, Home or End.</p>
-        {order.length > 0 && <p className="page-sub mono small">{on} on · {order.length - on} off · {clashCount} {clashCount === 1 ? "clash" : "clashes"}</p>}
+        {order.length > 0 && <p className="page-sub mono small">{on} on · {order.length - on} off · {clashCount} {clashCount === 1 ? "conflict" : "conflicts"}</p>}
         {order.length > 8 && <label className="search"><span className="sr-only">Find in the Sequence</span><input className="input" type="search" placeholder="Find a mod in the list" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
         {order.length > 0 && q.trim() !== "" && !order.some((id) => title(id).toLowerCase().includes(q.trim().toLowerCase())) && <p className="muted small" role="status">No mod in the list has this in its name.</p>}
         {order.length === 0 ? <Empty title="Nothing to order">Install a mod first.</Empty> : (
@@ -97,8 +97,12 @@ export function Sequence() {
                 <li
                   key={id} className={`seq-row${drag === i ? " dragging" : ""}${drag !== null && over === i && drag !== i && !isLocked ? " over" : ""}${m?.enabled ? "" : " dim"}${m?.enabled && open.some((c) => c.idents.includes(id)) ? " clash" : ""}${isLocked ? " locked" : ""}${solved.includes(id) ? " solved" : ""}`} data-flip={id} tabIndex={0}
                   aria-label={`${i + 1}. ${title(id)}${m?.enabled ? "" : ", off"}${isLocked ? ", locked" : ""}`}
-                  onPointerDown={(e) => { if (e.button !== 0 || isLocked || (e.target as Element).closest("button, input")) return; e.preventDefault(); e.currentTarget.focus(); setDrag(i); }}
-                  onPointerEnter={() => { if (drag !== null) setOver(i); }}
+                  onPointerDown={(e) => { if (e.button !== 0 || isLocked || (e.target as Element).closest("button, input")) return; const t = e.target as Element;
+                    // a finger scrolls the list, except on the grip
+                    if (e.pointerType === "touch" && !t.closest(".seq-grip")) return;
+                    // a touch stays with the row it started on unless let go, and the other rows would never hear of it
+                    if (t.hasPointerCapture?.(e.pointerId)) t.releasePointerCapture(e.pointerId); e.preventDefault(); e.currentTarget.focus(); setDrag(i); }}
+                  onPointerEnter={(e) => { if (drag !== null) { setOver(i); e.currentTarget.scrollIntoView?.({ block: "nearest" }); } }}
                   onPointerUp={() => { if (drag !== null && !isLocked) move(drag, i); }}
                   onKeyDown={(e) => {
                     if (e.altKey && e.key === "ArrowUp" && !isLocked) { e.preventDefault(); move(i, i - 1); }
@@ -124,7 +128,7 @@ export function Sequence() {
         )}
         <span role="status" className="sr-only">{announce}</span>
       </div>
-      <aside aria-label="Clashes" className="panel-side">
+      <aside aria-label="Conflicts" className="panel-side">
         <h2>Conflicts</h2>
         {clashes.length === 0 && <p className="muted small">No conflicts. Everything that is on can load together.</p>}
         {clashes.map((c) => (

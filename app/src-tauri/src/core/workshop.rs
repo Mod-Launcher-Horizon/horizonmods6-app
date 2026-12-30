@@ -91,6 +91,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                         pending_changelog: text(v, "pendingChangelog"),
                         changelog_rejected: text(v, "changelogRejected"),
                         builds: v.get("builds").and_then(Value::as_array).map(|b| b.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                        also_builds: v.get("alsoBuilds").and_then(Value::as_array).map(|b| b.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
                     })
                 })
                 .collect();

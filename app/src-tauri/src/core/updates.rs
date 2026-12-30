@@ -151,13 +151,14 @@ impl Backend {
     fn note_confirmed(&self, installed: &std::collections::BTreeMap<String, Version>, build: Option<&str>) {
         let Some(build) = build else { return };
         let Ok(mods) = self.library_list() else { return };
-        for m in mods.into_iter().filter(|m| m.compat == super::dto::Compat::NeedsUpdate && installed.contains_key(&m.ident)) {
+        for m in mods.into_iter().filter(|m| (m.compat == super::dto::Compat::NeedsUpdate || self.kv(&works_key(&m.ident, &m.rev, build)).is_some()) && installed.contains_key(&m.ident)) {
             let Ok(detail) = self.gateway_get_json(&format!("mods/{}", m.ident)) else { continue };
             let works = detail["versions"].as_array().is_some_and(|all| {
                 all.iter().any(|v| v["rev"].as_str() == Some(m.rev.as_str()) && v["builds"].as_array().is_some_and(|b| b.iter().any(|x| x.as_str() == Some(build))))
             });
-            if works {
-                let _ = self.set_kv(&works_key(&m.ident, &m.rev, build), "1");
+            // also how a creator taking it back reaches this computer
+            if works || self.kv(&works_key(&m.ident, &m.rev, build)).is_some() {
+                let _ = self.set_kv(&works_key(&m.ident, &m.rev, build), if works { "1" } else { "0" });
             }
         }
     }

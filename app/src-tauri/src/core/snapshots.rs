@@ -33,11 +33,14 @@ const BY_HAND: &str = "Copy you made";
 const FIRST: &str = "Your progress before mods";
 /// A folder or archive the person dropped on the app. It is only kept as a copy; putting it back is a separate step.
 const BROUGHT: &str = "Brought in by you";
+/// The same, for a folder chosen after mods had already been played.
+const CHOSEN: &str = "When you chose this folder";
+const LAUNCH: &str = "Before a launch with mods";
 const BEFORE_RESTORE: &str = "Before putting a copy back";
 
 impl Snapshot {
     fn by_hand(&self) -> bool {
-        [BY_HAND, FIRST, BROUGHT].contains(&self.label.as_str())
+        [BY_HAND, FIRST, BROUGHT, CHOSEN].contains(&self.label.as_str())
     }
 }
 
@@ -169,6 +172,7 @@ impl Backend {
     pub(crate) fn saves_adopt(&self, dir: &Path) {
         if self.saves_dir().is_none() {
             let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
+            self.first_copy_or_say();
         }
     }
 
@@ -178,6 +182,7 @@ impl Backend {
             && let Ok(dir) = self.save_folder(dir)
         {
             let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
+            self.first_copy_or_say();
         }
     }
 
@@ -317,13 +322,26 @@ impl Backend {
             return Err(invalid("Choose the save folder first."));
         }
         self.saves_set(dir, self.saves_keep())?;
+        self.first_copy()?;
+        self.saves_get()
+    }
+
+    /// A copy that is never pruned, of the folder as it was when it became the save folder.
+    fn first_copy(&self) -> Res<()> {
         let s = self.saves_dir().and_then(|d| scan(&d).ok());
         let print = s.as_ref().map(fingerprint);
+        let all = self.snapshot_list();
         // nothing saved yet is nothing to copy, and the same progress is not kept twice
-        if s.is_some_and(|s| !s.files.is_empty()) && !self.snapshot_list().iter().any(|c| c.by_hand() && Some(c.fingerprint) == print) {
-            self.take_snapshot(FIRST, false)?;
+        if s.is_some_and(|s| !s.files.is_empty()) && !all.iter().any(|c| c.by_hand() && Some(c.fingerprint) == print) {
+            self.take_snapshot(if all.iter().any(|c| c.label == LAUNCH) { CHOSEN } else { FIRST }, false)?;
         }
-        self.saves_get()
+        Ok(())
+    }
+
+    fn first_copy_or_say(&self) {
+        if let Err(e) = self.first_copy() {
+            self.notice("saves", &format!("Your saves were not copied: {}", e.message));
+        }
     }
 
     /// Keeps a folder or `.zip` of saves as a copy. The game's own save folder is not touched: putting the copy back is its own
@@ -352,11 +370,18 @@ impl Backend {
             let inside: Vec<_> = fs::read_dir(stage).map_err(|e| io("Could not read the archive", e))?.flatten().collect();
             if let [only] = inside.as_slice()
                 && only.file_type().is_ok_and(|t| t.is_dir())
+                // a folder the save folder itself holds (one per account, say) is part of the saves, not a wrapper
+                && !self.saves_dir().is_some_and(|d| d.join(only.file_name()).is_dir())
             {
                 from = only.path();
             }
         } else if from.starts_with(&self.dirs.root) || self.dirs.root.starts_with(&from) {
             return Err(invalid("That folder holds HorizonMods' own files. Drop the folder with the saves."));
+        }
+        // an export brought back: the saves that were current are what is wanted
+        let entries: Vec<_> = fs::read_dir(&from).map_err(|e| io("Could not read that folder", e))?.flatten().map(|e| e.file_name()).collect();
+        if from.join("current").is_dir() && entries.iter().all(|n| n == "current" || n == "copies") {
+            from = from.join("current");
         }
         let s = scan(&from)?;
         if !s.links.is_empty() {
@@ -416,7 +441,7 @@ impl Backend {
         if self.saves_dir().is_none() {
             return;
         }
-        match self.take_snapshot("Before a launch with mods", true) {
+        match self.take_snapshot(LAUNCH, true) {
             Ok(Some(_)) => self.prune(None),
             Ok(None) => {}
             Err(e) => self.notice("saves", &format!("Your saves were not copied before the launch: {}", e.message)),

@@ -1406,7 +1406,7 @@ export function Workshop() {
                   {project.versions.length > FEW && allFor !== project.id && <li><button type="button" className="btn btn-s btn-ghost" onClick={() => setAllFor(project.id)}>Show all {project.versions.length} versions</button></li>}</ul>
                 )}
                 </div>
-              {project.deletion?.status !== "requested" && <div className="ws-danger"><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
+              {project.deletion?.status !== "requested" && <div className="ws-danger"><strong className="small">Danger zone</strong><button type="button" className="btn btn-s btn-danger" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
               </section>
               {!former && <>
                 <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>

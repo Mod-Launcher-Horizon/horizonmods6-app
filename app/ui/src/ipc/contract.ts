@@ -247,6 +247,7 @@ export type WorkshopVersion = {
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
   /** Disabled on every machine by an approved revocation. */ revoked?: boolean;
   /** The game builds it works with: from its pack, and those its creator added since. */ builds?: string[];
+  /** The ones added since, which can be taken back. */ alsoBuilds?: string[];
   /** The changelog players read; null or absent when the server cannot take a change. */
   changelog?: string | null;
   /** A changed changelog waiting for a moderator. */ pendingChangelog?: string | null;

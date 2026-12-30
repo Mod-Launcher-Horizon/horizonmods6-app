@@ -12,16 +12,18 @@ export function Bundles() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [err, setErr] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     let live = true;
     setErr(null);
     backend.catalog.bundles(page).then((r) => {
       if (!live) return;
       setTotal(r.total);
-      setItems((now) => (page === 1 ? r.items : [...(now ?? []), ...r.items]));
+      // by code, so a page asked for twice is not listed twice
+      setItems((now) => (page === 1 ? r.items : [...(now ?? []).filter((b) => !r.items.some((x) => x.code === b.code)), ...r.items]));
     }, (e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
-  }, [backend, page, online]);
+  }, [backend, page, online, again]);
   return (
     <div className="signin">
       <div className="signin-card profile">
@@ -29,7 +31,7 @@ export function Bundles() {
           <div className="grow"><h1>Bundles</h1><p className="muted small">Sets of mods that creators put together. Opening one installs nothing.</p></div>
           <div className="profile-actions"><button type="button" className="btn btn-ghost" onClick={() => navigate("/discover")}>Back to Discover</button></div>
         </div>
-        {err && <p role="alert" className="status-bad">{err}</p>}
+        {err && <p role="alert" className="status-bad">{err} <button type="button" className="btn btn-s" onClick={() => setAgain(again + 1)}>Try again</button></p>}
         {!err && items === null && <div className="skel-row" aria-busy="true" />}
         {items?.length === 0 && <p className="muted small">No bundles yet.</p>}
         {!!items?.length && (

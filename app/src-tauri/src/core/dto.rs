@@ -458,6 +458,8 @@ pub struct WorkshopVersion {
     pub changelog_rejected: Option<String>,
     /// The game builds it works with: from its pack, and those its creator added since.
     pub builds: Vec<String>,
+    /// The ones added since, which can be taken back.
+    pub also_builds: Vec<String>,
 }
 
 /// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.

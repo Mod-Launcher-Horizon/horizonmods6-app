@@ -70,6 +70,7 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
   }, [onClose]);
+  const fluxerOn = !!look?.hasFluxerBanner && !!look.banner && look.bannerMode === "theme" && look.theme === "";
   const choose = (change: Parameters<typeof backend.account.setLook>[0]) => void backend.account.setLook(change).then((l) => { onLook(l); onClose(); }, (e: unknown) => setErr(said(e) ?? "Could not save that. Try again."));
   const send = (data: string) => void backend.account.setImage(kind, data).then((l) => { onLook(l); onClose(); }, (e: unknown) => { setErr(said(e) ?? "That image could not be used. Try a PNG, JPEG or WebP."); setFile(null); });
   return (
@@ -96,11 +97,12 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
             </div>
             {kind === "banner" && (
               <>
-                {look?.hasFluxerBanner && <div className="choose"><button type="button" className="ie-tile" onClick={() => choose({ banner: "fluxer" })}><strong>Fluxer banner</strong><span className="muted small">from your account</span></button></div>}
+                {look && !look.hasFluxerBanner && <p className="muted small">Have a banner on Fluxer? Sign out and in again to bring it here.</p>}
+                {look?.hasFluxerBanner && <div className="ie-choose"><button type="button" className={`ie-tile${fluxerOn ? " on" : ""}`} aria-pressed={fluxerOn} onClick={() => choose({ banner: "fluxer" })}><strong>Fluxer banner</strong><span className="muted small">from your account</span></button></div>}
                 <p className="muted small ie-sub">Ready-made banners</p>
                 <div className="themes" role="radiogroup" aria-label="Banner theme">
                   {THEMES.map((t) => {
-                    const on = look?.bannerMode === "theme" && look.theme === t;
+                    const on = look?.bannerMode === "theme" && look.theme === t && !(t === "" && fluxerOn);
                     return (
                       <button key={t || "default"} type="button" role="radio" aria-checked={on} aria-label={t ? `Theme ${t.slice(1)}` : "Default theme"} className={`theme${on ? " on" : ""}`} onClick={() => choose({ banner: "theme", theme: t })}>
                         <Cover ident={t ? `theme/${t}` : `creator/${handle}`} size="thumb" />

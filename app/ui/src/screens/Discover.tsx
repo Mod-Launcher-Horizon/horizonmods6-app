@@ -1,3 +1,4 @@
+import { compareRev } from "../lib/version";
 import { useChanged, useFlip } from "../lib/motion";
 import { InstallText } from "../components/InstallText";
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
@@ -125,7 +126,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, coauthors: (d as { coauthors?: string[] }).coauthors, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
-            versionAction={(v) => state !== "queued" && (v.channel !== "release" ? <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button> : v.rev !== d.latestRev && v.rev !== installed && <button type="button" className="btn btn-s" aria-label={`Get older version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Version ${v.rev} added to Transfers`)}>Get</button>)}
+            versionAction={(v) => state !== "queued" && (v.channel !== "release" ? <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button> : v.rev !== d.latestRev && v.rev !== installed && <button type="button" className="btn btn-s" aria-label={`Get older version ${v.rev}`} onClick={() => void install(d.ident, v.rev, installed && compareRev(installed, v.rev) > 0 ? `${v.rev} added to Transfers. To play it, choose it under Version in the Garage.` : `Version ${v.rev} added to Transfers`)}>Get</button>)}
             badges={<>
               <li className="pill pill-ok" title="Scanned for viruses and approved by a moderator">✓ Checked</li>
               {code && <li className="pill pill-warn" title="It runs with your game, so it can do more than textures or sounds">Contains a program</li>}

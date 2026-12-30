@@ -265,8 +265,9 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
     if (replying) typed.current.set(replying.id, replying.text);
     setReplying({ id: c.id, text: typed.current.get(c.id) ?? (c.author === me ? "" : `@${c.author} `) });
   };
+  // one marked block per comment: hovering it moves that writer's picture, not the whole thread's
   const one = (c: ModComment) => (
-    <>
+    <div data-motion="" style={{ display: "contents" }}>
       <div className="row-between"><span className="fb-who">{c.removed ? <strong>Removed</strong> : <a href={`#/creator/${c.author}`}><Face handle={c.author} src={c.avatar} /><strong>{c.author}</strong></a>} <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span>{c.pinned && <> <span className="pill">Pinned</span></>}{c.hidden && !c.removed && <> <span className="pill pill-warn">Hidden from others</span></>}{c.bug && !c.removed && <> <span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? (c.fixedIn ? `Fixed in ${c.fixedIn}` : "Fixed") : STATES.find(([k]) => k === (c.state ?? ""))![1]}</span></>}</span>
         {me !== null && !c.removed && (
           <span className="fb-actions">
@@ -306,7 +307,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
           <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
-    </>
+    </div>
   );
 
   return (
@@ -359,7 +360,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{unread ? "Could not load this list. Open the mod again to retry." : bugs ? "No bug reports." : shut ? "No comments." : "No comments yet."}</p> : (
         <ul className="fb-list">
           {comments.map((c) => (
-            <li key={c.id} id={`comment-${c.id}`} data-motion="">
+            <li key={c.id} id={`comment-${c.id}`}>
               {one(c)}
               {!!c.replies?.length && <ul className="fb-list fb-replies">{c.replies.map((r) => <li key={r.id} id={`comment-${r.id}`}>{one(r)}</li>)}</ul>}
             </li>

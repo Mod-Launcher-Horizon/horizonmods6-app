@@ -47,6 +47,9 @@ export function SavesDrop({ onSaves, onUseFolder }: { onSaves(s: Saves): void; o
   // the listener outlives renders; it always calls the newest `take`
   const latest = useRef(take);
   latest.current = take;
+  const toast = useApp((s) => s.toast);
+  const warn = useRef(toast);
+  warn.current = toast;
   useEffect(() => {
     if (!IS_DESKTOP) return;
     let off: (() => void) | undefined;
@@ -57,7 +60,10 @@ export function SavesDrop({ onSaves, onUseFolder }: { onSaves(s: Saves): void; o
       else {
         setOver(false);
         // packs are mods; the window takes those itself
-        if (p.type === "drop" && p.paths.length === 1 && !p.paths[0]!.toLowerCase().endsWith(".hzpack")) void latest.current(p.paths[0]!);
+        if (p.type !== "drop") return;
+        const other = p.paths.filter((x) => !x.toLowerCase().endsWith(".hzpack"));
+        if (p.paths.length === 1 && other.length === 1) void latest.current(other[0]!);
+        else if (other.length > 1) warn.current("error", "Drop one folder or one .zip at a time.");
       }
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
