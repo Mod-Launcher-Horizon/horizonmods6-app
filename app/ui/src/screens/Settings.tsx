@@ -3,6 +3,7 @@ import type { DeployMethod, GameInstall, NoticeLevel, Settings as S, UpdatePolic
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
+import { useInk } from "../lib/motion";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
 import { GamePorts } from "../components/GamePorts";
@@ -39,6 +40,8 @@ export function Settings() {
   const asked = params.get("section");
   const [here, setHere] = useState<string>("game");
   const page = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  useInk(nav, "[aria-current]");
   const ready = !!settings;
   const show = (id: string) => page.current?.querySelector<HTMLElement>(`#set-${id}`)?.scrollIntoView?.({ block: "start" });
   // a link may name the section; what loads above it moves it, so look once more
@@ -95,7 +98,7 @@ export function Settings() {
   return (
     <div className="page settings" ref={page}>
       <h1>Settings</h1>
-      <nav className="set-nav" aria-label="Settings sections">
+      <nav ref={nav} className="set-nav" aria-label="Settings sections">
         {sections.map(([id, title]) => <button key={id} type="button" aria-current={here === id ? "true" : undefined} onClick={() => jump(id)}>{title}</button>)}
       </nav>
       <div className="set-body">

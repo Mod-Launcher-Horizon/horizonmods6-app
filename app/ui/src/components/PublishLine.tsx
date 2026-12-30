@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { WorkshopVersion } from "../ipc/contract";
 
 /** The stations of a version on its way to Discover. */
@@ -51,8 +52,8 @@ export function PublishLine({ stuck, label, bare = false }: { stuck: Stuck; labe
     <div className={`ws-line ws-line-${stuck.tone}`}>
       <ol className="ws-track" aria-label={label}>
         {stations.map((s, n) => (
-          <li key={s} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}>
-            <span aria-hidden="true">{n < at ? "✓ " : n === at && stuck.tone === "bad" ? "✕ " : ""}</span>{s}
+          <li key={s} className={n < at ? "done" : n === at ? "on" : ""} style={{ "--n": n } as CSSProperties} aria-current={n === at ? "step" : undefined}>
+            <span aria-hidden="true" className="ws-mark">{n < at ? "✓ " : n === at && stuck.tone === "bad" ? "✕ " : ""}</span>{s}
             {n < at && <span className="sr-only"> (done)</span>}
           </li>
         ))}

@@ -1,3 +1,4 @@
+import { useChanged } from "../lib/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useAppStore, useBackend, updatesFound } from "../state/store";
@@ -31,6 +32,12 @@ const TOOLS = [
   { to: "/updates", label: "Updates" },
   { to: "/transfers", label: "Transfers" },
 ] as const;
+/** A number beside a tool: it hops when it changes. */
+function Count({ n }: { n: number }) {
+  const changed = useChanged(n);
+  return n ? <span className={`mono muted${changed ? " bump" : ""}`}>{n}</span> : null;
+}
+
 const PAGE_TITLE = [...TABS, ...TOOLS].filter((t) => t.to !== "/").map((t) => [t.to, t.label] as const).concat([["/settings", "Settings"], ["/sign-in", "Account"], ["/creator", "Creator"], ["/bundle", "Bundle"]] as never[]);
 // Store-like pages use the full width; library-like pages get the left list.
 const WIDE = ["/discover", "/workshop"];
@@ -306,7 +313,7 @@ export function Shell() {
             <h2 className="side-h">Tools</h2>
             {TOOLS.map((n) => (
               <NavLink key={n.to} to={n.to} className="side-link">
-                <span>{n.label}</span>{counts[n.to] ? <span className="mono muted">{counts[n.to]}</span> : null}
+                <span>{n.label}</span><Count n={counts[n.to] ?? 0} />
               </NavLink>
             ))}
             <h2 className="side-h">Mods ({mods.length})</h2>

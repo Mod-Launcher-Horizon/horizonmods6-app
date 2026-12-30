@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Backend, Notes, Notice } from "../ipc/contract";
 import { noticeTarget } from "../lib/notices";
@@ -16,16 +16,18 @@ function lastVisit(backend: Backend): string | null {
   return visits.get(backend)!;
 }
 
+/** The rows arrive one after another the first time they are seen in a run, not on every return to Home. */
+const arrived = new WeakSet<Backend>();
 const SHOWN = 3;
 
-function Group({ title, rows }: { title: string; rows: { key: string; text: ReactNode; meta: string; action: string; run(): void }[] }) {
+function Group({ title, from, rows }: { title: string; from: number; rows: { key: string; text: ReactNode; meta: string; action: string; run(): void }[] }) {
   if (rows.length === 0) return null;
   return (
     <section className="since-group" aria-label={title}>
       <h3>{title} <span className="since-count">{rows.length}</span></h3>
       <ul>
-        {rows.slice(0, SHOWN).map((r) => (
-          <li key={r.key}><span className="grow">{r.text}<span className="muted small"> {r.meta}</span></span><button type="button" className="btn btn-s" onClick={r.run}>{r.action}</button></li>
+        {rows.slice(0, SHOWN).map((r, i) => (
+          <li key={r.key} style={{ "--n": from + i } as CSSProperties}><span className="grow">{r.text}<span className="muted small"> {r.meta}</span></span><button type="button" className="btn btn-s" onClick={r.run}>{r.action}</button></li>
         ))}
       </ul>
       {rows.length > SHOWN && <p className="muted small">and {rows.length - SHOWN} more.</p>}
@@ -70,14 +72,19 @@ export function SinceLastVisit() {
     run: () => { seen(n.id); navigate(`/discover?mod=${n.ident}`); },
   }));
   const nothing = updates.length + replies.length + team.length + releases.length === 0;
+  const [first] = useState(() => !arrived.has(backend));
+  const ready = !member || notes !== undefined;
+  useEffect(() => { if (ready && !nothing) arrived.add(backend); }, [ready, nothing, backend]);
+  // where each group starts in the one cascade
+  const at = (...before: unknown[][]) => before.reduce((n, g) => n + Math.min(g.length, SHOWN), 0);
 
   return (
-    <section className="home-card since" aria-label="Since your last visit">
+    <section className={`home-card since${first ? " since-arrive" : ""}`} aria-label="Since your last visit">
       <div className="row-between"><strong className="display">Since your last visit</strong>{since && <span className="muted small">{ago(since)}</span>}</div>
-      <Group title="Updates for your mods" rows={updates} />
-      <Group title="Replies to you" rows={replies} />
-      <Group title="From the team" rows={team} />
-      <Group title="New from creators you follow" rows={releases} />
+      <Group title="Updates for your mods" from={0} rows={updates} />
+      <Group title="Replies to you" from={at(updates)} rows={replies} />
+      <Group title="From the team" from={at(updates, replies)} rows={team} />
+      <Group title="New from creators you follow" from={at(updates, replies, team)} rows={releases} />
       {member && notes === null && <p className="muted small" role="status">Could not check for replies and new releases.</p>}
       {member && notes && nothing && <p className="muted small">Nothing new. Follow a creator or a mod in <Link className="band-link" to="/discover">Discover</Link> and their releases show up here.</p>}
       {!member && <p className="muted small"><Link className="band-link" to="/sign-in">Sign in</Link> to see replies and new releases from people you follow.</p>}

@@ -1,3 +1,4 @@
+import { useChanged } from "../lib/motion";
 import { Feedback } from "../components/Feedback";
 import { useNavigate, useLocation, useSearchParams } from "react-router";
 import { videoAddress } from "../components/Markdown";
@@ -219,9 +220,10 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
 function Badges({ mod }: { mod: { newComments?: number; openBugs?: number } }) {
   const fresh = mod.newComments ?? 0, bugs = mod.openBugs ?? 0;
   const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const grew = useChanged(fresh + bugs, (a, b) => b > a);
   if (!fresh && !bugs) return null;
   return (
-    <span className="ws-badges">
+    <span className={`ws-badges${grew ? " bump" : ""}`}>
       {fresh > 0 && <span className="ws-badge" title={some(fresh, "new comment", "new comments")}><span aria-hidden="true">{fresh > 99 ? "99+" : fresh} new</span><span className="sr-only">{some(fresh, "new comment", "new comments")}</span></span>}
       {bugs > 0 && <span className="ws-badge ws-badge-bug" title={bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}><span aria-hidden="true">{bugs > 99 ? "99+ bugs" : some(bugs, "bug", "bugs")}</span><span className="sr-only">{bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}</span></span>}
     </span>

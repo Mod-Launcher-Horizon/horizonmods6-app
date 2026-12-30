@@ -1,0 +1,60 @@
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+
+/** False where the system asks for less motion, and where that cannot be asked: then nothing moves by itself. */
+export const moves = () => globalThis.matchMedia?.("(prefers-reduced-motion: no-preference)").matches === true;
+
+/** A number that counts up to its value, from the one it showed before. */
+export function useCountUp(value: number, ms = 450): number {
+  const [shown, setShown] = useState(() => (moves() ? 0 : value));
+  const from = useRef(shown);
+  useEffect(() => {
+    const start = from.current;
+    if (!moves() || start === value) { from.current = value; setShown(value); return; }
+    const began = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, Math.max(0, (now - began) / ms));
+      from.current = Math.round(start + (value - start) * (1 - (1 - t) ** 3));
+      setShown(from.current);
+      if (t < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value, ms]);
+  return shown;
+}
+
+/** Puts the place of the chosen item into --ink-x, -y, -w and -h of the box around it, so that one marker can slide between items. */
+export function useInk(box: RefObject<HTMLElement | null>, chosen: string) {
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const place = () => {
+      const on = el.querySelector<HTMLElement>(chosen);
+      if (!on?.offsetWidth) { delete el.dataset.ink; return; } // not laid out: the items keep their own mark
+      for (const [k, v] of [["x", on.offsetLeft], ["y", on.offsetTop], ["w", on.offsetWidth], ["h", on.offsetHeight]] as const) el.style.setProperty(`--ink-${k}`, `${v}px`);
+      el.dataset.ink = "";
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(place);
+    sizes.observe(el);
+    for (const c of el.children) sizes.observe(c);
+    return () => sizes.disconnect();
+  });
+}
+
+/** True for a moment after the value changes in the wanted way; never on the first look. */
+export function useChanged<T>(value: T, wanted: (before: T, now: T) => boolean = (a, b) => a !== b): boolean {
+  const before = useRef(value);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const was = before.current;
+    before.current = value;
+    if (was !== value && wanted(was, value)) setOn(true);
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => setOn(false), 900);
+    return () => clearTimeout(t);
+  }, [on]);
+  return on;
+}

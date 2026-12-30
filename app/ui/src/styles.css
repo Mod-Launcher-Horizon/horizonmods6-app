@@ -999,3 +999,52 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .cs-today .cs-bar { opacity: .45; outline: 1px dashed var(--hz-text-2); outline-offset: -1px; }
 .ws-offers .btn { display: inline-flex; align-items: center; gap: 8px; }
 .ws-offers .cover { width: 56px; height: 32px; flex: none; border-radius: 4px; overflow: hidden; }
+
+/* Motion in the newer parts. Everything here says that something happened; with reduced motion it is simply there. */
+.share-code { display: inline-block; }
+.copied-mark { display: inline-block; color: var(--hz-ok); }
+.btn-primary .copied-mark { color: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  /* the way to Discover: the line fills station by station, and the one waiting breathes */
+  .ws-track li { position: relative; }
+  .ws-track li.done, .ws-line .ws-track li.on, .ws-track li.on { border-top-color: var(--hz-line); }
+  .ws-track li.done::before, .ws-track li.on::before { content: ""; position: absolute; left: 0; right: 0; top: -3px; height: 3px; transform-origin: left; background: var(--hz-ok); animation: m-grow-x .24s ease-out calc(var(--n, 0) * .11s) both; }
+  .ws-track li.on::before { background: var(--hz-accent); }
+  .ws-line-warn .ws-track li.on::before { background: var(--hz-amber); animation: m-grow-x .24s ease-out calc(var(--n, 0) * .11s) both, m-breathe 1.8s ease-in-out 1s infinite; }
+  .ws-line-bad .ws-track li.on::before { background: var(--hz-red, #f87171); }
+  .ws-track li.done .ws-mark { display: inline-block; white-space: pre; animation: m-pop .28s ease-out calc(var(--n, 0) * .11s + .15s) both; }
+  /* a new code types itself out; copying answers on the button */
+  .share-code { animation: m-type .5s steps(6, end) both; }
+  .copied-mark { animation: m-pop .24s ease-out both; }
+  /* statistics: bars grow from their base */
+  .cs-chart .cs-bar { transform-origin: bottom; animation: m-grow-y .3s ease-out var(--d, 0s) both; }
+  .cs-bars .cs-bar { transform-origin: left; animation: m-grow-x .35s ease-out calc(var(--n, 0) * 40ms) both; }
+  .cs-col { transition: background-color .15s; }
+  /* the Garage and the counters */
+  tr.just-updated > td { animation: m-flash .9s ease-out; }
+  .bump { display: inline-flex; animation: m-bump .45s ease-out; }
+  /* Home, once per run */
+  .since-arrive .since-group li { animation: m-rise .26s ease-out calc(var(--n, 0) * 40ms) both; }
+  /* lists that open under a field */
+  .fb-people, .ws-offers { transform-origin: top; animation: m-unfold .16s ease-out both; }
+  .fb-people img, .ws-offers img, .ws-offers .cover { animation: fade-in .25s ease-out both; }
+  details[open] > :not(summary) { animation: m-rise .2s ease-out both; }
+  .mv-tabs[data-ink]::after, .set-nav[data-ink]::before { transition: transform .28s cubic-bezier(.2, .7, .2, 1), width .28s cubic-bezier(.2, .7, .2, 1), height .28s ease; }
+  @keyframes m-grow-x { from { transform: scaleX(0); } }
+  @keyframes m-grow-y { from { transform: scaleY(0); } }
+  @keyframes m-breathe { 50% { opacity: .35; } }
+  @keyframes m-pop { from { opacity: 0; transform: scale(.4); } 70% { transform: scale(1.15); } }
+  @keyframes m-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes m-flash { from, 35% { background-color: color-mix(in srgb, var(--hz-accent) 28%, transparent); } }
+  @keyframes m-bump { 35% { transform: scale(1.3); } }
+  @keyframes m-rise { from { opacity: 0; transform: translateY(6px); } }
+  @keyframes m-unfold { from { opacity: 0; transform: scaleY(.92); } }
+}
+/* one mark that slides between tabs and between Settings sections, in place of each item's own */
+.mv-tabs, .set-nav { isolation: isolate; }
+.mv-tabs[data-ink] { position: relative; }
+.mv-tabs[data-ink]::after { content: ""; position: absolute; left: 0; top: 0; width: var(--ink-w); height: 2px; transform: translate(var(--ink-x), calc(var(--ink-y) + var(--ink-h) - 2px)); background: var(--hz-accent); pointer-events: none; }
+.mv-tabs[data-ink] > button[aria-selected="true"] { border-bottom-color: transparent; }
+.ws-details > .mv-tabs[data-ink]::after { display: none; }
+.set-nav[data-ink]::before { content: ""; position: absolute; left: 0; top: 0; width: var(--ink-w); height: var(--ink-h); transform: translate(var(--ink-x), var(--ink-y)); box-sizing: border-box; border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-s); background: var(--hz-panel-2); z-index: -1; pointer-events: none; }
+.set-nav[data-ink] > button[aria-current] { background: transparent; border-left-color: transparent; }

@@ -1,3 +1,4 @@
+import { CopyButton } from "../components/CopyButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Confirm, Empty, Modal } from "../components/ui";
@@ -48,7 +49,7 @@ export function Loadouts() {
     setSharing(false);
     if (s) { setShared({ ...s, name: l.name }); loadCodes(); }
   };
-  const copy = (text: string, done: string) => void act(async () => { await navigator.clipboard.writeText(text); return true; }, done);
+  const copy = async (text: string, done: string) => (await act(async () => { await navigator.clipboard.writeText(text); return true; }, done)) === true;
   const stopSharing = async (code: string) => {
     if ((await act(async () => { await backend.loadouts.unshare(code); return true; }, "The code no longer opens")) !== true) return;
     if (!Array.isArray(codes)) return loadCodes();
@@ -108,8 +109,8 @@ export function Loadouts() {
               {codes.map((c) => (
                 <li key={c.code} className="row-card" data-code={c.code}>
                   <div className="grow"><strong className="mono">{c.code}</strong> {c.title}<br /><span className="muted small">{c.mods.length ? c.mods.join(", ") : "No mod in it can be opened right now."}</span></div>
-                  <button type="button" className="btn btn-s btn-ghost" aria-label={`Copy code ${c.code}`} onClick={() => copy(c.code, "Code copied")}>Copy code</button>
-                  <button type="button" className="btn btn-s btn-ghost" aria-label={`Copy web link of ${c.code}`} onClick={() => copy(webLink(c.code), "Link copied")}>Copy web link</button>
+                  <CopyButton className="btn btn-s btn-ghost" label={`Copy code ${c.code}`} copy={() => copy(c.code, "Code copied")}>Copy code</CopyButton>
+                  <CopyButton className="btn btn-s btn-ghost" label={`Copy web link of ${c.code}`} copy={() => copy(webLink(c.code), "Link copied")}>Copy web link</CopyButton>
                   <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Stop sharing ${c.code}`} onClick={() => setStopping(c.code)}>Stop sharing</button>
                 </li>
               ))}
@@ -129,10 +130,10 @@ export function Loadouts() {
       )}
       {shared && (
         <Modal title={`Share “${shared.name}”`} onClose={() => setShared(null)}>
-          <p>Your friend types <strong className="mono">{shared.code}</strong> into the search of Discover, or opens <span className="mono">{webLink(shared.code)}</span>, which also says how to get HorizonMods. They choose what to install.</p>
+          <p>Your friend types <strong className="mono share-code">{shared.code}</strong> into the search of Discover, or opens <span className="mono">{webLink(shared.code)}</span>, which also says how to get HorizonMods. They choose what to install.</p>
           <div className="toolbar">
-            <button type="button" className="btn btn-primary" onClick={() => copy(shared.code, "Code copied")}>Copy code</button>
-            <button type="button" className="btn" onClick={() => copy(webLink(shared.code), "Link copied")}>Copy web link</button>
+            <CopyButton className="btn btn-primary" copy={() => copy(shared.code, "Code copied")}>Copy code</CopyButton>
+            <CopyButton className="btn" copy={() => copy(webLink(shared.code), "Link copied")}>Copy web link</CopyButton>
           </div>
           <p className="small">In it ({shared.shared.length}): {shared.shared.join(", ")}.</p>
           {shared.leftOut.length > 0 && (

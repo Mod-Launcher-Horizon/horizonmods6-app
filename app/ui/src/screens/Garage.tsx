@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
@@ -41,6 +41,14 @@ export function Garage() {
   const [confirm, setConfirm] = useState(false);
   const [check, setCheck] = useState(false);
   const flagged = new Set(clashes.flatMap((c) => c.idents));
+  // a row lights up once when its mod changes version while the Garage is open
+  const revs = useRef(new Map<string, string>());
+  const [fresh, setFresh] = useState<string[]>([]);
+  useEffect(() => {
+    const changed = mods.filter((m) => revs.current.has(m.ident) && revs.current.get(m.ident) !== m.rev).map((m) => m.ident);
+    revs.current = new Map(mods.map((m) => [m.ident, m.rev]));
+    if (changed.length) setFresh(changed);
+  }, [mods]);
 
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
@@ -83,7 +91,7 @@ export function Garage() {
               {rows.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
                 return (
-                  <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
+                  <tr key={m.ident} className={`${selected === m.ident ? "sel" : ""}${fresh.includes(m.ident) ? " just-updated" : ""}`}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
                     <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{waiting(m) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
