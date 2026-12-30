@@ -71,4 +71,11 @@ describe("release day", () => {
     expect(screen.getByRole("img", { name: "Downloads per day. No downloads in the last 30 full days. Today so far: 57 downloads." })).toBeInTheDocument();
     expect(document.querySelectorAll(".cs-today .cs-bar")).toHaveLength(1);
   });
+
+  it("says nothing of a faded bar or a peak when there is nothing to draw", async () => {
+    show(async () => numbers({}, `${day(180)}T08:00:00Z`));
+    expect(await screen.findByText("1.1.0 came out today.")).toBeInTheDocument();
+    expect(screen.queryByText("The faded bar at the end is today so far.")).toBeNull();
+    expect(document.querySelector(".cs-peak")).toBeNull();
+  });
 });

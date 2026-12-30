@@ -23,11 +23,14 @@ export function Loadouts() {
   const [stopping, setStopping] = useState<string | null>(null);
   /** Where the focus goes once a code's row is gone: the next code, or "" for the heading. */
   const [after, setAfter] = useState<string | null>(null);
+  /** One was stopped here, so the section stays to say there is none left. */
+  const [stopped, setStopped] = useState(false);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     if (after === null) return;
     section.current?.querySelector<HTMLElement>(after ? `[data-code="${after}"] button` : "h2")?.focus();
-  }, [after, codes]);
+    setAfter(null); // once: a later reload leaves the focus where the person has it
+  }, [after]);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
@@ -52,6 +55,7 @@ export function Loadouts() {
     const at = codes.findIndex((c) => c.code === code);
     const left = codes.filter((c) => c.code !== code);
     setCodes(left);
+    setStopped(true);
     setAfter(left[Math.min(Math.max(at, 0), left.length - 1)]?.code ?? "");
   };
   const importOne = async () => {
@@ -96,7 +100,7 @@ export function Loadouts() {
           ))}
         </ul>
       )}
-      {(codes === "failed" || (Array.isArray(codes) && (codes.length > 0 || after !== null))) && (
+      {(codes === "failed" || (Array.isArray(codes) && (codes.length > 0 || stopped))) && (
         <section aria-label="Your shared codes" ref={section}>
           <h2 tabIndex={-1}>Your shared codes</h2>
           {codes === "failed" ? <p className="note note-warn" role="alert">Could not load your shared codes. <button type="button" className="btn btn-s" onClick={loadCodes}>Retry</button></p> : codes.length === 0 ? <p className="muted small">You are not sharing anything now.</p> : (

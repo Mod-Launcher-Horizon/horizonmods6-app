@@ -68,13 +68,13 @@ function Chart({ days, releases, summary, today }: { days: ModStats["days"]; rel
       <div className="cs-chart" role="img" aria-label={`Downloads per day. ${summary}`} onPointerLeave={() => setAt(null)}>
         {days.map((d, i) => (
           <div key={d.day} className={`cs-col${releases.has(d.day) ? " cs-release" : ""}${d.day === today ? " cs-today" : ""}`} onPointerEnter={() => setAt(i)}>
-            {i === peak && <span className="cs-peak" style={{ [i < days.length / 2 ? "left" : "right"]: 0 }}>{num.format(top)}</span>}
+            {top > 0 && i === peak && <span className="cs-peak" style={{ [i < days.length / 2 ? "left" : "right"]: 0 }}>{num.format(top)}</span>}
             {d.count > 0 && <span className="cs-bar" style={{ height: `${(d.count / top) * 100}%` }} />}
           </div>
         ))}
       </div>
       <div className="cs-axis muted small" aria-hidden="true"><span>{date(days[0]!.day)}</span><span>{date(days[Math.floor(days.length / 2)]!.day)}</span><span>{date(days[days.length - 1]!.day)}</span></div>
-      <p className="muted small">The faded bar at the end is today so far.</p>
+      {days.some((d) => d.day === today && d.count > 0) && <p className="muted small">The faded bar at the end is today so far.</p>}
       {released.length > 0 && <p className="small ws-legend"><span className="cs-mark" aria-hidden="true" /> Releases: {released.map((d) => `${releases.get(d.day)!.join(" and ")} on ${date(d.day)}`).join(", ")}</p>}
       <details>
         <summary>Daily numbers as a table</summary>

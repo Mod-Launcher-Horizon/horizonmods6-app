@@ -115,6 +115,27 @@ describe("round two", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy code BBBB23" })).toHaveFocus());
   });
 
+  it("moves the focus once: cancel returns to the button, and a later reload leaves a dialog alone", async () => {
+    const backend = new MockBackend({ simulate: false });
+    await backend.account.signIn();
+    vi.spyOn(backend.loadouts, "shared").mockResolvedValue([{ code: "AAAA23", title: "A", mods: [] }, { code: "BBBB23", title: "B", mods: [] }]);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/loadouts"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Stop sharing AAAA23" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop sharing" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copy code BBBB23" })).toHaveFocus());
+
+    const row = screen.getByRole("button", { name: "Stop sharing BBBB23" });
+    await user.click(row);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(row).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Share Daily Drive" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share “Daily Drive”" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copy code AAAA23" })).toBeInTheDocument()); // reloaded
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
   it("stops offering a token that was revoked elsewhere", async () => {
     const backend = new MockBackend({ simulate: false });
     const store = createAppStore(backend);

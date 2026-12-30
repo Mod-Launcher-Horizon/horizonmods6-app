@@ -684,7 +684,7 @@ export class MockBackend implements Backend {
       const today = Date.parse(new Date().toISOString().slice(0, 10));
       const out = versions.map((v) => Date.parse(v.publishedAt.slice(0, 10)));
       const days = Array.from({ length: 181 }, (_, i) => {
-        const t = today - (179 - i) * 86_400_000;
+        const t = today - (180 - i) * 86_400_000;
         const since = Math.min(...out.filter((r) => r <= t).map((r) => (t - r) / 86_400_000), Infinity);
         const count = since === Infinity ? 0 : Math.round(6 + ((i * 5) % 7) + 48 * Math.exp(-since / 6));
         return { day: new Date(t).toISOString().slice(0, 10), count };
