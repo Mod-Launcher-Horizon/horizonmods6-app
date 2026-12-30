@@ -765,6 +765,17 @@ describe("Workshop details step", () => {
   });
 });
 
+describe("Discover filters", () => {
+  it("can be cleared in one press when nothing matches", async () => {
+    const { user } = setup("/discover");
+    const search = await screen.findByPlaceholderText("Search mods");
+    await user.type(search, "zzzzzz");
+    await user.click(await screen.findByRole("button", { name: "Clear filters" }));
+    expect(search).toHaveValue("");
+    expect((await screen.findAllByText("Gulf Coast Dusk")).length).toBeGreaterThan(0);
+  });
+});
+
 describe("Workshop import", () => {
   it("fills the builder from a repository address", async () => {
     const { user } = setup("/workshop");

@@ -223,7 +223,7 @@ export function Discover() {
             <div className="grid">{items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
           </section>
-        ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling.</Empty>)}
+        ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}
       </section>
       {open && <Detail key={open} ident={open} onClose={close} />}
     </div>
