@@ -28,6 +28,8 @@ pub struct Snapshot {
 }
 
 /// The label of a copy the person asked for. Only they delete those.
+/// The chosen folder that had nothing in it yet, so its first copy is still to be made.
+const AWAITS_FIRST: &str = "saves_await_first";
 const BY_HAND: &str = "Copy you made";
 /// The copy taken the moment the folder is chosen: the progress as it was before any mod.
 const FIRST: &str = "Your progress before mods";
@@ -331,6 +333,9 @@ impl Backend {
         let s = self.saves_dir().and_then(|d| scan(&d).ok());
         let print = s.as_ref().map(fingerprint);
         let all = self.snapshot_list();
+        if s.as_ref().is_some_and(|s| s.files.is_empty()) {
+            self.set_kv(AWAITS_FIRST, &self.kv(DIR_KEY).unwrap_or_default())?;
+        }
         // nothing saved yet is nothing to copy, and the same progress is not kept twice
         if s.is_some_and(|s| !s.files.is_empty()) && !all.iter().any(|c| c.by_hand() && Some(c.fingerprint) == print) {
             self.take_snapshot(if all.iter().any(|c| c.label == LAUNCH) { CHOSEN } else { FIRST }, false)?;
@@ -364,12 +369,14 @@ impl Backend {
     /// Whether the one folder at the top of an archive is just what was zipped, not part of the saves. A folder the save folder
     /// itself holds (one per account, say) is part of them; with no save folder yet, only an obvious name is taken for a wrapper.
     fn is_wrapper(&self, name: &std::ffi::OsStr, zip: &Path) -> bool {
+        let n = name.to_string_lossy().to_lowercase();
+        // one folder per account, named by its number: part of the saves wherever they go
+        if n.len() >= 6 && n.chars().all(|c| c.is_ascii_hexdigit()) && n.chars().any(|c| c.is_ascii_digit()) {
+            return false;
+        }
         match self.saves_dir() {
             Some(d) => !d.join(name).is_dir(),
-            None => {
-                let n = name.to_string_lossy().to_lowercase();
-                zip.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == n) || n.contains("save") || n == "current"
-            }
+            None => zip.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == n) || ["save", "saves", "savedata", "savegame", "savegames", "saved games", "current"].contains(&n.as_str()),
         }
     }
 
@@ -456,8 +463,16 @@ impl Backend {
         if self.saves_dir().is_none() {
             return;
         }
-        match self.take_snapshot(LAUNCH, true) {
-            Ok(Some(_)) => self.prune(None),
+        // a folder that was still empty when chosen gets its one kept copy as soon as there is something in it
+        let dir = self.kv(DIR_KEY).unwrap_or_default();
+        let first = self.kv(AWAITS_FIRST).as_deref() == Some(dir.as_str());
+        match self.take_snapshot(if first { FIRST } else { LAUNCH }, true) {
+            Ok(Some(_)) => {
+                if first {
+                    let _ = self.set_kv(AWAITS_FIRST, "");
+                }
+                self.prune(None);
+            }
             Ok(None) => {}
             Err(e) => self.notice("saves", &format!("Your saves were not copied before the launch: {}", e.message)),
         }

@@ -3797,3 +3797,29 @@ fn a_save_folder_a_port_brings_is_copied_at_once_and_a_lone_account_folder_in_a_
     e.b.snapshot_restore(&id).unwrap();
     assert_eq!(std::fs::read(dir.join("76561190000000000/a.sav")).unwrap(), b"zipped");
 }
+
+#[test]
+fn an_account_folder_stays_in_a_zip_and_a_folder_empty_when_adopted_keeps_its_first_progress() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("fresh-port-saves");
+    std::fs::create_dir_all(&dir).unwrap();
+    e.b.saves_adopt(&dir);
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty());
+    e.b.saves_set(dir.to_str().unwrap(), 1).unwrap();
+    std::fs::write(dir.join("save.dat"), b"one").unwrap();
+    e.b.snapshot_before_launch();
+    let first = e.b.saves_get().unwrap().snapshots[0].id.clone();
+    for n in 0..3 {
+        std::fs::write(dir.join("save.dat"), vec![b'x'; 10 + n]).unwrap();
+        e.b.snapshot_before_launch();
+    }
+    assert!(e.b.saves_get().unwrap().snapshots.iter().any(|c| c.id == first));
+    let zip = e.scratch.path().join("steam.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    w.start_file("76561190000000000/a.sav", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut w, b"zipped").unwrap();
+    w.finish().unwrap();
+    let s = e.b.saves_import(zip.to_str().unwrap()).unwrap();
+    e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
+    assert!(dir.join("76561190000000000/a.sav").is_file());
+}
