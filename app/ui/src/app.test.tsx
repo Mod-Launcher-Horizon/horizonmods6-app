@@ -1132,3 +1132,12 @@ describe("Progress brought along", () => {
     expect(await screen.findByText(/HorizonMods-saves-/)).toBeInTheDocument();
   });
 });
+
+describe("Browsing bundles", () => {
+  it("lists the public sets and opens one", async () => {
+    const { user } = setup("/discover", { onboarded: true });
+    await user.click(await screen.findByRole("button", { name: "Browse bundles" }));
+    await user.click(await screen.findByRole("button", { name: "Open the bundle Night Drive" }));
+    expect(await screen.findByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+  });
+});

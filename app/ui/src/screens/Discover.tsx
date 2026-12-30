@@ -243,6 +243,7 @@ export function Discover() {
       <section className="discover-main" aria-label="Results">
         <div className="row-between">
           <h1>Discover</h1>
+          <button type="button" className="btn btn-ghost" onClick={() => navigate("/bundles")}>Browse bundles</button>
           <label className="small muted">Sort{" "}
             <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
               <option value="trending">Trending</option><option value="new">New</option><option value="updated">Updated</option><option value="rating">Rating</option>

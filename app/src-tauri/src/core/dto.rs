@@ -116,6 +116,8 @@ pub struct LibraryMod {
     pub topic: String,
     pub class: String,
     pub rev: String,
+    /// When the newest version kept here was added (Unix seconds); 0 when that is not known.
+    pub added_at: i64,
     pub other_revs: Vec<String>,
     /// Installed versions that were revoked, so they cannot be chosen.
     pub revoked_revs: Vec<String>,

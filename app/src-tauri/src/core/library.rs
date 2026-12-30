@@ -127,6 +127,12 @@ impl Backend {
         let installed = self.installed_revs()?;
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let mut mods: Vec<LibraryMod> = entries.iter().filter_map(|e| installed.get(&e.ident).map(|revs| self.mod_dto(e, revs, build.as_deref()))).collect();
+        let mut added: BTreeMap<String, i64> = BTreeMap::new();
+        for m in self.vault().installed().unwrap_or_default() {
+            let at = added.entry(m.ident).or_default();
+            *at = (*at).max(m.installed_at);
+        }
+        mods.iter_mut().for_each(|m| m.added_at = added.get(&m.ident).copied().unwrap_or(0));
         let on: Vec<_> = mods.iter().filter(|m| m.enabled).map(|m| (m.ident.clone(), m.rev.clone())).collect();
         for (ident, need, have, range) in self.wrong_versions(&on) {
             if let Some(m) = mods.iter_mut().find(|m| m.ident == ident) {
@@ -148,6 +154,7 @@ impl Backend {
             topic: String::new(),
             class: "asset".into(),
             rev: rev.clone(),
+            added_at: 0,
             other_revs,
             revoked_revs: self.revoked_revs(&e.ident, revs),
             pinned_rev: e.pinned_rev.clone(),

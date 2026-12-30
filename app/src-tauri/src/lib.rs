@@ -299,6 +299,7 @@ pub fn run() {
             commands::hz_catalog_following,
             commands::hz_catalog_follow,
             commands::hz_catalog_unfollow,
+            commands::hz_catalog_bundles,
             commands::hz_catalog_bundle,
             commands::hz_account_bio,
             commands::hz_account_look,

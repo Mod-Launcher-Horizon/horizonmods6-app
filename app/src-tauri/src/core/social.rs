@@ -143,6 +143,12 @@ impl Backend {
         self.gateway_get_json(&format!("creators/{handle}"))
     }
 
+    /// The public sets of mods, newest first, a page at a time.
+    pub fn catalog_bundles(&self, page: u32) -> Res<Value> {
+        let adult = if self.stored_settings().nsfw { "&nsfw=1" } else { "" };
+        self.gateway_get_json(&format!("bundles?page={}{adult}", page.clamp(1, 1000)))
+    }
+
     /// A shared set of mods, by its code. 18+ mods are in it only for an adult who shows them; the server decides.
     pub fn catalog_bundle(&self, code: &str) -> Res<Value> {
         let code = super::deeplink::share_code(code)?;

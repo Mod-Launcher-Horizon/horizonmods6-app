@@ -19,7 +19,7 @@ export function dependentsFirst(ids: string[], mods: LibraryMod[]): string[] {
   return out;
 }
 
-type SortKey = "title" | "owner" | "topic";
+type SortKey = "title" | "owner" | "topic" | "added" | "size";
 
 /** The versions as the Garage last showed them, in this run. */
 const lookedAt = new WeakMap<object, Map<string, string>>();
@@ -60,7 +60,7 @@ export function Garage() {
 
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
-    .sort((a, b) => a[sort].localeCompare(b[sort]));
+    .sort((a, b) => (sort === "added" ? (b.addedAt ?? 0) - (a.addedAt ?? 0) : sort === "size" ? b.size - a.size : a[sort].localeCompare(b[sort])) || a.title.localeCompare(b.title));
   const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
   const installFile = async () => {
@@ -81,7 +81,7 @@ export function Garage() {
           </label>
           {(onlyUpdates || mods.some(waiting)) && <button type="button" className={`btn btn-s${onlyUpdates ? "" : " btn-ghost"}`} aria-pressed={onlyUpdates} onClick={() => setOnlyUpdates(!onlyUpdates)}>Update available ({mods.filter(waiting).length})</button>}
           <label className="small muted">Sort{" "}
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option></select>
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option><option value="added">Recently added</option><option value="size">Size</option></select>
           </label>
         </div>
         {checked.length > 0 && (

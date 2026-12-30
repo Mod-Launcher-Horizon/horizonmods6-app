@@ -235,6 +235,11 @@ export class MockBackend implements Backend {
       return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, avatar: null, banner: null, theme: "", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
     following: async () => ({ creators: this.creatorsFollowed.filter((f) => !f.includes("/")), mods: this.creatorsFollowed.filter((f) => f.includes("/")) }),
+    bundles: async (page) => {
+      this.requireOnline();
+      const set = await this.catalog.bundle("DUSK23");
+      return { items: page === 1 ? [{ ...set, titles: Object.fromEntries(set.idents.map((i) => [i, CATALOG.find((m) => m.ident === i)?.title ?? i])) }] : [], total: 1 };
+    },
     bundle: async (code) => {
       this.requireOnline();
       if (code !== "DUSK23") throw new Error("No such bundle.");

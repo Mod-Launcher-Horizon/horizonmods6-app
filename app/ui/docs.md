@@ -9,6 +9,7 @@
 | `/garage` | Garage | Search, compat filter, sort, bulk on/off/uninstall, install from `.hzpack` via file picker, panel with version pin and options. Installed mods with an update say so; the list can be narrowed to them, and the mod's panel updates it (shown as Queued while on its way). |
 | `/sequence` | Sequence | Drag and drop, Up/Down buttons, Alt+Arrow on a focused row, lock, Auto-sort, plain-language clash list with "Let X win". |
 | `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import, share by code (the mods that are on; the dialog names what is left out; the friend installs from the bundle page, with its install questions). Your shared codes are listed (with a retry if they can't be loaded); each can be copied or, after asking, stopped. |
+| `/bundles` | Bundles | Public sets of mods, newest first, with a link from Discover. |
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. A line Folder, Details, Checks, Moderator, Published shows where the newest version is and what comes next (from the server's status and check result; before a first version, from the builder). The project list and the Comments tab carry counts of new comments and open bug reports. A published version's changelog can be changed; a moderator reads it first. A mod that was sent once has an Automation tab: publish tokens for a script or CI (made after a passkey check where the account has one, shown once and kept until dismissed, listed, revoked; a revoked one is no longer offered for copying). Statistics compare full days only and show today so far apart. |
@@ -184,6 +185,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | launcher | `hz_launcher_get` | |
 | launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
 | saves | `hz_saves_get` | |
+| catalog | `hz_catalog_bundles` | `{ page }` |
 | saves | `hz_saves_set` | `{ dir, keep }` |
 | saves | `hz_saves_find` | (folders that look like saves and changed in the last half hour) |
 | saves | `hz_saves_detect` | (the same with no time limit, for first run) |

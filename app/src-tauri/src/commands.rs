@@ -63,6 +63,7 @@ commands! {
     hz_catalog_following() -> Value = |b| b.catalog_following();
     hz_catalog_follow(target: String) -> () = |b| b.catalog_follow(&target);
     hz_catalog_unfollow(target: String) -> () = |b| b.catalog_unfollow(&target);
+    hz_catalog_bundles(page: u32) -> Value = |b| b.catalog_bundles(page);
     hz_catalog_bundle(code: String) -> Value = |b| b.catalog_bundle(&code);
     hz_account_bio(bio: String) -> String = |b| b.account_bio(&bio);
     hz_account_look() -> Value = |b| b.account_look();

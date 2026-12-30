@@ -39,6 +39,7 @@ export const tauriBackend: Backend = {
     following: () => call("hz_catalog_following"),
     follow: (target) => call("hz_catalog_follow", { target }),
     unfollow: (target) => call("hz_catalog_unfollow", { target }),
+    bundles: (page) => call("hz_catalog_bundles", { page }),
     bundle: (code) => call("hz_catalog_bundle", { code }),
     notesRead: (ids) => call("hz_catalog_notes_read", { ids: ids ?? [] }),
     comments: (ident, page, bugs) => call("hz_catalog_comments", { ident, page: page ?? 1, bugs: !!bugs }),

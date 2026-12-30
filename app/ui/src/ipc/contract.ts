@@ -43,6 +43,8 @@ export type LibraryMod = {
   pinnedRev: string | null;
   enabled: boolean;
   compat: Compat;
+  /** When it was added here (Unix seconds); 0 or absent when that is not known. */
+  addedAt?: number;
   scan: ScanState;
   verifiedCreator: boolean;
   blurb: string;
@@ -213,6 +215,8 @@ export type SharedLoadout = { code: string; link: string; shared: string[]; left
 /** One of your own shared codes; `mods` holds names. */
 export type SharedCode = { code: string; title: string; mods: string[] };
 export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
+/** `titles` names the mods of each set by ident. */
+export type BundleList = { items: (Bundle & { titles: Record<string, string> })[]; total: number };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 /** What the team tells this one person: something about their account, or that a report they sent was handled. */
@@ -338,6 +342,7 @@ export interface Backend {
     follow(target: string): Promise<void>;
     unfollow(target: string): Promise<void>;
     /** A shared set of mods by its 6-character code; rejects when there is none (or it is not for this person). */
+    bundles(page: number): Promise<BundleList>;
     bundle(code: string): Promise<Bundle>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;
