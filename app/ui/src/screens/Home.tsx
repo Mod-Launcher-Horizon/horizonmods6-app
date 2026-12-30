@@ -69,12 +69,12 @@ function SavesReminder() {
   }, [backend]);
   if (!off) return null;
   return (
-    <section className="notice" aria-label="Save copies">
-      <strong>Your saves are not copied yet.</strong>
-      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p>
-      <FindSaves onChoose={choose} />
-      <span className="ws-row"><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
-        <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></span>
+    <section className="notice save-ask" aria-label="Save copies">
+      <FindSaves onChoose={choose}
+        lead={<><strong>Your saves are not copied yet.</strong>
+          <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p></>}
+        actions={<><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
+          <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></>} />
     </section>
   );
 }

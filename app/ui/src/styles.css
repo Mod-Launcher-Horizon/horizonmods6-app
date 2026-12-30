@@ -936,3 +936,15 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .dialog-wide:has(.mv-panel) .mv-action { margin-top: auto; }
 .mv-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; padding: 0; list-style: none; }
 .pill-warn { color: var(--hz-amber); border-color: color-mix(in srgb, var(--hz-amber) 50%, var(--hz-line-soft)); }
+
+/* Looking for the save folder: words, then buttons; on Home the buttons sit to the right to keep the reminder short */
+.find-saves { display: flex; flex-direction: column; gap: 4px; }
+.find-text { display: flex; flex-direction: column; gap: 4px; }
+.find-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.save-ask { align-items: stretch; padding-block: 12px; }
+.save-ask .find-saves { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
+.save-ask .find-actions { flex-wrap: nowrap; }
+.save-ask .find-found { grid-column: 1 / -1; }
+.save-ask .find-found:empty { display: none; }
+@media (max-width: 1240px) { .save-ask .find-saves { grid-template-columns: minmax(0, 1fr); } .save-ask .find-actions { flex-wrap: wrap; } }
+.save-ask { margin-bottom: 0; } .save-ask p { max-width: none; }
