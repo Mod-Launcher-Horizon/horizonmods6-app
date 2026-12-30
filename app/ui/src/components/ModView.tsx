@@ -81,7 +81,7 @@ export type PageTab = "about" | "versions" | "comments" | "bugs";
 export type TalkInfo = { comments: number | null; openBugs: number | null; bugs: boolean };
 
 /** The mod page: pictures, who made it, the facts players check before installing, then the text. */
-export function ModView({ mod, sources, emptyAbout, children, versionAction, community, aboutExtra, initialTab = "about" }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode; /** What can be done with one version, beside its size. */ versionAction?: (v: { rev: string; channel: string }) => ReactNode; /** Rating and comments. With it the page is split into tabs. */ community?: (tab: PageTab, tell: (info: TalkInfo) => void) => ReactNode; /** Shown under the About tab. */ aboutExtra?: ReactNode; initialTab?: PageTab }) {
+export function ModView({ mod, sources, emptyAbout, children, versionAction, community, aboutExtra, badges, initialTab = "about" }: { mod: ModLook; sources: string[]; emptyAbout?: string; children?: ReactNode; /** What can be done with one version, beside its size. */ versionAction?: (v: { rev: string; channel: string }) => ReactNode; /** Rating and comments. With it the page is split into tabs. */ community?: (tab: PageTab, tell: (info: TalkInfo) => void) => ReactNode; /** Shown under the About tab. */ aboutExtra?: ReactNode; /** Short answers under the title, as list items. */ badges?: ReactNode; initialTab?: PageTab }) {
   const backend = useBackend();
   const navigate = useNavigate();
   const about = (mod.description ?? "").trim();
@@ -115,6 +115,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
       <header className="mv-head">
         <h3>{mod.title || "Untitled mod"}{mod.nsfw && <span className="pill adult-pill">18+</span>}</h3>
         <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button>{!!mod.coauthors?.length && <> with {mod.coauthors.map((h, i, all) => <span key={h}>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>{h}</button></span>)}</>}</span>
+        {badges && <ul className="mv-badges" aria-label="At a glance">{badges}</ul>}
         {mod.blurb && <p className="mv-lead">{mod.blurb}</p>}
       </header>
       {community && <div ref={top}><Tabs<PageTab> id={id} panel={() => `${id}-panel`} label="Parts of the mod page" value={tab} onChange={setTab} tabs={[["about", "About"], ["versions", counted("Versions", versions.length || null)], ["comments", counted("Comments", talk?.comments)], ...((talk ? talk.bugs : picked === "bugs") ? [["bugs", talk?.openBugs ? `Bug reports (${talk.openBugs} open)` : "Bug reports"] as const] : [])]} /></div>}

@@ -1,6 +1,7 @@
 import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../components/ui";
 import type { DeployMethod, GameInstall, NoticeLevel, Settings as S, UpdatePolicy } from "../ipc/contract";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
@@ -34,7 +35,43 @@ export function Settings() {
     const r = await act(() => backend.catalog.noticeLevel(to));
     if (r) setLevel(r.level);
   };
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("section");
+  const [here, setHere] = useState<string>("game");
+  const page = useRef<HTMLDivElement>(null);
+  const ready = !!settings;
+  const show = (id: string) => page.current?.querySelector<HTMLElement>(`#set-${id}`)?.scrollIntoView?.({ block: "start" });
+  // a link may name the section; what loads above it moves it, so look once more
+  useEffect(() => {
+    if (!ready || !asked) return;
+    setHere(asked);
+    show(asked);
+    const t = setTimeout(() => show(asked), 300);
+    return () => clearTimeout(t);
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page is there
+  // the list marks the section being read
+  useEffect(() => {
+    const main = page.current?.closest("main");
+    if (!main) return;
+    const look = () => {
+      const all = [...page.current!.querySelectorAll<HTMLElement>("section[id^=set-]")];
+      const line = main.getBoundingClientRect().top + 80;
+      const end = main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
+      const at = end ? all.at(-1) : all.filter((s) => s.getBoundingClientRect().top <= line).at(-1) ?? all[0];
+      if (at) setHere(at.id.slice(4));
+    };
+    main.addEventListener("scroll", look, { passive: true });
+    return () => main.removeEventListener("scroll", look);
+  }, [ready]);
   if (!settings) return null;
+  const sections: [string, string][] = [["game", "Game"], ["ports", "Game ports"], ["saves", "Saves"], ["appearance", "Appearance"], ["updates", "Updates"], ["privacy", "Privacy and content"], ...(level ? [["notifications", "Notifications"] as [string, string]] : []), ["help", "Help"], ["keyboard", "Keyboard"]];
+  const jump = (id: string) => {
+    setHere(id);
+    setParams({ section: id }, { replace: true });
+    show(id);
+    page.current?.querySelector<HTMLElement>(`#set-${id} h2`)?.focus({ preventScroll: true });
+  };
+  const head = (id: string, title: string) => <h2 id={`set-${id}-h`} tabIndex={-1}>{title}</h2>;
   const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
     <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
   );
@@ -56,9 +93,13 @@ export function Settings() {
     else toast("error", "Mods marked 18+ are only for people aged 18 and over.");
   };
   return (
-    <div className="page settings">
+    <div className="page settings" ref={page}>
       <h1>Settings</h1>
-      <section className="stack card-section"><h2>Game</h2>
+      <nav className="set-nav" aria-label="Settings sections">
+        {sections.map(([id, title]) => <button key={id} type="button" aria-current={here === id ? "true" : undefined} onClick={() => jump(id)}>{title}</button>)}
+      </nav>
+      <div className="set-body">
+      <section id="set-game" aria-labelledby="set-game-h" className="stack card-section">{head("game", "Game")}
         <div className="setting stack-s">
           {game?.installs.map((i) => (
             <div key={i.id} className="row-card"><GameIcon src={i.icon} size={40} /><span className="grow"><strong>Game</strong> · {i.store}{i.id === game.activeId ? " · active" : ""}<br /><span className="mono muted small" style={{ overflowWrap: "anywhere" }}>{settings.streamerMode ? "hidden in streamer mode" : i.path}</span></span>
@@ -79,31 +120,24 @@ export function Settings() {
         <div className="setting"><strong>Deploy method</strong><br /><Segmented<DeployMethod> label="Deploy method" value={settings.deploy} onChange={(deploy) => void update({ deploy })} options={[{ id: "hardlink", label: "Hardlink" }, { id: "copy", label: "Copy" }]} />
           <span className="muted small" style={{ display: "block", marginTop: 8 }}>Hardlink is fast and uses no extra space. Copy takes more space, but nothing that changes a file in the game folder can then change the copy HorizonMods keeps. It applies from the next launch.</span></div>
       </section>
-      <section className="stack card-section"><h2>Game ports</h2>
+      <section id="set-ports" aria-labelledby="set-ports-h" className="stack card-section">{head("ports", "Game ports")}
         <p className="muted small">A port lets the game run on this PC and starts it with your mods in place. Install one or several, and pick the one in use.</p>
         <GamePorts />
       </section>
-      <section className="stack card-section"><h2>Saves</h2>
+      <section id="set-saves" aria-labelledby="set-saves-h" className="stack card-section">{head("saves", "Saves")}
         <SavesSetting />
       </section>
-      <section className="stack card-section"><h2>Appearance</h2>
+      <section id="set-appearance" aria-labelledby="set-appearance-h" className="stack card-section">{head("appearance", "Appearance")}
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
       </section>
-      <section className="stack card-section"><h2>Updates</h2>
+      <section id="set-updates" aria-labelledby="set-updates-h" className="stack card-section">{head("updates", "Updates")}
         <label className="setting"><strong>Default mod update policy</strong><br />
           <select value={settings.updatePolicy} onChange={(e) => void update({ updatePolicy: e.target.value as UpdatePolicy })}>
             <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
           </select>
         </label>
       </section>
-      <section className="stack card-section"><h2>Help</h2>
-        <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
-        <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
-        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system and the latest messages, without your home folder name.</p>
-        <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
-        <p className="muted small">Removing HorizonMods from this PC? On Windows the uninstaller takes the mods out of the game. On Linux use Reset to stock on Home first, or mod files stay in the game folder.</p>
-      </section>
-      <section className="stack card-section"><h2>Privacy and content</h2>
+      <section id="set-privacy" aria-labelledby="set-privacy-h" className="stack card-section">{head("privacy", "Privacy and content")}
         <p className="muted small">No usage statistics or crash reports are sent. While you are signed in, the server gets how many minutes you played with each mod, which decides whether you can rate it. As a guest nothing is counted.</p>
         {/* The setting belongs to this PC, not to an account: it only shows as on for an account allowed to see 18+ mods. */}
         {flag("nsfw", "Show adult content in Discover", adultHelp, adultLocked, setAdult, settings.nsfw && !!age?.adult)}
@@ -111,14 +145,22 @@ export function Settings() {
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>
       {level && (
-        <section className="stack card-section"><h2>Notifications</h2>
+        <section id="set-notifications" aria-labelledby="set-notifications-h" className="stack card-section">{head("notifications", "Notifications")}
           <Segmented label="Notifications about comments, likes and ratings" value={level} onChange={(v) => void choose(v)} options={[{ id: "all", label: "All" }, { id: "important", label: "Important only" }, { id: "off", label: "Off" }]} />
           <p className="muted small">{level === "all" ? "Replies, mentions, new comments on your mods, likes and ratings." : level === "important" ? "Only replies, mentions and new comments on your mods." : "Nothing about comments, likes or ratings."} Messages from the team always arrive.</p>
         </section>
       )}
-      <section className="stack card-section"><h2>Keyboard</h2>
+      <section id="set-help" aria-labelledby="set-help-h" className="stack card-section">{head("help", "Help")}
+        <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
+        <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
+        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system and the latest messages, without your home folder name.</p>
+        <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
+        <p className="muted small">Removing HorizonMods from this PC? On Windows the uninstaller takes the mods out of the game. On Linux use Reset to stock on Home first, or mod files stay in the game folder.</p>
+      </section>
+      <section id="set-keyboard" aria-labelledby="set-keyboard-h" className="stack card-section">{head("keyboard", "Keyboard")}
         <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>
       </section>
+      </div>
     </div>
   );
 }

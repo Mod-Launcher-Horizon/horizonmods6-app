@@ -4,7 +4,8 @@ import { LAUNCH_LABEL } from "../components/Shell";
 import { PORTS_EVENT } from "../components/GamePorts";
 import { LAUNCHER_EVENT } from "../components/LauncherSetting";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
-import type { ApplyPreview, LaunchMode, Note } from "../ipc/contract";
+import type { ApplyPreview, LaunchMode } from "../ipc/contract";
+import { SinceLastVisit } from "../components/SinceLastVisit";
 import { horizonSegments } from "../lib/sequence";
 import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
@@ -15,32 +16,6 @@ import { useApp, useBackend } from "../state/store";
 /** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
 const BUSY = ["applying", "verifying", "starting"];
 const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, starting: 0.85, running: 1 };
-
-/** Unread releases from creators the person follows: the newest two, with a way to open them. Members only; hidden when there is nothing new. */
-function FollowedReleases() {
-  const backend = useBackend();
-  const navigate = useNavigate();
-  const member = useApp((s) => s.account.kind === "member");
-  const [fresh, setFresh] = useState<Note[]>([]);
-  useEffect(() => {
-    if (!member) { setFresh([]); return; }
-    let live = true;
-    void backend.catalog.notes().then((r) => live && setFresh(r.items.filter((n) => !n.read)), () => undefined);
-    return () => { live = false; };
-  }, [member, backend]);
-  if (fresh.length === 0) return null;
-  return (
-    <section className="notice" aria-label="New from creators you follow">
-      <strong>New from creators you follow</strong>
-      <ul className="followed-list">
-        {fresh.slice(0, 2).map((n) => (
-          <li key={n.id}><span><b>{n.creator}</b> {n.kind === "new" ? "published" : "released an update to"} <b>{n.title}</b></span><button type="button" className="btn btn-s" onClick={() => navigate(`/discover?mod=${n.ident}`)}>View</button></li>
-        ))}
-      </ul>
-      {fresh.length > 2 && <p className="muted small">and {fresh.length - 2} more in the bell at the top.</p>}
-    </section>
-  );
-}
 
 const OFFER_KEY = "hz.portOfferDismissed";
 
@@ -94,12 +69,12 @@ function SavesReminder() {
   }, [backend]);
   if (!off) return null;
   return (
-    <section className="notice" aria-label="Save copies">
-      <strong>Your saves are not copied yet.</strong>
-      <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p>
-      <FindSaves onChoose={choose} />
-      <span className="ws-row"><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
-        <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></span>
+    <section className="notice save-ask" aria-label="Save copies">
+      <FindSaves onChoose={choose}
+        lead={<><strong>Your saves are not copied yet.</strong>
+          <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p></>}
+        actions={<><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
+          <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></>} />
     </section>
   );
 }
@@ -173,7 +148,6 @@ export function Home() {
   return (
     <div className="home">
       <div className="home-main">
-        <FollowedReleases />
         {needsPort && <FoundPort onUsed={() => setLauncherSet(true)} onShown={setPortOffered} />}
         {needsPort && !portOffered && (
           <section className="notice" aria-label="Port needed">
@@ -214,7 +188,10 @@ export function Home() {
               <button type="button" className="btn btn-s btn-ghost" onClick={() => void setEnabled(m.ident, false)}>Turn {m.title} off</button></span></div>
         ))}
         {install && on > 0 && <SavesReminder />}
-        <LoadHorizon />
+        <div className="home-band">
+          <SinceLastVisit />
+          <div className="home-card"><LoadHorizon />{open.length > 0 && <p className="small"><Link className="band-link" to="/sequence">Look at {open.length === 1 ? "the clash" : `the ${open.length} clashes`} in Sequence</Link></p>}</div>
+        </div>
         {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}
           {suspect && (suspect.enabled
             ? <span className="ws-row"><button type="button" className="btn btn-s" disabled={running} onClick={() => void setEnabled(suspect.ident, false)}>Turn {suspect.title} off</button><Link className="btn btn-s btn-ghost" to="/updates">Look for updates</Link></span>

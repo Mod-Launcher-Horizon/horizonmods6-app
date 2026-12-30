@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Note, Notice } from "../ipc/contract";
+import { noticeTarget } from "../lib/notices";
 import { useBackend } from "../state/store";
-
-/** A team message about a mod starts with its identifier: the Workshop then opens on that mod. */
-const workshopAt = (title: string) => { const ident = /^[\w-]+\/[\w-]+/.exec(title)?.[0]; return ident ? `/workshop?mod=${ident}` : "/workshop"; };
 
 function ago(iso: string) {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
@@ -16,9 +14,6 @@ function ago(iso: string) {
 
 type Row = Note | Notice;
 const isNotice = (n: Row): n is Notice => "body" in n;
-
-/** Notices about something written under a mod: they open its comments, not the top of its page. */
-const TALK = new Set(["comment", "reply", "mention", "like"]);
 
 /** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start, each time the menu opens, on
  * coming back to the window and every 10 minutes: that is also how an open launcher finds out that its session ended. */
@@ -66,7 +61,7 @@ export function NotesBell() {
             <ul className="notes-list">
               {items.map((n) => isNotice(n) ? (
                 <li key={n.id} className={n.read ? "" : "unread"}>
-                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || /^(release|description|application|gallery)_/.test(n.kind)) { setOpen(false); navigate(workshopAt(n.title)); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : TALK.has(n.kind) ? "&tab=comments" : ""}`); } }}>
+                  <button type="button" onClick={() => { read([n.id]); const to = noticeTarget(n); if (to) { setOpen(false); navigate(to); } }}>
                     <b>{n.title}</b>
                     {n.body && <span className="notes-body">{n.body}</span>}
                     <small className="muted">{ago(n.createdAt)}</small>

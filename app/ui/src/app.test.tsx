@@ -397,7 +397,7 @@ describe("Discover", () => {
 
   it("hides adult content until the user opts in", async () => {
     setup("/discover");
-    await screen.findByRole("heading", { name: "Featured" });
+    await screen.findByRole("region", { name: "Featured mod" });
     expect(screen.queryByText("After Hours Pack")).not.toBeInTheDocument();
   });
 

@@ -5,8 +5,7 @@ import { externalKey, markTold, newToThem, readHave, type ExternalNeed } from ".
 import { agreeToCode, chainOf, unagreedCode } from "../lib/needs";
 import { readSettled, settle, writeSettled } from "../lib/settled";
 import type { AgeStatus,
-  Account, Backend, Clash, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
-} from "../ipc/contract";
+  Account, Backend, Clash, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus, ModUpdate, UpdateReport } from "../ipc/contract";
 
 /** `sticky`: stays until closed (messages the launcher left while no one was looking). */
 export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean; /** One thing to do about it, right there. */ action?: { label: string; run(): void } };
@@ -37,6 +36,8 @@ export type AppState = {
   settleClash(clash: Clash, on: boolean): void;
   /** Mod updates that can be installed, for the badge; null until checked. */
   updatesReady: number | null;
+  /** The updates that count in `updatesReady`; Home names them. */
+  updatable: ModUpdate[];
   /** Mods waiting for a yes before their unreviewed program is switched on. */
   codeAsk: { ident: string; title: string; code: string[]; /** A loadout already has it on. */ isOn?: boolean }[];
   answerCode(ident: string, yes: boolean): void;
@@ -89,6 +90,12 @@ function tellExternal(app: AppState, mods: LibraryMod[]) {
     if (fresh.length > 0) app.toast("info", `${m.title} needs ${fresh.map((n) => n.name).join(", ")} from outside HorizonMods.`, true, { label: "Show", run: () => app.show(m.ident) });
   }
 }
+
+/** What the last update check means for the app: a mod set to Never is not counted. */
+export const updatesFound = (r: UpdateReport) => {
+  const updatable = r.mods.filter((m) => m.compatible && m.policy !== "never");
+  return { updatesReady: updatable.length, updatable };
+};
 
 export function createAppStore(backend: Backend): StoreApi<AppState> {
   let gameEvents = 0;
@@ -187,7 +194,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
 
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       reveal: null,

@@ -225,12 +225,9 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .win-btn { width: 46px; border: 0; background: transparent; color: var(--hz-text-2); display: grid; place-items: center; cursor: default; }
 .win-btn:hover { background: var(--hz-panel-2); color: var(--hz-text); }
 .win-close:hover { background: #c42b3a; color: #fff; }
-.page.settings { max-width: 1180px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.page.settings > h1 { grid-column: 1 / -1; }
 .card-section { background: color-mix(in srgb, var(--hz-panel) 80%, transparent); border: 1px solid var(--hz-line-soft); border-radius: var(--hz-radius-l); padding: 16px 18px; align-self: start; }
 .card-section .setting:last-child { border-bottom: 0; }
 .list td .row-link { min-width: 210px; }
-@media (max-width: 1240px) { .page.settings { grid-template-columns: 1fr; } }
 .hero-actions .break { flex-basis: 100%; height: 0; }
 .hero-actions .btn-ghost { padding-left: 0; padding-right: 14px; }
 .setting.stack-s { gap: 8px; }
@@ -271,10 +268,6 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .list td .row-link { min-width: 0; }
 .list td:last-child, .list th:last-child { width: 64px; }
 
-/* Settings: cards flow into two columns without tall gaps; rows breathe */
-.page.settings { display: block; columns: 2 460px; column-gap: 16px; }
-.page.settings > h1 { column-span: all; margin-bottom: 16px; }
-.page.settings .card-section { break-inside: avoid; margin-bottom: 16px; }
 .setting.stack-s { display: flex; flex-direction: column; gap: 8px; }
 .setting.stack-s > .btn, .setting.stack-s > div:last-child > .btn { margin-top: 4px; }
 
@@ -937,3 +930,48 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .fb-fix .btn { white-space: nowrap; }
 .ws-pairs { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .fb-stars > span { align-self: center; margin-right: 6px; }
+
+/* Settings: one column of sections, and a list beside it that stays in place */
+.page.settings { display: grid; grid-template-columns: 190px minmax(0, 720px); column-gap: 20px; align-items: start; max-width: none; }
+.page.settings > h1 { grid-column: 1 / -1; }
+.set-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
+.set-nav button { text-align: left; padding: 7px 10px; border: 0; border-left: 3px solid transparent; border-radius: var(--hz-radius-s); background: transparent; color: var(--hz-muted); font-weight: 500; cursor: pointer; }
+.set-nav button:hover { color: var(--hz-text); }
+.set-nav button[aria-current] { background: var(--hz-panel-2); border-left-color: var(--hz-accent); color: var(--hz-text); font-weight: 700; }
+.set-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.set-body > section { align-self: stretch; scroll-margin-top: 4px; }
+@media (max-width: 1100px) {
+  .page.settings { grid-template-columns: minmax(0, 1fr); }
+  .set-nav { flex-direction: row; flex-wrap: wrap; z-index: 2; background: var(--hz-bg); padding: 6px 0; }
+  .set-body > section { scroll-margin-top: 90px; }
+}
+
+/* Home: what changed, beside the state of the loadout */
+.home-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; align-items: start; }
+.home-card { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-l); background: var(--hz-panel); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.since { border-left: 3px solid var(--hz-accent); }
+.since-group h3 { font: 500 11px var(--hz-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--hz-muted); margin: 0 0 4px; }
+.since-count { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--hz-panel-2); color: var(--hz-text); }
+.since-group li { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--hz-line-soft); overflow-wrap: anywhere; }
+.since-group li:last-child { border-bottom: 0; }
+.band-link { color: var(--hz-accent); text-decoration: underline; }
+
+/* Mod window: the same height and top on every tab, the buttons at its foot */
+.dialog-wide:has(.mv-panel), .dialog-wide:has(.mv-skel) { display: flex; flex-direction: column; height: 92vh; }
+.dialog-wide:has(.mv-panel) .dialog-head, .dialog-wide:has(.mv-skel) .dialog-head { flex: none; }
+.dialog-wide:has(.mv-panel) .dialog-body, .dialog-wide:has(.mv-panel) .dialog-body > .stack { flex: 1 0 auto; }
+.dialog-wide:has(.mv-panel) .mv-action { margin-top: auto; }
+.mv-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; padding: 0; list-style: none; }
+.pill-warn { color: var(--hz-amber); border-color: color-mix(in srgb, var(--hz-amber) 50%, var(--hz-line-soft)); }
+
+/* Looking for the save folder: words, then buttons; on Home the buttons sit to the right to keep the reminder short */
+.find-saves { display: flex; flex-direction: column; gap: 4px; }
+.find-text { display: flex; flex-direction: column; gap: 4px; }
+.find-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.save-ask { align-items: stretch; padding-block: 12px; }
+.save-ask .find-saves { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
+.save-ask .find-actions { flex-wrap: nowrap; }
+.save-ask .find-found { grid-column: 1 / -1; }
+.save-ask .find-found:empty { display: none; }
+@media (max-width: 1240px) { .save-ask .find-saves { grid-template-columns: minmax(0, 1fr); } .save-ask .find-actions { flex-wrap: wrap; } }
+.save-ask { margin-bottom: 0; } .save-ask p { max-width: none; }
