@@ -1116,3 +1116,5 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .seq-row { user-select: none; }
 .seq-grip { touch-action: none; padding: 6px 2px; }
 .seq-row.over { border-color: var(--hz-accent); box-shadow: 0 0 0 1px var(--hz-accent) inset; }
+/* marks what one hover covers, without a box of its own: the card's margins and layout stay those of the children */
+.motion-area { display: contents; }

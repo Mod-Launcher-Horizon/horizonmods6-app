@@ -50,7 +50,7 @@ export function Creator() {
   return (
     <div className="signin">
       <div className="signin-card profile">
-      <div data-motion="">
+      <div data-motion="" className="motion-area">
         {p.banner ? <img className="cover cover-panel cover-img" src={p.banner} alt="" /> : <Cover ident={p.theme ? `theme/${p.theme}` : `creator/${handle}`} size="panel" />}
         <div className="profile-top">
           <span className={`profile-av${p.verified ? " verified" : ""}`} aria-hidden="true">

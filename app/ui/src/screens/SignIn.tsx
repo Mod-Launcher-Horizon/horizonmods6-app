@@ -105,7 +105,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const locked = look?.locked;
   return (
     <div className="signin-card profile">
-      <div data-motion="">
+      <div data-motion="" className="motion-area">
       <EditableImage kind="banner" handle={handle} mayUpload={can} look={look} onLook={setLook}>
         {(look ? look.banner : me?.banner) ? <img className="cover cover-panel cover-img" src={(look ? look.banner : me?.banner)!} alt="" /> : <Cover ident={((look ? look.theme : me?.theme)) ? `theme/${(look ? look.theme : me?.theme)}` : `creator/${handle}`} size="panel" />}
       </EditableImage>
