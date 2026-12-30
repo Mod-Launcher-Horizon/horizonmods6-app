@@ -993,7 +993,7 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .up-badge { margin-left: 6px; }
 @media (max-width: 1100px) { .col-size { display: none; } .list td:has(> .row-link) strong { white-space: normal; overflow-wrap: anywhere; } .up-badge { display: block; margin: 2px 0 0; width: max-content; } }
 /* the sections of a mod stay on one row beside both badges */
-.ws-details > .mv-tabs { gap: 2px; }
-.ws-details > .mv-tabs button { padding: 7px 6px; font-size: .82rem; white-space: nowrap; }
+.ws-versions > .mv-tabs { gap: 2px; }
+.ws-versions > .mv-tabs button { padding: 10px 8px; font-size: .86rem; white-space: nowrap; }
 /* today is not over */
 .cs-today .cs-bar { opacity: .45; outline: 1px dashed var(--hz-text-2); outline-offset: -1px; }
