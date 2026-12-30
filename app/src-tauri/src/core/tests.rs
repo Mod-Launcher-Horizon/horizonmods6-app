@@ -3292,6 +3292,22 @@ fn a_version_in_review_or_sent_back_can_be_deleted_by_its_creator() {
 }
 
 #[test]
+fn publish_tokens_are_asked_for_your_own_mod_only() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("publish-tokens", Ok(json!({"items": [{"id": "ab-12", "name": "ci"}], "token": "hzp_x"}).to_string()));
+    assert_eq!(e.b.workshop_tokens("ann/proj").unwrap()[0]["name"], "ci");
+    assert_eq!(e.b.workshop_create_token("ann/proj", " ci ", 30).unwrap()["token"], "hzp_x");
+    e.b.workshop_revoke_token("ann/proj", "ab-12").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/creator/projects/proj/publish-tokens/ab-12")), "{:?}", lock(&e.api.seen));
+    assert!(e.b.workshop_tokens("bob/proj").is_err(), "only your own");
+    assert!(e.b.workshop_create_token("bob/proj", "ci", 30).is_err());
+    assert!(e.b.workshop_revoke_token("ann/proj", "../x").is_err());
+}
+
+#[test]
 fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

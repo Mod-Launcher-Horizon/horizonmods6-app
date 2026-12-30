@@ -75,6 +75,9 @@ commands! {
     hz_catalog_comment_add(ident: String, body: String, parent: Option<String>, bug: Option<bool>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref(), bug.unwrap_or(false));
     hz_catalog_comment_solved(id: String, solved: bool, rev: Option<String>) -> () = |b| b.catalog_comment_solved(&id, solved, rev.as_deref());
     hz_workshop_creators() -> Value = |b| b.workshop_creators();
+    hz_workshop_tokens(ident: String) -> Value = |b| b.workshop_tokens(&ident);
+    hz_workshop_create_token(ident: String, name: String, days: u32) -> Value = |b| b.workshop_create_token(&ident, &name, days);
+    hz_workshop_revoke_token(ident: String, id: String) -> () = |b| b.workshop_revoke_token(&ident, &id);
     hz_workshop_team(ident: String) -> Value = |b| b.workshop_team(&ident);
     hz_workshop_team_set(ident: String, handle: String, on: bool) -> () = |b| b.workshop_team_set(&ident, &handle, on);
     hz_team_list() -> Value = |b| b.team_list();

@@ -227,6 +227,8 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected" | "withdrawn";
+/** A token a script or CI sends new versions of one mod with. The token itself is only in the answer that made it. */
+export type PublishToken = { id: string; name: string; createdAt: string; expiresAt: string; lastUsedAt: string | null };
 export type WorkshopVersion = {
   rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
@@ -457,6 +459,11 @@ export interface Backend {
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
     setComments(ident: string, off: boolean): Promise<void>;
+    /** The publish tokens of your own mod, without the tokens themselves. */
+    tokens(ident: string): Promise<PublishToken[]>;
+    /** Makes a publish token that lasts `days` (90 at most). `token` is shown once; nothing keeps it. */
+    createToken(ident: string, name: string, days: number): Promise<PublishToken & { token: string }>;
+    revokeToken(ident: string, id: string): Promise<void>;
     /** The co-authors of your own mod. */
     team(ident: string): Promise<{ handle: string; accepted: boolean }[]>;
     setTeam(ident: string, handle: string, on: boolean): Promise<void>;

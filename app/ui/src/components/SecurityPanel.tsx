@@ -100,7 +100,7 @@ export function ConfirmBanner({ site, onRetry, onCancel }: { site: string; onRet
     <div className="sec-confirm" role="alert">
       <div>
         <strong>This needs your passkey</strong>
-        <p className="small">Your account is on Maximum. Confirm in your browser, then come back and continue. The confirmation lasts five minutes.</p>
+        <p className="small">Confirm in your browser, then come back and continue. The confirmation lasts five minutes.</p>
         {match && <p className="sec-confirm-match">Check that the website shows this number: <strong>{match}</strong>. If it shows another one, do not confirm there.</p>}
       </div>
       <div className="sec-confirm-actions">

@@ -774,6 +774,32 @@ impl Backend {
         Ok((token, slug.to_owned()))
     }
 
+    /// The publish tokens of your mod: what a script or CI uses to send new versions. Without the tokens themselves.
+    pub fn workshop_tokens(&self, ident: &str) -> Res<Value> {
+        let (token, slug) = self.own_slug(ident)?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/projects/{slug}/publish-tokens"))?;
+        let list: Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        Ok(list["items"].clone())
+    }
+
+    /// Makes a publish token. The answer is the only place it ever appears; the app shows it and keeps no copy.
+    pub fn workshop_create_token(&self, ident: &str, name: &str, days: u32) -> Res<Value> {
+        let (token, slug) = self.own_slug(ident)?;
+        let body = json!({ "name": name.trim(), "days": days });
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), &format!("creator/projects/{slug}/publish-tokens"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
+    pub fn workshop_revoke_token(&self, ident: &str, id: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        // it becomes part of a request path
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            return Err(invalid("That is not a publish token."));
+        }
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/publish-tokens/{id}"))?;
+        Ok(())
+    }
+
     /// Takes one repository off the list of verified ones. Versions already published from it keep pointing at it. Returns the new status.
     pub fn workshop_remove_repo(&self, repo: &str) -> Res<Value> {
         let (token, _) = self.require_member()?;

@@ -10,6 +10,7 @@ import { compareRev } from "../lib/version";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { PageEditor } from "../components/PageEditor";
+import { PublishTokens } from "../components/PublishTokens";
 import { Tabs } from "../components/Tabs";
 import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
@@ -307,7 +308,7 @@ const PLAIN: Record<string, string> = { ł: "l", đ: "d", ø: "o", ß: "ss", æ:
 export const slug = (s: string) => s.toLowerCase().replace(/[łđøßæœıþð]/g, (c) => PLAIN[c]!).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
-type Part = "version" | "versions" | "text" | "talk" | "team";
+type Part = "version" | "versions" | "text" | "talk" | "team" | "tokens";
 const STEPS = ["Source and screenshots", "Details", "Publish"];
 /** The sections of step 2, and which problems of pack.json each one holds. */
 type Section = "basics" | "page" | "compat" | "deps" | "code" | "more";
@@ -1234,7 +1235,7 @@ export function Workshop() {
   const listed = former ? projects.filter((p) => p.versions.length > 0) : projects;
   const project = listed.find((p) => p.id === sel) ?? listed[0];
   // a project never published has nothing under the last two
-  const shownPart: Part = (part === "talk" || part === "team") && !project?.versions.length ? "version" : part;
+  const shownPart: Part = (part === "talk" || part === "team" || part === "tokens") && !project?.versions.length ? "version" : part;
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
   const lastStatus = (p: WorkshopProject) => p.versions[0]?.status;
 
@@ -1318,7 +1319,7 @@ export function Workshop() {
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"], ["tokens", "Automation"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>
@@ -1371,6 +1372,8 @@ export function Workshop() {
                 {project.versions.length > 0 ? <>
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
+                  {/* asked for only when opened */}
+                  <div id="ws-panel-tokens" role="tabpanel" aria-labelledby="ws-tab-tokens" hidden={shownPart !== "tokens"}>{shownPart === "tokens" && <PublishTokens key={`tokens-${project.id}`} ident={project.ident} />}</div>
                 </> : <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
               </>}
             </div>

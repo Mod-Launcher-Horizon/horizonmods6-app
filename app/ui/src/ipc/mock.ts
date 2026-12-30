@@ -2,7 +2,7 @@
 import { compareRev } from "../lib/version";
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
-import type { TeamDecision,
+import type { PublishToken, TeamDecision,
   Note, Notice, MyLook, LocalNotice,
   ModComment,
   NoticeLevel,
@@ -61,6 +61,7 @@ export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), portInstall: new Set(), appUpdate: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   private teams = new Map<string, Set<string>>();
+  private tokens = new Map<string, PublishToken[]>();
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
   private savesDir = "";
   private savesKeep = 5;
@@ -633,6 +634,14 @@ export class MockBackend implements Backend {
     ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
     // like the server: the text waits for a moderator, and sending the approved text again withdraws the change
+    tokens: async (ident) => [...(this.tokens.get(ident) ?? [])],
+    createToken: async (ident, name, days) => {
+      const at = new Date();
+      const made = { id: `t-${this.tokens.size}-${at.getTime()}`, name, createdAt: at.toISOString(), expiresAt: new Date(at.getTime() + days * 86_400_000).toISOString(), lastUsedAt: null };
+      this.tokens.set(ident, [...(this.tokens.get(ident) ?? []), made]);
+      return { ...made, token: "hzp_example-token-shown-once" };
+    },
+    revokeToken: async (ident, id) => { this.tokens.set(ident, (this.tokens.get(ident) ?? []).filter((t) => t.id !== id)); },
     team: async (ident) => [...(this.teams.get(ident) ?? [])].map((handle) => ({ handle, accepted: false })),
     setTeam: async (ident, handle, on) => {
       const t = this.teams.get(ident) ?? new Set<string>();

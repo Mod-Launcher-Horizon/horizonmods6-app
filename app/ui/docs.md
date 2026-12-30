@@ -11,7 +11,7 @@
 | `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import. |
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
-| `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
+| `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. A mod that was sent once has an Automation tab: publish tokens for a script or CI (made after a passkey check where the account has one, shown once, listed, revoked). |
 | `/settings` | Settings | Deploy method, update policy, NSFW opt-in, streamer mode, shortcuts. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
 
@@ -130,6 +130,9 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
 | workshop | `hz_workshop_set_comments` | `{ ident, off }` |
 | catalog | `hz_catalog_comment_solved` | `{ id, solved, rev }` |
+| workshop | `hz_workshop_tokens` | `{ ident }` |
+| workshop | `hz_workshop_create_token` | `{ ident, name, days }` (the token is in this answer only) |
+| workshop | `hz_workshop_revoke_token` | `{ ident, id }` |
 | workshop | `hz_workshop_team` | `{ ident }` |
 | workshop | `hz_workshop_team_set` | `{ ident, handle, on }` |
 | workshop | `hz_workshop_creators` | `{}` |
