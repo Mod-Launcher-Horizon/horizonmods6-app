@@ -3,6 +3,8 @@ import type { MyLook } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 import { Cover } from "./ui";
 
+/** Own pictures and banners are off for now (the server refuses them). */
+const OWN_IMAGES: boolean = false;
 type Kind = "avatar" | "banner";
 const THEMES = ["", ...Array.from({ length: 12 }, (_, i) => `t${i + 1}`)];
 const SPEC = {
@@ -84,10 +86,10 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
             <h2>Choose image</h2>
             <div className="ie-choose">
               <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { setErr(""); setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-              <button type="button" className="ie-tile" disabled={!mayUpload} onClick={() => input.current?.click()}>
+              {OWN_IMAGES && <button type="button" className="ie-tile" disabled={!mayUpload} onClick={() => input.current?.click()}>
                 <strong>Upload image</strong>
                 {!mayUpload && <span className="muted small">for creators</span>}
-              </button>
+              </button>}
               {kind === "avatar" && (
                 <>
                   <button type="button" className={`ie-tile${look?.avatarMode === "auto" ? " on" : ""}`} onClick={() => choose({ avatar: "auto" })}><strong>Fluxer picture</strong><span className="muted small">from your account</span></button>
@@ -112,7 +114,7 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
                 </div>
               </>
             )}
-            {!mayUpload && <p className="small muted">Your own images are for creators. Apply in the Workshop.</p>}
+            {OWN_IMAGES && !mayUpload && <p className="small muted">Your own picture is for creators. Apply in the Workshop.</p>}
             {err && <p role="alert" className="small field-error">{err}</p>}
           </>
         )}

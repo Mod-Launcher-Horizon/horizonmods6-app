@@ -107,7 +107,8 @@ describe("Profile", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Choose image" })).toBeNull());
     await user.click(screen.getByRole("button", { name: "Change picture" }));
     await user.click(screen.getByRole("menuitem", { name: "Change picture" }));
-    expect(await screen.findByRole("button", { name: /Upload image/ })).toBeEnabled();
+    await screen.findByRole("button", { name: /Letter/ });
+    expect(screen.queryByRole("button", { name: /Upload image/ })).toBeNull(); // own pictures are off for now
     await user.click(screen.getByRole("button", { name: /Letter/ }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Choose image" })).toBeNull());
     await user.click(screen.getByRole("tab", { name: /^Following/ }));
