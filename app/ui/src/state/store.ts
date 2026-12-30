@@ -14,7 +14,7 @@ export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; s
 type Item = { ident: string; rev?: string };
 /** Several asked for at once: say how many went in, also when it is one. */
 const COUNTED = "counted";
-export type InstallAsk = { key: string; title: string; items: Item[]; needs: { ident: string; title: string }[]; external: ExternalNeed[]; closed: string[]; done?: string };
+export type InstallAsk = { key: string; title: string; items: Item[]; needs: { ident: string; title: string }[]; external: ExternalNeed[]; closed: string[]; code: string[]; done?: string };
 
 export type AppState = {
   ready: boolean;
@@ -136,11 +136,12 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const needs: { ident: string; title: string }[] = [];
         const external = new Map<string, ExternalNeed>();
         const closed: string[] = [];
+        const code: string[] = [];
         const seen = new Set(items.map((i) => i.ident));
         const own: string[] = [], wanted: Item[] = [], unread: string[] = [];
         // One item and everything it needs. A page that can't be read leaves that item out: what it needs would be neither brought nor said.
         const collect = async (item: Item) => {
-          const found = { needs: [] as { ident: string; title: string }[], external: new Map<string, ExternalNeed>(), closed: [] as string[], seen: new Set(seen) };
+          const found = { needs: [] as { ident: string; title: string }[], external: new Map<string, ExternalNeed>(), closed: [] as string[], code: [] as string[], seen: new Set(seen) };
           const walk = async (id: string, rev?: string): Promise<string | undefined> => {
             const page = await act(() => backend.catalog.detail(id));
             if (!page) return undefined;
@@ -148,6 +149,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
             const at = rev === undefined ? undefined : page.versions.find((v) => v.rev === rev)?.requires;
             const d = at ? { title: page.title, needs: at.needs, externalNeeds: at.externalNeeds, closedSource: at.closedSource } : (page as ModDetail & { closedSource?: boolean });
             if (d.closedSource) found.closed.push(d.title);
+            // it runs with the game: said before it is installed, also from a card
+            if (page.class === "plugin" || page.class === "hook" || (page.permissions?.length ?? 0) > 0) found.code.push(d.title);
             for (const e of d.externalNeeds ?? []) found.external.set(externalKey(e), e);
             for (const n of d.needs) {
               if (found.seen.has(n.ident) || busy(n.ident)) continue;
@@ -166,6 +169,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
           wanted.push(item);
           needs.push(...found.needs);
           closed.push(...found.closed);
+          code.push(...found.code);
           for (const [k, e] of found.external) external.set(k, e);
           for (const id of found.seen) seen.add(id);
         };
@@ -174,8 +178,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (unread.length > 0) get().toast("error", `Left out, its page could not be read: ${unread.join(", ")}`);
         const have = readHave();
         const missing = [...external].filter(([k]) => !have.includes(k)).map(([, e]) => e);
-        if (needs.length === 0 && missing.length === 0 && closed.length === 0) await installAll(wanted, [], done);
-        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items: wanted, needs, external: missing, closed, done }] }));
+        if (needs.length === 0 && missing.length === 0 && closed.length === 0 && code.length === 0) await installAll(wanted, [], done);
+        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items: wanted, needs, external: missing, closed, code, done }] }));
       } finally {
         reading.delete(key);
       }

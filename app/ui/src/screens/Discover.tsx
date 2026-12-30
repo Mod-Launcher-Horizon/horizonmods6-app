@@ -10,6 +10,8 @@ import { bundleCode } from "../lib/share";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
+const SITE = "https://horizonmods.horizon-gateway.workers.dev";
+
 
 
 type Sort = "trending" | "new" | "updated" | "rating";
@@ -107,7 +109,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">
             <FollowMod ident={d.ident} owner={d.owner} />
-            <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
+            <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
               {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}
             </button>

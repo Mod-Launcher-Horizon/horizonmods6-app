@@ -153,7 +153,9 @@ export type Settings = {
 /** The automatic release checks (GitHub Actions). "none": not checked (checks are off, or the version predates them). */
 export type ReleaseChecks = "none" | "queued" | "running" | "passed" | "failed" | "error";
 export type RevocationReason = "malware" | "stolen" | "licence" | "broken" | "withdrawn" | "other";
-export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[] };
+export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[];
+  /** Why a moderator turned the last screenshots down or removed them, until new ones are sent. */
+  decision?: { action: "rejected" | "removed"; message: string; at: string } | null };
 /** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
 export type Forge = "github" | "gitlab" | "codeberg";
 export type RepoKind = Forge | "radicle";

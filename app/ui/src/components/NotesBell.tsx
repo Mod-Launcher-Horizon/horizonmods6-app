@@ -3,6 +3,9 @@ import { useNavigate } from "react-router";
 import type { Note, Notice } from "../ipc/contract";
 import { useBackend } from "../state/store";
 
+/** A team message about a mod starts with its identifier: the Workshop then opens on that mod. */
+const workshopAt = (title: string) => { const ident = /^[\w-]+\/[\w-]+/.exec(title)?.[0]; return ident ? `/workshop?mod=${ident}` : "/workshop"; };
+
 function ago(iso: string) {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
   if (m < 1) return "just now";
@@ -63,7 +66,7 @@ export function NotesBell() {
             <ul className="notes-list">
               {items.map((n) => isNotice(n) ? (
                 <li key={n.id} className={n.read ? "" : "unread"}>
-                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || n.kind.startsWith("release_")) { setOpen(false); navigate("/workshop"); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : TALK.has(n.kind) ? "&tab=comments" : ""}`); } }}>
+                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || /^(release|description|application|gallery)_/.test(n.kind)) { setOpen(false); navigate(workshopAt(n.title)); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : TALK.has(n.kind) ? "&tab=comments" : ""}`); } }}>
                     <b>{n.title}</b>
                     {n.body && <span className="notes-body">{n.body}</span>}
                     <small className="muted">{ago(n.createdAt)}</small>

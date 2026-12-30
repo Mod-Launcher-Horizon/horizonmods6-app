@@ -638,7 +638,7 @@ describe("Workshop details step", () => {
     const write = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     await userEvent.click(within(screen.getByRole("dialog", { name: "Mod details" })).getByRole("button", { name: "Copy link" }));
-    expect(write).toHaveBeenCalledWith("horizon://mod/marlow/low-tide-traffic");
+    expect(write).toHaveBeenCalledWith("https://horizonmods.horizon-gateway.workers.dev/mods/marlow/low-tide-traffic");
     expect(await screen.findByText("Link copied")).toBeInTheDocument();
   });
 

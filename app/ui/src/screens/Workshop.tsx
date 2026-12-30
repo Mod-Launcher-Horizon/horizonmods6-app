@@ -1,5 +1,5 @@
 import { Feedback } from "../components/Feedback";
-import { useNavigate, useLocation } from "react-router";
+import { useNavigate, useLocation, useSearchParams } from "react-router";
 import { videoAddress } from "../components/Markdown";
 import { ExternalFields, MoreFields } from "../components/MoreFields";
 import { WhatItDoes } from "../components/WhatItDoes";
@@ -846,6 +846,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   </div>
                   <div className="toolbar">
                     <button type="button" className="btn" disabled={shots.length === 0 || used.length === 0} onClick={() => void sendShots()}>Send screenshots now</button>
+                    {onServer?.decision && <p className="note note-warn" role="status">Your screenshots were {onServer.decision.action === "rejected" ? "not accepted" : "removed"}{onServer.decision.message ? `: ${onServer.decision.message}` : "."}</p>}
                     <span className="ws-hint">{used.length === 0 ? "They are sent together with your first version." : onServer && onServer.items.length > 0 ? `On the server: ${onServer.items.length} (${onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "published"}). Sending replaces them.` : "Without a new version. They are also sent when you publish one."}</span>
                   </div>
                 </>
@@ -1200,6 +1201,11 @@ export function Workshop() {
   const member = account.kind !== "guest";
   // a notice clicked while already here must fetch again
   const arrived = useLocation().key;
+  // a notice about one mod opens that mod
+  const [query] = useSearchParams();
+  const wanted = query.get("mod");
+  const wantedId = projects.find((p) => p.ident === wanted)?.id;
+  useEffect(() => { if (wantedId) { setSel(wantedId); setPart("version"); } }, [wantedId, arrived]);
   // Opening the Workshop always shows what the server says now: a reviewer may have decided, or a version been withdrawn,
   // since the app started. Offline, the projects already shown stay.
   const store = useAppStore();
