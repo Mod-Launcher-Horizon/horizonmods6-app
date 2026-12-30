@@ -192,6 +192,10 @@ commands! {
     hz_saves_get() -> crate::core::snapshots::Saves = |b| b.saves_get();
     hz_saves_set(dir: String, keep: u32) -> crate::core::snapshots::Saves = |b| b.saves_set(&dir, keep);
     hz_saves_find() -> Vec<crate::core::saves_find::Found> = |b| Ok(b.saves_find());
+    hz_saves_detect() -> Vec<crate::core::saves_find::Found> = |b| Ok(b.saves_detect());
+    hz_saves_protect(dir: String) -> crate::core::snapshots::Saves = |b| b.saves_protect(&dir);
+    hz_saves_import(path: String) -> crate::core::snapshots::Saves = |b| b.saves_import(&path);
+    hz_saves_export(to: String) -> String = |b| b.saves_export(&to);
     hz_saves_snapshot() -> crate::core::snapshots::Saves = |b| b.snapshot_now();
     hz_saves_restore(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_restore(&id);
     hz_saves_delete(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_delete(&id);

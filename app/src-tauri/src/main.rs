@@ -6,5 +6,9 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--reset-to-stock") {
         std::process::exit(hz_app_lib::reset_to_stock());
     }
+    // and, before that, to keep the saves
+    if std::env::args().nth(1).as_deref() == Some("--export-saves") {
+        std::process::exit(hz_app_lib::export_saves(&std::env::args().nth(2).unwrap_or_default()));
+    }
     hz_app_lib::run();
 }

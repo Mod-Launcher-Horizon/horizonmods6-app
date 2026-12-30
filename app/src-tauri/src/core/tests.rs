@@ -3704,3 +3704,60 @@ fn a_shared_loadout_sends_what_is_on_and_names_what_is_left_out() {
     e.b.loadouts_unshare("dusk23").unwrap();
     assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/bundles/DUSK23")));
 }
+
+#[test]
+fn choosing_the_folder_to_protect_copies_it_at_once_and_that_copy_is_never_pruned() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let s = e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    assert_eq!(s.snapshots.len(), 1);
+    assert_eq!(e.b.saves_protect(dir.to_str().unwrap()).unwrap().snapshots.len(), 1, "the same progress is not kept twice");
+    let first = s.snapshots[0].id.clone();
+    e.b.saves_set(dir.to_str().unwrap(), 1).unwrap();
+    for n in 0..3 {
+        std::fs::write(dir.join("slot1/save.dat"), vec![b'x'; 10 + n]).unwrap();
+        e.b.snapshot_before_launch();
+    }
+    assert!(e.b.saves_get().unwrap().snapshots.iter().any(|c| c.id == first));
+}
+
+#[test]
+fn dropped_saves_become_a_copy_and_the_game_folder_is_not_touched() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    let other = e.scratch.path().join("from-old-pc");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("save.dat"), b"old pc").unwrap();
+    let s = e.b.saves_import(other.to_str().unwrap()).unwrap();
+    assert_eq!(s.snapshots.len(), 1);
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"first", "nothing is written into the game's folder");
+
+    let zip = e.scratch.path().join("saves.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    w.start_file("MySaves/a.sav", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut w, b"zipped").unwrap();
+    w.finish().unwrap();
+    let s = e.b.saves_import(zip.to_str().unwrap()).unwrap();
+    assert_eq!(s.snapshots.len(), 2);
+    e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
+    assert_eq!(std::fs::read(dir.join("a.sav")).unwrap(), b"zipped", "the one folder in the archive is unwrapped");
+
+    for bad in ["relative", e.scratch.path().join("nothing").to_str().unwrap(), dir.join("a.sav").to_str().unwrap()] {
+        assert!(e.b.saves_import(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn saves_are_exported_outside_the_apps_own_files() {
+    let e = Env::new();
+    let out = e.scratch.path().join("documents");
+    std::fs::create_dir_all(&out).unwrap();
+    assert!(e.b.saves_export(out.to_str().unwrap()).is_err(), "nothing to export yet");
+    let dir = saves_folder(&e);
+    e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    assert!(e.b.saves_export(dir.to_str().unwrap()).is_err(), "not into the save folder");
+    let made = std::path::PathBuf::from(e.b.saves_export(out.to_str().unwrap()).unwrap());
+    assert_eq!(std::fs::read(made.join("current/slot1/save.dat")).unwrap(), b"first");
+    assert_eq!(std::fs::read_dir(made.join("copies")).unwrap().count(), 1);
+}

@@ -3,6 +3,24 @@
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ; The game's own saves are never touched. The copies HorizonMods made go if "Delete app data" was ticked.
+    ${If} ${FileExists} "$APPDATA\app.horizonmods.launcher\snapshots\*.*"
+      ${If} $LANGUAGE = 1045
+        MessageBox MB_YESNO|MB_ICONQUESTION "Zapisać Twoje save'y do folderu Dokumenty?$\n$\nSave'y gry zostają na miejscu. Ta kopia obejmuje je oraz wszystkie kopie zrobione przez HorizonMods." /SD IDNO IDNO hz_no_export
+      ${Else}
+        MessageBox MB_YESNO|MB_ICONQUESTION "Keep a copy of your saves in Documents?$\n$\nThe game's saves stay where they are. This copy holds them and every copy HorizonMods made." /SD IDNO IDNO hz_no_export
+      ${EndIf}
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --export-saves "$DOCUMENTS"' $0
+      ${If} $0 <> 0
+        ${If} $LANGUAGE = 1045
+          MessageBox MB_OK|MB_ICONEXCLAMATION "Nie udało się zapisać kopii. HorizonMods zostaje, nic nie usunięto."
+        ${Else}
+          MessageBox MB_OK|MB_ICONEXCLAMATION "The copy could not be written. HorizonMods stays and nothing was removed."
+        ${EndIf}
+        Abort
+      ${EndIf}
+    ${EndIf}
+    hz_no_export:
     hz_again:
     ClearErrors
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --reset-to-stock' $0

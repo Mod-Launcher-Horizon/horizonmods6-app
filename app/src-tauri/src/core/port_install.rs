@@ -676,13 +676,18 @@ pub(crate) fn make_runnable(path: &std::path::Path) -> std::io::Result<()> {
 
 /// Unpacks a portable archive into `dest`. Every name must stay inside `dest`; links, drive letters and stream names are refused.
 fn unpack_zip(zip_path: &std::path::Path, dest: &std::path::Path) -> Res<()> {
+    unpack_zip_within(zip_path, dest, MAX_UNPACKED, MAX_ENTRIES)
+}
+
+/// The same, with the caller's own limits: saves are far smaller than a port.
+pub(crate) fn unpack_zip_within(zip_path: &std::path::Path, dest: &std::path::Path, max_bytes: u64, max_entries: usize) -> Res<()> {
     let bad = |_| invalid("The downloaded archive is damaged.");
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(zip_path)?)).map_err(bad)?;
-    if zip.len() > MAX_ENTRIES {
+    if zip.len() > max_entries {
         return Err(invalid("The archive holds too many files."));
     }
     std::fs::create_dir_all(dest)?;
-    let mut left = MAX_UNPACKED;
+    let mut left = max_bytes;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(bad)?;
         let rel = entry.enclosed_name().filter(|p| p.components().all(|c| matches!(c, std::path::Component::Normal(n) if !n.to_string_lossy().contains(':')))).ok_or_else(|| invalid("The archive holds a file with an unsafe name."))?;
