@@ -1,3 +1,5 @@
+import { useFlip } from "../lib/motion";
+import { InstallText } from "../components/InstallText";
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { WhatItDoes } from "../components/WhatItDoes";
 import { useEffect, useRef, useState } from "react";
@@ -38,9 +40,9 @@ function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; o
   const state = useInstallState()(mod.ident);
   const fits = build && mod.builds.length ? mod.builds.includes(build) : null; // a mod that lists no builds is not "another build"
   return (
-    <ModTile mod={look(mod)} open={onOpen} flag={fits === false ? "Other build" : undefined}
+    <ModTile flip={mod.ident} mod={look(mod)} open={onOpen} flag={fits === false ? "Other build" : undefined}
       foot={<button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available" || fits === false} title={fits === false ? "This mod is not for your game build" : undefined} onClick={() => void install(mod.ident)}>
-        {state === "installed" ? "Installed" : state === "queued" ? "Queued" : fits === false ? "Other build" : "Get"}
+        <InstallText ident={mod.ident} state={state}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : fits === false ? "Other build" : "Get"}</InstallText>
       </button>} />
   );
 }
@@ -58,7 +60,7 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
         <p>{mod.blurb}</p>
         <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {compact(mod.installs)} installs{(mod as ModSummary & { recommends?: number }).recommends ? ` · ♥ ${compact((mod as ModSummary & { recommends: number }).recommends)}` : ""}{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
         <div className="spot-actions">
-          <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(mod.ident)}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : other ? "Other build" : "Get"}</button>
+          <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(mod.ident)}><InstallText ident={mod.ident} state={state}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : other ? "Other build" : "Get"}</InstallText></button>
           <button type="button" className="btn btn-ghost" onClick={onOpen}>Details</button>
         </div>
       </div>
@@ -142,7 +144,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
               <button type="button" className={newer.to ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>Open in Garage</button>
               {newer.to && <button type="button" className="btn btn-primary" disabled={newer.queued} onClick={newer.update}>{newer.label}</button>}
             </> : <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
-              {state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}
+              <InstallText ident={ident} state={state}>{state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}</InstallText>
             </button>}
             </span>
           </div>
@@ -153,6 +155,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
 }
 
 export function Discover() {
+  const grid = useRef<HTMLDivElement>(null);
+  useFlip(grid);
   const backend = useBackend();
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   const online = useApp((s) => s.online);
@@ -256,7 +260,7 @@ export function Discover() {
         {data && !error && (items.length ? (
           <section aria-label={browsing ? restTitle : "Matching mods"}>
             <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" ? " in all" : ""}</span></div>
-            <div className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
+            <div ref={grid} className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
           </section>
         ) : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}

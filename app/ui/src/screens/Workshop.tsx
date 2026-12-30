@@ -1,3 +1,5 @@
+import { moves } from "../lib/motion";
+import { JustLive } from "../components/JustLive";
 import { CopyButton } from "../components/CopyButton";
 import { useChanged } from "../lib/motion";
 import { Feedback } from "../components/Feedback";
@@ -9,7 +11,7 @@ import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ChangelogEdit } from "../components/ChangelogEdit";
 import { PublishLine, draftAt, stuckAt } from "../components/PublishLine";
 import { CreatorStats } from "../components/CreatorStats";
@@ -506,6 +508,9 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
+  const lastStep = useRef(0);
+  const way = useRef<"" | "on" | "back">(""); // which way the last change of step went
+  if (lastStep.current !== step) { way.current = step > lastStep.current ? "on" : "back"; lastStep.current = step; }
   const [section, setSection] = useState<Section>("basics");
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
@@ -788,7 +793,7 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
   );
 
   return (
-    <section className="ws-build" aria-label="Pack builder">
+    <section className="ws-build" aria-label="Pack builder" data-way={way.current || undefined}>
       <div className="sec-head"><h2>New version</h2></div>
       <Stepper at={step} reach={reach} go={setStep} />
 
@@ -1191,6 +1196,17 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   );
 }
 
+/** Fades its box in again when another project is put into it. */
+function SwitchFade({ id }: { id: string }) {
+  const here = useRef<HTMLSpanElement>(null);
+  const shown = useRef(id);
+  useLayoutEffect(() => {
+    if (shown.current !== id && moves()) here.current?.parentElement?.animate?.([{ opacity: 0.2, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+    shown.current = id;
+  }, [id]);
+  return <span ref={here} hidden />;
+}
+
 export function Workshop() {
   const backend = useBackend();
   const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
@@ -1304,6 +1320,7 @@ export function Workshop() {
 
           {project && (
             <div className="ws-main">
+              <SwitchFade id={project.id} />
               <section aria-label="Versions" className="ws-card ws-versions">
                 <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
                 {project.deletion?.status === "requested" && (
@@ -1346,6 +1363,7 @@ export function Workshop() {
                 ) : (
                   <ul className="ws-timeline">{project.versions.slice(0, allFor === project.id ? undefined : FEW).map((v) => (
                     <li key={v.rev}>
+                      <JustLive ident={project.ident} rev={v.rev} status={v.status} />
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>

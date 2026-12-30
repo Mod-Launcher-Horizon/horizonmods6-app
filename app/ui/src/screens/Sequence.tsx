@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useFlip } from "../lib/motion";
+import { useState, useEffect, useRef } from "react";
 import { Icon } from "../components/icons";
 import { Cover, Empty, Status } from "../components/ui";
 import type { Clash } from "../ipc/contract";
@@ -21,6 +22,21 @@ export function Sequence() {
   const { settled, settleClash } = { settled: useApp((s) => s.settled), settleClash: useApp((s) => s.settleClash) };
   const clashCount = open.filter((c) => c.idents.some((id) => mods.find((m) => m.ident === id)?.enabled)).length;
   const title = (id: string) => mods.find((m) => m.ident === id)?.title ?? id;
+  const list = useRef<HTMLOListElement>(null);
+  useFlip(list);
+  // the rows of a clash that has just been solved light up green
+  const clashing = [...new Set(open.flatMap((c) => c.idents))].sort().join(" ");
+  const before = useRef(clashing);
+  const [solved, setSolved] = useState<string[]>([]);
+  useEffect(() => {
+    const now = clashing.split(" ");
+    const gone = before.current.split(" ").filter((id) => id && !now.includes(id));
+    before.current = clashing;
+    if (!gone.length) return;
+    setSolved(gone);
+    const t = setTimeout(() => setSolved([]), 900);
+    return () => clearTimeout(t);
+  }, [clashing]);
 
   const move = (from: number, to: number) => {
     if (to < 0 || to >= order.length || from === to) return;
@@ -60,14 +76,14 @@ export function Sequence() {
         {order.length > 8 && <label className="search"><span className="sr-only">Find in the Sequence</span><input className="input" type="search" placeholder="Find a mod in the list" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
         {order.length > 0 && q.trim() !== "" && !order.some((id) => title(id).toLowerCase().includes(q.trim().toLowerCase())) && <p className="muted small" role="status">No mod in the list has this in its name.</p>}
         {order.length === 0 ? <Empty title="Nothing to order">Install a mod first.</Empty> : (
-          <ol className="seq" aria-label="Load sequence">
+          <ol ref={list} className="seq" aria-label="Load sequence">
             {order.map((id, i) => {
               const m = mods.find((x) => x.ident === id);
               const isLocked = locked.includes(id);
               if (order.length > 8 && !title(id).toLowerCase().includes(q.trim().toLowerCase())) return null; // the numbers stay those of the whole list
               return (
                 <li
-                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${m?.enabled ? "" : " dim"}${m?.enabled && open.some((c) => c.idents.includes(id)) ? " clash" : ""}${isLocked ? " locked" : ""}`} tabIndex={0} draggable={!isLocked}
+                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${m?.enabled ? "" : " dim"}${m?.enabled && open.some((c) => c.idents.includes(id)) ? " clash" : ""}${isLocked ? " locked" : ""}${solved.includes(id) ? " solved" : ""}`} data-flip={id} tabIndex={0} draggable={!isLocked}
                   aria-label={`${i + 1}. ${title(id)}${m?.enabled ? "" : ", off"}${isLocked ? ", locked" : ""}`}
                   onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()}
                   onDrop={() => { if (drag !== null && !isLocked) move(drag, i); setDrag(null); }}

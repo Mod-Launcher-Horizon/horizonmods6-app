@@ -1056,3 +1056,36 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .ws-details > .mv-tabs[data-ink] > button[aria-selected="true"] { border-bottom-color: var(--hz-accent); }
 .set-nav[data-ink]::before { content: ""; position: absolute; left: 0; top: 0; width: var(--ink-w); height: var(--ink-h); transform: translate(var(--ink-x), var(--ink-y)); box-sizing: border-box; border-left: 3px solid var(--hz-accent); border-radius: var(--hz-radius-s); background: var(--hz-panel-2); z-index: -1; pointer-events: none; }
 .set-nav[data-ink] > button[aria-current] { background: transparent; border-left-color: transparent; }
+
+/* a button that fills while its work goes on */
+.btn:has(> .btn-fill) { position: relative; overflow: hidden; isolation: isolate; }
+.btn-fill { position: absolute; z-index: -1; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--hz-accent) 45%, transparent); }
+.btn-primary > .btn-fill, .btn-launch > .btn-fill { background: rgba(255, 255, 255, .22); }
+.just-live { align-self: flex-start; }
+@media (prefers-reduced-motion: no-preference) {
+  .btn-fill { transition: width .3s ease; }
+  .dl-bar.pulse { animation: m-bump .5s ease-out; }
+  li:has(> .just-live) { animation: m-flash 1.4s ease-out; }
+  /* Discover: cards arrive one after another; the featured one lifts */
+  .grid > .card, .rail > .card { animation: m-rise .24s ease-out backwards; }
+  .grid > .card:nth-child(2), .rail > .card:nth-child(2) { animation-delay: 30ms; }
+  .grid > .card:nth-child(3), .rail > .card:nth-child(3) { animation-delay: 60ms; }
+  .grid > .card:nth-child(4), .rail > .card:nth-child(4) { animation-delay: 90ms; }
+  .grid > .card:nth-child(5), .rail > .card:nth-child(5) { animation-delay: 120ms; }
+  .grid > .card:nth-child(n+6), .rail > .card:nth-child(n+6) { animation-delay: 150ms; }
+  .spotlight { transition: transform .2s ease, box-shadow .2s ease; }
+  .spotlight:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .8); }
+  /* Sequence */
+  .seq-row.solved { animation: m-solved .9s ease-out; }
+  @keyframes m-solved { from, 35% { background-color: color-mix(in srgb, var(--hz-ok) 30%, transparent); } }
+  /* Workshop steps: the new one comes from the side it was chosen from */
+  .ws-build[data-way="on"] > :not(.sec-head, .ws-steps) { animation: m-from-right .22s ease-out backwards; }
+  .ws-build[data-way="back"] > :not(.sec-head, .ws-steps) { animation: m-from-left .22s ease-out backwards; }
+  .ws-steps li.done i { animation: m-pop .28s ease-out backwards; }
+  @keyframes m-from-right { from { opacity: 0; transform: translateX(18px); } }
+  @keyframes m-from-left { from { opacity: 0; transform: translateX(-18px); } }
+  /* notifications keep their own row at the bottom; it opens and closes smoothly */
+  .toast { animation: m-toast .2s ease-out backwards; overflow: hidden; }
+  .toast.leaving { animation: m-toast .16s ease-in reverse forwards; }
+  @keyframes m-toast { from { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } to { max-height: 160px; } }
+}

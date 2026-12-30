@@ -1028,7 +1028,7 @@ describe("Messages the launcher left", () => {
     const shown = screen.getAllByText(/moderators revoked it/);
     expect(shown).toHaveLength(1);
     await user.click(within(shown[0]!.closest(".toast") as HTMLElement).getByRole("button", { name: "Dismiss notification" }));
-    expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument()); // it folds away first
   });
 });
 

@@ -71,3 +71,18 @@ export function useChanged<T>(value: T, wanted: (before: T, now: T) => boolean =
   }, [on]);
   return on;
 }
+
+/** Children marked data-flip slide from where they were to where they are now, after a reorder, a sort or a filter. */
+export function useFlip(box: RefObject<HTMLElement | null>) {
+  const last = useRef(new Map<string, { x: number; y: number }>());
+  useLayoutEffect(() => {
+    const now = new Map<string, { x: number; y: number }>();
+    for (const c of box.current?.querySelectorAll<HTMLElement>("[data-flip]") ?? []) {
+      const at = { x: c.offsetLeft, y: c.offsetTop };
+      const was = last.current.get(c.dataset.flip!);
+      now.set(c.dataset.flip!, at);
+      if (was && (was.x !== at.x || was.y !== at.y) && moves()) c.animate?.([{ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, { transform: "none" }], { duration: 240, easing: "ease-out" });
+    }
+    last.current = now;
+  });
+}

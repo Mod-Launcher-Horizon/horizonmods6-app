@@ -1,3 +1,4 @@
+import { useChanged } from "../lib/motion";
 import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
@@ -15,6 +16,8 @@ import { useApp, useBackend } from "../state/store";
 
 /** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
 const BUSY = ["applying", "verifying", "starting"];
+/** How full the Launch button is at each step. */
+const LAUNCH_AT: Record<string, number> = { applying: 33, verifying: 66, starting: 92 };
 const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, starting: 0.85, running: 1 };
 
 const OFFER_KEY = "hz.portOfferDismissed";
@@ -140,6 +143,7 @@ export function Home() {
   const titleOf = (id: string) => mods.find((m) => m.ident === id)?.title ?? id;
   const suspect = mods.find((m) => m.ident === launch.suspect);
   const busy = BUSY.includes(launch.phase);
+  const started = useChanged(launch.phase, (was, now) => now === "running" && was !== "idle");
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
@@ -168,7 +172,7 @@ export function Home() {
             {nothingOn && <span className="small">{mods.length > 0 ? <>No mods are on. Turn one on below, </> : <>You have no mods yet. </>}<Link to="/discover">{mods.length > 0 ? "find one in Discover" : "Find one in Discover"}</Link>, or choose Stock.</span>}
           </div>
           <div className="hero-actions">
-            <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
+            <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy && <span className="btn-fill" style={{ width: `${LAUNCH_AT[launch.phase] ?? 0}%` }} aria-hidden="true" />}{started > 0 && <span className="copied-mark" aria-hidden="true">✓ </span>}{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
             <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
             <button type="button" className="btn btn-ghost" disabled={running} onClick={() => void resetToStock()}>Reset to stock</button>

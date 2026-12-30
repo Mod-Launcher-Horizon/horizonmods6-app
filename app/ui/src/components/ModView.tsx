@@ -48,7 +48,7 @@ function TileArt({ ident, cover }: { ident: string; cover?: string | null }) {
 }
 
 /** The tile in Discover. `open` makes the artwork a button; `foot` is the right-hand end of the bottom line. */
-export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => void; flag?: string; foot: ReactNode }) {
+export function ModTile({ mod, open, flag, foot, flip }: { mod: ModLook; open?: () => void; flag?: string; foot: ReactNode; flip?: string }) {
   const art = (
     <>
       <TileArt ident={mod.ident} cover={mod.cover} />
@@ -58,7 +58,7 @@ export function ModTile({ mod, open, flag, foot }: { mod: ModLook; open?: () => 
     </>
   );
   return (
-    <article className="card">
+    <article className="card" data-flip={flip}>
       {open ? <button type="button" className="card-open" onClick={open} aria-label={`Open ${mod.title}`}>{art}</button> : <div className="card-open">{art}</div>}
       <div className="card-body">
         <div className="row-between"><strong className="card-title" title={mod.title}>{mod.title || "Untitled mod"}</strong>{mod.rating ? <span className="stars" title={`${mod.rating.toFixed(1)} out of 5`}>★ {mod.rating.toFixed(1)}</span> : <span className="muted small">New</span>}</div>

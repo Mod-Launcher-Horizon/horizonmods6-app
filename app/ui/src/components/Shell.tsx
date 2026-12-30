@@ -1,4 +1,4 @@
-import { useChanged } from "../lib/motion";
+import { moves, useChanged } from "../lib/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useAppStore, useBackend, updatesFound } from "../state/store";
@@ -52,17 +52,22 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
   const [hold, setHold] = useState(false);
   const close = useRef(onDismiss);
   close.current = onDismiss;
+  const [leaving, setLeaving] = useState(false);
+  /** It folds away before it goes; where nothing moves it goes at once. */
+  const leave = () => { if (!moves()) return close.current(); setLeaving(true); window.setTimeout(() => close.current(), 160); };
+  const go = useRef(leave);
+  go.current = leave;
   useEffect(() => {
     if (hold || t.sticky) return;
-    const id = window.setTimeout(() => close.current(), t.kind === "error" || t.action ? 10_000 : 5_000);
+    const id = window.setTimeout(() => go.current(), t.kind === "error" || t.action ? 10_000 : 5_000);
     return () => window.clearTimeout(id);
   }, [hold, t.id, t.kind, t.sticky, t.action]);
   return (
-    <div className={`toast toast-${t.kind}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
+    <div className={`toast toast-${t.kind}${leaving ? " leaving" : ""}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
       <span className="toast-text">{t.text}</span>
-      {t.action && <button type="button" className="btn btn-s" onClick={() => { t.action?.run(); onDismiss(); }}>{t.action.label}</button>}
-      <button type="button" className="icon-btn toast-x" onClick={onDismiss} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
+      {t.action && <button type="button" className="btn btn-s" onClick={() => { t.action?.run(); leave(); }}>{t.action.label}</button>}
+      <button type="button" className="icon-btn toast-x" onClick={leave} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
     </div>
   );
 }
@@ -240,6 +245,7 @@ export function Shell() {
   const total = live.reduce((a, t) => a + t.bytesTotal, 0);
   const done = live.reduce((a, t) => a + t.bytesDone, 0);
   const pct = total ? Math.round((done / total) * 100) : 0;
+  const joined = useChanged(live.length, (was, now) => now > was);
   const counts: Record<string, number> = { "/loadouts": loadouts.length, "/transfers": live.length, "/updates": useApp((s) => s.updatesReady) ?? 0 };
   // the window and screen readers name the page, not only the app
   const page = PAGE_TITLE.find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1] ?? "Home";
@@ -355,7 +361,7 @@ export function Shell() {
         <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>
         <NavLink to="/transfers" className="status-item status-dl">
           <span>Downloads{live.length ? ` · ${live.length} active` : ""}</span>
-          <span className="dl-bar" aria-hidden="true"><i style={{ width: `${live.length ? pct : 0}%` }} /></span>
+          <span key={joined} className={`dl-bar${joined ? " pulse" : ""}`} aria-hidden="true"><i style={{ width: `${live.length ? pct : 0}%` }} /></span>
         </NavLink>
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
