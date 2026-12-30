@@ -14,11 +14,11 @@ function ago(iso: string) {
 type Row = Note | Notice;
 const isNotice = (n: Row): n is Notice => "body" in n;
 
-/** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start, each time the menu opens, on
- * coming back to the window and every 10 minutes: that is also how an open launcher finds out that its session ended. */
 /** Notices about something written under a mod: they open its comments, not the top of its page. */
 const TALK = new Set(["comment", "reply", "mention", "like"]);
 
+/** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start, each time the menu opens, on
+ * coming back to the window and every 10 minutes: that is also how an open launcher finds out that its session ended. */
 export function NotesBell() {
   const backend = useBackend();
   const navigate = useNavigate();

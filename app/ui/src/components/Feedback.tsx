@@ -62,6 +62,8 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
   useEffect(() => { const t = box.current; if (focus && t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, [focus]);
   const pick = (handle: string) => { onChange(`${value.slice(0, value.length - (at?.length ?? 0))}${handle} `); setActive(0); box.current?.focus(); };
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Enter that only finishes a character being composed belongs to the input method
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSend(); return; }
     if (!open) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((current + (e.key === "ArrowDown" ? 1 : offered.length - 1)) % offered.length); }
