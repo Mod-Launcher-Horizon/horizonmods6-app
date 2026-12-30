@@ -36,6 +36,26 @@ const input = (label: string, value: string, set: (v: string) => void, placehold
   <input className="input" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => set(e.target.value)} />
 );
 
+/** What the mod needs from outside HorizonMods. */
+export function ExternalFields({ json, err, onChange }: { json: Json; err(path: string): string | undefined; onChange(json: Json): void }) {
+  const set = (k: string, v: unknown) => {
+    const next = { ...json, [k]: v };
+    if (v === undefined) delete next[k];
+    onChange(next);
+  };
+  return (
+        <Rows title="What players need from elsewhere" hint="Something your mod needs that is not on HorizonMods, like a script extender. Players get the link and are told it is not checked. A mod that is on HorizonMods goes under From HorizonMods above." add="Add a requirement" name="Requirement" error={err("externalNeeds")}
+          items={rows(json.externalNeeds)} blank={{ name: "", url: "" }} onChange={(e) => (e.length ? onChange({ ...json, schema: 2, externalNeeds: e }) : set("externalNeeds", undefined))}>
+          {(e, put, label) => <>
+            {input(label("name"), text(e.name), (v) => put({ name: v }), "Name, like VISE")}
+            {input(label("address"), text(e.url), (v) => put({ url: v }), "https://github.com/… (or GitLab, Codeberg, Radicle, git.gtahub.st)")}
+            {input(label("version"), text(e.version), (v) => put({ version: v || undefined }), "Version (optional)")}
+            {input(label("note"), text(e.note), (v) => put({ note: v || undefined }), "Where to put it (optional)")}
+          </>}
+        </Rows>
+  );
+}
+
 /** The parts of pack.json most mods do without: settings players can change, more people, other people's work, a loader's start. */
 export function MoreFields({ json, locked, err, onChange }: { json: Json; /** The mod has code whose source is not named yet: `reuses` needs that first. */ locked: boolean; err(path: string): string | undefined; onChange(json: Json): void }) {
   const set = (k: string, v: unknown) => {
@@ -45,15 +65,12 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
   };
   const credits = rows(json.credits);
   const person = credits.slice(1).map((_, i) => err(`credits.${i + 1}`)).find(Boolean);
-  const bad = [person, ...["tunables", "reuses", "launch", "provides", "externalNeeds"].map(err)].some(Boolean);
   const launch = rows([json.launch])[0]!;
   const provides = Array.isArray(json.provides) ? json.provides : [];
   const kindOf = (kind: string): Json => (kind === "toggle" ? { kind, default: true, min: undefined, max: undefined, choices: undefined }
     : kind === "number" ? { kind, default: 0, min: 0, max: 100, choices: undefined } : { kind, choices: ["low", "high"], default: "low", min: undefined, max: undefined });
   return (
-    <details className="ws-adv">
-      <summary>More: settings, other people{bad && <span className="ws-err"> (something here needs fixing)</span>}</summary>
-      <div className="stack">
+    <div className="stack">
         <Rows title="Settings players can change" hint="Shown in the Garage under your mod. Your mod's code has to read them." add="Add a setting" name="Setting" error={err("tunables")}
           items={rows(json.tunables)} blank={{ key: "", label: "", kind: "toggle", default: true }} onChange={(t) => set("tunables", t)}>
           {(t, put, label) => {
@@ -75,15 +92,6 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
             );
           }}
         </Rows>
-        <Rows title="What players need from elsewhere" hint="Something your mod needs that is not on HorizonMods, like a script extender. Players get the link and are told it is not checked. A mod that is on HorizonMods goes in Needs instead." add="Add a requirement" name="Requirement" error={err("externalNeeds")}
-          items={rows(json.externalNeeds)} blank={{ name: "", url: "" }} onChange={(e) => (e.length ? onChange({ ...json, schema: 2, externalNeeds: e }) : set("externalNeeds", undefined))}>
-          {(e, put, label) => <>
-            {input(label("name"), text(e.name), (v) => put({ name: v }), "Name, like VISE")}
-            {input(label("address"), text(e.url), (v) => put({ url: v }), "https://github.com/… (or GitLab, Codeberg, Radicle, git.gtahub.st)")}
-            {input(label("version"), text(e.version), (v) => put({ version: v || undefined }), "Version (optional)")}
-            {input(label("note"), text(e.note), (v) => put({ note: v || undefined }), "Where to put it (optional)")}
-          </>}
-        </Rows>
         <Rows title="More people to credit" hint="Everyone besides the author who worked on this mod." add="Add a person" name="Person" error={person} items={credits.slice(1)} blank={{ who: "", role: "" }}
           onChange={(more) => set("credits", [...credits.slice(0, 1), ...more])}>
           {(c, put, label) => <>
@@ -92,7 +100,7 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
             {input(label("link"), text(c.link), (v) => put({ link: v || undefined }), "https:// link (optional)")}
           </>}
         </Rows>
-        {locked ? <p className="ws-hint">To name other people&apos;s work in this mod, first choose Publish the source or Keep the source private above.</p> : (
+        {locked ? <p className="ws-hint">To name other people&apos;s work in this mod, first choose Publish the source or Keep the source private in the Code section.</p> : (
           <Rows title="Work by others in this mod" hint="Anything you did not make: models, textures, code. Players and reviewers see where it comes from." add="Add a work" name="Work" error={err("reuses")}
             items={rows(json.reuses)} blank={{ name: "", url: "", author: "", licence: "" }} onChange={(r) => (r.length ? onChange({ ...json, schema: 2, reuses: r }) : set("reuses", undefined))}>
             {(r, put, label) => <>
@@ -118,8 +126,7 @@ export function MoreFields({ json, locked, err, onChange }: { json: Json; /** Th
             ))}</div>
           </fieldset>
         )}
-      </div>
-    </details>
+    </div>
   );
 }
 /** Remounts the choices box when the list changes from outside. */

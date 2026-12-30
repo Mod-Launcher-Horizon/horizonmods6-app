@@ -353,6 +353,7 @@ describe("third review", () => {
   it("a plugin can be described without writing JSON, up to a pack the server's rules accept", async () => {
     const user = await openDetails(new MockBackend({ simulate: false }), (d) => { d.class = "asset"; d.entry = []; d.place = [{ src: "assets/", dest: "game:/horizon/tide/" }]; });
     await user.selectOptions(await screen.findByLabelText("Type"), "plugin");
+    await user.click(screen.getByRole("tab", { name: /^Code/ }));
     await user.click(screen.getByRole("checkbox", { name: "plugin/tide.dll" }));
     await user.type(await screen.findByLabelText("Tools"), "MSVC 19");
     await user.type(screen.getByLabelText("Build command"), "cmake --build build");
@@ -553,7 +554,6 @@ it("settings, people and other work are filled in without writing pack.json by h
   const draw = () => rerender(<MoreFields json={json} locked={false} err={() => undefined} onChange={(j) => { json = j; draw(); }} />);
   draw();
   const user = userEvent.setup();
-  await user.click(screen.getByText(/^More:/));
   await user.click(screen.getByRole("button", { name: "Add a setting" }));
   await user.type(screen.getByLabelText("Setting 1: name"), "Fog strength");
   await user.selectOptions(screen.getByLabelText("Setting 1: kind"), "number");

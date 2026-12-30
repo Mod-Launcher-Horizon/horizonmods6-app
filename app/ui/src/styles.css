@@ -531,6 +531,12 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .ws-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .ws-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ws-split .form-grid { grid-template-columns: 1fr; }
+.ws-panel { display: flex; flex-direction: column; gap: 12px; }
+.ws-panel h4 { margin: 6px 0 0; font-size: .92rem; }
+/* the sections of step 2: they wrap, so each one is its own button instead of an underlined tab */
+.ws-details > .mv-tabs { border-bottom: 0; gap: 6px; }
+.ws-details > .mv-tabs button { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 7px 12px; font-size: .88rem; }
+.ws-details > .mv-tabs button[aria-selected="true"] { border-color: var(--hz-accent); background: color-mix(in srgb, var(--hz-accent) 14%, transparent); }
 @media (max-width: 1000px) { .ws-split { grid-template-columns: 1fr; } .ws-preview { position: static; } }
 .ws-own { margin-bottom: 16px; }
 .ws-repos { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }

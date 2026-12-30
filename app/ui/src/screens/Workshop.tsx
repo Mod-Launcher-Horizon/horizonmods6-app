@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from "react-router";
 import { videoAddress } from "../components/Markdown";
-import { MoreFields } from "../components/MoreFields";
+import { ExternalFields, MoreFields } from "../components/MoreFields";
 import { WhatItDoes } from "../components/WhatItDoes";
 import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
@@ -302,6 +302,16 @@ const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
 type Part = "version" | "versions" | "text" | "talk" | "team";
 const STEPS = ["Source and screenshots", "Details", "Publish"];
+/** The sections of step 2, and which problems of pack.json each one holds. */
+type Section = "basics" | "page" | "compat" | "deps" | "code" | "more";
+const SECTIONS: readonly (readonly [Section, string, readonly string[]])[] = [
+  ["basics", "Basics", ["ident", "title", "rev", "blurb", "licence", "class", "credits.0", "topics"]],
+  ["page", "Description", []],
+  ["compat", "Compatibility", ["target", "requires", "clashes"]],
+  ["deps", "Dependencies", ["needs", "externalNeeds"]],
+  ["code", "Code", ["entry", "permissions", "source"]],
+  ["more", "Settings and credits", ["tunables", "reuses", "launch", "provides", "credits"]],
+];
 const MAX_SHOTS = 5;
 const MAX_SHOT_BYTES = 2 * 1024 * 1024;
 const KIND_LABEL = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg", radicle: "Radicle" } as const;
@@ -457,6 +467,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
+  const [section, setSection] = useState<Section>("basics");
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
   const [otherMod, setOtherMod] = useState(""); // the identifier the folder's pack.json had, when it is not this project's
@@ -718,6 +729,16 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
         <span id={`ws-${k}`} className={e ? "ws-hint ws-err" : "ws-hint"}>{e ?? hint}{max && !e ? ` ${val.length}/${max}` : ""}</span></div>
     );
   };
+  const sections = SECTIONS.filter(([id]) => id !== "code" || (!!folder && !!v.json && hasCode(v.json)));
+  const shown = sections.some(([id]) => id === section) ? section : "basics";
+  /** Sections with something to fix. The most exact path wins: credits.0 is the author, the other credits are other people. */
+  const broken = new Set(v.issues.flatMap((i) => {
+    const hits = sections.flatMap(([id, , paths]) => paths.filter((p) => i.path === p || i.path.startsWith(p + ".")).map((p) => [p.length, id] as const));
+    return hits.sort((a, b) => b[0] - a[0]).slice(0, 1).map(([, id]) => id);
+  }));
+  if (taken) broken.add("basics");
+  const depCount = needs.length + (Array.isArray(v.json?.externalNeeds) ? v.json.externalNeeds.length : 0);
+  const writeJson = (j: Record<string, unknown>) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); };
   const nav = (back: number | null, next: { label: string; to: number; ok: boolean } | null) => (
     <div className="ws-nav">
       {back !== null ? <button type="button" className="btn btn-ghost" onClick={() => setStep(back)}>Back</button> : <span />}
@@ -811,7 +832,10 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
           <div className="ws-split">
             <div className="ws-card ws-details">
               <h3><i>2</i> Describe your mod</h3>
-              <p className="ws-help">Fill this in on the left and watch your mod page take shape on the right. Everything is in English, like every mod in Discover.</p>
+              <p className="ws-help">Everything is in English, like every mod in Discover. Your mod page takes shape on the right.</p>
+              <Tabs<Section> id="ws-sec" label="Sections" value={shown} onChange={setSection} panel={(p) => `ws-sec-${p}`}
+                tabs={sections.map(([id, label]) => [id, <>{label}{id === "deps" && depCount > 0 && <span className="muted"> ({depCount})</span>}{broken.has(id) && <span className="ws-err"> (fix)</span>}</>] as const)} />
+              <div id="ws-sec-basics" role="tabpanel" aria-labelledby="ws-sec-tab-basics" className="ws-panel" hidden={shown !== "basics"}>
               <div className="form-grid">
                 {field("title", "Title", "The name players search for.", 60)}
                 {field("rev", "Version", "Like 1.0.0. Raise it for every update.")}
@@ -820,14 +844,25 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   {!v.json?.class && <option value="">Choose a type</option>}
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label><span id="ws-class" className={err("class") ? "ws-hint ws-err" : "ws-hint"}>{err("class") ?? "Asset: files only. Plugin: a program the game loads. Hook: a mod loader. Bundle: a list of other mods."}</span></div>
                 {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
-                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people under More."}</span></div>
+                <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people under Settings and credits."}</span></div>
                 <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)} /></label>
                   <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /></datalist>
                   <span className={err("licence") ? "ws-hint ws-err" : "ws-hint"}>{err("licence") ?? "What others may do with your files. Pick one or type its SPDX name."}</span></div>
-                <ListField label="Game versions" hint="The game build(s) it works with, separated by commas." error={err("target")} value={builds} placeholder="1.0.0.0"
-                  onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "horizon" }), builds: b })} />
                 <ListField label="Topics" hint="Optional tags for search, like lighting, weather. Lowercase, up to 12." error={err("topics")} value={topics} placeholder="lighting, weather" norm={(x) => x.toLowerCase().replace(/\s+/g, "-")}
                   onChange={(t) => setJson("topics", t)} />
+              </div>
+              </div>
+              <div id="ws-sec-page" role="tabpanel" aria-labelledby="ws-sec-tab-page" className="ws-panel" hidden={shown !== "page"}>
+              <PageEditor label="About this mod" value={description} onChange={setDescription} />
+              <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
+              <span className="ws-hint">The long text on your mod page. Markdown works: **bold**, # headings, - lists and https links. It is sent when you publish.</span>
+              {!description.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setDescription(TEMPLATE)}>Start from a template</button></p>}
+              <VideoLink add={(url) => setDescription(`${description.trim()}\n\n${url}\n`.trimStart())} />
+              </div>
+              <div id="ws-sec-compat" role="tabpanel" aria-labelledby="ws-sec-tab-compat" className="ws-panel" hidden={shown !== "compat"}>
+              <div className="form-grid">
+                <ListField label="Game versions" hint="The game build(s) it works with, separated by commas." error={err("target")} value={builds} placeholder="1.0.0.0"
+                  onChange={(b) => setJson("target", { ...((v.json?.target as object | undefined) ?? { game: "horizon" }), builds: b })} />
                 <fieldset className="ws-fld ws-ports" disabled={!v.json}>
                   <legend>Works with these game ports</legend>
                   <div className="ws-chips">
@@ -838,36 +873,43 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   <span className={err("requires.ports") ? "ws-hint ws-err" : "ws-hint"}>{err("requires.ports") ?? "Tick the ports you tested it on. Leave all unticked if it works with every port. A player on another port gets a warning, not a block."}</span>
                 </fieldset>
               </div>
-              <ListField label="Needs these mods" hint="Optional. Write author/name, or author/name@^1.2.0 for certain versions, separated by commas. They are downloaded and switched on with yours." error={err("needs")} value={needs} placeholder="author/name"
-                onChange={(n) => setJson("needs", n.length ? n.map((x) => { const [id = "", r] = x.split("@"); return { ident: id.trim(), range: r?.trim() || "*" }; }) : undefined)} />
               <ListField label="Does not work with" hint="Optional. Mods that break together with yours, as author/name, separated by commas. Players are warned." error={err("clashes")} value={listOf(v.json?.clashes, isText)} placeholder="author/name"
                 onChange={(c) => setJson("clashes", c.length ? c : undefined)} />
-              {folder && v.json && hasCode(v.json) && <CodeFields json={v.json} files={files.filter((f) => !out.has(f))} folder={folder} repo={repo} err={err} place={(f) => rulesFromLayout([f], new Set())} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
-              {v.json && <MoreFields json={v.json} locked={noSource} err={err} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />}
-              <PageEditor label="About this mod" value={description} onChange={setDescription} />
-              <span className="muted small">{count(description.length)} of {count(20000)} characters</span>
-              <span className="ws-hint">The long text on your mod page. Markdown works: **bold**, # headings, - lists and https links. It is sent when you publish.</span>
-              {!description.trim() && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => setDescription(TEMPLATE)}>Start from a template</button></p>}
-              <VideoLink add={(url) => setDescription(`${description.trim()}\n\n${url}\n`.trimStart())} />
+              </div>
+              <div id="ws-sec-deps" role="tabpanel" aria-labelledby="ws-sec-tab-deps" className="ws-panel" hidden={shown !== "deps"}>
+              <h4>From HorizonMods</h4>
+              <ListField label="Needs these mods" hint="Optional. Write author/name, or author/name@^1.2.0 for certain versions, separated by commas. They are downloaded and switched on with yours." error={err("needs")} value={needs} placeholder="author/name"
+                onChange={(n) => setJson("needs", n.length ? n.map((x) => { const [id = "", r] = x.split("@"); return { ident: id.trim(), range: r?.trim() || "*" }; }) : undefined)} />
+              <h4>From elsewhere</h4>
+              {v.json && <ExternalFields json={v.json} err={err} onChange={writeJson} />}
+              </div>
+              {folder && v.json && hasCode(v.json) && (
+              <div id="ws-sec-code" role="tabpanel" aria-labelledby="ws-sec-tab-code" className="ws-panel" hidden={shown !== "code"}>
+                <CodeFields json={v.json} files={files.filter((f) => !out.has(f))} folder={folder} repo={repo} err={err} place={(f) => rulesFromLayout([f], new Set())} onChange={(j) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); }} />
+              </div>
+              )}
+              <div id="ws-sec-more" role="tabpanel" aria-labelledby="ws-sec-tab-more" className="ws-panel" hidden={shown !== "more"}>
+              {v.json && <MoreFields json={v.json} locked={noSource} err={err} onChange={writeJson} />}
               <details className="ws-adv">
                 <summary>Advanced: edit pack.json by hand</summary>
                 <label className="field">pack.json<textarea className="input mono" rows={12} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBuilt(null); }} /></label>
               </details>
+              </div>
               {restored !== null && <p className="ws-hint">Your earlier edits for this folder were restored. <button type="button" className="btn btn-s btn-ghost" onClick={() => { setText(restored); setRestored(null); setBuilt(null); }}>Start from the folder again</button></p>}
               <div aria-live="polite">
                 {empty && (
                   <div className="note note-warn">
                     <strong>This pack would install nothing.</strong> pack.json does not say where its files go in the game.{" "}
                     <button type="button" className="btn btn-s" onClick={() => setJson("place", rulesFromLayout(files, out, shots))}>Install the files as they lie in the folder</button>
-                    <p className="small">They go into the game&apos;s <span className="mono">horizon</span> folder. You can change the places under Advanced. If the mod only lists other mods, choose the type Bundle.</p>
+                    <p className="small">They go into the game&apos;s <span className="mono">horizon</span> folder. You can change the places under Settings and credits, Advanced. If the mod only lists other mods, choose the type Bundle.</p>
                   </div>
                 )}
-                {!empty && nowhere.length > 0 && <div className="note note-warn"><strong>pack.json installs files that are not in the pack</strong><span><span className="mono">{nowhere.join(", ")}</span>. Add them to the folder, tick them in step 1, or change the places under Advanced.</span></div>}
+                {!empty && nowhere.length > 0 && <div className="note note-warn"><strong>pack.json installs files that are not in the pack</strong><span><span className="mono">{nowhere.join(", ")}</span>. Add them to the folder, tick them in step 1, or change the places under Settings and credits, Advanced.</span></div>}
                 {v.json && !empty && loose.length > 0 && (
                   <div className="note"><strong>{loose.length === 1 ? "This file is" : "These files are"} in the pack but will not be installed</strong><span className="mono">{loose.slice(0, 5).join(", ")}{loose.length > 5 ? ` and ${loose.length - 5} more` : ""}</span>
                     <button type="button" className="btn btn-s" onClick={() => setJson("place", [...rules, ...rulesFromLayout(loose, new Set())])}>Install {loose.length === 1 ? "it" : "them"} too</button></div>
                 )}
-                {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? (noSource ? <p className="status-warn small">pack.json says nothing about the code yet (see above). The server can refuse this version.</p> : <p className="status-ok">pack.json is complete.</p>) : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue.</p> : (
+                {empty || nowhere.length > 0 ? null : v.issues.length === 0 ? (noSource ? <p className="status-warn small">pack.json says nothing about the code yet (see the Code section). The server can refuse this version.</p> : <p className="status-ok">pack.json is complete.</p>) : other.length === 0 ? <p className="status-warn small">Fix the marked fields to continue: {sections.filter(([id]) => broken.has(id)).map(([, label]) => label).join(", ")}.</p> : (
                   <ul className="issues">{other.map((i) => <li key={`${i.path}${i.message}`} className="status-warn"><span className="mono">{i.path || "manifest"}</span> {i.message}</li>)}</ul>
                 )}
               </div>
