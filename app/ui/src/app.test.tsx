@@ -54,9 +54,7 @@ describe("Save snapshots in Settings", () => {
 
     await user.click(screen.getByRole("button", { name: "Choose save folder" }));
     expect(await screen.findByText(/tide-lines/)).toBeInTheDocument();
-    expect(screen.getByText(/No copies yet/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Copy now" }));
+    // the folder is copied the moment it is chosen
     const list = await screen.findByRole("list", { name: "Copies of your saves" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
 
@@ -1116,5 +1114,21 @@ describe("a session the server ended", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getAllByText(/You've been logged out/)).toHaveLength(1);
+  });
+});
+
+describe("Progress brought along", () => {
+  it("onboarding lists old save folders and protects the chosen one at once", async () => {
+    const { user, backend } = setup("/onboarding");
+    for (let i = 0; i < 2; i++) await user.click(await screen.findByRole("button", { name: "Next" }));
+    await user.click(await screen.findByRole("button", { name: /^Protect C:/ }));
+    expect(await screen.findByText(/Copies are on for/)).toBeInTheDocument();
+    expect((await backend.saves.get()).snapshots).toHaveLength(1);
+  });
+  it("exports from Settings", async () => {
+    const { user, backend } = setup("/settings", { onboarded: true });
+    await backend.saves.protect("C:\\Saves");
+    await user.click(await screen.findByRole("button", { name: "Export my saves" }));
+    expect(await screen.findByText(/HorizonMods-saves-/)).toBeInTheDocument();
   });
 });

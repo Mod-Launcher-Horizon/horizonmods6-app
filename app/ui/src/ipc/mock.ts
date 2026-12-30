@@ -535,7 +535,19 @@ export class MockBackend implements Backend {
 
   readonly saves: Backend["saves"] = {
     get: async () => this.savesView(),
-    find: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 60 }],
+    find: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 60, files: 3, bytes: 12_800 }],
+    detect: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 3 * 86_400, files: 3, bytes: 12_800 }],
+    protect: async (dir) => {
+      await this.saves.set(dir, this.savesKeep);
+      if (!this.copies.length) this.addCopy("Your progress before mods");
+      return this.savesView();
+    },
+    import: async (path) => {
+      if (!path.trim()) throw new Error("That file or folder does not exist.");
+      this.addCopy("Brought in by you");
+      return this.savesView();
+    },
+    export: async (to) => `${to}\\HorizonMods-saves-${Math.floor(Date.now() / 1000)}`,
     set: async (dir, keep) => {
       if (keep < 1 || keep > 20) throw new Error("Keep between 1 and 20 copies.");
       if (dir.trim() && !/^[a-z]:[\\/].+/i.test(dir.trim())) throw new Error("Choose a real folder.");

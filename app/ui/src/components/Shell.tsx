@@ -159,6 +159,8 @@ export function Shell() {
         setDragging(false);
         void (async () => {
           const packs = hzpackPaths(p.paths);
+          // a saves drop zone on the screen takes anything that is not a mod
+          if (!packs.length && document.querySelector("[data-save-drop]")) return;
           if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
           for (const f of packs) await installFile(f);
           await refresh();

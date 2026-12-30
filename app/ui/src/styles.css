@@ -1097,3 +1097,8 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
   @keyframes m-toast-out { from { max-height: 160px; } to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
   @keyframes m-toast { from { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } to { max-height: 160px; } }
 }
+
+.sv-found { max-height: 168px; overflow: auto; }
+.sv-drop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px; border: 1px dashed var(--hz-line, var(--hz-muted)); border-radius: var(--hz-radius-s); transition: border-color .15s, background .15s; }
+.sv-drop.over { border-color: var(--hz-amber); background: var(--hz-panel-2); }
+.sv-drop > span:first-child { flex: 1 1 240px; }

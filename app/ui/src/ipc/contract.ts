@@ -197,6 +197,8 @@ export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" |
 /** One copy of the save folder. */
 export type SaveCopy = { id: string; at: number; label: string; bytes: number; files: number };
 /** `dir` is empty until the person chooses the folder; then snapshots are on. `bytes` is what the folder holds now. Copies are newest first. */
+/** A folder that looks like saves. */
+export type SaveFolder = { dir: string; changedAt: number; files: number; bytes: number };
 export type Saves = { dir: string; keep: number; bytes: number | null; snapshots: SaveCopy[] };
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
@@ -570,7 +572,15 @@ export interface Backend {
     /** An empty `dir` turns snapshots off. `keep` is 1 to 20. Refuses a missing folder, a drive root, or HorizonMods' own data. */
     set(dir: string, keep: number): Promise<Saves>;
     /** Folders that look like saves and changed in the last half hour, newest first. Nothing is chosen. */
-    find(): Promise<{ dir: string; changedAt: number }[]>;
+    find(): Promise<SaveFolder[]>;
+    /** The same with no time limit, for someone who arrives with old progress. */
+    detect(): Promise<SaveFolder[]>;
+    /** Chooses the folder and copies it at once; that copy is never deleted by itself. */
+    protect(dir: string): Promise<Saves>;
+    /** Keeps a folder or .zip of saves as a copy. The game's folder is not changed. */
+    import(path: string): Promise<Saves>;
+    /** Writes the saves and every copy into a new folder under `to`, and returns that folder. */
+    export(to: string): Promise<string>;
     /** Copies the folder now. */
     snapshot(): Promise<Saves>;
     /** Needs the game closed. Copies the current saves first and changes nothing if that fails. */

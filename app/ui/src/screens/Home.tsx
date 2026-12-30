@@ -62,7 +62,7 @@ function SavesReminder() {
   const act = useApp((s) => s.act);
   const choose = async (found?: string) => {
     const dir = found ?? (await backend.system.pickFolder());
-    if (dir && (await act(() => backend.saves.set(dir, 5), "Save folder chosen"))) setOff(false);
+    if (dir && (await act(() => backend.saves.protect(dir), "Save folder chosen"))) setOff(false);
   };
   useEffect(() => {
     if (globalThis.localStorage?.getItem(SAVES_KEY)) return;
