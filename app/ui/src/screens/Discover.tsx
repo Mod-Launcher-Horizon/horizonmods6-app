@@ -6,7 +6,7 @@ import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, modLook as look } from "../components/ModView";
 import { Feedback } from "../components/Feedback";
 import { useInstallState } from "../lib/installState";
-import { bundleCode } from "../lib/share";
+import { typedBundleCode } from "../lib/share";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -15,6 +15,24 @@ const SITE = "https://horizonmods.horizon-gateway.workers.dev";
 
 
 type Sort = "trending" | "new" | "updated" | "rating";
+
+/** From how many mods the page has a featured one, and from how many it also has shelves. Below that, one list says it all. */
+const SPOTLIGHT_FROM = 6;
+const SHELVES_FROM = 12;
+const SHELF_MIN = 3;
+
+/** The featured mod and the shelves, each mod in one place only. */
+function shelve(sections: DiscoverData["sections"], total: number) {
+  const spot = total >= SPOTLIGHT_FROM ? sections[0]?.items[0] : undefined;
+  const shown = new Set(spot ? [spot.ident] : []);
+  const shelves = total < SHELVES_FROM ? [] : sections.flatMap((s) => {
+    const items = s.items.filter((m) => !shown.has(m.ident));
+    if (items.length < SHELF_MIN) return [];
+    items.forEach((m) => shown.add(m.ident));
+    return [{ ...s, items }];
+  });
+  return { spot, shelves, shown };
+}
 
 function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; onOpen(): void }) {
   const install = useApp((s) => s.installFromCatalog);
@@ -91,6 +109,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const [shots, setShots] = useState<string[]>([]);
   useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
   useEffect(() => { setD(null); setErr(null); backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
+  const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
+  const size = d?.versions.find((v) => v.rev === d.latestRev)?.size;
   return (
     <Modal title="Mod details" onClose={onClose} wide>
       {err && <p role="alert" className="status-bad">{err}</p>}
@@ -99,6 +119,12 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, coauthors: (d as { coauthors?: string[] }).coauthors, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
             versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button>}
+            badges={<>
+              <li className="pill pill-ok" title="Scanned for viruses and approved by a moderator">✓ Checked</li>
+              {code && <li className="pill pill-warn" title="It runs with your game, so it can do more than textures or sounds">Contains a program</li>}
+              {build && d.builds.length > 0 && <li className={other ? "pill pill-warn" : "pill pill-ok"}>{other ? "Not for your game build" : "Fits your game"}</li>}
+              {size !== undefined && <li className="pill">{formatBytes(size)}</li>}
+            </>}
             initialTab={params.get("tab") === "bugs" ? "bugs" : params.get("tab") === "comments" ? "comments" : "about"}
             aboutExtra={<>
               <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
@@ -106,7 +132,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             </>}
             community={(tab, tell) => <Feedback ident={d.ident} part={tab} onInfo={tell} rev={installed} versions={d.versions.map((v) => v.rev)} />} />
           <div className="mv-action">
-            <span className="muted small mono">{d.latestRev}{d.versions.find((v) => v.rev === d.latestRev) ? ` · ${formatBytes(d.versions.find((v) => v.rev === d.latestRev)!.size)}` : ""} · {compact(d.installs)} installs</span>
+            <span className="muted small mono">{d.latestRev}{size !== undefined ? ` · ${formatBytes(size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">
             <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
@@ -146,7 +172,7 @@ export function Discover() {
   const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); p.delete("tab"); return p; }, { replace: true }); };
   const [retry, setRetry] = useState(0);
   const navigate = useNavigate();
-  const shared = bundleCode(q);
+  const shared = typedBundleCode(q);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 150); return () => clearTimeout(t); }, [q]);
   /** One page of what is asked for. Code is two types of mod, and the server filters by one type at a time. */
@@ -179,6 +205,9 @@ export function Discover() {
   const browsing = !debounced && !topic && !fits && !code;
   const items = data?.result.items ?? [];
   const total = data?.result.total ?? 0;
+  const top = browsing && data ? shelve(data.sections, total) : null;
+  const rest = top ? items.filter((m) => !top.shown.has(m.ident)) : items;
+  const restTitle = !browsing ? "Matches" : top?.shown.size ? "More mods" : "All mods";
 
   return (
     <div className="discover">
@@ -212,17 +241,17 @@ export function Discover() {
         )}
         {shared && <p className="note">Is <span className="mono">{shared}</span> a bundle code somebody gave you? <button type="button" className="btn btn-s" onClick={() => navigate(`/bundle/${shared}`)}>Open the bundle</button></p>}
         {!data && !error && <div className="grid" aria-busy="true" aria-label="Loading mods">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skeleton" />)}</div>}
-        {browsing && !error && data?.sections[0]?.items[0] && <Spotlight mod={data.sections[0].items[0]} onOpen={() => setOpen(data.sections[0]!.items[0]!.ident)} />}
-        {browsing && !error && data?.sections.map((s, si) => (
+        {!error && top?.spot && <Spotlight mod={top.spot} onOpen={() => setOpen(top.spot!.ident)} />}
+        {!error && top?.shelves.map((s) => (
           <section key={s.id} aria-labelledby={`sec-${s.id}`}>
-            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2>{s.items.length > 1 && <span className="muted small">{s.items.length} mods{si === 0 && ", the first one is above"}</span>}</div>
-            <div className="rail">{(si === 0 ? s.items.slice(1) : s.items).map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
+            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2><span className="muted small">{s.items.length} mods</span></div>
+            <div className="rail">{s.items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
           </section>
         ))}
         {data && !error && (items.length ? (
-          <section aria-label={browsing ? "All mods" : "Matching mods"}>
-            <div className="sec-head"><h2>{browsing ? "All mods" : "Matches"}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}</span></div>
-            <div className="grid">{items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
+          <section aria-label={browsing ? restTitle : "Matching mods"}>
+            <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" ? " in all" : ""}</span></div>
+            <div className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
           </section>
         ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}

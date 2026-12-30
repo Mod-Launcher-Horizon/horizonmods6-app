@@ -4,15 +4,15 @@
 | Route | Screen | Notes |
 |---|---|---|
 | `/onboarding` | Onboarding | Shown until `settings.onboarded`. Welcome, game detection, deploy method, hooks (rendered from `game.hooks`, never hardcoded), Launch / Launch stock / Safe / Reset explainer. |
-| `/` | Home | Game card, Launch + mode switch (Modded/Stock/Safe), preview dialog, Reset to stock, Load horizon strip, library table, selected-mod panel. |
-| `/discover` | Discover | Server sections when unfiltered; search (150 ms debounce), topic facets with counts, "Fits my build", "Contains code" (client side: plugin/hook), sort, mod detail drawer. NSFW hidden unless `settings.nsfw`. Offline: alert with retry. |
+| `/` | Home | Game card, Launch + mode switch (Modded/Stock/Safe), preview dialog, Reset to stock, "Since your last visit" (updates for installed mods, replies, team messages, releases from followed creators; unread or newer than the last run, `hz.visit`) beside the Load horizon strip, library table, selected-mod panel. |
+| `/discover` | Discover | When unfiltered, each mod appears once: a featured one from 6 mods, the server's sections as shelves from 12 (3 mods at least each), the rest in one grid. Search (150 ms debounce; a bundle code is only asked about for a link, a digit or all capitals), topic facets with counts, "Fits my build", "Contains code" (client side: plugin/hook), sort, mod window with badges (checked, contains a program, fits the game build, size) and a steady height across its tabs. NSFW hidden unless `settings.nsfw`. Offline: alert with retry. |
 | `/garage` | Garage | Search, compat filter, sort, bulk on/off/uninstall, install from `.hzpack` via file picker, panel with version pin and options. |
 | `/sequence` | Sequence | Drag and drop, Up/Down buttons, Alt+Arrow on a focused row, lock, Auto-sort, plain-language clash list with "Let X win". |
 | `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import. |
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
-| `/settings` | Settings | Deploy method, update policy, NSFW opt-in, streamer mode, shortcuts. |
+| `/settings` | Settings | Sections (game, ports, saves, appearance, updates, privacy and content, notifications, help, shortcuts) with a list to jump between them; `?section=<id>` opens one. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
 
 Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.

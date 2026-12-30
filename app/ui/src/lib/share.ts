@@ -3,3 +3,12 @@ export function bundleCode(text: string): string | undefined {
   const t = text.trim().toUpperCase().replace(/^HORIZON:\/\/BUNDLE\//, "");
   return /^[A-HJ-NP-Z2-9]{6}$/.test(t) ? t : undefined;
 }
+
+/**
+ * The same, for a search box, where most six-letter words also fit the alphabet (a misspelled "trafic" would). Only a link,
+ * or text with a digit or all in capitals, is taken for a code there.
+ */
+export function typedBundleCode(text: string): string | undefined {
+  const t = text.trim();
+  return /^horizon:|\d/i.test(t) || t === t.toUpperCase() ? bundleCode(t) : undefined;
+}

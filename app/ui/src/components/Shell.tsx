@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { useApp, useAppStore, useBackend } from "../state/store";
+import { useApp, useAppStore, useBackend, updatesFound } from "../state/store";
 import { NotesBell } from "./NotesBell";
 import { GameIcon } from "./ui";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -98,7 +98,7 @@ export function Shell() {
   // at start: is a newer signed build of the app ready? Nothing is downloaded until the person says so
   useEffect(() => {
     const t = setTimeout(() => void backend.updates.check().then((r) => {
-      store.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length });
+      store.setState(updatesFound(r));
       if (r.app.available) setAppUpdate({ available: r.app.available, current: r.app.current });
     }, () => undefined), 6000);
     return () => clearTimeout(t);

@@ -3,7 +3,7 @@ import { Confirm, Empty } from "../components/ui";
 import { UpdateApp } from "../components/UpdateApp";
 import { Icon } from "../components/icons";
 import type { HeldUpdate, UpdatePolicy, UpdateReport } from "../ipc/contract";
-import { useApp, useAppStore, useBackend } from "../state/store";
+import { updatesFound, useApp, useAppStore, useBackend } from "../state/store";
 
 /** Falls back to the mod's name when it is not in the Garage (its title is not known here). */
 const nice = (ident: string) => { const s = ident.split("/")[1] ?? ident; return s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()); };
@@ -20,7 +20,7 @@ export function Updates() {
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const seen = useAppStore();
   const [failed, setFailed] = useState(false);
-  const check = () => { setFailed(false); void act(() => backend.updates.check()).then((r) => { if (!r) { setFailed(true); return; } setReport(r); seen.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length }); }); };
+  const check = () => { setFailed(false); void act(() => backend.updates.check()).then((r) => { if (!r) { setFailed(true); return; } setReport(r); seen.setState(updatesFound(r)); }); };
   useEffect(check, []); // once on open; check closes over stable store actions only
   // When the downloads this screen started are done, the list is checked again so a finished update leaves it.
   const transfers = useApp((s) => s.transfers);
