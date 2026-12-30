@@ -533,6 +533,7 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .ws-split .form-grid { grid-template-columns: 1fr; }
 .ws-panel { display: flex; flex-direction: column; gap: 12px; }
 .ws-panel h4 { margin: 6px 0 0; font-size: .92rem; }
+.ws-offers { display: flex; flex-wrap: wrap; gap: 6px; }
 /* the sections of step 2: they wrap, so each one is its own button instead of an underlined tab */
 .ws-details > .mv-tabs { border-bottom: 0; gap: 6px; }
 .ws-details > .mv-tabs button { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 7px 12px; font-size: .88rem; }
