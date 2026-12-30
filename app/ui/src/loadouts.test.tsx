@@ -44,18 +44,30 @@ describe("sharing a loadout", () => {
     await user.click(await screen.findByRole("button", { name: "Share Daily Drive" }));
     const dialog = await screen.findByRole("dialog", { name: "Share “Daily Drive”" });
     expect(dialog).toHaveTextContent("DUSK23");
-    expect(dialog).toHaveTextContent("horizon://bundle/DUSK23");
+    expect(dialog).toHaveTextContent("/bundles/dusk23");
     expect(within(dialog).getByRole("list", { name: "Left out" })).toHaveTextContent("Pulse runtime: not published on HorizonMods");
     await user.click(within(dialog).getByRole("button", { name: "Delete this code" }));
     await waitFor(() => expect(unshare).toHaveBeenCalledWith("DUSK23"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share “Daily Drive”" })).toBeNull());
   });
 
-  it("is refused to a guest, with no dialog", async () => {
+  it("offers a guest to sign in instead", async () => {
     const { user } = await setup("/loadouts", false);
     await user.click(await screen.findByRole("button", { name: "Share Daily Drive" }));
-    expect(await screen.findByText("Sign in to do this.")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const ask = await screen.findByRole("dialog", { name: "Sign in to share" });
+    expect(within(ask).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("lists the codes shared before, to copy their web link or stop them", async () => {
+    const { user } = await setup("/loadouts");
+    await user.click(await screen.findByRole("button", { name: "Share Daily Drive" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Share “Daily Drive”" })).getByRole("button", { name: "Close" }));
+    const list = await screen.findByRole("region", { name: "Your shared codes" });
+    await user.click(within(list).getByRole("button", { name: "Copy web link of DUSK23" }));
+    expect(await navigator.clipboard.readText()).toBe("https://horizonmods.horizon-gateway.workers.dev/bundles/dusk23");
+    await user.click(within(list).getByRole("button", { name: "Stop sharing DUSK23" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Stop sharing DUSK23?" })).getByRole("button", { name: "Stop sharing" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Your shared codes" })).toBeNull());
   });
 
   it("shows each mod's size and the total in the Garage", async () => {

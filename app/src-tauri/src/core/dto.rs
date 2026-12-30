@@ -177,6 +177,16 @@ pub struct IndexStatus {
     pub fetched_at: Option<String>,
 }
 
+/// One of your own shared codes, as the list of them shows it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedCode {
+    pub code: String,
+    pub title: String,
+    /// The names of the mods in it.
+    pub mods: Vec<String>,
+}
+
 /// A loadout shared as a bundle: its code and link, and what is in it and what is not.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

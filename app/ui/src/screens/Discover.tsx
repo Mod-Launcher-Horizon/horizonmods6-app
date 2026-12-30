@@ -5,12 +5,11 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
 import { ModTile, ModView, compact, modLook as look } from "../components/ModView";
 import { Feedback } from "../components/Feedback";
-import { useInstallState } from "../lib/installState";
-import { typedBundleCode } from "../lib/share";
+import { useInstallState, useModUpdate } from "../lib/installState";
+import { SITE, typedBundleCode } from "../lib/share";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
-const SITE = "https://horizonmods.horizon-gateway.workers.dev";
 
 
 
@@ -101,6 +100,9 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const act = useApp((s) => s.act);
   const state = useInstallState()(ident);
   const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const select = useApp((s) => s.select);
+  const newer = useModUpdate(ident);
   const installed = useApp((s) => s.mods.find((m) => m.ident === ident)?.rev);
   const [d, setD] = useState<ModDetail | null>(null);
   const other = useOtherBuild(d?.builds);
@@ -132,13 +134,16 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             </>}
             community={(tab, tell) => <Feedback ident={d.ident} part={tab} onInfo={tell} rev={installed} versions={d.versions.map((v) => v.rev)} />} />
           <div className="mv-action">
-            <span className="muted small mono">{d.latestRev}{size !== undefined ? ` · ${formatBytes(size)}` : ""} · {compact(d.installs)} installs</span>
+            <span className="muted small mono">{installed ? `You have ${installed} · newest ${d.latestRev}` : d.latestRev}{size !== undefined ? ` · ${formatBytes(size)}` : ""} · {compact(d.installs)} installs</span>
             <span className="mv-actions">
             <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
-            <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
-              {state === "installed" ? "Installed" : state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}
-            </button>
+            {state === "installed" ? <>
+              <button type="button" className={newer.to ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>Open in Garage</button>
+              {newer.to && <button type="button" className="btn btn-primary" onClick={newer.update}>Update to {newer.to}</button>}
+            </> : <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
+              {state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}
+            </button>}
             </span>
           </div>
         </div>
@@ -254,7 +259,7 @@ export function Discover() {
             <div className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
           </section>
-        ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}
+        ) : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}
       </section>
       {open && <Detail key={open} ident={open} onClose={close} />}
     </div>

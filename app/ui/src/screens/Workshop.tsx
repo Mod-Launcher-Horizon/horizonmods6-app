@@ -223,7 +223,7 @@ function Badges({ mod }: { mod: { newComments?: number; openBugs?: number } }) {
   return (
     <span className="ws-badges">
       {fresh > 0 && <span className="ws-badge" title={some(fresh, "new comment", "new comments")}><span aria-hidden="true">{fresh > 99 ? "99+" : fresh} new</span><span className="sr-only">{some(fresh, "new comment", "new comments")}</span></span>}
-      {bugs > 0 && <span className="ws-badge ws-badge-bug" title={some(bugs, "open bug report", "open bug reports")}><span aria-hidden="true">{some(bugs > 99 ? 99 : bugs, "bug", "bugs")}</span><span className="sr-only">{some(bugs, "open bug report", "open bug reports")}</span></span>}
+      {bugs > 0 && <span className="ws-badge ws-badge-bug" title={bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}><span aria-hidden="true">{bugs > 99 ? "99+ bugs" : some(bugs, "bug", "bugs")}</span><span className="sr-only">{bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}</span></span>}
     </span>
   );
 }
@@ -1369,7 +1369,7 @@ export function Workshop() {
                           e.preventDefault();
                           void act(() => backend.workshop.withdrawVersion(project.ident, v.rev, why.trim()).then(() => true), `${v.rev} withdrawn`).then((ok) => { if (ok) { setWithdrawing(null); refresh(); } });
                         }}>
-                          <label className="field">Why withdraw {v.rev}? Players see this.<input className="input" autoFocus value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} placeholder="Crashes on load with the latest game update" /></label>
+                          <label className="field">Why withdraw {v.rev}? Kept for you and the HorizonMods team; players don&apos;t see it.<input className="input" autoFocus value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} placeholder="Crashes on load with the latest game update" /></label>
                           <span className="ws-hint">It stops downloading at once and cannot be published again under this number. Copies already installed are not removed.</span>
                           <div className="toolbar">
                             <button type="submit" className="btn btn-s btn-danger" disabled={why.trim().length < 3}>Withdraw version</button>
@@ -1390,7 +1390,7 @@ export function Workshop() {
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
                   {/* asked for only when opened */}
-                  <div id="ws-panel-tokens" role="tabpanel" aria-labelledby="ws-tab-tokens" hidden={shownPart !== "tokens"}>{shownPart === "tokens" && <PublishTokens key={`tokens-${project.id}`} ident={project.ident} />}</div>
+                  <div id="ws-panel-tokens" role="tabpanel" aria-labelledby="ws-tab-tokens" hidden={shownPart !== "tokens"}>{shownPart === "tokens" && <PublishTokens key={`tokens-${project.id}`} ident={project.ident} verified={creatorFailed || (creator?.repos.length ?? 0) > 0} />}</div>
                                   {/* asked for only while the tab is open */}
                   <div id="ws-panel-stats" role="tabpanel" aria-labelledby="ws-tab-stats" hidden={shownPart !== "stats"}>{shownPart === "stats" && <section className="ws-card" aria-label="Statistics"><h3>Statistics</h3><CreatorStats key={project.id} ident={project.ident} others={projects.filter((p) => p.versions.length).map((p) => ({ ident: p.ident, title: p.title, downloads: p.versions.reduce((a, v) => a + v.downloads, 0) }))} /></section>}</div>
                 </> : <p className="muted small">Comments, bug reports, co-authors and statistics appear here after your first version.</p>}

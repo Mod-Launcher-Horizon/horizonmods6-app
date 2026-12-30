@@ -104,8 +104,10 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
     </div>
   );
 
-  const days = stats.days.slice(-range);
-  const before = stats.days.slice(-2 * range, -range);
+  // full days only: the last one is today, which is not over, and would make every period look like a drop
+  const full = stats.days.slice(0, -1);
+  const days = full.slice(-range);
+  const before = full.slice(-2 * range, -range);
   const total = sum(days);
   const releases = new Map<string, string[]>();
   for (const v of [...stats.versions].reverse()) if (v.publishedAt) { const d = v.publishedAt.slice(0, 10); releases.set(d, [...(releases.get(d) ?? []), v.rev]); }
@@ -143,7 +145,7 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
         {mods.length > 0 && <Bars title="Your mods, all time" head="Mod" rows={mods} />}
         {count > 0 && <Bars title="Ratings" head="Stars" rows={[5, 4, 3, 2, 1].map((s) => ({ key: String(s), name: plural(s, "star"), value: stars[s - 1] ?? 0 }))} />}
       </div>
-      <p className="ws-hint">A download counts once per person, version and day. Daily numbers are kept for the mod as a whole, so versions have all-time totals only. Nobody can see who downloaded, followed or rated.</p>
+      <p className="ws-hint">Periods are full days (UTC): today is counted once it is over. A download counts once per person, version and day, so it is not the number of players. Daily numbers are kept for the mod as a whole, so versions have all-time totals only. Nobody can see who downloaded, followed or rated.</p>
     </div>
   );
 }

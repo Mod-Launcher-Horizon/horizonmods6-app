@@ -84,6 +84,7 @@ export class MockBackend implements Backend {
   private order = this.mods.map((m) => m.ident);
   private locked: string[] = [];
   private lo: (Loadout & { on: Set<string> })[] = [];
+  private codes: { code: string; title: string; mods: string[] }[] = [];
   private tr: Transfer[] = [];
   private launchState: LaunchState = { phase: "idle", mode: null, message: "", suspect: null };
   private online: boolean;
@@ -333,9 +334,21 @@ export class MockBackend implements Backend {
       const named = (i: string) => this.mods.find((m) => m.ident === i)?.title ?? i;
       const published = on.filter((i) => CATALOG.some((m) => m.ident === i));
       if (published.length === 0) throw new Error("Nothing to share.");
+      this.codes = [{ code: "DUSK23", title: l.name, mods: published.map(named) }, ...this.codes.filter((c) => c.code !== "DUSK23")];
       return { code: "DUSK23", link: "horizon://bundle/DUSK23", shared: published.map(named), leftOut: on.filter((i) => !published.includes(i)).map((i) => ({ title: named(i), why: "not published on HorizonMods" })) };
     },
-    unshare: async () => { this.requireOnline(); },
+    unshare: async (code) => { this.requireOnline(); this.codes = this.codes.filter((c) => c.code !== code); },
+    shared: async () => { this.requireOnline(); return this.codes.map((c) => ({ ...c })); },
+    from: async (name, idents) => {
+      const base = name.trim() || "Shared loadout";
+      let next = base;
+      for (let n = 2; this.lo.some((l) => l.name === next); n++) next = `${base} (${n})`;
+      const have = idents.filter((i) => this.mods.some((x) => x.ident === i));
+      const l = { ...this.mkLoadout(next, false, have), enabledCount: have.length, missing: idents.filter((i) => !have.includes(i)) };
+      this.lo.push(l);
+      const { on: _on, ...pub } = l;
+      return pub;
+    },
     duplicate: async (id) => {
       const src = this.lo.find((l) => l.id === id);
       if (!src) throw new Error("No such loadout");
@@ -670,7 +683,7 @@ export class MockBackend implements Backend {
       const versions = (p?.versions ?? []).filter((v) => v.status === "published").map((v) => ({ rev: v.rev, channel: v.channel, status: v.status, downloads: v.downloads, publishedAt: v.at }));
       const today = Date.parse(new Date().toISOString().slice(0, 10));
       const out = versions.map((v) => Date.parse(v.publishedAt.slice(0, 10)));
-      const days = Array.from({ length: 180 }, (_, i) => {
+      const days = Array.from({ length: 181 }, (_, i) => {
         const t = today - (179 - i) * 86_400_000;
         const since = Math.min(...out.filter((r) => r <= t).map((r) => (t - r) / 86_400_000), Infinity);
         const count = since === Infinity ? 0 : Math.round(6 + ((i * 5) % 7) + 48 * Math.exp(-since / 6));

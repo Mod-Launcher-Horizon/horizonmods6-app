@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import { Confirm, Empty, Modal } from "../components/ui";
-import type { Loadout, SharedLoadout } from "../ipc/contract";
+import type { Loadout, SharedCode, SharedLoadout } from "../ipc/contract";
+import { webLink } from "../lib/share";
 import { useApp, useBackend } from "../state/store";
 
 export function Loadouts() {
@@ -11,6 +13,14 @@ export function Loadouts() {
   const [del, setDel] = useState<Loadout | null>(null);
   const [shared, setShared] = useState<(SharedLoadout & { name: string }) | null>(null);
   const [sharing, setSharing] = useState(false);
+  const navigate = useNavigate();
+  const member = useApp((s) => s.account.kind === "member");
+  const [askSignIn, setAskSignIn] = useState(false);
+  /** The codes shared so far; null while unknown (a guest, offline or an older server). */
+  const [codes, setCodes] = useState<SharedCode[] | null>(null);
+  const loadCodes = useCallback(() => { if (member) backend.loadouts.shared().then(setCodes, () => setCodes(null)); else setCodes(null); }, [backend, member]);
+  useEffect(loadCodes, [loadCodes]);
+  const [stopping, setStopping] = useState<SharedCode | null>(null);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
@@ -22,14 +32,15 @@ export function Loadouts() {
     if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported");
   };
   const shareOne = async (l: Loadout) => {
+    if (!member) return setAskSignIn(true);
     setSharing(true);
     const s = await act(() => backend.loadouts.share(l.id));
     setSharing(false);
-    if (s) setShared({ ...s, name: l.name });
+    if (s) { setShared({ ...s, name: l.name }); loadCodes(); }
   };
   const copy = (text: string, done: string) => void act(async () => { await navigator.clipboard.writeText(text); return true; }, done);
   const stopSharing = async (code: string) => {
-    if ((await act(async () => { await backend.loadouts.unshare(code); return true; }, "The code no longer opens")) === true) setShared(null);
+    if ((await act(async () => { await backend.loadouts.unshare(code); return true; }, "The code no longer opens")) === true) { setShared(null); loadCodes(); }
   };
   const importOne = async () => {
     const path = await backend.system.pickFile(["hzloadout"]);
@@ -73,12 +84,37 @@ export function Loadouts() {
           ))}
         </ul>
       )}
+      {!!codes?.length && (
+        <section aria-label="Your shared codes">
+          <h2>Your shared codes</h2>
+          <ul className="rows">
+            {codes.map((c) => (
+              <li key={c.code} className="row-card">
+                <div className="grow"><strong className="mono">{c.code}</strong> {c.title}<br /><span className="muted small">{c.mods.length ? c.mods.join(", ") : "No mod in it can be opened right now."}</span></div>
+                <button type="button" className="btn btn-s btn-ghost" aria-label={`Copy code ${c.code}`} onClick={() => copy(c.code, "Code copied")}>Copy code</button>
+                <button type="button" className="btn btn-s btn-ghost" aria-label={`Copy web link of ${c.code}`} onClick={() => copy(webLink(c.code), "Link copied")}>Copy web link</button>
+                <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Stop sharing ${c.code}`} onClick={() => setStopping(c)}>Stop sharing</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {stopping && <Confirm title={`Stop sharing ${stopping.code}?`} confirmLabel="Stop sharing" onClose={() => setStopping(null)} onConfirm={() => void stopSharing(stopping.code)}><p>The code and its web page stop opening for everyone. Your loadout stays.</p></Confirm>}
+      {askSignIn && (
+        <Modal title="Sign in to share" onClose={() => setAskSignIn(false)}>
+          <p>A code belongs to an account, so that you can find it again and take it back. Signing in is free and your loadouts stay as they are.</p>
+          <div className="toolbar">
+            <button type="button" className="btn btn-primary" onClick={() => navigate("/sign-in")}>Sign in</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setAskSignIn(false)}>Not now</button>
+          </div>
+        </Modal>
+      )}
       {shared && (
         <Modal title={`Share “${shared.name}”`} onClose={() => setShared(null)}>
-          <p>Your friend types <strong className="mono">{shared.code}</strong> into the search of Discover, or opens <span className="mono">{shared.link}</span>. They choose what to install.</p>
+          <p>Your friend types <strong className="mono">{shared.code}</strong> into the search of Discover, or opens <span className="mono">{webLink(shared.code)}</span>, which also says how to get HorizonMods. They choose what to install.</p>
           <div className="toolbar">
             <button type="button" className="btn btn-primary" onClick={() => copy(shared.code, "Code copied")}>Copy code</button>
-            <button type="button" className="btn" onClick={() => copy(shared.link, "Link copied")}>Copy link</button>
+            <button type="button" className="btn" onClick={() => copy(webLink(shared.code), "Link copied")}>Copy web link</button>
           </div>
           <p className="small">In it ({shared.shared.length}): {shared.shared.join(", ")}.</p>
           {shared.leftOut.length > 0 && (

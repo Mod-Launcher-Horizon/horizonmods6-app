@@ -38,6 +38,9 @@ export type AppState = {
   updatesReady: number | null;
   /** The updates that count in `updatesReady`; Home names them. */
   updatable: ModUpdate[];
+  /** Publish tokens just made and not yet dismissed, by mod. The server never says one again. */
+  newTokens: Record<string, { name: string; token: string }>;
+  keepToken(ident: string, made: { name: string; token: string } | null): void;
   /** Mods waiting for a yes before their unreviewed program is switched on. */
   codeAsk: { ident: string; title: string; code: string[]; /** A loadout already has it on. */ isOn?: boolean }[];
   answerCode(ident: string, yes: boolean): void;
@@ -195,6 +198,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
       account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      newTokens: {},
+      keepToken: (ident, made) => set((s) => { const next = { ...s.newTokens }; if (made) next[ident] = made; else delete next[ident]; return { newTokens: next }; }),
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       reveal: null,
@@ -343,6 +348,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   // Being logged out is said by the message the launcher leaves for it (Shell), which also covers the start of the app.
   backend.on("account", (account) => {
     s.setState({ account });
+    // one account's secrets do not stay for the next
+    if (account.kind !== "member") s.setState({ newTokens: {} });
     if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
   });
   return store;

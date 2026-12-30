@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Markdown } from "./Markdown";
 import type { WorkshopVersion } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
@@ -11,6 +12,7 @@ export function ChangelogEdit({ ident, version }: { ident: string; version: Work
   const live = version.changelog ?? "";
   const pending = version.pendingChangelog ?? null;
   const [text, setText] = useState<string | null>(null); // null: the editor is shut
+  const [preview, setPreview] = useState(false);
   const long = text !== null && [...text].length > MAX;
   const send = async (next: string, done: string) => {
     if (await act(async () => { await backend.workshop.setChangelog(ident, version.rev, next); return true; }, done)) setText(null);
@@ -33,9 +35,11 @@ export function ChangelogEdit({ ident, version }: { ident: string; version: Work
       ) : (
         <form className="ws-new" onSubmit={(e) => { e.preventDefault(); void send(text.trim(), text.trim() && text.trim() !== live ? "Sent for review" : "Changelog saved"); }}>
           <label className="field">Changelog of {version.rev}<textarea className="input" rows={4} autoFocus value={text} aria-invalid={long} onChange={(e) => setText(e.target.value)} /></label>
+          {preview && <div className="ws-note small" role="region" aria-label={`Preview of the changelog of ${version.rev}`}>{text.trim() ? <Markdown text={text.trim()} /> : "Nothing written yet."}</div>}
           <span className={long ? "ws-hint ws-err" : "ws-hint"}>{[...text].length}/{MAX}. A moderator reads a change before players see it. An empty one is cleared at once.</span>
           <div className="toolbar">
             <button type="submit" className="btn btn-s" disabled={long || text.trim() === (pending ?? live).trim()}>{text.trim() && text.trim() !== live ? "Send for review" : "Save changelog"}</button>
+            <button type="button" className="btn btn-s btn-ghost" aria-pressed={preview} onClick={() => setPreview(!preview)}>Preview</button>
             <button type="button" className="btn btn-s btn-ghost" onClick={() => setText(null)}>Cancel</button>
           </div>
         </form>

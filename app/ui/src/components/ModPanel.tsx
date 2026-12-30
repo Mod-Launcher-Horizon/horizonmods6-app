@@ -5,7 +5,8 @@ import { useNavigate } from "react-router";
 import { useBackend, useApp } from "../state/store";
 import type { LibraryMod } from "../ipc/contract";
 import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch } from "./ui";
-import { modStatus, revokedReason } from "../lib/status";
+import { formatBytes, modStatus, revokedReason } from "../lib/status";
+import { useModUpdate } from "../lib/installState";
 import { lacks } from "../lib/needs";
 import { ExternalNeeds } from "./ExternalNeeds";
 import { useOpenClashes } from "../lib/settled";
@@ -31,6 +32,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   const toast = useApp((s) => s.toast);
   const install = useApp((s) => s.installFromCatalog);
   const [confirm, setConfirm] = useState(false);
+  const newer = useModUpdate(mod?.ident);
   const gameHero = useGameHero(backend, game?.activeId ?? undefined);
   const refresh = useApp((s) => s.refresh);
   /** Saves an option and reads the library again, which is what the switches and fields show. */
@@ -91,6 +93,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <WhatItDoes licence={mod.licence} permissions={mod.permissions} features={mod.features} />
       <ul className="facts small muted">
         <li>Status: <Status tone={st.tone}>{st.label}</Status></li>
+        <li>Size: {formatBytes(mod.size)}</li>
         <li>Scan: {mod.scan === "clean" ? "clean, scanned for viruses before it was published" : "HorizonMods has not scanned this copy"}</li>
         {mod.review && mod.review !== "unknown" && <li>Review: {mod.review === "reviewed" ? "the release moderators approved" : "not a reviewed release (a file from elsewhere, changed, or the reviewed list is not loaded yet)"}</li>}
         {mod.nativeCode && <li>Contains code: a DLL or program that runs with the game</li>}
@@ -132,6 +135,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         </>
       )}
       <div className="grow" />
+      {newer.to && <button type="button" className="btn btn-primary" onClick={newer.update}>Update to {newer.to}</button>}
       {mine.length > 0
         ? <button type="button" className="btn btn-primary" onClick={() => navigate("/sequence")}>Resolve clash</button>
         : <button type="button" className="btn btn-primary" onClick={() => void setEnabled(mod.ident, !mod.enabled)}>{mod.enabled ? "Turn off" : "Turn on"}</button>}

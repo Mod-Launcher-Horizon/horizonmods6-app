@@ -82,6 +82,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | loadouts | `hz_loadouts_import` | `{ path }` |
 | loadouts | `hz_loadouts_share` | `{ id }` → `{ code, link, shared, leftOut }` (the mods that are on, as an unlisted bundle of published mods; needs a sign-in) |
 | loadouts | `hz_loadouts_unshare` | `{ code }` (the code stops opening) |
+| loadouts | `hz_loadouts_shared` | → `[{ code, title, mods }]`: your own shared codes (`GET me/bundles`, unlisted ones) |
+| loadouts | `hz_loadouts_from` | `{ name, idents }` → a new loadout with those mods on, not switched to; the ones not installed are its `missing` |
 | sequence | `hz_sequence_get` | |
 | sequence | `hz_sequence_set` | `{ order, locked }` |
 | sequence | `hz_sequence_auto_sort` | |

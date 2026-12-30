@@ -37,7 +37,7 @@ export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }:
         <li><b>{info.passkeys.length}</b> {info.passkeys.length === 1 ? "passkey" : "passkeys"}{info.passkeys.length === 0 ? "" : `: ${info.passkeys.map((k) => k.name).join(", ")}`}</li>
         <li><b>{info.recoveryCodesLeft}</b> of 10 recovery codes unused</li>
       </ul>
-      <p className="small muted">Passkeys belong to the website, so you add and remove them there. Here you can end other sign-ins.</p>
+      <p className="small muted">Passkeys belong to the website, so you add and remove them there. Here you can end other sign-ins. Ending one also ends your publish tokens.</p>
 
       <h3>Where you are signed in</h3>
       <ul className="sec-sessions">
@@ -47,7 +47,7 @@ export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }:
               <strong>{device(s.label)}</strong>{s.current && <span className="pill">This computer</span>}
               <p className="small muted">Signed in {when(s.createdAt)} / last active {when(s.lastSeen)}</p>
             </div>
-            {!s.current && <button type="button" className="btn btn-s" onClick={() => void run(() => backend.account.endSession(s.id), "Sign-in ended").then(load)}>End</button>}
+            {!s.current && <button type="button" className="btn btn-s" onClick={() => void run(() => backend.account.endSession(s.id), "Sign-in ended, and your publish tokens with it").then(load)}>End</button>}
           </li>
         ))}
         {info.sessions.length === 0 && <li><p className="small muted">Nothing listed yet. Sign-ins made before this feature appear after the next sign-in.</p></li>}

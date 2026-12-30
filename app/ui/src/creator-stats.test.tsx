@@ -8,9 +8,9 @@ import { MockBackend } from "./ipc/mock";
 import { createAppStore, StoreContext } from "./state/store";
 
 const day = (i: number) => new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10);
-/** 180 days ending 27 Dec; `counts` is by index, 179 being the last day. */
+/** 180 full days ending 27 Dec, then today; `counts` is by index, 179 being the last full day. */
 const numbers = (counts: Record<number, number>, released = day(0)): ModStats => ({
-  days: Array.from({ length: 180 }, (_, i) => ({ day: day(i), count: counts[i] ?? 0 })),
+  days: Array.from({ length: 181 }, (_, i) => ({ day: day(i), count: counts[i] ?? 0 })),
   downloads: 57, followers: 1, newFollowers: { d30: 1, d90: 1 }, versions: [{ rev: "1.1.0", channel: "beta", status: "published", downloads: 7, publishedAt: released }],
   rating: { average: null, count: 0, stars: [0, 0, 0, 0, 0], recent: { d30: 0, d90: 0 } },
 });
@@ -23,7 +23,7 @@ const show = (stats: () => Promise<ModStats>, others?: OwnMod[]) => {
 
 describe("creator statistics", () => {
   it("says what changed, with totals, a labelled chart and a table of the same days, for either period", async () => {
-    show(async () => numbers({ 100: 40, 140: 10, 179: 24 }));
+    show(async () => numbers({ 100: 40, 140: 10, 179: 24, 180: 999 })); // today is not over: left out
     expect(await screen.findByText("Downloads are up: 24 in the last 30 days, 10 in the 30 before.")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Downloads, last 30 days" })).toHaveTextContent("14 more than the 30 days before (+140%)");
     expect(screen.getByRole("img", { name: "Downloads per day. 24 downloads in the last 30 days, at most 24 on 27 Dec." })).toBeInTheDocument();

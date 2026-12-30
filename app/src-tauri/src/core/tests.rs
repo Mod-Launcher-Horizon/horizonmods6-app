@@ -3649,6 +3649,25 @@ fn the_folder_above_the_game_will_do_when_there_is_one_game_in_it() {
 }
 
 #[test]
+fn shared_codes_are_listed_and_a_set_can_be_kept_as_a_loadout() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert!(e.b.loadouts_shared().is_err(), "a guest has none");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/bundles", Ok(json!({"items": [{"code": "DUSK23", "title": "Night", "unlisted": true, "mods": [{"ident": "ann/one", "title": "One"}]}, {"code": "LSTD23", "title": "Listed", "unlisted": false, "mods": []}]}).to_string()));
+    let list = e.b.loadouts_shared().unwrap();
+    assert_eq!(list.iter().map(|c| (c.code.as_str(), c.mods.clone())).collect::<Vec<_>>(), vec![("DUSK23", vec!["One".to_owned()])]);
+
+    let idents = vec!["ann/one".to_owned(), "bob/gone".to_owned()];
+    let made = e.b.loadouts_from("Night", &idents).unwrap();
+    assert_eq!((made.name.as_str(), made.active, made.enabled_count, made.missing.clone()), ("Night", false, 1, vec!["bob/gone".to_owned()]));
+    assert_eq!(e.b.loadouts_from("Night", &idents).unwrap().name, "Night (2)");
+    assert!(e.b.loadouts_from("Night", &["../x".to_owned()]).is_err());
+}
+
+#[test]
 fn a_shared_loadout_sends_what_is_on_and_names_what_is_left_out() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");

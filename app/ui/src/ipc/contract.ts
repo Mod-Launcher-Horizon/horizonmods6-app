@@ -208,6 +208,8 @@ export type CreatorProfile = { handle: string; name: string; verified: boolean; 
 /** A set of mods somebody shared. `idents` holds only what this person can open. */
 /** A loadout shared as a bundle that opens by its code; `shared` and `leftOut` hold mod names. */
 export type SharedLoadout = { code: string; link: string; shared: string[]; leftOut: { title: string; why: string }[] };
+/** One of your own shared codes; `mods` holds names. */
+export type SharedCode = { code: string; title: string; mods: string[] };
 export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
@@ -380,6 +382,10 @@ export interface Backend {
     /** Shares the mods that are on as a code; needs a sign-in. */
     share(id: string): Promise<SharedLoadout>;
     unshare(code: string): Promise<void>;
+    /** The codes you shared and have not taken back. */
+    shared(): Promise<SharedCode[]>;
+    /** A new loadout with these mods switched on (not switched to); those not installed are listed as missing. */
+    from(name: string, idents: string[]): Promise<Loadout>;
   };
   sequence: {
     get(): Promise<SequenceState>;

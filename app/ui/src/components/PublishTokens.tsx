@@ -7,14 +7,15 @@ const DOCS = "https://horizonmods.horizon-gateway.workers.dev/docs#ci";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "numeric" });
 
 /** Publish tokens of one mod: what a script or CI (GitHub Actions) uses to send new versions to review without the app. */
-export function PublishTokens({ ident }: { ident: string }) {
+export function PublishTokens({ ident, verified = true }: { ident: string; verified?: boolean }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [tokens, setTokens] = useState<PublishToken[] | "failed" | null>(null);
   const [name, setName] = useState("");
   const [days, setDays] = useState(30);
-  /** The token just made: the server never says it again, and it is gone once this closes. */
-  const [made, setMade] = useState<{ name: string; token: string } | null>(null);
+  /** The token just made: the server never says it again. Kept in the app until dismissed, so another tab does not lose it. */
+  const made = useApp((s) => s.newTokens[ident] ?? null);
+  const setMade = useApp((s) => s.keepToken);
   const [revoking, setRevoking] = useState<PublishToken | null>(null);
   const load = useCallback(() => { backend.workshop.tokens(ident).then(setTokens, () => setTokens("failed")); }, [backend, ident]);
   useEffect(load, [load]);
@@ -22,7 +23,7 @@ export function PublishTokens({ ident }: { ident: string }) {
   useEffect(() => { shown.current?.select(); }, [made]);
   const create = () => void act(async () => {
     const t = await backend.workshop.createToken(ident, name.trim(), days);
-    setMade(t);
+    setMade(ident, { name: t.name, token: t.token });
     setName("");
     load();
   });
@@ -37,7 +38,7 @@ export function PublishTokens({ ident }: { ident: string }) {
           <input ref={shown} className="input mono" readOnly aria-label="New publish token" value={made.token} onFocus={(e) => e.target.select()} />
           <div className="toolbar">
             <button type="button" className="btn btn-s" onClick={() => void act(() => navigator.clipboard.writeText(made.token), "Token copied")}>Copy</button>
-            <button type="button" className="btn btn-s btn-ghost" onClick={() => setMade(null)}>Done</button>
+            <button type="button" className="btn btn-s btn-ghost" onClick={() => setMade(ident, null)}>Done</button>
           </div>
         </div>
       )}
@@ -46,10 +47,11 @@ export function PublishTokens({ ident }: { ident: string }) {
         <li key={t.id}><strong>{t.name}</strong> <span className="muted small">expires {day(t.expiresAt)}, {t.lastUsedAt ? `last used ${day(t.lastUsedAt)}` : "not used yet"}</span> <button type="button" className="btn btn-s btn-ghost" aria-label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>Revoke</button></li>
       ))}</ul>
       {revoking && <Confirm title={`Revoke ${revoking.name}?`} confirmLabel="Revoke" onClose={() => setRevoking(null)} onConfirm={() => { const t = revoking; setRevoking(null); void act(async () => { await backend.workshop.revokeToken(ident, t.id); load(); }, "Token revoked"); }}><p>Whatever uses it stops being able to send versions, at once.</p></Confirm>}
-      <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create(); }}>
+      {!verified && <p className="ws-note small" role="status">A token sends from your verified repository, and you have none yet: verify one in the Repository card first.</p>}
+      <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (name.trim() && verified) create(); }}>
         <label className="field">Token name<input className="input" value={name} maxLength={40} placeholder="GitHub Actions" onChange={(e) => setName(e.target.value)} /></label>
         <label className="field">Lasts<select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}>{[7, 30, 90].map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>
-        <button type="submit" className="btn btn-s" disabled={!name.trim()}>Make token</button>
+        <button type="submit" className="btn btn-s" disabled={!name.trim() || !verified}>Make token</button>
       </form>
     </section>
   );

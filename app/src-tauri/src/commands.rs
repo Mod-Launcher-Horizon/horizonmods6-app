@@ -1,6 +1,6 @@
 //! The IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
-    Account, ApplyPreview, BuiltPack, ConfirmCode, FileHash, FolderScan, LocalNotice, ScanResult, SharedLoadout, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    Account, ApplyPreview, BuiltPack, ConfirmCode, FileHash, FolderScan, LocalNotice, ScanResult, SharedCode, SharedLoadout, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
 };
 use crate::core::Backend;
@@ -103,6 +103,8 @@ commands! {
     hz_loadouts_import(path: String) -> Loadout = |b| b.loadouts_import(&path);
     hz_loadouts_share(id: String) -> SharedLoadout = |b| b.loadouts_share(&id);
     hz_loadouts_unshare(code: String) -> () = |b| b.loadouts_unshare(&code);
+    hz_loadouts_shared() -> Vec<SharedCode> = |b| b.loadouts_shared();
+    hz_loadouts_from(name: String, idents: Vec<String>) -> Loadout = |b| b.loadouts_from(&name, &idents);
 
     hz_sequence_get() -> SequenceState = |b| b.sequence_get();
     hz_sequence_set(order: Vec<String>, locked: Vec<String>) -> SequenceState = |b| b.sequence_set(&order, &locked);

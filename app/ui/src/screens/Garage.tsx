@@ -30,6 +30,7 @@ export function Garage() {
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
   };
   const running = useApp((s) => s.game?.running ?? false);
+  const updatable = useApp((s) => s.updatable);
   const [q, setQ] = useState("");
   const [compat, setCompat] = useState<Compat | "all">("all");
   const [sort, setSort] = useState<SortKey>("title");
@@ -74,7 +75,7 @@ export function Garage() {
         )}
         <section aria-label="Installed mods" className="table-wrap">
           <table className="list">
-            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Size</th><th>Status</th><th>On</th></tr></thead>
+            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th className="col-size">Size</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {rows.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
@@ -82,7 +83,7 @@ export function Garage() {
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
-                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td className="mono muted">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{updatable.some((u) => u.ident === m.ident && u.to !== m.rev) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );

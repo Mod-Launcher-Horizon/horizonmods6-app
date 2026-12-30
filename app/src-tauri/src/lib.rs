@@ -217,6 +217,8 @@ pub fn run() {
             commands::hz_loadouts_import,
             commands::hz_loadouts_share,
             commands::hz_loadouts_unshare,
+            commands::hz_loadouts_shared,
+            commands::hz_loadouts_from,
             commands::hz_sequence_get,
             commands::hz_sequence_set,
             commands::hz_sequence_auto_sort,
