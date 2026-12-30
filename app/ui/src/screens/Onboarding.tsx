@@ -64,6 +64,8 @@ export function Onboarding() {
             ) : <p>We did not find the game. Choose its folder below, or continue and set it up later.</p>}
             <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
             <ChooseGameFolder />
+            {game?.installs.some((i) => i.id === game.activeId && (i.needsLauncher ?? i.consoleBuild)) && <p className="note note-info" role="note">This copy of the game does not start by itself on this PC. You need a game port or your own launcher: after setup, Home offers a port with one button.</p>}
+            {!game?.installs.length && <p className="muted small">Look for the folder that holds the game’s program. Steam keeps games under steamapps/common, Epic under the folder you chose when you installed it.</p>}
             {game?.installs.length && game.atlas === "unknown-build" ? <p className="muted small">HorizonMods does not know this game build yet. Mods that contain code may not work until it does.</p> : null}
           </div>
         )}

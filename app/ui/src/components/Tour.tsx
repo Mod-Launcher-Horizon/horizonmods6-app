@@ -15,7 +15,7 @@ const MAIN_STEPS: Step[] = [
   { route: "/", target: ".hero-art, .hero", title: "Home", text: "Your starting point: what is ready, which loadout is active and how many mods are on, with a bar that shows the state of each one and the list of your mods below." },
   { route: "/discover", target: ".discover", title: "Discover", text: "Browse mods from the community, filter by category on the left and press Get. They land in your Garage, ready to switch on." },
   { route: "/garage", target: ".table-wrap", title: "Garage", text: "Everything you have installed. Switch mods on or off, pin a version, change options or uninstall. You can also drop a .hzpack file on the window." },
-  { route: "/sequence", target: ".main", title: "Sequence", text: "When two mods change the same file, the one lower in the list wins. Sequence shows clashes in plain words and lets you pick the winner." },
+  { route: "/sequence", target: ".main", title: "Sequence", text: "When two mods change the same file, the one lower in the list wins. Sequence shows conflicts in plain words and lets you pick the winner." },
   { route: "/", target: ".btn-launch", title: "Launch", text: "Starts the game with your mods. Modded uses your loadout, Stock runs the untouched game, Safe finds the mod that crashes it." },
   { route: "/", target: ".hero-actions .btn-ghost:last-child", title: "Always a way back", text: "Reset to stock puts every original file back. HorizonMods keeps a journal of what it changed, so this works even if something goes wrong." },
   { title: "Find anything", text: "Press Ctrl+K from anywhere to jump to a mod, a page or an action. Settings has this tour again whenever you want it." },

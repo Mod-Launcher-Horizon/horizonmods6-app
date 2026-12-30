@@ -210,7 +210,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       // Only passing messages make room for a new one: a sticky one stays until the person closes it.
       settleClash: (clash, on) => { const settled = settle(clash, get().settled, on); writeSettled(settled); set({ settled }); },
       toast: (kind, text, sticky, action) => set((s) => {
-        const passing = s.toasts.filter((t) => !t.sticky).slice(-3);
+        const passing = s.toasts.filter((t) => !t.sticky && !(t.kind === "error" && t.text === text)).slice(-3);
         return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t)), { id: nextToast++, kind, text, sticky, action }] };
       }),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),

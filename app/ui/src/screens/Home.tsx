@@ -1,6 +1,7 @@
+import { TroubleActions } from "../components/LaunchTrouble";
 import { useChanged } from "../lib/motion";
 import { Link, useNavigate } from "react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
 import { PORTS_EVENT } from "../components/GamePorts";
 import { LAUNCHER_EVENT } from "../components/LauncherSetting";
@@ -52,7 +53,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   );
 }
 
-const SEGMENTS = [["ok", "fine"], ["clash", "in a clash"], ["warn", "to check"], ["off", "off"]] as const;
+const SEGMENTS = [["ok", "fine"], ["clash", "in a conflict"], ["warn", "to check"], ["off", "off"]] as const;
 
 const SAVES_KEY = "hz.saves-later";
 /** Shown until a save folder is chosen or the person says no. A port that names its save folder switches copies on by itself. */
@@ -127,9 +128,18 @@ export function Home() {
   }, [backend, install?.id]);
   // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
   const [launcherSet, setLauncherSet] = useState(true);
+  const [custom, setCustom] = useState(false); // something else starts the game, so a crash may look like a normal exit
+  const [asking, setAsking] = useState<"crash?" | "crashed" | null>(null);
+  const was = useRef(launch.phase);
+  useEffect(() => {
+    const before = was.current;
+    was.current = launch.phase;
+    if (custom && before === "running" && launch.phase === "idle" && launch.mode === "modded") setAsking("crash?");
+    else if (launch.phase !== "idle") setAsking(null);
+  }, [custom, launch.phase, launch.mode]);
   const [portOffered, setPortOffered] = useState(false); // a port found on the PC is on offer, so "install a port" would only confuse
   useEffect(() => {
-    const look = () => void backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined);
+    const look = () => void backend.launcher.get().then((l) => { setLauncherSet(l.exe !== ""); setCustom(l.exe !== ""); }, () => undefined);
     look();
     window.addEventListener(LAUNCHER_EVENT, look);
     return () => window.removeEventListener(LAUNCHER_EVENT, look);
@@ -147,9 +157,11 @@ export function Home() {
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
   const stale = mods.filter((m) => m.enabled && (m.compat === "needs-update" || m.compat === "incompatible")).length;
-  const toCheck = mode === "stock" ? [] : [open.length > 0 ? `${open.length} clash${open.length === 1 ? "" : "es"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
+  const toCheck = mode === "stock" ? [] : [open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
   const title = running ? "Game is running" : !install ? "No game found" : (waiting.length > 0 && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
+
+  const trouble = <TroubleActions disabled={busy || running || !install} findBroken={() => { setAsking(null); setMode("safe"); void launchGame("safe"); }} playStock={() => { setAsking(null); setMode("stock"); void launchGame("stock"); }} />;
 
   return (
     <div className="home">
@@ -182,7 +194,10 @@ export function Home() {
           </div>
         </section>
         <div role="status" className={(launch.phase === "running" || launch.phase === "idle") && launch.message ? "note note-info" : "sr-only"}>{launch.message}</div>
-        {launch.phase === "failed" && launch.message && <div className="note note-warn"><strong>The last launch did not work.</strong><span>{launch.message}</span></div>}
+        {launch.phase === "failed" && launch.message && <div className="note note-warn"><strong>The last launch did not work.</strong><span>{launch.message}</span>{trouble}</div>}
+        {asking === "crash?" && !running && <div className="note note-info" role="status"><strong>Did the game crash?</strong><span>It was started by your own launcher, so HorizonMods cannot always tell.</span>
+          <span className="ws-row"><button type="button" className="btn btn-s" onClick={() => setAsking("crashed")}>Yes, it crashed</button><button type="button" className="btn btn-s btn-ghost" onClick={() => setAsking(null)}>No</button></span></div>}
+        {asking === "crashed" && !running && <div className="note note-warn" role="note"><strong>Let’s find out why.</strong>{trouble}</div>}
         {mode === "safe" && !busy && !running && <p className="muted small">Safe launch finds the mod that makes the game crash. The first launch runs without any mods; launch Safe again to test your mods in groups. To play with your mods, choose Modded.</p>}
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {install && game?.atlas === "unknown-build" && game.atlasIssuedAt && (
@@ -197,7 +212,7 @@ export function Home() {
         {install && on > 0 && <SavesReminder />}
         <div className="home-band">
           <SinceLastVisit />
-          <div className="home-card"><LoadHorizon />{open.length > 0 && <p className="small"><Link className="band-link" to="/sequence">Look at {open.length === 1 ? "the clash" : `the ${open.length} clashes`} in Sequence</Link></p>}</div>
+          <div className="home-card"><LoadHorizon />{open.length > 0 && <p className="small"><Link className="band-link" to="/sequence">Look at {open.length === 1 ? "the conflict" : `the ${open.length} conflicts`} in Sequence</Link></p>}</div>
         </div>
         {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}
           {suspect && (suspect.enabled

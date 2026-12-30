@@ -137,7 +137,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
       <div className="grow" />
       {newer.to && <button type="button" className="btn btn-primary" disabled={newer.queued} onClick={newer.update}>{newer.label}</button>}
       {mine.length > 0
-        ? <button type="button" className="btn btn-primary" onClick={() => navigate("/sequence")}>Resolve clash</button>
+        ? <button type="button" className="btn btn-primary" onClick={() => navigate("/sequence")}>Resolve conflict</button>
         : <button type="button" className="btn btn-primary" onClick={() => void setEnabled(mod.ident, !mod.enabled)}>{mod.enabled ? "Turn off" : "Turn on"}</button>}
       {(mod.damaged || mod.codeChanged) && <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.library.repair(mod.ident), "Downloading the files again")}>Repair</button>}
       <button type="button" className="btn" onClick={() => setConfirm(true)}>Uninstall</button>

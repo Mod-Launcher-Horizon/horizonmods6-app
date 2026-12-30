@@ -59,8 +59,8 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
   const go = useRef(leave);
   go.current = leave;
   useEffect(() => {
-    if (hold || t.sticky) return;
-    const id = window.setTimeout(() => go.current(), t.kind === "error" || t.action ? 10_000 : 5_000);
+    if (hold || t.sticky || t.kind === "error") return;
+    const id = window.setTimeout(() => go.current(), t.action ? 10_000 : 5_000);
     return () => window.clearTimeout(id);
   }, [hold, t.id, t.kind, t.sticky, t.action]);
   return (

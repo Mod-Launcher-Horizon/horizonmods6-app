@@ -103,7 +103,7 @@ export function Sequence() {
                   ) : <button type="button" className="muted seq-n" disabled={isLocked} aria-label={`Place ${i + 1}. Move ${title(id)} to another place`} onClick={() => setAt(id)}>{i + 1}</button>}
                   <Cover ident={id} size="thumb" />
                   <span className="grow"><strong>{title(id)}</strong> {!m?.enabled && <span className="muted small">off</span>}</span>
-                  {open.some((c) => c.idents.includes(id)) && m?.enabled && <Status tone="warn">Clash</Status>}
+                  {open.some((c) => c.idents.includes(id)) && m?.enabled && <Status tone="warn">Conflict</Status>}
                   <button type="button" className="btn btn-s btn-ico" aria-pressed={isLocked} aria-label={`${isLocked ? "Unlock" : "Lock"} ${title(id)}`} title={isLocked ? "Locked in place. Click to unlock" : "Lock in place"} onClick={() => flip(id)}><Icon name="lock" size={14} /></button>
                   <button type="button" className="btn btn-s btn-ico" disabled={!canMove(i, i - 1)} aria-label={`Move ${title(id)} up`} title="Load earlier" onClick={() => move(i, i - 1)}><span className="ico-up"><Icon name="chevron-right" size={14} /></span></button>
                   <button type="button" className="btn btn-s btn-ico" disabled={!canMove(i, i + 1)} aria-label={`Move ${title(id)} down`} title="Load later" onClick={() => move(i, i + 1)}><span className="ico-down"><Icon name="chevron-right" size={14} /></span></button>
@@ -115,8 +115,8 @@ export function Sequence() {
         <span role="status" className="sr-only">{announce}</span>
       </div>
       <aside aria-label="Clashes" className="panel-side">
-        <h2>Clashes</h2>
-        {clashes.length === 0 && <p className="muted small">No clashes. Everything that is on can load together.</p>}
+        <h2>Conflicts</h2>
+        {clashes.length === 0 && <p className="muted small">No conflicts. Everything that is on can load together.</p>}
         {clashes.map((c) => (
           <div key={c.explanation} className={isSettled(c, settled) ? "note" : "note note-warn"}>
             <strong>{isSettled(c, settled) ? "Decided" : c.kind === "file" ? "Same file" : c.kind === "declared" ? "Declared conflict" : "Order loop"}</strong>
