@@ -453,7 +453,7 @@ function Offers({ typed, taken, suggest, pick }: { typed: string; taken: string[
   }, [typed]);
   const offered = found.filter((f) => f.value !== typed && !taken.some((t) => t.split("@")[0] === f.value)).slice(0, 5);
   if (!offered.length) return null;
-  return <div className="ws-offers" role="group" aria-label="Matching mods">{offered.map((f) => <button key={f.value} type="button" className="btn btn-s" onClick={() => pick(f.value)}>{f.label} <span className="muted mono">{f.value}</span></button>)}</div>;
+  return <div className="ws-offers" role="group" aria-label="Matching mods">{offered.map((f) => <button key={f.value} type="button" className="btn btn-s" onClick={() => pick(f.value)}><Cover ident={f.value} size="thumb" />{f.label} <span className="muted mono">{f.value}</span></button>)}</div>;
 }
 
 const EMPTY_ABOUT = "Your mod page text goes here. Write it under About this mod.";

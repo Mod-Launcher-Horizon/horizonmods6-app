@@ -997,3 +997,5 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .ws-versions > .mv-tabs button { padding: 10px 8px; font-size: .86rem; white-space: nowrap; }
 /* today is not over */
 .cs-today .cs-bar { opacity: .45; outline: 1px dashed var(--hz-text-2); outline-offset: -1px; }
+.ws-offers .btn { display: inline-flex; align-items: center; gap: 8px; }
+.ws-offers .cover { width: 56px; height: 32px; flex: none; border-radius: 4px; overflow: hidden; }
