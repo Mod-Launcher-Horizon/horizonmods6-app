@@ -90,6 +90,7 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                         changelog: v.get("pendingChangelog").and_then(|_| v.get("changelog")).and_then(Value::as_str).map(str::to_owned),
                         pending_changelog: text(v, "pendingChangelog"),
                         changelog_rejected: text(v, "changelogRejected"),
+                        builds: v.get("builds").and_then(Value::as_array).map(|b| b.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
                     })
                 })
                 .collect();
@@ -915,6 +916,16 @@ impl Backend {
             return Err(invalid("Send the first version first: there is no mod page yet."));
         }
         self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "commentsOff": off })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
+        Ok(())
+    }
+
+    /// Says a published version also works on a newer game build, or takes that back.
+    pub fn workshop_set_works(&self, ident: &str, rev: &str, build: &str, works: bool) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "build": build, "works": works })).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}/builds"))?;
         let all = self.workshop_projects()?;
         self.emit("workshop", &all);
         Ok(())

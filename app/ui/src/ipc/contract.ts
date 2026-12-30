@@ -187,7 +187,8 @@ export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** The fields after `editedAt` are absent from older servers, which have no replies or likes. */
 /** Someone who can be mentioned with "@". */
 export type Person = { handle: string; avatar: string | null };
-export type ModComment = { id: string; author: string; /** The writer's picture; absent on a server that does not send it. */ avatar?: string | null; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
+export type BugState = "" | "need_info" | "wontfix" | "duplicate";
+export type ModComment = { id: string; author: string; /** The writer's picture; absent on a server that does not send it. */ avatar?: string | null; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; hidden?: boolean; pinned?: boolean; state?: BugState; /** A log, sent only to the writer and the mod's team. */ details?: string; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
 export type Recommendation = { count: number; mine: boolean; own: boolean };
 export type NoticeLevel = "all" | "important" | "off";
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
@@ -245,6 +246,7 @@ export type WorkshopVersion = {
   rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
   /** Disabled on every machine by an approved revocation. */ revoked?: boolean;
+  /** The game builds it works with: from its pack, and those its creator added since. */ builds?: string[];
   /** The changelog players read; null or absent when the server cannot take a change. */
   changelog?: string | null;
   /** A changed changelog waiting for a moderator. */ pendingChangelog?: string | null;
@@ -361,7 +363,9 @@ export interface Backend {
     /** Names that start with `q` (two letters or more). Signed-in people only. */
     people(q: string): Promise<Person[]>;
     /** With `parent`, a reply to that comment. */
-    addComment(ident: string, body: string, parent?: string, bug?: boolean): Promise<ModComment>;
+    addComment(ident: string, body: string, parent?: string, bug?: boolean, details?: string): Promise<ModComment>;
+    /** What a mod's creator or co-author does to a comment under it. */
+    markComment(id: string, what: "hidden" | "pinned" | "state", value: boolean | BugState): Promise<void>;
     /** A bug report fixed, or open again: for the mod's creator and co-authors. */
     solveComment(id: string, solved: boolean, rev?: string): Promise<void>;
     likeComment(id: string, on: boolean): Promise<{ likes: number; liked: boolean }>;
@@ -499,6 +503,8 @@ export interface Backend {
     setComments(ident: string, off: boolean): Promise<void>;
     /** A new changelog of your published version; players read it once a moderator approved it. */
     setChangelog(ident: string, rev: string, changelog: string): Promise<void>;
+    /** Says your published version also works on a newer game build, or takes that back. */
+    setWorks(ident: string, rev: string, build: string, works: boolean): Promise<void>;
     /** You have read the comments of a mod you own or co-author. */
     commentsSeen(ident: string): Promise<void>;
     /** The publish tokens of your own mod, without the tokens themselves. */

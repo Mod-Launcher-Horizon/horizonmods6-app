@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router";
 import { useEffect, useId, useState, useRef, type KeyboardEvent } from "react";
-import type { ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
+import type { BugState, ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
 import { ago } from "../lib/time";
 import { useApp, useAppStore, useBackend } from "../state/store";
 import type { PageTab, TalkInfo } from "./ModView";
@@ -9,6 +9,8 @@ import { Face } from "./Face";
 
 const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or harassment"], ["nsfw", "Adult content"], ["malware", "Malware"], ["copyright", "Copyright"], ["other", "Something else"]];
 const MAX = 500;
+const MAX_LOG = 4000;
+const STATES: [BugState, string][] = [["", "Open"], ["need_info", "More information needed"], ["wontfix", "Won’t be fixed"], ["duplicate", "Duplicate"]];
 
 /** Characters that turn the reading direction around, which can make a file name look like another one. */
 const TURNING = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -146,6 +148,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const shownAsked = useRef(false);
   const typed = useRef(new Map<string, string>());
   const [canSolve, setCanSolve] = useState(false);
+  const [log, setLog] = useState("");
   const [reporting, setReporting] = useState<{ kind: "comment" | "mod"; id: string; title: string; about: string } | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [replying, setReplying] = useState<{ id: string; text: string } | null>(null);
@@ -211,8 +214,8 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   };
   const post = async () => {
     const body = bugs && context ? `${text.trim()}\n\n[${context}]` : text;
-    const c = await act(() => backend.catalog.addComment(ident, body, undefined, bugs), bugs ? "Bug report sent" : "Comment posted");
-    if (c) { setComments((l) => [c, ...(l ?? [])]); setText(""); setFresh(c.id); setCounts((n) => n && (bugs ? { ...n, openBugs: n.openBugs + 1 } : { ...n, comments: n.comments + 1 })); }
+    const c = await act(() => backend.catalog.addComment(ident, body, undefined, bugs, ...(bugs && log.trim() ? [log.trim()] as const : [])), bugs ? "Bug report sent" : "Comment posted");
+    if (c) { if (bugs) setLog(""); setComments((l) => [c, ...(l ?? [])]); setText(""); setFresh(c.id); setCounts((n) => n && (bugs ? { ...n, openBugs: n.openBugs + 1 } : { ...n, comments: n.comments + 1 })); }
   };
   const remove = async (id: string) => {
     const top = comments?.find((c) => c.id === id);
@@ -249,6 +252,10 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       setCounts((n) => n && { ...n, openBugs: Math.max(0, n.openBugs + (c.solved ? 1 : -1)) });
     }
   };
+  /** Hiding, pinning and where a bug stands: the list is read again, since each one moves things around. */
+  const mark = async (c: ModComment, what: "hidden" | "pinned" | "state", value: boolean | BugState, done: string) => {
+    if (await act(async () => { await backend.catalog.markComment(c.id, what, value); return true; }, done)) { setNext(null); load(); }
+  };
   const shut = closed && !bugs;
   // the line with the versions has to fit under the limit too
   const max = bugs && context ? MAX - context.length - 4 : MAX;
@@ -260,7 +267,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   };
   const one = (c: ModComment) => (
     <>
-      <div className="row-between"><span className="fb-who">{c.removed ? <strong>Removed</strong> : <a href={`#/creator/${c.author}`}><Face handle={c.author} src={c.avatar} /><strong>{c.author}</strong></a>} <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span>{c.bug && !c.removed && <> <span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? (c.fixedIn ? `Fixed in ${c.fixedIn}` : "Fixed") : "Open"}</span></>}</span>
+      <div className="row-between"><span className="fb-who">{c.removed ? <strong>Removed</strong> : <a href={`#/creator/${c.author}`}><Face handle={c.author} src={c.avatar} /><strong>{c.author}</strong></a>} <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span>{c.pinned && <> <span className="pill">Pinned</span></>}{c.hidden && !c.removed && <> <span className="pill pill-warn">Hidden from others</span></>}{c.bug && !c.removed && <> <span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? (c.fixedIn ? `Fixed in ${c.fixedIn}` : "Fixed") : STATES.find(([k]) => k === (c.state ?? ""))![1]}</span></>}</span>
         {me !== null && !c.removed && (
           <span className="fb-actions">
             {c.author === me && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => { if (editing?.id !== c.id) setEditing({ id: c.id, text: c.body }); }}>Edit</button>}
@@ -275,6 +282,14 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
           <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
         </div>
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
+      {c.details && !c.removed && <details className="mv-more"><summary>Log</summary><pre className="fb-log">{c.details}</pre></details>}
+      {canSolve && me !== null && !c.removed && (
+        <p className="small fb-fix fb-team">
+          {!c.hidden && comments?.some((x) => x.id === c.id) && <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.pinned ? "Unpin" : "Pin"}: by ${c.author}`} onClick={() => void mark(c, "pinned", !c.pinned, c.pinned ? "Unpinned" : "Pinned to the top")}>{c.pinned ? "Unpin" : "Pin"}</button>}
+          {c.author !== me && <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.hidden ? "Show again" : "Hide"}: by ${c.author}`} onClick={() => void mark(c, "hidden", !c.hidden, c.hidden ? "Visible again" : "Hidden from other players")}>{c.hidden ? "Show again" : "Hide"}</button>}
+          {c.bug && !c.solved && <select className="input" aria-label={`Where it stands: report by ${c.author}`} value={c.state ?? ""} onChange={(e) => void mark(c, "state", e.target.value as BugState, "Saved")}>{STATES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
+        </p>
+      )}
       {c.bug && !c.removed && canSolve && <p className="small fb-fix">
         {!c.solved && versions.length > 0 && <select className="input" aria-label={`Fixed in which version: report by ${c.author}`} value={fixIn[c.id] ?? ""} onChange={(e) => setFixIn((v) => ({ ...v, [c.id]: e.target.value }))}><option value="">Version not given</option>{versions.map((v) => <option key={v} value={v}>Fixed in {v}</option>)}</select>}
         <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>
@@ -334,6 +349,10 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
         <div className="fb-form">
           <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} onSend={() => { if (text.trim() && text.length <= max) void post(); }} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
           {bugs && context && <span className="muted small">Added to your report: {context}.</span>}
+          {bugs && <details className="mv-more"><summary>Add a log (optional)</summary>
+            <label className="field">Log<textarea className="input mono" rows={4} maxLength={MAX_LOG} value={log} onChange={(e) => setLog(e.target.value)} /></label>
+            <span className="muted small">Only you and the mod’s creator and co-authors see it. Logs can hold names from your computer: read it before you send it.</span>
+          </details>}
           <div className="row-between"><span className="muted small">{text ? `${text.length}/${max}` : "Ctrl+Enter sends"}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
         </div>
       )}

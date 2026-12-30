@@ -304,7 +304,7 @@ impl Backend {
         Ok(self.gateway_get_json(&format!("people?q={q}"))?.get("items").cloned().unwrap_or_else(|| json!([])))
     }
 
-    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool) -> Res<Value> {
+    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool, details: Option<&str>) -> Res<Value> {
         require_ident(ident)?;
         let token = self.signed_in()?;
         let mut sent = json!({ "body": body.trim() });
@@ -313,6 +313,9 @@ impl Backend {
             sent["parentId"] = json!(parent);
         } else if bug {
             sent["bug"] = json!(true);
+            if let Some(details) = details.map(str::trim).filter(|d| !d.is_empty()) {
+                sent["details"] = json!(details);
+            }
         }
         let req = ApiRequest::json("POST", String::new(), &sent).with_token(Some(token));
         let text = self.gateway(req, &format!("mods/{ident}/comments"))?;
@@ -328,6 +331,25 @@ impl Backend {
             body["rev"] = json!(rev);
         }
         self.gateway(ApiRequest::json("PUT", String::new(), &body).with_token(Some(token)), &format!("comments/{id}/solved"))?;
+        Ok(())
+    }
+
+    /// What a mod's creator or co-author does to a comment: `hidden` or `pinned` (true or false), or a bug report's `state`.
+    /// The server says who may.
+    pub fn catalog_comment_mark(&self, id: &str, what: &str, value: &Value) -> Res<()> {
+        let token = self.signed_in()?;
+        comment_id(id)?;
+        let fits = match what {
+            "hidden" | "pinned" => value.is_boolean(),
+            "state" => value.as_str().is_some_and(|v| ["", "need_info", "wontfix", "duplicate"].contains(&v)),
+            _ => false,
+        };
+        if !fits {
+            return Err(invalid("That cannot be done to a comment."));
+        }
+        let mut body = serde_json::Map::new();
+        body.insert(what.to_owned(), value.clone());
+        self.gateway(ApiRequest::json("PUT", String::new(), &Value::Object(body)).with_token(Some(token)), &format!("comments/{id}/{what}"))?;
         Ok(())
     }
 

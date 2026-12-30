@@ -456,6 +456,8 @@ pub struct WorkshopVersion {
     pub pending_changelog: Option<String>,
     /// Why a moderator turned down the last change, until a new one is sent.
     pub changelog_rejected: Option<String>,
+    /// The game builds it works with: from its pack, and those its creator added since.
+    pub builds: Vec<String>,
 }
 
 /// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.

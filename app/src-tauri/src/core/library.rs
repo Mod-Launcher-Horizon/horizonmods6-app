@@ -214,7 +214,11 @@ impl Backend {
             title: m.title,
             topic: m.topics.first().map(|t| capitalised(t)).unwrap_or_default(),
             class: class_name(&m.class),
-            compat: compat_dto(hz_atlas::compare_builds(build, &m.target.builds)),
+            compat: match build {
+                // what the creator said after the pack was made
+                Some(b) if self.kv(&super::updates::works_key(&e.ident, &rev, b)).is_some() => Compat::Compatible,
+                _ => compat_dto(hz_atlas::compare_builds(build, &m.target.builds)),
+            },
             blurb: m.blurb,
             load_after: needs.clone(),
             needs,

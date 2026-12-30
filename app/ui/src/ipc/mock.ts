@@ -261,9 +261,13 @@ export class MockBackend implements Backend {
     comments: async (ident, _page, bugs) => ({ items: (this.talk.get(ident) ?? []).filter((c) => !!c.bug === !!bugs), next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff), canSolve: this.acct.kind === "member" && ident.startsWith(`${this.acct.handle}/`), counts: { comments: (this.talk.get(ident) ?? []).filter((c) => !c.bug).reduce((n, c) => n + 1 + (c.replies?.length ?? 0), 0), openBugs: (this.talk.get(ident) ?? []).filter((c) => c.bug && !c.solved).length } }),
     solveComment: async (id, solved, rev) => { for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, solved, fixedIn: solved ? rev : undefined } : c))); },
     people: async (q) => ["beepboop", "nightowl", "sable", "marlow"].filter((h) => h.startsWith(q.toLowerCase()) && !(this.acct.kind === "member" && h === this.acct.handle)).map((handle) => ({ handle, avatar: null })),
-    addComment: async (ident, body, parent, bug) => {
+    markComment: async (id, what, value) => {
+      const set = (c: ModComment): ModComment => (c.id === id ? { ...c, [what]: value, ...(what === "state" ? { solved: false } : {}) } : { ...c, replies: c.replies?.map(set) });
+      for (const [k, v] of this.talk) this.talk.set(k, v.map(set));
+    },
+    addComment: async (ident, body, parent, bug, details) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
-      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, ...(bug && !parent ? { bug: true, solved: false } : {}), mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
+      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, ...(bug && !parent ? { bug: true, solved: false, ...(details ? { details } : {}) } : {}), mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
       const list = this.talk.get(ident) ?? [];
       this.talk.set(ident, parent ? list.map((p) => (p.id === parent || p.replies?.some((r) => r.id === parent) ? { ...p, replies: [...(p.replies ?? []), c] } : p)) : [c, ...list]);
       return c;
@@ -729,6 +733,9 @@ export class MockBackend implements Backend {
       }
     },
     // like the server: players keep the old text until a moderator approves the new one
+    setWorks: async (ident, rev, build, works) => {
+      this.projects = this.projects.map((p) => (p.ident === ident ? { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, builds: works ? [...(v.builds ?? []), build] : (v.builds ?? []).filter((b) => b !== build) } : v)) } : p));
+    },
     setChangelog: async (ident, rev, changelog) => {
       const v = this.projects.find((x) => x.ident === ident)?.versions.find((x) => x.rev === rev);
       if (!v || v.status !== "published") throw new Error("Only the changelog of a published version can be changed here.");
