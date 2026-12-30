@@ -72,16 +72,24 @@ export function useChanged<T>(value: T, wanted: (before: T, now: T) => boolean =
   return on;
 }
 
-/** Children marked data-flip slide from where they were to where they are now, after a reorder, a sort or a filter. */
-export function useFlip(box: RefObject<HTMLElement | null>) {
+/**
+ * Children marked data-flip slide from where they were to where they are now, after a reorder, a sort or a filter. With `arrive`, those
+ * that were not there before fade in one after another. A box of another width has wrapped differently, so nothing slides then.
+ */
+export function useFlip(box: RefObject<HTMLElement | null>, arrive = false) {
   const last = useRef(new Map<string, { x: number; y: number }>());
+  const width = useRef(0);
   useLayoutEffect(() => {
     const now = new Map<string, { x: number; y: number }>();
+    const same = width.current === (box.current?.offsetWidth ?? 0);
+    width.current = box.current?.offsetWidth ?? 0;
+    let fresh = 0;
     for (const c of box.current?.querySelectorAll<HTMLElement>("[data-flip]") ?? []) {
       const at = { x: c.offsetLeft, y: c.offsetTop };
       const was = last.current.get(c.dataset.flip!);
       now.set(c.dataset.flip!, at);
-      if (was && (was.x !== at.x || was.y !== at.y) && moves()) c.animate?.([{ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, { transform: "none" }], { duration: 240, easing: "ease-out" });
+      if (!was && arrive && moves()) c.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 240, delay: Math.min(fresh++, 5) * 30, easing: "ease-out", fill: "backwards" });
+      if (was && same && (was.x !== at.x || was.y !== at.y) && moves()) c.animate?.([{ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, { transform: "none" }], { duration: 240, easing: "ease-out" });
     }
     last.current = now;
   });

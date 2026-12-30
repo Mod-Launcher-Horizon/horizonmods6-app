@@ -32,11 +32,14 @@ export function Sequence() {
     const now = clashing.split(" ");
     const gone = before.current.split(" ").filter((id) => id && !now.includes(id));
     before.current = clashing;
-    if (!gone.length) return;
-    setSolved(gone);
+    // one that clashes again is not solved, whatever was said a moment ago
+    setSolved((was) => (gone.length ? gone : was.filter((id) => !now.includes(id))));
+  }, [clashing]);
+  useEffect(() => {
+    if (!solved.length) return;
     const t = setTimeout(() => setSolved([]), 900);
     return () => clearTimeout(t);
-  }, [clashing]);
+  }, [solved]);
 
   const move = (from: number, to: number) => {
     if (to < 0 || to >= order.length || from === to) return;

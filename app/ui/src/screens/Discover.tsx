@@ -1,4 +1,4 @@
-import { useFlip } from "../lib/motion";
+import { useChanged, useFlip } from "../lib/motion";
 import { InstallText } from "../components/InstallText";
 import type { Discover as DiscoverData, ModDetail, ModSummary, SearchResult } from "@horizon/contracts";
 import { WhatItDoes } from "../components/WhatItDoes";
@@ -101,6 +101,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const install = useApp((s) => s.installFromCatalog);
   const act = useApp((s) => s.act);
   const state = useInstallState()(ident);
+  const arrived = useChanged(state, (_, now) => now === "installed");
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const select = useApp((s) => s.select);
@@ -141,7 +142,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             {state === "installed" ? <>
-              <button type="button" className={newer.to ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>Open in Garage</button>
+              <button type="button" className={newer.to ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>{arrived > 0 && <span className="copied-mark" aria-hidden="true">✓ </span>}Open in Garage</button>
               {newer.to && <button type="button" className="btn btn-primary" disabled={newer.queued} onClick={newer.update}>{newer.label}</button>}
             </> : <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
               <InstallText ident={ident} state={state}>{state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}</InstallText>
@@ -156,7 +157,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
 
 export function Discover() {
   const grid = useRef<HTMLDivElement>(null);
-  useFlip(grid);
+  useFlip(grid, true);
   const backend = useBackend();
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   const online = useApp((s) => s.online);

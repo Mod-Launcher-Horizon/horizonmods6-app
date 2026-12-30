@@ -1362,7 +1362,7 @@ export function Workshop() {
                   former ? null : <p className="muted small">No versions yet.</p>
                 ) : (
                   <ul className="ws-timeline">{project.versions.slice(0, allFor === project.id ? undefined : FEW).map((v) => (
-                    <li key={v.rev}>
+                    <li key={`${project.ident}@${v.rev}`}>
                       <JustLive ident={project.ident} rev={v.rev} status={v.status} />
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}

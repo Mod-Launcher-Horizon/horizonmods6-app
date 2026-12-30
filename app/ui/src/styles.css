@@ -97,6 +97,10 @@ kbd { font: 500 10.5px var(--hz-font-mono); padding: 1px 5px; border-radius: 3px
 .btn-launch:not(.btn-s)::before { content: "▶"; font-size: 12px; }
 .btn-launch { box-shadow: 0 0 18px color-mix(in srgb, var(--hz-brand) 55%, transparent); }
 .btn-launch:hover:not(:disabled) { filter: brightness(1.12); }
+/* the words on it change while it works; its neighbours stay put */
+.btn-launch.btn-lg { min-width: 262px; font-variant-numeric: tabular-nums; }
+.btn-launch.done::before { content: none; }
+.card .btn:has(.btn-fill), .card-foot .btn { min-width: 7.6em; font-variant-numeric: tabular-nums; }
 .btn-lg { padding: 11px 30px; font-size: 15px; }
 .btn-s { padding: 5px 12px; font-size: 12.5px; }
 .btn-ghost { border-color: transparent; color: var(--hz-muted); }
@@ -1067,12 +1071,12 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
   .dl-bar.pulse { animation: m-bump .5s ease-out; }
   li:has(> .just-live) { animation: m-flash 1.4s ease-out; }
   /* Discover: cards arrive one after another; the featured one lifts */
-  .grid > .card, .rail > .card { animation: m-rise .24s ease-out backwards; }
-  .grid > .card:nth-child(2), .rail > .card:nth-child(2) { animation-delay: 30ms; }
-  .grid > .card:nth-child(3), .rail > .card:nth-child(3) { animation-delay: 60ms; }
-  .grid > .card:nth-child(4), .rail > .card:nth-child(4) { animation-delay: 90ms; }
-  .grid > .card:nth-child(5), .rail > .card:nth-child(5) { animation-delay: 120ms; }
-  .grid > .card:nth-child(n+6), .rail > .card:nth-child(n+6) { animation-delay: 150ms; }
+  .rail > .card { animation: m-rise .24s ease-out backwards; }
+  .rail > .card:nth-child(2) { animation-delay: 30ms; }
+  .rail > .card:nth-child(3) { animation-delay: 60ms; }
+  .rail > .card:nth-child(4) { animation-delay: 90ms; }
+  .rail > .card:nth-child(5) { animation-delay: 120ms; }
+  .rail > .card:nth-child(n+6) { animation-delay: 150ms; }
   .spotlight { transition: transform .2s ease, box-shadow .2s ease; }
   .spotlight:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .8); }
   /* Sequence */
@@ -1086,6 +1090,8 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
   @keyframes m-from-left { from { opacity: 0; transform: translateX(-18px); } }
   /* notifications keep their own row at the bottom; it opens and closes smoothly */
   .toast { animation: m-toast .2s ease-out backwards; overflow: hidden; }
-  .toast.leaving { animation: m-toast .16s ease-in reverse forwards; }
+  .toast.leaving { animation: m-toast-out .16s ease-in forwards; }
+  /* its own name: a finished animation of the same name would not play again */
+  @keyframes m-toast-out { from { max-height: 160px; } to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } }
   @keyframes m-toast { from { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; } to { max-height: 160px; } }
 }
