@@ -46,7 +46,7 @@ describe("clashes the person has decided on", () => {
     expect(screen.getByText(/1 conflict$/)).toBeInTheDocument();
     await user.click(side.getByRole("button", { name: `Keep ${three!.title}` }));
     expect(await side.findByText("Decided")).toBeInTheDocument();
-    expect(screen.getByText(/0 clashes$/)).toBeInTheDocument();
+    expect(screen.getByText(/0 conflicts$/)).toBeInTheDocument();
   });
 });
 
