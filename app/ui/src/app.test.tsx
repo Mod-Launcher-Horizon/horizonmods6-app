@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -1139,5 +1139,17 @@ describe("Browsing bundles", () => {
     await user.click(await screen.findByRole("button", { name: "Browse bundles" }));
     await user.click(await screen.findByRole("button", { name: "Open the bundle Night Drive" }));
     expect(await screen.findByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+  });
+});
+
+describe("Sequence with the mouse", () => {
+  it("moves a row by pressing on it and letting go over another", async () => {
+    const { backend } = setup("/sequence", { onboarded: true });
+    const rows = within(await screen.findByRole("list", { name: "Load sequence" })).getAllByRole("listitem");
+    const before = (await backend.sequence.get()).order;
+    fireEvent.pointerDown(rows[0]!, { button: 0 });
+    fireEvent.pointerEnter(rows[2]!);
+    fireEvent.pointerUp(rows[2]!);
+    await waitFor(async () => expect((await backend.sequence.get()).order.indexOf(before[0]!)).toBe(2));
   });
 });

@@ -1112,3 +1112,6 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 
 .fb-log { max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
 .fb-team { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.seq-row { user-select: none; touch-action: none; }
+.seq-row.over { border-color: var(--hz-accent); box-shadow: 0 0 0 1px var(--hz-accent) inset; }

@@ -14,6 +14,15 @@ export function Sequence() {
   const { mods, sequence, setSequence, autoSort } = { mods: useApp((s) => s.mods), sequence: useApp((s) => s.sequence), setSequence: useApp((s) => s.setSequence), autoSort: useApp((s) => s.autoSort) };
   const [q, setQ] = useState("");
   const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  // Pointer events, not HTML5 drag and drop: the window takes files dropped on it, and on Windows that switches the other off.
+  useEffect(() => {
+    if (drag === null) return;
+    const end = () => { setDrag(null); setOver(null); };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); };
+  }, [drag]);
   const [at, setAt] = useState<string | null>(null); // the row whose new position is being typed
   const [announce, setAnnounce] = useState("");
   const { order, locked, clashes } = sequence;
@@ -86,10 +95,11 @@ export function Sequence() {
               if (order.length > 8 && !title(id).toLowerCase().includes(q.trim().toLowerCase())) return null; // the numbers stay those of the whole list
               return (
                 <li
-                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${m?.enabled ? "" : " dim"}${m?.enabled && open.some((c) => c.idents.includes(id)) ? " clash" : ""}${isLocked ? " locked" : ""}${solved.includes(id) ? " solved" : ""}`} data-flip={id} tabIndex={0} draggable={!isLocked}
+                  key={id} className={`seq-row${drag === i ? " dragging" : ""}${drag !== null && over === i && drag !== i && !isLocked ? " over" : ""}${m?.enabled ? "" : " dim"}${m?.enabled && open.some((c) => c.idents.includes(id)) ? " clash" : ""}${isLocked ? " locked" : ""}${solved.includes(id) ? " solved" : ""}`} data-flip={id} tabIndex={0}
                   aria-label={`${i + 1}. ${title(id)}${m?.enabled ? "" : ", off"}${isLocked ? ", locked" : ""}`}
-                  onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => { if (drag !== null && !isLocked) move(drag, i); setDrag(null); }}
+                  onPointerDown={(e) => { if (e.button !== 0 || isLocked || (e.target as Element).closest("button, input")) return; e.preventDefault(); e.currentTarget.focus(); setDrag(i); }}
+                  onPointerEnter={() => { if (drag !== null) setOver(i); }}
+                  onPointerUp={() => { if (drag !== null && !isLocked) move(drag, i); }}
                   onKeyDown={(e) => {
                     if (e.altKey && e.key === "ArrowUp" && !isLocked) { e.preventDefault(); move(i, i - 1); }
                     if (e.altKey && e.key === "Home" && !isLocked) { e.preventDefault(); move(i, 0); }
