@@ -62,6 +62,8 @@ export const tauriBackend: Backend = {
     activate: (id) => call("hz_loadouts_activate", { id }),
     exportTo: (id, path) => call("hz_loadouts_export", { id, path }),
     importFrom: (path) => call("hz_loadouts_import", { path }),
+    share: (id) => call("hz_loadouts_share", { id }),
+    unshare: (code) => call("hz_loadouts_unshare", { code }),
   },
   sequence: {
     get: () => call("hz_sequence_get"),

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Confirm, Empty } from "../components/ui";
-import type { Loadout } from "../ipc/contract";
+import { Confirm, Empty, Modal } from "../components/ui";
+import type { Loadout, SharedLoadout } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
 export function Loadouts() {
@@ -9,6 +9,8 @@ export function Loadouts() {
   const { loadouts, act, refresh, activate, toast } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout), toast: useApp((s) => s.toast) };
   const [name, setName] = useState("");
   const [del, setDel] = useState<Loadout | null>(null);
+  const [shared, setShared] = useState<(SharedLoadout & { name: string }) | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
@@ -18,6 +20,16 @@ export function Loadouts() {
   const exportOne = async (l: Loadout) => {
     const dir = await backend.system.pickFolder();
     if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported");
+  };
+  const shareOne = async (l: Loadout) => {
+    setSharing(true);
+    const s = await act(() => backend.loadouts.share(l.id));
+    setSharing(false);
+    if (s) setShared({ ...s, name: l.name });
+  };
+  const copy = (text: string, done: string) => void act(async () => { await navigator.clipboard.writeText(text); return true; }, done);
+  const stopSharing = async (code: string) => {
+    if ((await act(async () => { await backend.loadouts.unshare(code); return true; }, "The code no longer opens")) === true) setShared(null);
   };
   const importOne = async () => {
     const path = await backend.system.pickFile(["hzloadout"]);
@@ -55,10 +67,29 @@ export function Loadouts() {
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Rename ${l.name}`} onClick={() => setEdit({ id: l.id, name: l.name })}>Rename</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Share ${l.name}`} disabled={sharing} onClick={() => void shareOne(l)}>Share</button>
               <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Delete ${l.name}`} onClick={() => setDel(l)}>Delete</button>
             </li>
           ))}
         </ul>
+      )}
+      {shared && (
+        <Modal title={`Share “${shared.name}”`} onClose={() => setShared(null)}>
+          <p>Your friend types <strong className="mono">{shared.code}</strong> into the search of Discover, or opens <span className="mono">{shared.link}</span>. They choose what to install.</p>
+          <div className="toolbar">
+            <button type="button" className="btn btn-primary" onClick={() => copy(shared.code, "Code copied")}>Copy code</button>
+            <button type="button" className="btn" onClick={() => copy(shared.link, "Link copied")}>Copy link</button>
+          </div>
+          <p className="small">In it ({shared.shared.length}): {shared.shared.join(", ")}.</p>
+          {shared.leftOut.length > 0 && (
+            <div className="note note-warn" role="note">
+              <strong>Left out ({shared.leftOut.length})</strong>
+              <ul aria-label="Left out">{shared.leftOut.map((m, i) => <li key={i}>{m.title}: {m.why}</li>)}</ul>
+            </div>
+          )}
+          <p className="small muted">Only the mods that are on are shared, not their versions, options or order. Anyone with the code sees the loadout’s name and your user name.</p>
+          <button type="button" className="btn btn-s btn-ghost btn-danger" onClick={() => void stopSharing(shared.code)}>Delete this code</button>
+        </Modal>
       )}
       {del && <Confirm title={`Delete “${del.name}”?`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={() => void run(() => backend.loadouts.remove(del.id), "Loadout deleted")}><p>Your installed mods are not touched.</p></Confirm>}
     </div>

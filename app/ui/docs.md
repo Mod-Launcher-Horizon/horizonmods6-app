@@ -8,7 +8,7 @@
 | `/discover` | Discover | Server sections when unfiltered; search (150 ms debounce), topic facets with counts, "Fits my build", "Contains code" (client side: plugin/hook), sort, mod detail drawer. NSFW hidden unless `settings.nsfw`. Offline: alert with retry. |
 | `/garage` | Garage | Search, compat filter, sort, bulk on/off/uninstall, install from `.hzpack` via file picker, panel with version pin and options. |
 | `/sequence` | Sequence | Drag and drop, Up/Down buttons, Alt+Arrow on a focused row, lock, Auto-sort, plain-language clash list with "Let X win". |
-| `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import. |
+| `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import, share by code (the mods that are on; the dialog names what is left out; the friend installs from the bundle page, with its install questions). |
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. |
@@ -80,6 +80,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | loadouts | `hz_loadouts_activate` | `{ id }` |
 | loadouts | `hz_loadouts_export` | `{ id, path }` |
 | loadouts | `hz_loadouts_import` | `{ path }` |
+| loadouts | `hz_loadouts_share` | `{ id }` → `{ code, link, shared, leftOut }` (the mods that are on, as an unlisted bundle of published mods; needs a sign-in) |
+| loadouts | `hz_loadouts_unshare` | `{ code }` (the code stops opening) |
 | sequence | `hz_sequence_get` | |
 | sequence | `hz_sequence_set` | `{ order, locked }` |
 | sequence | `hz_sequence_auto_sort` | |

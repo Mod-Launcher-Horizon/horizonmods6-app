@@ -156,6 +156,7 @@ impl Backend {
             scan: "unscanned",
             verified_creator: false,
             blurb: String::new(),
+            size: revs.iter().map(|r| super::workshop::tree_size(&self.staged_dir(&e.ident, r))).sum(),
             needs: vec![],
             needs_other: vec![],
             clashes: vec![],

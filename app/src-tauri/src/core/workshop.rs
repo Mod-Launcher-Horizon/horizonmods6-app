@@ -364,7 +364,7 @@ fn remove_tree(dir: &Path) -> Res<()> {
     Err(invalid(format!("Could not clear the old import folder: {}.", last.map(|e| hz_kernel::io_message(&e)).unwrap_or_default())))
 }
 
-fn tree_size(dir: &Path) -> u64 {
+pub(crate) fn tree_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.metadata().map(|m| if m.is_dir() { tree_size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()).unwrap_or(0)
 }
 
