@@ -995,3 +995,5 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 /* the sections of a mod stay on one row beside both badges */
 .ws-details > .mv-tabs { gap: 4px; }
 .ws-details > .mv-tabs button { padding: 7px 8px; font-size: .84rem; white-space: nowrap; }
+/* today is not over */
+.cs-today .cs-bar { opacity: .45; outline: 1px dashed var(--hz-text-2); outline-offset: -1px; }

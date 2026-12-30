@@ -24,13 +24,13 @@ const show = (stats: () => Promise<ModStats>, others?: OwnMod[]) => {
 describe("creator statistics", () => {
   it("says what changed, with totals, a labelled chart and a table of the same days, for either period", async () => {
     show(async () => numbers({ 100: 40, 140: 10, 179: 24, 180: 999 })); // today is not over: left out
-    expect(await screen.findByText("Downloads are up: 24 in the last 30 days, 10 in the 30 before.")).toBeInTheDocument();
+    expect(await screen.findByText("Downloads are up: 24 in the last 30 days, 10 in the 30 before. Today so far: 999 downloads.")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Downloads, last 30 days" })).toHaveTextContent("14 more than the 30 days before (+140%)");
-    expect(screen.getByRole("img", { name: "Downloads per day. 24 downloads in the last 30 days, at most 24 on 27 Dec." })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Downloads per day. 24 downloads in the last 30 days, at most 24 on 27 Dec. Today so far: 999 downloads." })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Last 90 days" }));
     // nothing in the 90 days before: said as a number, without a percentage of nothing
     expect(screen.getByRole("group", { name: "Downloads, last 90 days" })).toHaveTextContent("74 more than the 90 days before");
-    expect(screen.getByRole("img", { name: "Downloads per day. 74 downloads in the last 90 days, at most 40 on 9 Oct." })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Downloads per day. 74 downloads in the last 90 days, at most 40 on 9 Oct. Today so far: 999 downloads." })).toBeInTheDocument();
     await userEvent.click(screen.getByText("Daily numbers as a table"));
     expect(screen.getByRole("row", { name: "9 Oct 40" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Downloads per version, all time" })).toHaveTextContent("1.1.0 beta7");
@@ -60,5 +60,15 @@ describe("creator statistics", () => {
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No downloads in the last 30 days.")).toBeInTheDocument();
+  });
+});
+
+describe("release day", () => {
+  it("shows today's downloads apart, marked as not over", async () => {
+    show(async () => numbers({ 180: 57 }, `${day(180)}T08:00:00Z`));
+    expect(await screen.findByText("1.1.0 came out today. Today so far: 57 downloads.")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Downloads, last 30 days" })).toHaveTextContent("57 more today so far");
+    expect(screen.getByRole("img", { name: "Downloads per day. No downloads in the last 30 full days. Today so far: 57 downloads." })).toBeInTheDocument();
+    expect(document.querySelectorAll(".cs-today .cs-bar")).toHaveLength(1);
   });
 });

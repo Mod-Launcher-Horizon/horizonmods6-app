@@ -31,8 +31,10 @@ export function Garage() {
   };
   const running = useApp((s) => s.game?.running ?? false);
   const updatable = useApp((s) => s.updatable);
+  const waiting = (m: { ident: string; rev: string }) => updatable.some((u) => u.ident === m.ident && u.to !== m.rev);
   const [q, setQ] = useState("");
   const [compat, setCompat] = useState<Compat | "all">("all");
+  const [onlyUpdates, setOnlyUpdates] = useState(false);
   const [sort, setSort] = useState<SortKey>("title");
   const [ticked, setChecked] = useState<string[]>([]);
   const checked = ticked.filter((id) => mods.some((m) => m.ident === id)); // one can be uninstalled from the panel meanwhile
@@ -41,7 +43,7 @@ export function Garage() {
   const flagged = new Set(clashes.flatMap((c) => c.idents));
 
   const rows = mods
-    .filter((m) => (compat === "all" || m.compat === compat) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => a[sort].localeCompare(b[sort]));
   const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
@@ -61,6 +63,7 @@ export function Garage() {
               <option value="all">All</option><option value="compatible">Compatible</option><option value="needs-update">Needs update</option><option value="incompatible">Incompatible</option><option value="unknown">Unknown</option>
             </select>
           </label>
+          {(onlyUpdates || mods.some(waiting)) && <button type="button" className={`btn btn-s${onlyUpdates ? "" : " btn-ghost"}`} aria-pressed={onlyUpdates} onClick={() => setOnlyUpdates(!onlyUpdates)}>Update available ({mods.filter(waiting).length})</button>}
           <label className="small muted">Sort{" "}
             <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option></select>
           </label>
@@ -83,7 +86,7 @@ export function Garage() {
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
-                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{updatable.some((u) => u.ident === m.ident && u.to !== m.rev) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{waiting(m) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );

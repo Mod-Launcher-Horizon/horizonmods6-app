@@ -140,7 +140,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             {state === "installed" ? <>
               <button type="button" className={newer.to ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>Open in Garage</button>
-              {newer.to && <button type="button" className="btn btn-primary" onClick={newer.update}>Update to {newer.to}</button>}
+              {newer.to && <button type="button" className="btn btn-primary" disabled={newer.queued} onClick={newer.update}>{newer.label}</button>}
             </> : <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
               {state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}
             </button>}

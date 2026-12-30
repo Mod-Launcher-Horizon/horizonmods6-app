@@ -61,6 +61,7 @@ describe("a player's installed mods", () => {
     const update = await within(dialog).findByRole("button", { name: "Update to 1.3.0" }, { timeout: 8000 });
     await user.click(update);
     await waitFor(() => expect(applied).toHaveBeenCalledWith("kestrel/neon-pavement"));
+    expect(await screen.findByText("Update added to Transfers")).toBeInTheDocument();
   }, 15_000);
 
   it("shows no 'nothing matches' under a code, and a friend's set can be saved as a loadout", async () => {
@@ -75,5 +76,50 @@ describe("a player's installed mods", () => {
     await user.click(await screen.findByRole("button", { name: "Save as a loadout" }));
     expect(await screen.findByText(/Saved as the loadout “Friend's set”/)).toBeInTheDocument();
     expect(made).toHaveBeenCalledWith("Friend's set", ["kestrel/neon-pavement"]);
+  });
+});
+
+describe("round two", () => {
+  it("shows an update as queued, so it is not asked for twice", async () => {
+    const { backend, user } = await app("/discover?mod=kestrel/neon-pavement");
+    vi.spyOn(backend.updates, "applyMod").mockReturnValue(new Promise(() => {}));
+    const dialog = await screen.findByRole("dialog", { name: "Mod details" });
+    await user.click(await within(dialog).findByRole("button", { name: "Update to 1.3.0" }, { timeout: 8000 }));
+    expect(within(dialog).getByRole("button", { name: "Queued" })).toBeDisabled();
+  }, 15_000);
+
+  it("can show only the mods with an update in the Garage", async () => {
+    const { user } = await app("/garage");
+    await user.click(await screen.findByRole("button", { name: "Update available (1)" }, { timeout: 8000 }));
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+  }, 15_000);
+
+  it("says so when the shared codes can't be loaded, and tries again", async () => {
+    const backend = new MockBackend({ simulate: false });
+    await backend.account.signIn();
+    const shared = vi.spyOn(backend.loadouts, "shared").mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/loadouts"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(shared).toHaveBeenCalledTimes(2));
+  });
+
+  it("moves to the next code after one is stopped", async () => {
+    const backend = new MockBackend({ simulate: false });
+    await backend.account.signIn();
+    vi.spyOn(backend.loadouts, "shared").mockResolvedValue([{ code: "AAAA23", title: "A", mods: [] }, { code: "BBBB23", title: "B", mods: [] }]);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/loadouts"]}><App backend={backend} /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Stop sharing AAAA23" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop sharing" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copy code BBBB23" })).toHaveFocus());
+  });
+
+  it("stops offering a token that was revoked elsewhere", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    store.getState().keepToken("marlow/x", { id: "gone", name: "ci", token: "hzp_old" });
+    render(wrap(backend, store, <PublishTokens ident="marlow/x" />));
+    await waitFor(() => expect(screen.queryByLabelText("New publish token")).toBeNull());
   });
 });

@@ -53,7 +53,8 @@ function Bars({ title, head, rows }: { title: string; head: string; rows: { key:
   );
 }
 
-function Chart({ days, releases, summary }: { days: ModStats["days"]; releases: Map<string, string[]>; summary: string }) {
+/** `today`: the last of `days`, still running, so its bar is marked as partial. */
+function Chart({ days, releases, summary, today }: { days: ModStats["days"]; releases: Map<string, string[]>; summary: string; today: string }) {
   const [at, setAt] = useState<number | null>(null);
   const top = Math.max(...days.map((d) => d.count));
   const peak = days.findIndex((d) => d.count === top);
@@ -63,23 +64,24 @@ function Chart({ days, releases, summary }: { days: ModStats["days"]; releases: 
     <div className="cs-panelbox">
       <h4>Downloads per day</h4>
       {/* what is under the pointer; keyboard and screen readers have the table below */}
-      <p className="muted small" aria-hidden="true">{shown ? `${date(shown.day)}: ${plural(shown.count, "download")}${releases.has(shown.day) ? `, ${releases.get(shown.day)!.join(" and ")} released` : ""}` : "Point at a bar to see its day."}</p>
+      <p className="muted small" aria-hidden="true">{shown ? `${date(shown.day)}${shown.day === today ? " (today so far)" : ""}: ${plural(shown.count, "download")}${releases.has(shown.day) ? `, ${releases.get(shown.day)!.join(" and ")} released` : ""}` : "Point at a bar to see its day."}</p>
       <div className="cs-chart" role="img" aria-label={`Downloads per day. ${summary}`} onPointerLeave={() => setAt(null)}>
         {days.map((d, i) => (
-          <div key={d.day} className={`cs-col${releases.has(d.day) ? " cs-release" : ""}`} onPointerEnter={() => setAt(i)}>
+          <div key={d.day} className={`cs-col${releases.has(d.day) ? " cs-release" : ""}${d.day === today ? " cs-today" : ""}`} onPointerEnter={() => setAt(i)}>
             {i === peak && <span className="cs-peak" style={{ [i < days.length / 2 ? "left" : "right"]: 0 }}>{num.format(top)}</span>}
             {d.count > 0 && <span className="cs-bar" style={{ height: `${(d.count / top) * 100}%` }} />}
           </div>
         ))}
       </div>
       <div className="cs-axis muted small" aria-hidden="true"><span>{date(days[0]!.day)}</span><span>{date(days[Math.floor(days.length / 2)]!.day)}</span><span>{date(days[days.length - 1]!.day)}</span></div>
+      <p className="muted small">The faded bar at the end is today so far.</p>
       {released.length > 0 && <p className="small ws-legend"><span className="cs-mark" aria-hidden="true" /> Releases: {released.map((d) => `${releases.get(d.day)!.join(" and ")} on ${date(d.day)}`).join(", ")}</p>}
       <details>
         <summary>Daily numbers as a table</summary>
         <p className="ws-hint">Days with no downloads and no release are left out. Days are counted in UTC.</p>
         <table className="cs-numbers">
           <thead><tr><th scope="col">Day</th><th scope="col">Downloads</th><th scope="col">Released</th></tr></thead>
-          <tbody>{days.filter((d) => d.count > 0 || releases.has(d.day)).reverse().map((d) => <tr key={d.day}><th scope="row">{date(d.day)}</th><td>{num.format(d.count)}</td><td>{releases.get(d.day)?.join(", ")}</td></tr>)}</tbody>
+          <tbody>{days.filter((d) => d.count > 0 || releases.has(d.day)).reverse().map((d) => <tr key={d.day}><th scope="row">{date(d.day)}{d.day === today && " (today so far)"}</th><td>{num.format(d.count)}</td><td>{releases.get(d.day)?.join(", ")}</td></tr>)}</tbody>
         </table>
       </details>
     </div>
@@ -104,8 +106,10 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
     </div>
   );
 
-  // full days only: the last one is today, which is not over, and would make every period look like a drop
+  // comparisons take full days only: the last one is today, which is not over, and would make every period look like a drop. Today is
+  // shown beside them, so a release of this morning is not "no downloads"
   const full = stats.days.slice(0, -1);
+  const today = stats.days[stats.days.length - 1]!;
   const days = full.slice(-range);
   const before = full.slice(-2 * range, -range);
   const total = sum(days);
@@ -115,37 +119,38 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
   const first = [...releases.keys()].sort()[0];
   const delta = first && before.length === range && first <= before[0]!.day ? changed(total, sum(before), range) : null;
   const top = days.reduce((a, d) => (d.count > a.count ? d : a), days[0]!);
-  const summary = total ? `${plural(total, "download")} in the last ${range} days, at most ${num.format(top.count)} on ${date(top.day)}.` : `No downloads in the last ${range} days.`;
+  const soFar = today.count ? ` Today so far: ${plural(today.count, "download")}.` : "";
+  const summary = (total ? `${plural(total, "download")} in the last ${range} days, at most ${num.format(top.count)} on ${date(top.day)}.` : `No downloads in the last ${range} ${today.count ? "full days" : "days"}.`) + soFar;
 
   // One plain sentence, and only when there is something to say: a clear move (not noise in small numbers), or a release in the period.
   const previous = sum(before);
   const latest = days.filter((d) => releases.has(d.day)).at(-1);
-  const release = latest ? `${releases.get(latest.day)!.join(" and ")} came out on ${date(latest.day)}.` : "";
+  const release = releases.has(today.day) ? `${releases.get(today.day)!.join(" and ")} came out today.` : latest ? `${releases.get(latest.day)!.join(" and ")} came out on ${date(latest.day)}.` : "";
   const moved = delta && total + previous >= 10 && Math.abs(total - previous) >= Math.max(3, previous * 0.2);
-  const headline = [moved ? `Downloads are ${total > previous ? "up" : "down"}: ${num.format(total)} in the last ${range} days, ${num.format(previous)} in the ${range} before.` : "", release].filter(Boolean).join(" ");
+  const headline = [moved ? `Downloads are ${total > previous ? "up" : "down"}: ${num.format(total)} in the last ${range} days, ${num.format(previous)} in the ${range} before.` : "", release].filter(Boolean).join(" ") + soFar;
 
   const fresh = range === 30 ? stats.newFollowers.d30 : stats.newFollowers.d90;
   const recent = range === 30 ? stats.rating.recent.d30 : stats.rating.recent.d90;
   const mods = others.length > 1 ? others.map((m) => ({ key: m.ident, name: m.title, value: m.ident === ident ? stats.downloads : m.downloads, current: m.ident === ident, ...(m.ident === ident ? { note: "(this mod)" } : {}) })).sort((a, b) => b.value - a.value) : [];
   return (
     <div className="cs-stats">
-      {headline && <p className="cs-headline">{headline}</p>}
+      {headline.trim() && <p className="cs-headline">{headline.trim()}</p>}
       <div className="toolbar" role="group" aria-label="Period">
         {([30, 90] as const).map((n) => <button key={n} type="button" className={`btn btn-s${range === n ? "" : " btn-ghost"}`} aria-pressed={range === n} onClick={() => setRange(n)}>Last {n} days</button>)}
       </div>
       <div className="cs-tiles">
-        <Card label={`Downloads, last ${range} days`} value={num.format(total)} note={delta ? <><span aria-hidden="true">{delta.arrow} </span>{delta.text}</> : "Nothing to compare with yet"} />
+        <Card label={`Downloads, last ${range} days`} value={num.format(total)} note={<>{delta ? <><span aria-hidden="true">{delta.arrow} </span>{delta.text}</> : "Nothing to compare with yet"}{today.count > 0 && <>. {num.format(today.count)} more today so far</>}</>} />
         <Card label="Downloads, all time" value={num.format(stats.downloads)} note={plural(stats.versions.length, "released version")} />
         <Card label="Followers" value={num.format(stats.followers)} note={fresh ? `${num.format(fresh)} of them began in the last ${range} days` : `No new ones in the last ${range} days`} />
         <Card label="Rating" value={count ? `${average} of 5` : "None yet"} note={count ? `${plural(count, "rating")}, ${recent ? `${num.format(recent)} given or changed in the last ${range} days` : `none given or changed in the last ${range} days`}` : "Players rate after 15 minutes"} />
       </div>
-      {total > 0 || latest ? <Chart days={days} releases={releases} summary={summary} /> : <p className="ws-help">{summary}</p>}
+      {total > 0 || latest || today.count > 0 || releases.has(today.day) ? <Chart days={[...days, today]} today={today.day} releases={releases} summary={summary} /> : <p className="ws-help">{summary}</p>}
       <div className="cs-compare">
         {stats.versions.length > 0 && <Bars title="Downloads per version, all time" head="Version" rows={stats.versions.map((v) => ({ key: v.rev, name: v.rev, value: v.downloads, ...(v.channel === "release" ? {} : { note: v.channel }) }))} />}
         {mods.length > 0 && <Bars title="Your mods, all time" head="Mod" rows={mods} />}
         {count > 0 && <Bars title="Ratings" head="Stars" rows={[5, 4, 3, 2, 1].map((s) => ({ key: String(s), name: plural(s, "star"), value: stars[s - 1] ?? 0 }))} />}
       </div>
-      <p className="ws-hint">Periods are full days (UTC): today is counted once it is over. A download counts once per person, version and day, so it is not the number of players. Daily numbers are kept for the mod as a whole, so versions have all-time totals only. Nobody can see who downloaded, followed or rated.</p>
+      <p className="ws-hint">Periods are full days (UTC): today is shown apart and counted once it is over. A download counts once per person, version and day, so it is not the number of players. Daily numbers are kept for the mod as a whole, so versions have all-time totals only. Nobody can see who downloaded, followed or rated.</p>
     </div>
   );
 }

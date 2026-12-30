@@ -46,7 +46,9 @@ describe("sharing a loadout", () => {
     expect(dialog).toHaveTextContent("DUSK23");
     expect(dialog).toHaveTextContent("/bundles/dusk23");
     expect(within(dialog).getByRole("list", { name: "Left out" })).toHaveTextContent("Pulse runtime: not published on HorizonMods");
-    await user.click(within(dialog).getByRole("button", { name: "Delete this code" }));
+    await user.click(within(dialog).getByRole("button", { name: "Stop sharing" }));
+    expect(unshare).not.toHaveBeenCalled(); // asked first, as from the list
+    await user.click(within(await screen.findByRole("dialog", { name: "Stop sharing DUSK23?" })).getByRole("button", { name: "Stop sharing" }));
     await waitFor(() => expect(unshare).toHaveBeenCalledWith("DUSK23"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share “Daily Drive”" })).toBeNull());
   });
@@ -67,7 +69,7 @@ describe("sharing a loadout", () => {
     expect(await navigator.clipboard.readText()).toBe("https://horizonmods.horizon-gateway.workers.dev/bundles/dusk23");
     await user.click(within(list).getByRole("button", { name: "Stop sharing DUSK23" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Stop sharing DUSK23?" })).getByRole("button", { name: "Stop sharing" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Your shared codes" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("region", { name: "Your shared codes" })).toHaveTextContent("not sharing anything now"));
   });
 
   it("shows each mod's size and the total in the Garage", async () => {

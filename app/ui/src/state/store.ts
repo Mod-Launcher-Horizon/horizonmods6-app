@@ -39,8 +39,10 @@ export type AppState = {
   /** The updates that count in `updatesReady`; Home names them. */
   updatable: ModUpdate[];
   /** Publish tokens just made and not yet dismissed, by mod. The server never says one again. */
-  newTokens: Record<string, { name: string; token: string }>;
-  keepToken(ident: string, made: { name: string; token: string } | null): void;
+  newTokens: Record<string, { id: string; name: string; token: string }>;
+  keepToken(ident: string, made: { id: string; name: string; token: string } | null): void;
+  /** Forgets them all: a sign-in was ended, which ends every publish token. */
+  forgetTokens(): void;
   /** Mods waiting for a yes before their unreviewed program is switched on. */
   codeAsk: { ident: string; title: string; code: string[]; /** A loadout already has it on. */ isOn?: boolean }[];
   answerCode(ident: string, yes: boolean): void;
@@ -199,6 +201,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
       account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
       newTokens: {},
+      forgetTokens: () => set({ newTokens: {} }),
       keepToken: (ident, made) => set((s) => { const next = { ...s.newTokens }; if (made) next[ident] = made; else delete next[ident]; return { newTokens: next }; }),
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
@@ -344,7 +347,13 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     s.setState({ projects });
   });
   backend.on("online", (online) => s.setState({ online }));
-  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => { s.setState({ mods, sequence }); tellExternal(s.getState(), mods); }, () => undefined));
+  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => {
+    s.setState({ mods, sequence });
+    const { updatable } = s.getState();
+    const left = updatable.filter((u) => !mods.some((m) => m.ident === u.ident && m.rev === u.to));
+    if (left.length !== updatable.length) s.setState({ updatable: left, updatesReady: left.length });
+    tellExternal(s.getState(), mods);
+  }, () => undefined));
   // Being logged out is said by the message the launcher leaves for it (Shell), which also covers the start of the app.
   backend.on("account", (account) => {
     s.setState({ account });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublishToken } from "../ipc/contract";
-import { useApp, useBackend } from "../state/store";
+import { useApp, useAppStore, useBackend } from "../state/store";
 import { Confirm } from "./ui";
 
 const DOCS = "https://horizonmods.horizon-gateway.workers.dev/docs#ci";
@@ -17,13 +17,22 @@ export function PublishTokens({ ident, verified = true }: { ident: string; verif
   const made = useApp((s) => s.newTokens[ident] ?? null);
   const setMade = useApp((s) => s.keepToken);
   const [revoking, setRevoking] = useState<PublishToken | null>(null);
-  const load = useCallback(() => { backend.workshop.tokens(ident).then(setTokens, () => setTokens("failed")); }, [backend, ident]);
+  const store = useAppStore();
+  const load = useCallback(() => {
+    // asked before the list is: one made while it is on its way is not in it, and is not gone
+    const had = store.getState().newTokens[ident]?.id;
+    backend.workshop.tokens(ident).then((list) => {
+      setTokens(list);
+      // revoked elsewhere (or with a sign-in): a dead token is not offered for copying
+      if (had && store.getState().newTokens[ident]?.id === had && !list.some((t) => t.id === had)) setMade(ident, null);
+    }, () => setTokens("failed"));
+  }, [backend, ident, store, setMade]);
   useEffect(load, [load]);
   const shown = useRef<HTMLInputElement>(null);
   useEffect(() => { shown.current?.select(); }, [made]);
   const create = () => void act(async () => {
     const t = await backend.workshop.createToken(ident, name.trim(), days);
-    setMade(ident, { name: t.name, token: t.token });
+    setMade(ident, { id: t.id, name: t.name, token: t.token });
     setName("");
     load();
   });
@@ -46,7 +55,7 @@ export function PublishTokens({ ident, verified = true }: { ident: string; verif
       <ul className="mv-list">{(Array.isArray(tokens) ? tokens : []).map((t) => (
         <li key={t.id}><strong>{t.name}</strong> <span className="muted small">expires {day(t.expiresAt)}, {t.lastUsedAt ? `last used ${day(t.lastUsedAt)}` : "not used yet"}</span> <button type="button" className="btn btn-s btn-ghost" aria-label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>Revoke</button></li>
       ))}</ul>
-      {revoking && <Confirm title={`Revoke ${revoking.name}?`} confirmLabel="Revoke" onClose={() => setRevoking(null)} onConfirm={() => { const t = revoking; setRevoking(null); void act(async () => { await backend.workshop.revokeToken(ident, t.id); load(); }, "Token revoked"); }}><p>Whatever uses it stops being able to send versions, at once.</p></Confirm>}
+      {revoking && <Confirm title={`Revoke ${revoking.name}?`} confirmLabel="Revoke" onClose={() => setRevoking(null)} onConfirm={() => { const t = revoking; setRevoking(null); void act(async () => { await backend.workshop.revokeToken(ident, t.id); if (made?.id === t.id) setMade(ident, null); load(); }, "Token revoked"); }}><p>Whatever uses it stops being able to send versions, at once.</p></Confirm>}
       {!verified && <p className="ws-note small" role="status">A token sends from your verified repository, and you have none yet: verify one in the Repository card first.</p>}
       <form className="toolbar ws-inline" onSubmit={(e) => { e.preventDefault(); if (name.trim() && verified) create(); }}>
         <label className="field">Token name<input className="input" value={name} maxLength={40} placeholder="GitHub Actions" onChange={(e) => setName(e.target.value)} /></label>

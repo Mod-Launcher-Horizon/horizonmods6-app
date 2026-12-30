@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useApp, useBackend } from "../state/store";
 
@@ -21,9 +22,18 @@ export function useModUpdate(ident: string | undefined) {
   const rev = useApp((s) => s.mods.find((m) => m.ident === ident)?.rev);
   // done once the newer version is in, even before the next check
   const to = found && found.to !== rev ? found.to : null;
-  const update = () => void act(async () => {
-    if ((await backend.updates.held()).some((h) => h.ident === ident)) return navigate("/updates");
-    await backend.updates.applyMod(ident!);
-  });
-  return { to, rev, update };
+  const toast = useApp((s) => s.toast);
+  const onItsWay = useApp((s) => s.transfers.some((t) => t.ident === ident && t.rev === to && ["queued", "active", "paused", "verifying"].includes(t.state)));
+  const [asked, setAsked] = useState(false);
+  const update = () => {
+    setAsked(true);
+    void act(async () => {
+      if ((await backend.updates.held()).some((h) => h.ident === ident)) return navigate("/updates");
+      await backend.updates.applyMod(ident!);
+      // the toast is read out too
+      toast("ok", "Update added to Transfers");
+    }).finally(() => setAsked(false));
+  };
+  const queued = asked || onItsWay;
+  return { to, rev, update, queued, label: queued ? "Queued" : `Update to ${to}` };
 }
