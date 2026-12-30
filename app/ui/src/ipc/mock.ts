@@ -596,7 +596,7 @@ export class MockBackend implements Backend {
     look: async () => ({ ...this.mine }),
     setImage: async (kind, data) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "upload", avatar: `data:image/webp;base64,${data}` } : { ...this.mine, bannerMode: "upload", banner: `data:image/webp;base64,${data}` }; return { ...this.mine }; },
     removeImage: async (kind) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "auto", avatar: null } : { ...this.mine, bannerMode: "theme", banner: null }; return { ...this.mine }; },
-    setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner ?? this.mine.bannerMode, theme: t }; return { ...this.mine }; },
+    setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner === "fluxer" ? "theme" : (c.banner ?? this.mine.bannerMode), theme: t }; return { ...this.mine }; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
     signOutEverywhere: async () => {
       if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
