@@ -11,7 +11,7 @@
 | `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import, share by code (the mods that are on; the dialog names what is left out; the friend installs from the bundle page, with its install questions). |
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
-| `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. A mod that was sent once has an Automation tab: publish tokens for a script or CI (made after a passkey check where the account has one, shown once, listed, revoked). |
+| `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. A line Folder, Details, Checks, Moderator, Published shows where the newest version is and what comes next (from the server's status and check result; before a first version, from the builder). The project list and the Comments tab carry counts of new comments and open bug reports. A published version's changelog can be changed; a moderator reads it first. A mod that was sent once has an Automation tab: publish tokens for a script or CI (made after a passkey check where the account has one, shown once, listed, revoked). |
 | `/settings` | Settings | Sections (game, ports, saves, appearance, updates, privacy and content, notifications, help, shortcuts) with a list to jump between them; `?section=<id>` opens one. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
 
@@ -131,6 +131,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_pushed_commits` | `{ folder }` → `{ sha, subject, at }[]` (commits on the folder's upstream branch, newest first: what a pack can be published from) |
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
 | workshop | `hz_workshop_set_comments` | `{ ident, off }` |
+| workshop | `hz_workshop_set_changelog` | `{ ident, rev, changelog }` → a new changelog of a published version; players keep the old one until a moderator approves it |
+| workshop | `hz_workshop_comments_seen` | `{ ident }` → the creator or a co-author has the mod's comments on screen; they stop counting as new |
 | catalog | `hz_catalog_comment_solved` | `{ id, solved, rev }` |
 | workshop | `hz_workshop_tokens` | `{ ident }` |
 | workshop | `hz_workshop_create_token` | `{ ident, name, days }` (the token is in this answer only) |

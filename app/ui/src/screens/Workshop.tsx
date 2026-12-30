@@ -8,6 +8,8 @@ import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChangelogEdit } from "../components/ChangelogEdit";
+import { PublishLine, draftAt, stuckAt } from "../components/PublishLine";
 import { CreatorStats } from "../components/CreatorStats";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { PageEditor } from "../components/PageEditor";
@@ -30,7 +32,7 @@ const TONE: Record<WorkshopStatus, string> = { uploading: "off", processing: "of
 const STATUS_HINT: Record<WorkshopStatus, string> = {
   uploading: "Your pack is on its way to HorizonMods.",
   processing: "We are checking the pack's structure.",
-  in_review: "A person is looking at it. This can take a little while.",
+  in_review: "Waiting for review. This can take a little while.",
   published: "Live in Discover. Everyone can get it.",
   changes_requested: "The reviewer asked for changes. Read the note, fix it and publish a new version.",
   rejected: "This version was not accepted. The note says why.",
@@ -42,28 +44,17 @@ const hint = (v: WorkshopVersion, hidden: boolean) =>
     : v.status === "published" && v.channel !== "release" ? "Out as a test version. Players can get it under Versions on the mod's page."
     : hidden && v.status === "published" ? "Not in Discover while the mod is hidden." : STATUS_HINT[v.status];
 
-const STAGES: WorkshopStatus[] = ["uploading", "processing", "in_review", "published"];
 const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "numeric" }); };
 /** Deleting a mod players could get needs a moderator. */
 const reviewed = (p: WorkshopProject) => p.released === true;
 const count = (n: number) => new Intl.NumberFormat("en-GB").format(n);
 
-/** Where a version is on its way to Discover. Only shown while it is still moving. */
 /** The automatic release checks, as the creator sees them while a version waits for review. */
 const CHECKS_TEXT: Record<ReleaseChecks, string> = {
   none: "", queued: "Automatic checks: waiting to start", running: "Automatic checks: running", passed: "Automatic checks passed, waiting for a reviewer",
   failed: "Automatic checks failed: a reviewer will tell you what to fix", error: "Automatic checks crashed: a reviewer will run them again",
 };
 const CHECKS_TONE: Record<ReleaseChecks, string> = { none: "off", queued: "off", running: "off", passed: "ok", failed: "bad", error: "warn" };
-
-function Track({ status }: { status: WorkshopStatus }) {
-  const at = STAGES.indexOf(status);
-  return (
-    <ol className="ws-track" aria-label="Review progress">
-      {STAGES.map((st, n) => <li key={st} className={n < at ? "done" : n === at ? "on" : ""} aria-current={n === at ? "step" : undefined}>{STATUS_LABEL[st]}</li>)}
-    </ol>
-  );
-}
 
 /** The headings players look for, to fill in instead of facing an empty box. */
 export const TEMPLATE = `## What it does
@@ -205,9 +196,9 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
   };
   return (
     <section className="ws-card" aria-label={`Shared mod ${mod.title}`}>
-      <h3>{mod.title} <span className="muted small mono">{mod.ident}</span></h3>
+      <h3>{mod.title} <span className="muted small mono">{mod.ident}</span> {mod.accepted && <Badges mod={mod} />}</h3>
       {!mod.accepted ? <p className="ws-help">{mod.ident.split("/")[0]} invited you to co-author this mod. If you accept, your name appears on its page; you can edit the page text and mark bug reports fixed. <button type="button" className="btn btn-s" onClick={() => void answer(true)}>Accept</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => void answer(false)}>Decline</button></p> : <>
-        <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}`)}>Open mod page</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=bugs`)}>Read bug reports</button> <button type="button" className="btn btn-s btn-ghost" aria-expanded={numbers} onClick={() => setNumbers(!numbers)}>Statistics</button></p>
+        <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}`)}>Open mod page</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=bugs`)}>Read bug reports</button> {!!mod.newComments && <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=comments`)}>Read comments</button>} <button type="button" className="btn btn-s btn-ghost" aria-expanded={numbers} onClick={() => setNumbers(!numbers)}>Statistics</button></p>
         {numbers && <CreatorStats ident={mod.ident} />}
         {mod.pendingDescription && <p className="ws-note" role="status">A new text is waiting for a moderator.</p>}
         {!mod.pendingDescription && mod.descriptionRejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down the last text: {mod.descriptionRejected}</p>}
@@ -221,6 +212,19 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
         </div>
       </>}
     </section>
+  );
+}
+
+/** What waits under a mod: new comments and bug reports nobody marked fixed. */
+function Badges({ mod }: { mod: { newComments?: number; openBugs?: number } }) {
+  const fresh = mod.newComments ?? 0, bugs = mod.openBugs ?? 0;
+  const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  if (!fresh && !bugs) return null;
+  return (
+    <span className="ws-badges">
+      {fresh > 0 && <span className="ws-badge" title={some(fresh, "new comment", "new comments")}><span aria-hidden="true">{fresh > 99 ? "99+" : fresh} new</span><span className="sr-only">{some(fresh, "new comment", "new comments")}</span></span>}
+      {bugs > 0 && <span className="ws-badge ws-badge-bug" title={some(bugs, "open bug report", "open bug reports")}><span aria-hidden="true">{some(bugs > 99 ? 99 : bugs, "bug", "bugs")}</span><span className="sr-only">{some(bugs, "open bug report", "open bug reports")}</span></span>}
+    </span>
   );
 }
 
@@ -238,7 +242,7 @@ function CommentsSwitch({ project, shown }: { project: WorkshopProject; shown: b
       {/* read only once the tab is opened, and only for a mod players can already see */}
       {shown && project.versions.some((v) => v.status === "published") && <>
         <div className="toolbar" role="group" aria-label="What to read">
-          {(["comments", "bugs"] as const).map((w) => <button key={w} type="button" className={which === w ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={which === w} onClick={() => setWhich(w)}>{w === "bugs" ? "Bug reports" : "Comments"}</button>)}
+          {(["comments", "bugs"] as const).map((w) => <button key={w} type="button" className={which === w ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={which === w} onClick={() => setWhich(w)}>{w === "bugs" ? (project.openBugs ? `Bug reports (${project.openBugs} open)` : "Bug reports") : "Comments"}</button>)}
         </div>
         <Feedback ident={project.ident} part={which} versions={project.versions.filter((v) => v.status === "published").map((v) => v.rev)} />
       </>}
@@ -493,7 +497,7 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unknown }: { /** The account could not be read, so nothing is known about its repositories. */ unknown: boolean; /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
+function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: used, unknown }: { /** How far a version has got here, for the line above. */ onStage(folder: boolean, built: boolean): void; /** The account could not be read, so nothing is known about its repositories. */ unknown: boolean; /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
   const backend = useBackend();
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
@@ -529,6 +533,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   const places = placesOf.get(backend) ?? new Map<string, Place>();
   placesOf.set(backend, places);
   const [built, setBuilt] = useState<BuiltPack | null>(null);
+  useEffect(() => { onStage(folder !== null, built !== null); }, [folder, built]); // eslint-disable-line react-hooks/exhaustive-deps
   const [channel, setChannel] = useState<ReleaseChannel>("release");
   const [changelog, setChangelog] = useState("");
   const tooLong = [...changelog].length > CHANGELOG_MAX; // counted in characters, as the server counts
@@ -1189,6 +1194,7 @@ export function Workshop() {
   const [creator, setCreator] = useState<CreatorStatus | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [part, setPart] = useState<Part>("version");
+  const [stage, setStage] = useState<{ id: string; folder: boolean; built: boolean } | null>(null);
   /** The tab the creator was on before the tutorial moved it. */
   const before = useRef<Part | null>(null);
   const [adding, setAdding] = useState(false);
@@ -1209,7 +1215,8 @@ export function Workshop() {
   const [query] = useSearchParams();
   const wanted = query.get("mod");
   const wantedId = projects.find((p) => p.ident === wanted)?.id;
-  useEffect(() => { if (wantedId) { setSel(wantedId); setPart("version"); } }, [wantedId, arrived]);
+  const wantedPart = query.get("tab") === "versions" ? "versions" : "version";
+  useEffect(() => { if (wantedId) { setSel(wantedId); setPart(wantedPart); } }, [wantedId, wantedPart, arrived]);
   // Opening the Workshop always shows what the server says now: a reviewer may have decided, or a version been withdrawn,
   // since the app started. Offline, the projects already shown stay.
   const store = useAppStore();
@@ -1283,7 +1290,7 @@ export function Workshop() {
                 <li key={p.id}>
                   <button type="button" className="ws-proj" aria-pressed={p.id === project?.id} onClick={() => setSel(p.id)}>
                     <Cover ident={p.ident} size="thumb" />
-                    <span className="ws-proj-text"><strong>{p.title}</strong><span className="mono">{p.ident}</span></span>
+                    <span className="ws-proj-text"><strong>{p.title}</strong><span className="mono">{p.ident}</span><Badges mod={p} /></span>
                     {st && <span className={`status status-${TONE[st]}`} title={STATUS_LABEL[st]}><span aria-hidden="true">●</span><span className="sr-only">{STATUS_LABEL[st]}</span></span>}
                   </button>
                 </li>
@@ -1321,8 +1328,14 @@ export function Workshop() {
                   <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
+                {!former && shownPart !== "versions" && (() => {
+                  const v = project.versions[0];
+                  if (!v) return <PublishLine label="Progress of your first version" stuck={draftAt({ folder: stage?.id === project.id && stage.folder, built: stage?.id === project.id && stage.built, verified: (creator?.repos.length ?? 0) > 0 })} />;
+                  const stuck = v.status === "published" ? null : stuckAt(v);
+                  return stuck && <><h3 className="ws-line-head">Version <span className="mono">{v.rev}</span></h3><PublishLine label={`Where ${v.rev} is`} stuck={stuck} /></>;
+                })()}
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>
@@ -1332,9 +1345,10 @@ export function Workshop() {
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
-                      {(v.status === "uploading" || v.status === "processing" || v.status === "in_review") && <Track status={v.status} />}
+                      {v.status !== "published" && v.status !== "rejected" && stuckAt(v) && <PublishLine bare label={`Progress of ${v.rev}`} stuck={stuckAt(v)!} />}
                       <p className="small muted">{hint(v, project.hidden)}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
+                      {!former && v.status === "published" && !v.revoked && typeof v.changelog === "string" && <ChangelogEdit key={`${project.id}@${v.rev}`} ident={project.ident} version={v} />}
                       {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
                         <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
                       )}
@@ -1370,7 +1384,7 @@ export function Workshop() {
                 </div>
               </section>
               {!former && <>
-                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
+                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
                 <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} /></div>
                 {project.versions.length > 0 ? <>
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>

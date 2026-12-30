@@ -86,10 +86,14 @@ fn parse_remote(v: &Value) -> Vec<WorkshopProject> {
                         downloads: v.get("downloads").and_then(Value::as_u64).unwrap_or(0),
                         checks: v.get("checks").and_then(Value::as_str).filter(|c| ["queued", "running", "passed", "failed", "error"].contains(c)).unwrap_or("none").to_owned(),
                         revoked: v.get("revoked").and_then(Value::as_bool).unwrap_or(false),
+                        // only a server that reviews changes says whether one waits; an older one has no way to change it
+                        changelog: v.get("pendingChangelog").and_then(|_| v.get("changelog")).and_then(Value::as_str).map(str::to_owned),
+                        pending_changelog: text(v, "pendingChangelog"),
+                        changelog_rejected: text(v, "changelogRejected"),
                     })
                 })
                 .collect();
-            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), description: p.get("description").and_then(Value::as_str).map(str::to_owned), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false), comments_off: p.get("commentsOff").and_then(Value::as_bool).unwrap_or(false), released: published_once(p), deletion: deletion_of(p) })
+            Some(WorkshopProject { id: ident.clone(), title: p.get("title").and_then(Value::as_str).unwrap_or(&ident).to_owned(), ident, folder: None, versions, adult: p.get("nsfw").and_then(Value::as_bool).unwrap_or(false), description: p.get("description").and_then(Value::as_str).map(str::to_owned), pending_description: text(p, "pendingDescription"), description_rejected: text(p, "descriptionRejected"), hidden: p.get("hidden").and_then(Value::as_bool).unwrap_or(false), comments_off: p.get("commentsOff").and_then(Value::as_bool).unwrap_or(false), new_comments: p.get("newComments").and_then(Value::as_u64).unwrap_or(0), open_bugs: p.get("openBugs").and_then(Value::as_u64).unwrap_or(0), released: published_once(p), deletion: deletion_of(p) })
         })
         .collect()
 }
@@ -569,7 +573,7 @@ impl Backend {
                 let theirs = remote.iter().find(|r| r.ident == l.ident);
                 let versions = theirs.map(|r| r.versions.clone()).unwrap_or_default();
                 WorkshopProject { id: l.ident.clone(), ident: l.ident.clone(), title: l.title.clone(), folder: l.folder.clone(), versions, adult: theirs.map_or(l.adult, |r| r.adult), hidden: theirs.is_some_and(|r| r.hidden),
-                    description: theirs.and_then(|r| r.description.clone()), pending_description: theirs.and_then(|r| r.pending_description.clone()), comments_off: theirs.is_some_and(|r| r.comments_off), description_rejected: theirs.and_then(|r| r.description_rejected.clone()),
+                    description: theirs.and_then(|r| r.description.clone()), pending_description: theirs.and_then(|r| r.pending_description.clone()), comments_off: theirs.is_some_and(|r| r.comments_off), new_comments: theirs.map_or(0, |r| r.new_comments), open_bugs: theirs.map_or(0, |r| r.open_bugs), description_rejected: theirs.and_then(|r| r.description_rejected.clone()),
                     released: theirs.is_some_and(|r| r.released), deletion: theirs.and_then(|r| r.deletion.clone()) }
             })
             .collect();
@@ -614,7 +618,7 @@ impl Backend {
         all.retain(|l| l.ident != ident);
         all.push(Local { ident: ident.to_owned(), title: title.to_owned(), folder: None, sent: false, adult, description: String::new() });
         self.set_kv_json(PROJECTS_KEY, &all)?;
-        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, comments_off: false, description: None, pending_description: None, description_rejected: None, released: false, deletion: None };
+        let p = WorkshopProject { id: ident.to_owned(), ident: ident.to_owned(), title: title.to_owned(), folder: None, versions: vec![], adult, hidden: false, comments_off: false, new_comments: 0, open_bugs: 0, description: None, pending_description: None, description_rejected: None, released: false, deletion: None };
         self.emit("workshop", &self.workshop_projects()?);
         Ok(p)
     }
@@ -911,6 +915,16 @@ impl Backend {
             return Err(invalid("Send the first version first: there is no mod page yet."));
         }
         self.gateway(ApiRequest::json("PATCH", String::new(), &json!({ "commentsOff": off })).with_token(Some(token)), &format!("creator/projects/{slug}"))?;
+        let all = self.workshop_projects()?;
+        self.emit("workshop", &all);
+        Ok(())
+    }
+
+    /// Sends a new changelog of a published version. Players read it once a moderator approved it.
+    pub fn workshop_set_changelog(&self, ident: &str, rev: &str, changelog: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        check_rev(rev)?;
+        self.gateway(ApiRequest::json("PUT", String::new(), &json!({ "changelog": changelog })).with_token(Some(token)), &format!("creator/projects/{slug}/versions/{rev}/changelog"))?;
         let all = self.workshop_projects()?;
         self.emit("workshop", &all);
         Ok(())

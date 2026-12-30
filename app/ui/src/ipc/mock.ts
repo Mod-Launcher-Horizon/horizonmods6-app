@@ -107,8 +107,8 @@ export class MockBackend implements Backend {
   ];
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, pendingDescription: null, descriptionRejected: null, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0, checks: "running" },
-    { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
-    { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
+    { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284, changelog: "Fewer cars at night. Fixed a crash near the pier." },
+    { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903, changelog: "First public version.", changelogRejected: "Please keep adverts out of changelogs." }], newComments: 3, openBugs: 1 }];
   private policies = new Map<string, UpdatePolicy>();
 
   private creator: CreatorStatus = { role: "creator", level: "", repos: [], request: null };
@@ -698,6 +698,17 @@ export class MockBackend implements Backend {
         this.emit("workshop", structuredClone(this.projects));
       }
     },
+    // like the server: players keep the old text until a moderator approves the new one
+    setChangelog: async (ident, rev, changelog) => {
+      const v = this.projects.find((x) => x.ident === ident)?.versions.find((x) => x.rev === rev);
+      if (!v || v.status !== "published") throw new Error("Only the changelog of a published version can be changed here.");
+      const t = changelog.trim();
+      if (!t) v.changelog = "";
+      v.pendingChangelog = t && t !== v.changelog ? t : null;
+      v.changelogRejected = null;
+      this.emit("workshop", structuredClone(this.projects));
+    },
+    commentsSeen: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.newComments = 0; },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     creatorStatus: () => tick(structuredClone(this.creator)),
     applyCreator: async (_about, link) => {
