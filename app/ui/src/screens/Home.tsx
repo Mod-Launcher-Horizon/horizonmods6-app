@@ -146,6 +146,8 @@ export function Home() {
   const started = useChanged(launch.phase, (was, now) => now === "running" && was !== "idle");
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
+  const stale = mods.filter((m) => m.enabled && (m.compat === "needs-update" || m.compat === "incompatible")).length;
+  const toCheck = mode === "stock" ? [] : [open.length > 0 ? `${open.length} clash${open.length === 1 ? "" : "es"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
   const title = running ? "Game is running" : !install ? "No game found" : (waiting.length > 0 && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
 
@@ -165,7 +167,8 @@ export function Home() {
           <div className="hero-text">
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "Game" : "Game · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
-            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {open.length} clash{open.length === 1 ? "" : "es"} to review</span>
+            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on{toCheck.length === 0 ? " · nothing to check" : ""}</span>
+            {install && !running && toCheck.length > 0 && <span className="small status-warn">Check before you play: {toCheck.join(" and ")}.</span>}
             {install && !running && game?.modsPlaced && <span className="small">Mod files are in the game folder and stay there when the game closes. Before you start the game from somewhere else without mods, use Reset to stock.</span>}
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will put your mods back in; settings you changed in a mod's text files stay.</span>}
             {install && !running && game && !game.modsPlaced && on > 0 && mode !== "stock" && <span className="small">The game folder has no mod files now. Launching puts your {on === 1 ? "mod" : `${on} mods`} in.</span>}

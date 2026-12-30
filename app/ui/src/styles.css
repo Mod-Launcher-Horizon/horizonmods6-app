@@ -1102,3 +1102,7 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .sv-drop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px; border: 1px dashed var(--hz-line, var(--hz-muted)); border-radius: var(--hz-radius-s); transition: border-color .15s, background .15s; }
 .sv-drop.over { border-color: var(--hz-amber); background: var(--hz-panel-2); }
 .sv-drop > span:first-child { flex: 1 1 240px; }
+
+.ws-note.ws-ok { border-left-color: var(--hz-green, #3ec28f); }
+.dot.dot-warn { background: var(--hz-amber); }
+.ws-danger { border-top: 1px solid var(--hz-line-soft, transparent); margin-top: 12px; padding-top: 12px; }

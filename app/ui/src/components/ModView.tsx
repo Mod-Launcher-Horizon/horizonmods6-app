@@ -8,7 +8,7 @@ import { Compare, comparisons, unpaired } from "./Compare";
 import { Markdown } from "./Markdown";
 import { ExternalNeeds } from "./ExternalNeeds";
 import type { ExternalNeed } from "../lib/externalNeeds";
-import { useBackend } from "../state/store";
+import { useApp, useBackend } from "../state/store";
 import { Cover } from "./ui";
 
 export const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n));
@@ -33,7 +33,7 @@ export type ModLook = {
   rating?: number | null;
   /** First approved screenshot (an address or a data URL); the tile shows it instead of the generated art. */
   cover?: string | null;
-  versions?: { rev: string; channel: string; size: number; changelog: string }[];
+  versions?: { rev: string; channel: string; size: number; changelog: string; publishedAt?: string }[];
   /** Where the files go, shown as a list under "What it installs". */
   installsTo?: string[];
 };
@@ -73,6 +73,26 @@ export function ModTile({ mod, open, flag, foot, flip }: { mod: ModLook; open?: 
   );
 }
 
+/** The day something was published, or nothing when it is not known. */
+export function day(iso: string | undefined): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? "" : new Date(t).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+}
+
+/** A needed mod by its name; the address stays in the tooltip. */
+function NeedName({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const installed = useApp((s) => s.mods.find((m) => m.ident === ident)?.title);
+  const [title, setTitle] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setTitle(null);
+    if (!installed) backend.catalog.detail(ident).then((d) => { if (live) setTitle(d.title); }, () => undefined);
+    return () => { live = false; };
+  }, [backend, ident, installed]);
+  return <span title={ident}>{installed ?? title ?? ident}</span>;
+}
+
 /** How many versions a mod page lists before "Show all": the text and the comments come after them. */
 const NEWEST = 5;
 
@@ -105,6 +125,8 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
     ["Game builds", mod.builds.length ? <span className="mono">{mod.builds.join(", ")}</span> : "not set"],
     ["Type", mod.class],
   ];
+  const updated = day(versions.find((v) => v.rev === mod.rev)?.publishedAt);
+  if (updated) facts.splice(1, 0, ["Updated", updated]);
   if (mod.licence !== undefined) facts.splice(2, 0, ["Licence", mod.licence || "not set"]);
   if (mod.installs !== undefined) facts.push(["Installs", compact(mod.installs)]);
   if (mod.rating != null && !community) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
@@ -126,7 +148,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
       {children}
       {mod.topics.length > 0 && <div className="ws-chips">{mod.topics.map((t) => <span key={t} className="pill">{t}</span>)}</div>}
       {((mod.needs?.length ?? 0) > 0 || (mod.externalNeeds?.length ?? 0) > 0) && <section><h4>Requires</h4>
-        {(mod.needs?.length ?? 0) > 0 && <ul className="mv-list mono">{mod.needs!.map((n) => <li key={n.ident}>{n.ident} <span className="muted">{n.range}</span></li>)}</ul>}
+        {(mod.needs?.length ?? 0) > 0 && <ul className="mv-list">{mod.needs!.map((n) => <li key={n.ident}><NeedName ident={n.ident} /> <span className="muted mono">{n.range}</span></li>)}</ul>}
         {(mod.externalNeeds?.length ?? 0) > 0 && <><p className="small">Not part of HorizonMods and not checked by it. You get these yourself.</p><ExternalNeeds needs={mod.externalNeeds!} /></>}
       </section>}
       {mod.installsTo && mod.installsTo.length > 0 && (
@@ -143,7 +165,7 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
       {versions.length > 0 && (!community || tab === "versions") && (
         <section><h4>Versions</h4>
           <ol className="mv-versions">{(everyVersion ? versions : versions.slice(0, NEWEST)).map((v) => (
-            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{v.channel} · {formatBytes(v.size)} {versionAction?.(v)}</span></div>{v.changelog && <div className="small"><Markdown text={v.changelog} top={5} /></div>}</li>
+            <li key={v.rev}><div className="row-between"><span className="mv-vname"><strong className="mono">{v.rev}</strong>{v.rev === mod.rev && <span className="pill">latest</span>}</span><span className="muted small">{day(v.publishedAt) && `${day(v.publishedAt)} · `}{v.channel} · {formatBytes(v.size)} {versionAction?.(v)}</span></div>{v.changelog && <div className="small"><Markdown text={v.changelog} top={5} /></div>}</li>
           ))}</ol>
           {!everyVersion && versions.length > NEWEST && <button type="button" className="btn btn-s" onClick={() => setEveryVersion(true)}>Show all {versions.length} versions</button>}
         </section>

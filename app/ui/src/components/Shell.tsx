@@ -1,3 +1,4 @@
+import { useOpenClashes } from "../lib/settled";
 import { moves, useChanged } from "../lib/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -181,6 +182,8 @@ export function Shell() {
   const toasts = useApp((s) => s.toasts);
   const dismiss = useApp((s) => s.dismissToast);
   const paletteOpen = useApp((s) => s.paletteOpen);
+  const clashes = useOpenClashes();
+  const flagged = new Set(clashes.flatMap((c) => c.idents));
   // how tall the messages at the bottom are right now, so windows over the app end above them
   const [toastRow, setToastRow] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -329,9 +332,9 @@ export function Shell() {
               {shown.map((m) => (
                 <li key={m.ident}>
                   <button type="button" className="side-link" onClick={() => { select(m.ident); navigate("/garage"); }}>
-                    <span className={m.enabled ? "dot dot-on" : "dot"} aria-hidden="true" /><span className="side-title">{m.title}</span>
+                    <span className={!m.enabled ? "dot" : flagged.has(m.ident) || m.compat !== "compatible" ? "dot dot-warn" : "dot dot-on"} aria-hidden="true" /><span className="side-title">{m.title}</span>
                     {m.review === "unreviewed" && <span className="side-flag" title="Not a reviewed release">unreviewed</span>}
-                    <span className="sr-only">{m.enabled ? "on" : "off"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
+                    <span className="sr-only">{!m.enabled ? "off" : flagged.has(m.ident) || m.compat !== "compatible" ? "on, needs a look" : "on"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
                   </button>
                 </li>
               ))}

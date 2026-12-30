@@ -106,6 +106,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const navigate = useNavigate();
   const select = useApp((s) => s.select);
   const newer = useModUpdate(ident);
+  const off = useApp((s) => s.mods.some((m) => m.ident === ident && !m.enabled));
+  const setEnabled = useApp((s) => s.setEnabled);
   const installed = useApp((s) => s.mods.find((m) => m.ident === ident)?.rev);
   const [d, setD] = useState<ModDetail | null>(null);
   const other = useOtherBuild(d?.builds);
@@ -123,7 +125,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
       {d && (
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, coauthors: (d as { coauthors?: string[] }).coauthors, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
-            versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button>}
+            versionAction={(v) => state !== "queued" && (v.channel !== "release" ? <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button> : v.rev !== d.latestRev && v.rev !== installed && <button type="button" className="btn btn-s" aria-label={`Get older version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Version ${v.rev} added to Transfers`)}>Get</button>)}
             badges={<>
               <li className="pill pill-ok" title="Scanned for viruses and approved by a moderator">✓ Checked</li>
               {code && <li className="pill pill-warn" title="It runs with your game, so it can do more than textures or sounds">Contains a program</li>}
@@ -142,7 +144,8 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>
             {state === "installed" ? <>
-              <button type="button" className={newer.to ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>{arrived > 0 && <span className="copied-mark" aria-hidden="true">✓ </span>}Open in Garage</button>
+              {off && <><span className="muted small">Installed · off</span><button type="button" className="btn btn-primary" onClick={() => void setEnabled(d.ident, true)}>Turn on</button></>}
+              <button type="button" className={newer.to || off ? "btn" : "btn btn-primary"} onClick={() => { select(d.ident); navigate("/garage"); }}>{arrived > 0 && <span className="copied-mark" aria-hidden="true">✓ </span>}Open in Garage</button>
               {newer.to && <button type="button" className="btn btn-primary" disabled={newer.queued} onClick={newer.update}>{newer.label}</button>}
             </> : <button type="button" className="btn btn-primary" disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(d.ident)}>
               <InstallText ident={ident} state={state}>{state === "queued" ? "Queued in Transfers" : other ? "Other build" : "Get"}</InstallText>
