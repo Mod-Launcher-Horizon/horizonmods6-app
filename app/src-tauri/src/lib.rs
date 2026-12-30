@@ -291,6 +291,7 @@ pub fn run() {
             commands::hz_workshop_tokens,
             commands::hz_workshop_create_token,
             commands::hz_workshop_revoke_token,
+            commands::hz_workshop_stats,
             commands::hz_workshop_team,
             commands::hz_workshop_team_set,
             commands::hz_team_list,

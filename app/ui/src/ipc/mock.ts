@@ -652,6 +652,25 @@ export class MockBackend implements Backend {
     creators: async () => ["sable", "kestrel", "lumen", "tern"],
     answerInvite: async () => {},
     setTeamDescription: async () => {},
+    // made-up numbers: a weekly rhythm, more after each release
+    stats: async (ident) => {
+      const p = this.projects.find((x) => x.ident === ident);
+      const versions = (p?.versions ?? []).filter((v) => v.status === "published").map((v) => ({ rev: v.rev, channel: v.channel, status: v.status, downloads: v.downloads, publishedAt: v.at }));
+      const today = Date.parse(new Date().toISOString().slice(0, 10));
+      const out = versions.map((v) => Date.parse(v.publishedAt.slice(0, 10)));
+      const days = Array.from({ length: 180 }, (_, i) => {
+        const t = today - (179 - i) * 86_400_000;
+        const since = Math.min(...out.filter((r) => r <= t).map((r) => (t - r) / 86_400_000), Infinity);
+        const count = since === Infinity ? 0 : Math.round(6 + ((i * 5) % 7) + 48 * Math.exp(-since / 6));
+        return { day: new Date(t).toISOString().slice(0, 10), count };
+      });
+      const any = versions.length > 0;
+      return {
+        days, versions, downloads: versions.reduce((a, v) => a + v.downloads, 0),
+        followers: any ? 214 : 0, newFollowers: any ? { d30: 37, d90: 102 } : { d30: 0, d90: 0 },
+        rating: any ? { average: 4.4, count: 58, stars: [1, 2, 5, 14, 36], recent: { d30: 9, d90: 26 } } : { average: null, count: 0, stars: [0, 0, 0, 0, 0], recent: { d30: 0, d90: 0 } },
+      };
+    },
     setComments: async (ident, off) => {
       const p = this.projects.find((x) => x.ident === ident);
       if (p) p.commentsOff = off;
