@@ -156,8 +156,8 @@ export function Home() {
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
   const stale = mods.filter((m) => m.enabled && (m.compat === "needs-update" || m.compat === "incompatible")).length;
-  const broken = mods.filter((m) => m.enabled && m.damaged).length;
-  const toCheck = mode === "stock" ? [] : [waiting.length > 0 ? `${waiting.length} ${waiting.length === 1 ? "mod is" : "mods are"} missing something` : "", broken > 0 ? `${broken} damaged` : "", open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
+  const broken = mods.filter((m) => m.enabled && (m.damaged || m.codeChanged)).length;
+  const toCheck = mode === "stock" ? [] : [waiting.length > 0 ? `${waiting.length} ${waiting.length === 1 ? "mod is" : "mods are"} missing something` : "", broken > 0 ? `${broken} ${broken === 1 ? "mod is" : "mods are"} damaged or changed since you allowed it` : "", open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
   const title = running ? "Game is running" : !install ? "No game found" : (waiting.length > 0 && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
 

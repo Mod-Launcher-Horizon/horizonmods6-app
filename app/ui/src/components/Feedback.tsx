@@ -267,7 +267,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   };
   // one marked block per comment: hovering it moves that writer's picture, not the whole thread's
   const one = (c: ModComment) => (
-    <div data-motion="" style={{ display: "contents" }}>
+    <div data-motion="">
       <div className="row-between"><span className="fb-who">{c.removed ? <strong>Removed</strong> : <a href={`#/creator/${c.author}`}><Face handle={c.author} src={c.avatar} /><strong>{c.author}</strong></a>} <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span>{c.pinned && <> <span className="pill">Pinned</span></>}{c.hidden && !c.removed && <> <span className="pill pill-warn">Hidden from others</span></>}{c.bug && !c.removed && <> <span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? (c.fixedIn ? `Fixed in ${c.fixedIn}` : "Fixed") : STATES.find(([k]) => k === (c.state ?? ""))![1]}</span></>}</span>
         {me !== null && !c.removed && (
           <span className="fb-actions">

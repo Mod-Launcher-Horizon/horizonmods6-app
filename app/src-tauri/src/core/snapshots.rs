@@ -380,7 +380,10 @@ impl Backend {
         }
         // an export brought back: the saves that were current are what is wanted
         let entries: Vec<_> = fs::read_dir(&from).map_err(|e| io("Could not read that folder", e))?.flatten().map(|e| e.file_name()).collect();
-        if from.join("current").is_dir() && entries.iter().all(|n| n == "current" || n == "copies") {
+        if !entries.is_empty() && entries.iter().all(|n| n == "current" || n == "copies") {
+            if !from.join("current").is_dir() {
+                return Err(invalid("This export has only older copies. Drop one of the folders inside its copies folder."));
+            }
             from = from.join("current");
         }
         let s = scan(&from)?;

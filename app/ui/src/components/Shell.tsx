@@ -187,7 +187,7 @@ export function Shell() {
   const clashes = useOpenClashes();
   const flagged = new Set(clashes.flatMap((c) => c.idents));
   // the same things Home asks you to check
-  const needsLook = (m: (typeof mods)[number]) => flagged.has(m.ident) || m.damaged || m.compat === "needs-update" || m.compat === "incompatible" || lacks(m, mods).length > 0;
+  const needsLook = (m: (typeof mods)[number]) => flagged.has(m.ident) || m.damaged || m.codeChanged || m.compat === "needs-update" || m.compat === "incompatible" || lacks(m, mods).length > 0;
   // how tall the messages at the bottom are right now, so windows over the app end above them
   const [toastRow, setToastRow] = useState<HTMLDivElement | null>(null);
   useEffect(() => {

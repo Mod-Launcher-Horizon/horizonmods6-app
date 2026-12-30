@@ -23,7 +23,10 @@ export function playOnHover(doc: Document = document): () => void {
   };
   const over = (e: Event) => move(areaOf(e.target));
   const left = (e: Event) => move(areaOf((e as MouseEvent).relatedTarget));
+  // a picture that arrives or changes under a pointer that is already there
+  const loaded = (e: Event) => { if (on && e.target instanceof Element && on.contains(e.target)) { const a = on; if (!doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches) set(a, true); } };
+  doc.addEventListener("load", loaded, true);
   const events: [string, (e: Event) => void][] = [["pointerover", over], ["focusin", over], ["focusout", left], ["pointerout", left]];
   for (const [n, f] of events) doc.addEventListener(n, f);
-  return () => { move(null); for (const [n, f] of events) doc.removeEventListener(n, f); };
+  return () => { move(null); doc.removeEventListener("load", loaded, true); for (const [n, f] of events) doc.removeEventListener(n, f); };
 }
