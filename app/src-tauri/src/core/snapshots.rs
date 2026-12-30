@@ -466,6 +466,10 @@ impl Backend {
         // a folder that was still empty when chosen gets its one kept copy as soon as there is something in it
         let dir = self.kv(DIR_KEY).unwrap_or_default();
         let first = self.kv(AWAITS_FIRST).as_deref() == Some(dir.as_str());
+        // nothing in it yet: an empty copy would use up the one that is kept
+        if first && self.saves_dir().and_then(|d| scan(&d).ok()).is_some_and(|s| s.files.is_empty()) {
+            return;
+        }
         match self.take_snapshot(if first { FIRST } else { LAUNCH }, true) {
             Ok(Some(_)) => {
                 if first {

@@ -3806,6 +3806,8 @@ fn an_account_folder_stays_in_a_zip_and_a_folder_empty_when_adopted_keeps_its_fi
     e.b.saves_adopt(&dir);
     assert!(e.b.saves_get().unwrap().snapshots.is_empty());
     e.b.saves_set(dir.to_str().unwrap(), 1).unwrap();
+    e.b.snapshot_before_launch();
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty(), "nothing to copy, and nothing used up");
     std::fs::write(dir.join("save.dat"), b"one").unwrap();
     e.b.snapshot_before_launch();
     let first = e.b.saves_get().unwrap().snapshots[0].id.clone();
