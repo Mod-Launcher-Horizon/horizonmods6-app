@@ -96,6 +96,7 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
             </div>
             {kind === "banner" && (
               <>
+                {look?.hasFluxerBanner && <div className="choose"><button type="button" className="ie-tile" onClick={() => choose({ banner: "fluxer" })}><strong>Fluxer banner</strong><span className="muted small">from your account</span></button></div>}
                 <p className="muted small ie-sub">Ready-made banners</p>
                 <div className="themes" role="radiogroup" aria-label="Banner theme">
                   {THEMES.map((t) => {

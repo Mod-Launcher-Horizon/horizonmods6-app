@@ -50,6 +50,7 @@ export function Creator() {
   return (
     <div className="signin">
       <div className="signin-card profile">
+      <div data-motion="">
         {p.banner ? <img className="cover cover-panel cover-img" src={p.banner} alt="" /> : <Cover ident={p.theme ? `theme/${p.theme}` : `creator/${handle}`} size="panel" />}
         <div className="profile-top">
           <span className={`profile-av${p.verified ? " verified" : ""}`} aria-hidden="true">
@@ -64,6 +65,7 @@ export function Creator() {
             <button type="button" className="btn" onClick={() => void backend.system.openUrl(`${SITE}/creators/${handle}`).catch(() => undefined)}>View on website</button>
           </div>
         </div>
+      </div>
         {p.bio && <p className="profile-bio">{p.bio}</p>}
         <ul className="profile-stats" aria-label="Statistics">
           {can && <><li><b>{compact(p.followers)}</b> {p.followers === 1 ? "follower" : "followers"}</li><li><b>{p.modCount}</b> {p.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(p.installs)}</b> installs</li></>}

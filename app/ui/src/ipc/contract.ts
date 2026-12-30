@@ -207,7 +207,7 @@ export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, PengVIn). `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean; supported: boolean };
-export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
+export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; hasFluxerBanner?: boolean; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** A set of mods somebody shared. `idents` holds only what this person can open. */
@@ -461,7 +461,7 @@ export interface Backend {
     setImage(kind: "avatar" | "banner", data: string): Promise<MyLook>;
     removeImage(kind: "avatar" | "banner"): Promise<MyLook>;
     /** Picture source (auto: Fluxer picture, none: letter, upload), banner source (theme, upload) and banner theme (t1 to t12, "" for the default). Own images are sent from the website. */
-    setLook(change: { avatar?: "auto" | "none" | "upload"; banner?: "theme" | "upload"; theme?: string }): Promise<MyLook>;
+    setLook(change: { avatar?: "auto" | "none" | "upload"; banner?: "theme" | "upload" | "fluxer"; theme?: string }): Promise<MyLook>;
     /** Whether this account has given a date of birth, and whether it makes them 18 or older. Guests are not asked. */
     age(): Promise<AgeStatus>;
     /** Given once, right after signing in. Only the month and year are kept. */

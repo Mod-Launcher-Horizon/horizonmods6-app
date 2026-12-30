@@ -359,7 +359,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{unread ? "Could not load this list. Open the mod again to retry." : bugs ? "No bug reports." : shut ? "No comments." : "No comments yet."}</p> : (
         <ul className="fb-list">
           {comments.map((c) => (
-            <li key={c.id} id={`comment-${c.id}`}>
+            <li key={c.id} id={`comment-${c.id}`} data-motion="">
               {one(c)}
               {!!c.replies?.length && <ul className="fb-list fb-replies">{c.replies.map((r) => <li key={r.id} id={`comment-${r.id}`}>{one(r)}</li>)}</ul>}
             </li>

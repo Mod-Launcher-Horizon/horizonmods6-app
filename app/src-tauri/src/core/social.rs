@@ -189,7 +189,7 @@ impl Backend {
 
     /// Picture source (auto: the Fluxer picture, none: a letter, upload: an image sent from the website), banner source and banner theme (t1 to t12, empty for the default).
     pub fn account_set_look(&self, avatar: Option<&str>, banner: Option<&str>, theme: Option<&str>) -> Res<Value> {
-        if avatar.is_some_and(|a| !["auto", "none", "upload"].contains(&a)) || banner.is_some_and(|b| !["theme", "upload"].contains(&b)) {
+        if avatar.is_some_and(|a| !["auto", "none", "upload"].contains(&a)) || banner.is_some_and(|b| !["theme", "upload", "fluxer"].contains(&b)) {
             return Err(invalid("That is not a picture or banner choice."));
         }
         if theme.is_some_and(|t| !t.is_empty() && !(t.starts_with('t') && t[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)))) {
