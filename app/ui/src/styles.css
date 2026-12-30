@@ -635,6 +635,8 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .fb-social, .fb-people { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .fb-social .on, .fb .btn.on { color: var(--hz-accent); }
 .fb-list.fb-replies { margin: 8px 0 0 18px; padding-left: 12px; border-left: 2px solid var(--hz-line); } .fb-replies li:last-child { border-bottom: 0; padding-bottom: 0; }
 .fb-mention { color: var(--hz-accent); }
+.mv-panel .fb { border-top: 0; padding-top: 0; }
+.mv-shots { display: contents; }
 .face { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; font: 600 11px var(--hz-font-mono); background: color-mix(in srgb, var(--hz-accent) 24%, var(--hz-panel)); color: var(--hz-text); }
 .face img { width: 100%; height: 100%; object-fit: cover; }
 .fb-who { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

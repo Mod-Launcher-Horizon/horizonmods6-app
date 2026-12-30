@@ -255,26 +255,26 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
           </span>
         )}
       </div>
-      {c.bug && !c.removed && canSolve && <p className="small fb-fix">
-        {!c.solved && versions.length > 0 && <select className="input" aria-label={`Fixed in which version: report by ${c.author}`} value={fixIn[c.id] ?? ""} onChange={(e) => setFixIn((v) => ({ ...v, [c.id]: e.target.value }))}><option value="">Version not given</option>{versions.map((v) => <option key={v} value={v}>Fixed in {v}</option>)}</select>}
-        <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>
-      </p>}
       {editing?.id === c.id ? (
         <div className="fb-form">
           <Write label="Edit your comment" people={people} onSend={() => { if (editing.text.trim() && editing.text.trim() !== c.body) void save(); }} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
           <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
         </div>
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
+      {c.bug && !c.removed && canSolve && <p className="small fb-fix">
+        {!c.solved && versions.length > 0 && <select className="input" aria-label={`Fixed in which version: report by ${c.author}`} value={fixIn[c.id] ?? ""} onChange={(e) => setFixIn((v) => ({ ...v, [c.id]: e.target.value }))}><option value="">Version not given</option>{versions.map((v) => <option key={v} value={v}>Fixed in {v}</option>)}</select>}
+        <button type="button" className="btn btn-s btn-ghost" aria-label={`${c.solved ? "Reopen" : "Mark as fixed"}: report by ${c.author}`} onClick={() => void solve(c)}>{c.solved ? "Reopen" : "Mark as fixed"}</button>
+      </p>}
       {c.likes !== undefined && !c.removed && (
         <div className="fb-social">
-          {c.bug && c.author === me ? c.likes > 0 && <span className="muted small">{c.likes === 1 ? "1 player has" : `${c.likes} players have`} this too</span> : <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={c.bug ? `I have this too, ${c.likes} so far` : `Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{c.bug ? "I have this too ·" : "♥"} {c.likes}</button>}
+          {c.bug && c.author === me ? c.likes > 0 && <span className="muted small">{c.likes === 1 ? "1 player has" : `${c.likes} players have`} this too</span> : <button type="button" className={c.liked ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={!!c.liked} aria-label={c.bug ? `I have this too, ${c.likes} so far` : `Like, ${c.likes} so far`} disabled={me === null} onClick={() => void like(c)}>{c.bug ? `I have this too${c.likes > 0 ? ` · ${c.likes}` : ""}` : `♥ ${c.likes > 0 ? c.likes : "Like"}`}</button>}
           {me !== null && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => answer(c)}>Reply</button>}
         </div>
       )}
       {replying?.id === c.id && (
         <div className="fb-form">
           <Write label="Your reply" rows={2} people={people} onSend={() => { if (replying.text.trim()) void reply(); }} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
-          <div className="row-between"><span className="muted small">{replying.text.length}/{MAX}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
+          <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
     </>
@@ -320,7 +320,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
         <div className="fb-form">
           <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} onSend={() => { if (text.trim() && text.length <= max) void post(); }} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
           {bugs && context && <span className="muted small">Added to your report: {context}.</span>}
-          <div className="row-between"><span className="muted small">{text.length}/{max}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
+          <div className="row-between"><span className="muted small">{text ? `${text.length}/${max}` : "Ctrl+Enter sends"}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
         </div>
       )}
       {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{unread ? "Could not load this list. Open the mod again to retry." : bugs ? "No bug reports." : shut ? "No comments." : "No comments yet."}</p> : (
