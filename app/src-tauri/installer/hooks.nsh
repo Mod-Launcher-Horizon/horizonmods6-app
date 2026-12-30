@@ -11,7 +11,7 @@
         MessageBox MB_YESNO|MB_ICONQUESTION "Keep a copy of your saves in Documents?$\n$\nThe game's saves stay where they are. This copy holds them and every copy HorizonMods made." /SD IDNO IDNO hz_no_export
       ${EndIf}
       ; a running HorizonMods is closed first, so two of them never work on the same files
-      !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+      !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
       ClearErrors
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --export-saves "$DOCUMENTS"' $0
       ${If} ${Errors}

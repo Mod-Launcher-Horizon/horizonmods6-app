@@ -3761,3 +3761,39 @@ fn saves_are_exported_outside_the_apps_own_files() {
     assert_eq!(std::fs::read(made.join("current/slot1/save.dat")).unwrap(), b"first");
     assert_eq!(std::fs::read_dir(made.join("copies")).unwrap().count(), 1);
 }
+
+#[test]
+fn an_export_brought_back_holds_the_saves_that_were_current() {
+    let e = Env::new();
+    let out = e.scratch.path().join("documents");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = saves_folder(&e);
+    e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    let made = e.b.saves_export(out.to_str().unwrap()).unwrap();
+    std::fs::write(dir.join("slot1/save.dat"), b"later").unwrap();
+    let s = e.b.saves_import(&made).unwrap();
+    e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"first");
+    std::fs::remove_dir_all(std::path::Path::new(&made).join("current")).unwrap();
+    assert!(e.b.saves_import(&made).is_err(), "only older copies: the person picks one");
+}
+
+#[test]
+fn a_save_folder_a_port_brings_is_copied_at_once_and_a_lone_account_folder_in_a_zip_stays() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let zip = e.scratch.path().join("backup.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    w.start_file("76561190000000000/a.sav", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut w, b"zipped").unwrap();
+    w.finish().unwrap();
+    // no folder chosen yet: a name that is not obviously a wrapper is kept
+    let brought = e.b.saves_import(zip.to_str().unwrap()).unwrap().snapshots.len();
+    assert_eq!(brought, 1);
+    e.b.saves_adopt(&dir);
+    let s = e.b.saves_get().unwrap();
+    assert_eq!(s.snapshots.len(), 2, "copied as soon as it became the save folder");
+    let id = s.snapshots.iter().find(|c| c.label == "Brought in by you").unwrap().id.clone();
+    e.b.snapshot_restore(&id).unwrap();
+    assert_eq!(std::fs::read(dir.join("76561190000000000/a.sav")).unwrap(), b"zipped");
+}

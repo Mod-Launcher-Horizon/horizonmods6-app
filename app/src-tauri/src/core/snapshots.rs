@@ -361,6 +361,18 @@ impl Backend {
         self.saves_get()
     }
 
+    /// Whether the one folder at the top of an archive is just what was zipped, not part of the saves. A folder the save folder
+    /// itself holds (one per account, say) is part of them; with no save folder yet, only an obvious name is taken for a wrapper.
+    fn is_wrapper(&self, name: &std::ffi::OsStr, zip: &Path) -> bool {
+        match self.saves_dir() {
+            Some(d) => !d.join(name).is_dir(),
+            None => {
+                let n = name.to_string_lossy().to_lowercase();
+                zip.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == n) || n.contains("save") || n == "current"
+            }
+        }
+    }
+
     fn saves_take_in(&self, path: &Path, stage: Option<&Path>) -> Res<()> {
         let mut from = path.to_owned();
         if let Some(stage) = stage {
@@ -371,7 +383,7 @@ impl Backend {
             if let [only] = inside.as_slice()
                 && only.file_type().is_ok_and(|t| t.is_dir())
                 // a folder the save folder itself holds (one per account, say) is part of the saves, not a wrapper
-                && !self.saves_dir().is_some_and(|d| d.join(only.file_name()).is_dir())
+                && self.is_wrapper(&only.file_name(), path)
             {
                 from = only.path();
             }
