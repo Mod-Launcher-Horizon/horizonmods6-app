@@ -8,9 +8,24 @@ pub struct ExeIdentity {
     pub sha256: String,
 }
 
-/// Reads the exe's file version and hash; feed both to `hz_atlas::identify`.
+/// Reads the game's version and the exe's hash; feed both to `hz_atlas::identify`. The console build's exe carries no version
+/// of its own: there it is the package version written next to it.
 pub fn identify_exe(path: &Path) -> Result<ExeIdentity, AppError> {
-    Ok(ExeIdentity { version: file_version(path)?, sha256: hz_pack::hash::sha256_file(path)? })
+    let version = file_version(path).or_else(|e| path.parent().and_then(package_version).ok_or(e))?;
+    Ok(ExeIdentity { version, sha256: hz_pack::hash::sha256_file(path)? })
+}
+
+/// `Version` of the `<Identity>` element in the Xbox package's manifest.
+fn package_version(dir: &Path) -> Option<String> {
+    use std::io::Read;
+    ["MicrosoftGame.Config", "appxmanifest.xml"].iter().find_map(|name| {
+        let mut text = String::new();
+        std::fs::File::open(dir.join(name)).ok()?.take(256 * 1024).read_to_string(&mut text).ok()?;
+        let tag = text.split_once("<Identity")?.1.split_once('>')?.0;
+        let value = tag.split_whitespace().find_map(|a| a.strip_prefix("Version=\""))?.split('"').next()?;
+        let parts: Vec<&str> = value.split('.').collect();
+        (parts.len() == 4 && parts.iter().all(|p| p.parse::<u16>().is_ok())).then(|| value.to_owned())
+    })
 }
 
 #[cfg(windows)]
@@ -165,5 +180,24 @@ mod tests {
         let e = identify_exe(&dir).unwrap_err();
         std::fs::remove_file(&dir).unwrap();
         assert_eq!(e.code, ErrorCode::Invalid);
+    }
+}
+
+#[cfg(test)]
+mod package_tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_package_version_when_the_exe_has_none() {
+        let dir = std::env::temp_dir().join(format!("hz-package-version-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("game.exe");
+        std::fs::write(&exe, b"MZ no resources").unwrap();
+        assert!(identify_exe(&exe).is_err());
+        std::fs::write(dir.join("appxmanifest.xml"), "<?xml version=\"1.0\"?><Package><Identity Name=\"x\" Version=\"1.0.2.1\" /></Package>").unwrap();
+        assert_eq!(identify_exe(&exe).unwrap().version, "1.0.2.1");
+        std::fs::write(dir.join("MicrosoftGame.Config"), "<Game><Identity Version=\"not a version\"/></Game>").unwrap();
+        assert_eq!(identify_exe(&exe).unwrap().version, "1.0.2.1");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
