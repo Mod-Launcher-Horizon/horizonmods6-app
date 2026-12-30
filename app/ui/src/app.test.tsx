@@ -445,9 +445,11 @@ describe("Workshop", () => {
     await user.clear(title);
     await user.type(title, "Tidal Lines");
     expect(preview.getByText("Tidal Lines")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^Description/ }));
     await user.clear(screen.getByLabelText("About this mod")); // it starts with the text players see now
     await user.type(screen.getByLabelText("About this mod"), "Long text here.");
     expect(preview.getByText("Long text here.")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^Basics/ }));
     const rev = screen.getByLabelText("Version");
     await user.clear(rev);
     await user.type(rev, "nope");
@@ -564,12 +566,14 @@ describe("Workshop details step", () => {
 
   it("keeps commas while typing a list, marks the field that is wrong and previews the Discover card", async () => {
     const { user } = await toDetails();
+    await user.click(screen.getByRole("tab", { name: /^Compatibility/ }));
     const builds = screen.getByLabelText("Game versions");
     await user.clear(builds);
     await user.type(builds, "1.0.0.0, 1.0.1.0");
     expect(builds).toHaveValue("1.0.0.0, 1.0.1.0");
     const preview = within(screen.getByLabelText("Preview of the mod page"));
     expect(preview.getByText("1.0.0.0, 1.0.1.0")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^Basics/ }));
     await user.clear(screen.getByLabelText("Topics"));
     await user.type(screen.getByLabelText("Topics"), "Big Waves, night");
     expect(preview.getByText("big-waves")).toBeInTheDocument();
@@ -584,14 +588,15 @@ describe("Workshop details step", () => {
 
   it("lets the creator tick the game ports the mod works with, and writes them into the manifest", async () => {
     const { user } = await toDetails();
+    await user.click(screen.getByRole("tab", { name: /^Compatibility/ }));
     await user.click(await screen.findByRole("checkbox", { name: "larp" }));
     await user.click(screen.getByRole("checkbox", { name: "Port A" }));
     await user.click(screen.getByRole("checkbox", { name: "Port A" }));
     expect(screen.getByRole("checkbox", { name: "larp" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Port A" })).not.toBeChecked();
-    expect((screen.getAllByRole("textbox").find((t) => (t as HTMLTextAreaElement).value.includes('"requires"')) as HTMLTextAreaElement).value).toContain('"ports": [\n      "larp"\n    ]');
+    expect((screen.getByLabelText("pack.json") as HTMLTextAreaElement).value).toContain('"ports": [\n      "larp"\n    ]');
     await user.click(screen.getByRole("checkbox", { name: "larp" }));
-    expect(screen.getAllByRole("textbox").some((t) => (t as HTMLTextAreaElement).value.includes('"requires"'))).toBe(false); // nothing ticked: no requires at all
+    expect((screen.getByLabelText("pack.json") as HTMLTextAreaElement).value.includes('"requires"')).toBe(false); // nothing ticked: no requires at all
   });
 
   it("copies a link that opens the published mod in HorizonMods", async () => {
@@ -706,6 +711,24 @@ describe("Workshop details step", () => {
     expect(order.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("1. coast.png"), expect.stringContaining("2. night.png")]);
     await user.click(screen.getByRole("button", { name: "Move screenshots/night.png earlier" }));
     expect(order.getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("1. night.png"), expect.stringContaining("2. coast.png")]);
+  });
+
+  it("keeps dependencies in one section, from HorizonMods and from elsewhere, and counts them", async () => {
+    const { user } = await toDetails();
+    await user.click(screen.getByRole("tab", { name: "Dependencies" }));
+    await user.type(screen.getByLabelText("Needs these mods"), "marlow/sea-mist");
+    await user.click(screen.getByRole("button", { name: "Add a requirement" }));
+    expect(screen.getByRole("tab", { name: /^Dependencies ?\(2\) ?\(fix\)/ })).toHaveAttribute("aria-selected", "true");
+    await user.type(screen.getByLabelText("Requirement 1: name"), "VISE");
+    await user.type(screen.getByLabelText("Requirement 1: address"), "https://github.com/someone/vise");
+    expect(screen.getByRole("tab", { name: /^Dependencies ?\(2\)$/ })).toBeInTheDocument();
+  });
+
+  it("says which section holds a problem", async () => {
+    const { user } = await toDetails();
+    await user.clear(screen.getByLabelText("Title"));
+    expect(screen.getByRole("tab", { name: /^Basics ?\(fix\)/ })).toBeInTheDocument();
+    expect(screen.getByText("Fix the marked fields to continue: Basics.")).toBeInTheDocument();
   });
 
   it("restores unsaved edits when the same folder is chosen again", async () => {
