@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import { MockBackend } from "./ipc/mock";
+import { formatBytes } from "./lib/status";
 import { importNotes } from "./screens/Loadouts";
 
 const base = { id: "1", name: "Shared", active: false, enabledCount: 1, updatedAt: "2027-01-15T00:00:00Z" };
@@ -20,5 +26,42 @@ describe("importing a loadout", () => {
     expect(notes[0]).toContain("2 mods aren't installed");
     expect(notes[1]).toContain("revoked");
     expect(notes[1]).toContain("ann/one 1.3.0 (malware)");
+  });
+});
+
+describe("sharing a loadout", () => {
+  async function setup(path: string, signedIn = true) {
+    const backend = new MockBackend({ simulate: false });
+    const user = userEvent.setup();
+    if (signedIn) await backend.account.signIn();
+    render(<MemoryRouter initialEntries={[path]}><App backend={backend} /></MemoryRouter>);
+    return { backend, user };
+  }
+
+  it("gives a code, names what is left out, and can take the code back", async () => {
+    const { backend, user } = await setup("/loadouts");
+    const unshare = vi.spyOn(backend.loadouts, "unshare");
+    await user.click(await screen.findByRole("button", { name: "Share Daily Drive" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share “Daily Drive”" });
+    expect(dialog).toHaveTextContent("DUSK23");
+    expect(dialog).toHaveTextContent("horizon://bundle/DUSK23");
+    expect(within(dialog).getByRole("list", { name: "Left out" })).toHaveTextContent("Pulse runtime: not published on HorizonMods");
+    await user.click(within(dialog).getByRole("button", { name: "Delete this code" }));
+    await waitFor(() => expect(unshare).toHaveBeenCalledWith("DUSK23"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share “Daily Drive”" })).toBeNull());
+  });
+
+  it("is refused to a guest, with no dialog", async () => {
+    const { user } = await setup("/loadouts", false);
+    await user.click(await screen.findByRole("button", { name: "Share Daily Drive" }));
+    expect(await screen.findByText("Sign in to do this.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows each mod's size and the total in the Garage", async () => {
+    const { backend } = await setup("/garage");
+    const list = await backend.library.list();
+    expect(await screen.findByText(`${list.length} mods installed, ${formatBytes(list.length * 48_000_000)} on disk.`)).toBeInTheDocument();
+    expect(screen.getAllByRole("cell", { name: "48.0 MB" })).toHaveLength(list.length);
   });
 });

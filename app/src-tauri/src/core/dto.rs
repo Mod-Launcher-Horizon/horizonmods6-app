@@ -125,6 +125,8 @@ pub struct LibraryMod {
     pub scan: &'static str,
     pub verified_creator: bool,
     pub blurb: String,
+    /// Bytes the kept copies of this mod take on disk, every installed version.
+    pub size: u64,
     pub needs: Vec<String>,
     /// Needed mods that are on, but in a version this one does not accept: the launch is refused.
     pub needs_other: Vec<NeedsOther>,
@@ -173,6 +175,23 @@ pub struct IndexStatus {
     pub state: &'static str,
     pub seq: Option<u64>,
     pub fetched_at: Option<String>,
+}
+
+/// A loadout shared as a bundle: its code and link, and what is in it and what is not.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLoadout {
+    pub code: String,
+    pub link: String,
+    /// The names of the mods in it, in loadout order.
+    pub shared: Vec<String>,
+    pub left_out: Vec<LeftOut>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct LeftOut {
+    pub title: String,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

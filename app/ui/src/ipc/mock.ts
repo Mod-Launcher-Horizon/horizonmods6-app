@@ -29,7 +29,7 @@ const SEEDS: Seed[] = [
 
 const mkMod = ([ident, title, owner, topic, rev, enabled, files, extra]: Seed): LibraryMod => ({
   ident, title, owner, topic, rev, enabled, files, otherRevs: [], pinnedRev: null, compat: "compatible", scan: "clean", verifiedCreator: false,
-  class: "asset", blurb: `By ${owner}. ${title} for the game.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false, damaged: false,
+  class: "asset", size: 48_000_000, blurb: `By ${owner}. ${title} for the game.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false, damaged: false,
   tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5, range: [0, 10] }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
   ...extra,
 });
@@ -324,6 +324,18 @@ export class MockBackend implements Backend {
       const { on: _on, ...pub } = l;
       return pub;
     },
+    share: async (id) => {
+      this.requireOnline();
+      if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
+      const l = this.lo.find((x) => x.id === id);
+      if (!l) throw new Error("No such loadout");
+      const on = l.active ? this.mods.filter((m) => m.enabled).map((m) => m.ident) : [...l.on];
+      const named = (i: string) => this.mods.find((m) => m.ident === i)?.title ?? i;
+      const published = on.filter((i) => CATALOG.some((m) => m.ident === i));
+      if (published.length === 0) throw new Error("Nothing to share.");
+      return { code: "DUSK23", link: "horizon://bundle/DUSK23", shared: published.map(named), leftOut: on.filter((i) => !published.includes(i)).map((i) => ({ title: named(i), why: "not published on HorizonMods" })) };
+    },
+    unshare: async () => { this.requireOnline(); },
     duplicate: async (id) => {
       const src = this.lo.find((l) => l.id === id);
       if (!src) throw new Error("No such loadout");

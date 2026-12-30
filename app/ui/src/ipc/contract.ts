@@ -46,6 +46,8 @@ export type LibraryMod = {
   scan: ScanState;
   verifiedCreator: boolean;
   blurb: string;
+  /** Bytes the kept copies of this mod take on disk, every installed version. */
+  size: number;
   needs: string[];
   /** Needed mods that are on in a version this one does not accept; the launch is refused. */
   needsOther?: { ident: string; have: string; range: string }[];
@@ -204,6 +206,8 @@ export type MyLook = { avatar: string | null; banner: string | null; theme: stri
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** A set of mods somebody shared. `idents` holds only what this person can open. */
+/** A loadout shared as a bundle that opens by its code; `shared` and `leftOut` hold mod names. */
+export type SharedLoadout = { code: string; link: string; shared: string[]; leftOut: { title: string; why: string }[] };
 export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
@@ -366,6 +370,9 @@ export interface Backend {
     activate(id: string): Promise<void>;
     exportTo(id: string, path: string): Promise<void>;
     importFrom(path: string): Promise<Loadout>;
+    /** Shares the mods that are on as a code; needs a sign-in. */
+    share(id: string): Promise<SharedLoadout>;
+    unshare(code: string): Promise<void>;
   };
   sequence: {
     get(): Promise<SequenceState>;

@@ -108,7 +108,7 @@ impl Backend {
         self.kv_json::<BTreeMap<String, u64>>(&key_for(&handle)).and_then(|t| t.get(ident).copied()).unwrap_or(0) / 60
     }
 
-    fn signed_in(&self) -> Res<String> {
+    pub(crate) fn signed_in(&self) -> Res<String> {
         self.token().ok_or_else(|| invalid("Sign in to do this."))
     }
 

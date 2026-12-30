@@ -3621,3 +3621,41 @@ fn the_folder_above_the_game_will_do_when_there_is_one_game_in_it() {
     let said = crate::error::user_message(&e.b.add_game_folder(games.to_str().unwrap()).unwrap_err());
     assert!(said.contains("more than one game") && said.contains("second"), "{said}");
 }
+
+#[test]
+fn a_shared_loadout_sends_what_is_on_and_names_what_is_left_out() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "b.cfg");
+    let id = e.b.loadouts_list().unwrap()[0].id.clone();
+    assert!(e.b.library_list().unwrap().iter().all(|m| m.size > 0), "each mod has a size on disk");
+    assert!(e.b.loadouts_share(&id).is_err(), "a guest cannot share");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    assert!(e.b.loadouts_share("999").is_err());
+    let empty = e.b.loadouts_create("Empty").unwrap();
+    assert!(e.b.loadouts_share(&empty.id).unwrap_err().message.contains("no mod switched on"));
+    // a file from elsewhere is not a published release (this build checks the signed list and has none that names it)
+    let refused = e.b.loadouts_share(&id).unwrap_err().message;
+    assert!(refused.contains("Nothing to share") && refused.contains("not a published release"), "{refused}");
+    assert!(!lock(&e.api.seen).iter().any(|s| s.ends_with("/bundles")), "nothing is sent");
+
+    let installed = e.b.vault().installed().unwrap(); // the lock is let go before the loop writes
+    for mut m in installed {
+        if m.ident == "ann/one" {
+            m.source = hz_vault::Source::Platform;
+            e.b.vault().upsert_installed(&m).unwrap();
+        }
+    }
+    e.api.on("bundles", Ok(json!({"code": "DUSK23", "idents": ["ann/one"], "skipped": [], "over": []}).to_string()));
+    let shared = e.b.loadouts_share(&id).unwrap();
+    assert_eq!((shared.code.as_str(), shared.link.as_str()), ("DUSK23", "horizon://bundle/DUSK23"));
+    assert_eq!((shared.shared.len(), shared.left_out.len()), (1, 1));
+    e.api.on("bundles", Ok(json!({"code": "DUSK23", "idents": [], "skipped": ["ann/one"], "over": []}).to_string()));
+    assert!(e.b.loadouts_share(&id).unwrap().left_out.iter().any(|m| m.why == "not published on HorizonMods"));
+    assert!(e.b.loadouts_unshare("../me").is_err());
+    e.api.on("bundles/DUSK23", Ok("{}".into()));
+    e.b.loadouts_unshare("dusk23").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/bundles/DUSK23")));
+}
