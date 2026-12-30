@@ -80,6 +80,7 @@ commands! {
     hz_workshop_revoke_token(ident: String, id: String) -> () = |b| b.workshop_revoke_token(&ident, &id);
     hz_workshop_team(ident: String) -> Value = |b| b.workshop_team(&ident);
     hz_workshop_team_set(ident: String, handle: String, on: bool) -> () = |b| b.workshop_team_set(&ident, &handle, on);
+    hz_workshop_comments_seen(ident: String) -> () = |b| b.workshop_comments_seen(&ident);
     hz_workshop_stats(ident: String) -> Value = |b| b.workshop_stats(&ident);
     hz_team_list() -> Value = |b| b.team_list();
     hz_team_answer(ident: String, accept: bool) -> () = |b| b.team_answer(&ident, accept);
@@ -154,6 +155,7 @@ commands! {
     hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
+    hz_workshop_set_changelog(ident: String, rev: String, changelog: String) -> () = |b| b.workshop_set_changelog(&ident, &rev, &changelog);
     hz_workshop_set_comments(ident: String, off: bool) -> () = |b| b.workshop_set_comments(&ident, off);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
     hz_workshop_creator_status() -> Value = |b| b.workshop_creator_status();

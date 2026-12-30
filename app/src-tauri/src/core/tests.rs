@@ -3308,6 +3308,32 @@ fn publish_tokens_are_asked_for_your_own_mod_only() {
 }
 
 #[test]
+fn a_changelog_can_be_changed_and_the_comment_badges_come_through() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("changelog", Ok(json!({}).to_string()));
+    e.api.on("creator/seen", Ok(String::new()));
+    e.api.on("creator/projects", Ok(json!({"items": [
+        {"ident": "ann/proj", "title": "P", "newComments": 3, "openBugs": 1, "versions": [{"rev": "1.0.0", "channel": "release", "status": "published", "changelog": "Old.", "pendingChangelog": "New.", "changelogRejected": null}]},
+        {"ident": "ann/older", "title": "O", "versions": [{"rev": "1.0.0", "channel": "release", "status": "published", "changelog": "Old."}]}
+    ]}).to_string()));
+    let all = e.b.workshop_projects().unwrap();
+    let p = all.iter().find(|p| p.ident == "ann/proj").unwrap();
+    assert_eq!((p.new_comments, p.open_bugs), (3, 1));
+    assert_eq!((p.versions[0].changelog.as_deref(), p.versions[0].pending_changelog.as_deref()), (Some("Old."), Some("New.")));
+    assert_eq!(all.iter().find(|p| p.ident == "ann/older").unwrap().versions[0].changelog, None, "an older server cannot take a change");
+    e.b.workshop_set_changelog("ann/proj", "1.0.0", "New.").unwrap();
+    e.b.workshop_comments_seen("ann/proj").unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.starts_with("PUT ") && s.ends_with("/creator/projects/proj/versions/1.0.0/changelog")), "{seen:?}");
+    assert!(seen.iter().any(|s| s.starts_with("POST ") && s.ends_with("/creator/seen/ann/proj")), "{seen:?}");
+    assert!(e.b.workshop_set_changelog("bob/proj", "1.0.0", "x").is_err(), "only your own");
+    assert!(e.b.workshop_set_changelog("ann/proj", "../x", "x").is_err());
+}
+
+#[test]
 fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

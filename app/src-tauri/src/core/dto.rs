@@ -406,6 +406,7 @@ pub enum WorkshopStatus {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkshopVersion {
     pub rev: String,
     pub channel: String,
@@ -418,6 +419,12 @@ pub struct WorkshopVersion {
     pub checks: String,
     /// Disabled on every machine by an approved revocation.
     pub revoked: bool,
+    /// The changelog players read; none when the server did not say (then it cannot be edited).
+    pub changelog: Option<String>,
+    /// A changed changelog waiting for a moderator.
+    pub pending_changelog: Option<String>,
+    /// Why a moderator turned down the last change, until a new one is sent.
+    pub changelog_rejected: Option<String>,
 }
 
 /// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.
@@ -442,6 +449,9 @@ pub struct WorkshopProject {
     pub hidden: bool,
     /// The creator closed comments under it.
     pub comments_off: bool,
+    /// Comments by others since the creator last read them, and bug reports nobody marked fixed.
+    pub new_comments: u64,
+    pub open_bugs: u64,
     /// The approved mod page text players read now; none when the server did not say.
     pub description: Option<String>,
     /// A new mod page text sent to the server and waiting for a moderator; players still read the approved one.

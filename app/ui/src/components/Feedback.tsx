@@ -2,7 +2,7 @@ import { useSearchParams } from "react-router";
 import { useEffect, useId, useState, useRef, type KeyboardEvent } from "react";
 import type { ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
 import { ago } from "../lib/time";
-import { useApp, useBackend } from "../state/store";
+import { useApp, useAppStore, useBackend } from "../state/store";
 import type { PageTab, TalkInfo } from "./ModView";
 import { Modal } from "./ui";
 import { Face } from "./Face";
@@ -111,6 +111,7 @@ export function ReportModal({ kind, id, title, about, onClose }: { kind: "commen
 export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: string; /** The tab of the mod page to draw; without it everything, with its own switch. */ part?: PageTab; onInfo?: (info: TalkInfo) => void; /** Published versions, to say which one fixed a bug. */ versions?: string[]; /** The version this player has, added to a bug report. */ rev?: string }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
+  const store = useAppStore();
   const account = useApp((s) => s.account);
   const me = account.kind === "member" ? account.handle : null;
   const [rating, setRating] = useState<RatingState | null>(null);
@@ -227,6 +228,13 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
     const r = await act(() => backend.catalog.editComment(editing.id, editing.text), "Comment changed");
     if (r) { change(r.id, (c) => ({ ...c, body: r.body, editedAt: r.editedAt })); setEditing(null); }
   };
+
+  // the creator or a co-author has this mod's comments in front of them: the Workshop stops counting them as new
+  const reading = canSolve && !bugs && comments !== null && (!part || part === "comments");
+  useEffect(() => {
+    if (!reading) return;
+    void backend.workshop.commentsSeen(ident).then(() => store.setState((s) => ({ projects: s.projects.map((p) => (p.ident === ident ? { ...p, newComments: 0 } : p)) })), () => undefined);
+  }, [reading, ident, backend, store]);
 
   // the people a "@" can offer: who already wrote here
   const written = (comments ?? []).flatMap((c) => [c, ...(c.replies ?? [])]).filter((c) => c.author && c.author !== me);

@@ -361,6 +361,14 @@ impl Backend {
         Ok(())
     }
 
+    /// You have read the comments of a mod you own or co-author.
+    pub fn workshop_comments_seen(&self, ident: &str) -> Res<()> {
+        let token = self.signed_in()?;
+        require_ident(ident)?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creator/seen/{ident}"))?;
+        Ok(())
+    }
+
     /// Totals (downloads, followers, ratings) for a mod you own or co-author.
     pub fn workshop_stats(&self, ident: &str) -> Res<Value> {
         let token = self.signed_in()?;

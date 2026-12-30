@@ -66,7 +66,7 @@ export function NotesBell() {
             <ul className="notes-list">
               {items.map((n) => isNotice(n) ? (
                 <li key={n.id} className={n.read ? "" : "unread"}>
-                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || /^(release|description|application|gallery)_/.test(n.kind)) { setOpen(false); navigate(workshopAt(n.title)); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : TALK.has(n.kind) ? "&tab=comments" : ""}`); } }}>
+                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || /^(release|description|changelog|application|gallery)_/.test(n.kind)) { setOpen(false); navigate(workshopAt(n.title) + (n.kind.startsWith("changelog_") ? "&tab=versions" : "")); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : TALK.has(n.kind) ? "&tab=comments" : ""}`); } }}>
                     <b>{n.title}</b>
                     {n.body && <span className="notes-body">{n.body}</span>}
                     <small className="muted">{ago(n.createdAt)}</small>

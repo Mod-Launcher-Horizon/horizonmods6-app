@@ -737,9 +737,9 @@ describe("Workshop details step", () => {
     const { user, backend } = setup("/workshop", { role: "creator" });
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await backend.catalog.addComment("marlow/low-tide-traffic", "Does it work at night?");
-    await user.click(await screen.findByRole("tab", { name: "Comments" }));
+    await user.click(await screen.findByRole("tab", { name: /^Comments/ }));
     expect(await screen.findByText("Does it work at night?")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Bug reports" }));
+    await user.click(screen.getByRole("button", { name: /^Bug reports/ }));
     expect(await screen.findByText("No bug reports.")).toBeInTheDocument();
   });
 

@@ -396,6 +396,7 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .ws-proj .cover { width: 56px; height: 36px; flex: none; border-radius: 8px; overflow: hidden; }
 .ws-proj-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .ws-proj-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-proj-text .ws-badges { margin-top: 2px; }
 .ws-proj-text .mono { font-size: 11.5px; color: var(--hz-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .ws-card { padding: 18px 20px; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-l); background: var(--hz-panel); display: flex; flex-direction: column; gap: 12px; }
@@ -595,7 +596,19 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .ws-first-steps li { display: flex; gap: 10px; align-items: flex-start; color: var(--hz-muted); }
 .ws-first-steps i { font-style: normal; flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px var(--hz-font-mono); border: 1px solid var(--hz-line); }
 .ws-first-steps li.done i { background: var(--hz-ok); border-color: var(--hz-ok); color: #06210f; }
-@media (max-width: 600px) { .ws-stats { grid-template-columns: 1fr; } .ws-track { grid-template-columns: repeat(2, 1fr); } }
+.ws-line-head { margin: 0; font-size: .95rem; }
+.ws-line .ws-track { grid-auto-flow: column; grid-auto-columns: 1fr; grid-template-columns: none; }
+.ws-line-warn .ws-track li.on { border-top-color: var(--hz-amber); font-weight: 700; }
+.ws-line-bad .ws-track li.on { border-top-color: var(--hz-red, #f87171); font-weight: 700; }
+.ws-line-say { margin: 2px 0 0; font-size: .88rem; }
+.ws-line-say span { color: var(--hz-muted); }
+.ws-badges { display: inline-flex; gap: 4px; flex: none; vertical-align: middle; }
+.ws-badge { padding: 0 7px; border-radius: 999px; background: var(--hz-accent); color: var(--hz-on-accent); font: 700 .68rem/1.6 var(--hz-font-display); white-space: nowrap; }
+.ws-badge-bug { background: var(--hz-amber); color: #1b1203; }
+.ws-changelog { display: flex; flex-direction: column; gap: 6px; }
+.ws-pre { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-clog { max-height: 7.5em; overflow: auto; }
+@media (max-width: 600px) { .ws-stats { grid-template-columns: 1fr; } .ws-track { grid-template-columns: repeat(2, 1fr); } .ws-line .ws-track { grid-auto-flow: row; grid-template-columns: repeat(2, 1fr); } }
 details.ws-own > summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; font-weight: 500; list-style: none; }
 details.ws-own > summary::-webkit-details-marker { display: none; }
 details.ws-own > summary::before { content: "\25B8"; color: var(--hz-accent); }
