@@ -71,6 +71,7 @@ commands! {
     hz_account_set_look(avatar: Option<String>, banner: Option<String>, theme: Option<String>) -> Value = |b| b.account_set_look(avatar.as_deref(), banner.as_deref(), theme.as_deref());
     hz_catalog_notes_read(ids: Vec<String>) -> () = |b| b.catalog_notes_read(&ids);
     hz_catalog_comments(ident: String, page: Option<u32>, bugs: Option<bool>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1), bugs.unwrap_or(false));
+    hz_catalog_people(q: String) -> Value = |b| b.catalog_people(&q);
     hz_catalog_comment_add(ident: String, body: String, parent: Option<String>, bug: Option<bool>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref(), bug.unwrap_or(false));
     hz_catalog_comment_solved(id: String, solved: bool, rev: Option<String>) -> () = |b| b.catalog_comment_solved(&id, solved, rev.as_deref());
     hz_workshop_creators() -> Value = |b| b.workshop_creators();

@@ -294,6 +294,7 @@ pub fn run() {
             commands::hz_team_answer,
             commands::hz_team_describe,
             commands::hz_catalog_comment_add,
+            commands::hz_catalog_people,
             commands::hz_catalog_comment_like,
             commands::hz_catalog_recommend,
             commands::hz_catalog_notice_level,

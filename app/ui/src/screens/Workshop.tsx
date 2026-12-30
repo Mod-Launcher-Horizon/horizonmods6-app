@@ -1,3 +1,4 @@
+import { Feedback } from "../components/Feedback";
 import { useNavigate, useLocation } from "react-router";
 import { videoAddress } from "../components/Markdown";
 import { ExternalFields, MoreFields } from "../components/MoreFields";
@@ -219,18 +220,24 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
   );
 }
 
-/** Whether players can write under this mod. */
-function CommentsSwitch({ project }: { project: WorkshopProject }) {
+/** The comments and bug reports of a mod, read and answered where its creator works, and whether players can write. */
+function CommentsSwitch({ project, shown }: { project: WorkshopProject; shown: boolean }) {
   const backend = useBackend();
-  const navigate = useNavigate();
   const act = useApp((s) => s.act);
   const open = !project.commentsOff;
+  const [which, setWhich] = useState<"comments" | "bugs">("comments");
   return (
     <section className="ws-card ws-talk" aria-label="Comments">
       <h3>Comments</h3>
       <label className="check"><input type="checkbox" checked={open} onChange={() => void act(async () => { await backend.workshop.setComments(project.ident, open); return true; }, open ? "Comments closed" : "Comments open")} /> Players can comment on this mod</label>
       <p className="ws-help">Closing them stops new comments and replies. What was already written stays on the page, and players can still report bugs.</p>
-      {project.versions.some((v) => v.status === "published") && <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${project.ident}&tab=bugs`)}>Read bug reports</button></p>}
+      {/* read only once the tab is opened, and only for a mod players can already see */}
+      {shown && project.versions.some((v) => v.status === "published") && <>
+        <div className="toolbar" role="group" aria-label="What to read">
+          {(["comments", "bugs"] as const).map((w) => <button key={w} type="button" className={which === w ? "btn btn-s btn-ghost on" : "btn btn-s btn-ghost"} aria-pressed={which === w} onClick={() => setWhich(w)}>{w === "bugs" ? "Bug reports" : "Comments"}</button>)}
+        </div>
+        <Feedback ident={project.ident} part={which} versions={project.versions.filter((v) => v.status === "published").map((v) => v.rev)} />
+      </>}
     </section>
   );
 }
@@ -410,15 +417,35 @@ export function rulesFromLayout(files: string[], out: Set<string>, leave: string
 const parseList = (s: string, norm: (x: string) => string = (x) => x) => s.split(",").map((x) => norm(x.trim())).filter(Boolean);
 
 /** A comma separated list. It keeps what is being typed (a trailing comma, a space) and only hands the parsed list on. */
-function ListField({ label, hint, error, value, placeholder, norm, onChange }: { label: string; hint: string; error?: string | undefined; value: string[]; placeholder?: string; norm?: (x: string) => string; onChange(v: string[]): void }) {
+type Offer = { value: string; label: string };
+function ListField({ label, hint, error, value, placeholder, norm, suggest, onChange }: { label: string; hint: string; error?: string | undefined; value: string[]; placeholder?: string; norm?: (x: string) => string; /** Names to offer for the entry being typed. */ suggest?: (q: string) => Promise<Offer[]>; onChange(v: string[]): void }) {
   const [text, setText] = useState(value.join(", "));
   const hintId = useId();
   const key = value.join("\u0000");
   useEffect(() => { if (parseList(text, norm).join("\u0000") !== key) setText(value.join(", ")); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="ws-fld"><label className="field">{label}<input className="input" value={text} placeholder={placeholder} aria-invalid={!!error} aria-describedby={hintId} onChange={(e) => { setText(e.target.value); onChange(parseList(e.target.value, norm)); }} /></label>
+      {suggest && <Offers typed={text.slice(text.lastIndexOf(",") + 1).trim()} taken={value} suggest={suggest} pick={(v) => { const next = `${text.slice(0, text.lastIndexOf(",") + 1)} ${v}`.trimStart(); setText(next); onChange(parseList(next, norm)); }} />}
       <span id={hintId} className={error ? "ws-hint ws-err" : "ws-hint"}>{error ?? hint}</span></div>
   );
+}
+
+/** The mods that match what is being typed, to pick instead of writing author/name by heart. */
+function Offers({ typed, taken, suggest, pick }: { typed: string; taken: string[]; suggest(q: string): Promise<Offer[]>; pick(value: string): void }) {
+  const [found, setFound] = useState<Offer[]>([]);
+  const ask = useRef(suggest);
+  ask.current = suggest;
+  useEffect(() => {
+    setFound([]);
+    // a full name with a version is done: nothing to offer
+    if (typed.length < 2 || typed.includes("@")) return;
+    let live = true;
+    const t = setTimeout(() => ask.current(typed).then((f) => { if (live) setFound(f); }, () => undefined), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [typed]);
+  const offered = found.filter((f) => f.value !== typed && !taken.some((t) => t.split("@")[0] === f.value)).slice(0, 5);
+  if (!offered.length) return null;
+  return <div className="ws-offers" role="group" aria-label="Matching mods">{offered.map((f) => <button key={f.value} type="button" className="btn btn-s" onClick={() => pick(f.value)}>{f.label} <span className="muted mono">{f.value}</span></button>)}</div>;
 }
 
 const EMPTY_ABOUT = "Your mod page text goes here. Write it under About this mod.";
@@ -738,6 +765,7 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
   }));
   if (taken) broken.add("basics");
   const depCount = needs.length + (Array.isArray(v.json?.externalNeeds) ? v.json.externalNeeds.length : 0);
+  const findMods = async (q: string) => (await backend.catalog.search({ q })).items.filter((m) => m.ident !== ident).map((m) => ({ value: m.ident, label: m.title }));
   const writeJson = (j: Record<string, unknown>) => { setText(JSON.stringify(j, null, 2)); setBuilt(null); };
   const nav = (back: number | null, next: { label: string; to: number; ok: boolean } | null) => (
     <div className="ws-nav">
@@ -873,12 +901,12 @@ function PackBuilder({ projectId, ident, adult, repos, pageText, sent: used, unk
                   <span className={err("requires.ports") ? "ws-hint ws-err" : "ws-hint"}>{err("requires.ports") ?? "Tick the ports you tested it on. Leave all unticked if it works with every port. A player on another port gets a warning, not a block."}</span>
                 </fieldset>
               </div>
-              <ListField label="Does not work with" hint="Optional. Mods that break together with yours, as author/name, separated by commas. Players are warned." error={err("clashes")} value={listOf(v.json?.clashes, isText)} placeholder="author/name"
+              <ListField label="Does not work with" suggest={findMods} hint="Optional. Mods that break together with yours, as author/name, separated by commas. Players are warned." error={err("clashes")} value={listOf(v.json?.clashes, isText)} placeholder="author/name"
                 onChange={(c) => setJson("clashes", c.length ? c : undefined)} />
               </div>
               <div id="ws-sec-deps" role="tabpanel" aria-labelledby="ws-sec-tab-deps" className="ws-panel" hidden={shown !== "deps"}>
               <h4>From HorizonMods</h4>
-              <ListField label="Needs these mods" hint="Optional. Write author/name, or author/name@^1.2.0 for certain versions, separated by commas. They are downloaded and switched on with yours." error={err("needs")} value={needs} placeholder="author/name"
+              <ListField label="Needs these mods" suggest={findMods} hint="Optional. Write author/name, or author/name@^1.2.0 for certain versions, separated by commas. They are downloaded and switched on with yours." error={err("needs")} value={needs} placeholder="author/name"
                 onChange={(n) => setJson("needs", n.length ? n.map((x) => { const [id = "", r] = x.split("@"); return { ident: id.trim(), range: r?.trim() || "*" }; }) : undefined)} />
               <h4>From elsewhere</h4>
               {v.json && <ExternalFields json={v.json} err={err} onChange={writeJson} />}
@@ -1335,7 +1363,7 @@ export function Workshop() {
                 <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
                 <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} /></div>
                 {project.versions.length > 0 ? <>
-                  <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} /></div>
+                  <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
                 </> : <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
               </>}

@@ -63,6 +63,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_set_look` | `{ avatar?, banner?, theme? }` |
 | catalog | `hz_catalog_notes_read` | `{ ids }` (empty = all) |
 | catalog | `hz_catalog_comments` | `{ ident, page }` → `{ items, next }` (newest first; `next` is the page with older ones, or null) |
+| catalog | `hz_catalog_people` | `{ q }` → `[{ handle, avatar }]`: names that start with `q` (2 letters or more), for the list after "@"; signed in only |
 | catalog | `hz_catalog_comment_add` | `{ ident, body, parent }` (`parent` is the comment replied to, or null) |
 | catalog | `hz_catalog_comment_like` | `{ id, on }` → `{ likes, liked }` |
 | catalog | `hz_catalog_recommend` | `{ ident, on }` → `{ count, mine, own }` (`on` null only reads) |

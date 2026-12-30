@@ -14,6 +14,9 @@ function ago(iso: string) {
 type Row = Note | Notice;
 const isNotice = (n: Row): n is Notice => "body" in n;
 
+/** Notices about something written under a mod: they open its comments, not the top of its page. */
+const TALK = new Set(["comment", "reply", "mention", "like"]);
+
 /** Releases from creators the person follows, and what the team tells them about their account and reports. Checked a few seconds after start, each time the menu opens, on
  * coming back to the window and every 10 minutes: that is also how an open launcher finds out that its session ended. */
 export function NotesBell() {
@@ -60,7 +63,7 @@ export function NotesBell() {
             <ul className="notes-list">
               {items.map((n) => isNotice(n) ? (
                 <li key={n.id} className={n.read ? "" : "unread"}>
-                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || n.kind.startsWith("release_")) { setOpen(false); navigate("/workshop"); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : ""}`); } }}>
+                  <button type="button" onClick={() => { read([n.id]); if (n.kind === "team" || n.kind.startsWith("release_")) { setOpen(false); navigate("/workshop"); } else if (n.ident) { setOpen(false); navigate(`/discover?mod=${n.ident}${n.kind === "bug" || n.bug ? "&tab=bugs" : TALK.has(n.kind) ? "&tab=comments" : ""}`); } }}>
                     <b>{n.title}</b>
                     {n.body && <span className="notes-body">{n.body}</span>}
                     <small className="muted">{ago(n.createdAt)}</small>

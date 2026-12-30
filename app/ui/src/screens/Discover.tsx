@@ -97,7 +97,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
         <div className="stack">
           <ModView mod={{ ...look(d), description: d.description, coauthors: (d as { coauthors?: string[] }).coauthors, needs: d.needs, externalNeeds: d.externalNeeds, versions: d.versions }} sources={shots}
             versionAction={(v) => v.channel !== "release" && state !== "queued" && <button type="button" className="btn btn-s" aria-label={`Get test version ${v.rev}`} onClick={() => void install(d.ident, v.rev, `Test version ${v.rev} added to Transfers`)}>Get</button>}
-            initialTab={params.get("tab") === "bugs" ? "bugs" : "about"}
+            initialTab={params.get("tab") === "bugs" ? "bugs" : params.get("tab") === "comments" ? "comments" : "about"}
             aboutExtra={<>
               <p className="mv-safe small"><strong>Checked before release.</strong> Scanned for viruses and approved by a moderator.{code ? " It contains a program that runs with your game, so it can do more than textures or sounds." : ""}{(d as ModDetail & { closedSource?: boolean }).closedSource ? <strong className="status-warn"> Its source code is not published, so nobody outside its creator can read what it does.</strong> : ""}</p>
               <WhatItDoes licence={d.licence} permissions={d.permissions} features={d.features} source={d.source} />
@@ -223,7 +223,7 @@ export function Discover() {
             <div className="grid">{items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
           </section>
-        ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling.</Empty>)}
+        ) : !browsing && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}
       </section>
       {open && <Detail key={open} ident={open} onClose={close} />}
     </div>

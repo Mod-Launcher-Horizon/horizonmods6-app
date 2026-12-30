@@ -724,6 +724,25 @@ describe("Workshop details step", () => {
     expect(screen.getByRole("tab", { name: /^Dependencies ?\(2\)$/ })).toBeInTheDocument();
   });
 
+  it("offers matching mods while a dependency is typed", async () => {
+    const { user } = await toDetails();
+    await user.click(screen.getByRole("tab", { name: /^Dependencies/ }));
+    const field = screen.getByLabelText("Needs these mods");
+    await user.type(field, "marlow/sea, gulf");
+    await user.click(await screen.findByRole("button", { name: /Gulf Coast Dusk/ }));
+    expect(field).toHaveValue("marlow/sea, nova-ridge/gulf-coast-dusk");
+  });
+
+  it("lets the creator read and answer comments in the Workshop", async () => {
+    const { user, backend } = setup("/workshop", { role: "creator" });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await backend.catalog.addComment("marlow/low-tide-traffic", "Does it work at night?");
+    await user.click(await screen.findByRole("tab", { name: "Comments" }));
+    expect(await screen.findByText("Does it work at night?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Bug reports" }));
+    expect(await screen.findByText("No bug reports.")).toBeInTheDocument();
+  });
+
   it("says which section holds a problem", async () => {
     const { user } = await toDetails();
     await user.clear(screen.getByLabelText("Title"));
@@ -743,6 +762,17 @@ describe("Workshop details step", () => {
     expect(screen.getByText(/earlier edits for this folder were restored/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Start from the folder again" }));
     expect(screen.getByLabelText("Title")).toHaveValue("Tide Lines");
+  });
+});
+
+describe("Discover filters", () => {
+  it("can be cleared in one press when nothing matches", async () => {
+    const { user } = setup("/discover");
+    const search = await screen.findByPlaceholderText("Search mods");
+    await user.type(search, "zzzzzz");
+    await user.click(await screen.findByRole("button", { name: "Clear filters" }));
+    expect(search).toHaveValue("");
+    expect((await screen.findAllByText("Gulf Coast Dusk")).length).toBeGreaterThan(0);
   });
 });
 

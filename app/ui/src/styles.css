@@ -162,6 +162,9 @@ progress { display: block; width: 100%; height: 6px; margin: 6px 0; accent-color
 .discover-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .facet { display: flex; justify-content: space-between; width: 100%; padding: 7px 10px; border-radius: var(--hz-radius-s); border: 0; background: transparent; font-weight: 500; cursor: pointer; text-align: left; }
 .facet[aria-pressed="true"] { background: var(--hz-panel-2); font-weight: 700; }
+.filters fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+/* Withdraw and Delete of one version, side by side */
+.ws-timeline li > div:has(> .btn:only-child) { display: inline-block; margin-right: 8px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 10px; }
 .card:hover { border-color: var(--hz-accent); }
@@ -533,6 +536,7 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .ws-split .form-grid { grid-template-columns: 1fr; }
 .ws-panel { display: flex; flex-direction: column; gap: 12px; }
 .ws-panel h4 { margin: 6px 0 0; font-size: .92rem; }
+.ws-offers { display: flex; flex-wrap: wrap; gap: 6px; }
 /* the sections of step 2: they wrap, so each one is its own button instead of an underlined tab */
 .ws-details > .mv-tabs { border-bottom: 0; gap: 6px; }
 .ws-details > .mv-tabs button { border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); padding: 7px 12px; font-size: .88rem; }
@@ -633,8 +637,19 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .fb-short { display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .fb-actions { display: inline-flex; gap: 4px; }
 .fb-social, .fb-people { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .fb-social .on, .fb .btn.on { color: var(--hz-accent); }
+.ws-talk > .toolbar .btn { border: 1px solid var(--hz-line); } .ws-talk > .toolbar .btn.on { color: var(--hz-accent); border-color: var(--hz-accent); background: color-mix(in srgb, var(--hz-accent) 14%, transparent); }
 .fb-list.fb-replies { margin: 8px 0 0 18px; padding-left: 12px; border-left: 2px solid var(--hz-line); } .fb-replies li:last-child { border-bottom: 0; padding-bottom: 0; }
 .fb-mention { color: var(--hz-accent); }
+.mv-panel .fb { border-top: 0; padding-top: 0; }
+.mv-shots { display: contents; }
+.face { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; font: 600 11px var(--hz-font-mono); background: color-mix(in srgb, var(--hz-accent) 24%, var(--hz-panel)); color: var(--hz-text); }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.fb-who { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.fb-who a { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.fb-who a:hover strong { text-decoration: underline; }
+ul.fb-people { list-style: none; margin: 0; padding: 4px; flex-direction: column; flex-wrap: nowrap; gap: 2px; max-width: 320px; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); background: var(--hz-panel); }
+ul.fb-people li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 0; border-radius: var(--hz-radius-s, 6px); cursor: pointer; }
+ul.fb-people li[aria-selected="true"] { background: color-mix(in srgb, var(--hz-accent) 18%, transparent); }
 .fb-list li.port-row { padding: 14px 0; }
 .port-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .port-meta { margin: 2px 0 0; }

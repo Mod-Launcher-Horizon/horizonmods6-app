@@ -110,7 +110,8 @@ export function ModView({ mod, sources, emptyAbout, children, versionAction, com
   if (mod.rating != null && !community) facts.push(["Rating", `★ ${mod.rating.toFixed(1)}`]);
   return (
     <div className="mv">
-      {sources.length > 0 ? <Carousel sources={unpaired(sources)} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}
+      {/* the pictures belong to About: the other tabs start at what they list, without scrolling past them */}
+      <div className="mv-shots" hidden={!!community && tab !== "about"}>{sources.length > 0 ? <Carousel sources={unpaired(sources)} label="Screenshots" /> : <Cover ident={mod.ident} size="panel" />}</div>
       <header className="mv-head">
         <h3>{mod.title || "Untitled mod"}{mod.nsfw && <span className="pill adult-pill">18+</span>}</h3>
         <span className="muted small">by <button type="button" className="linkish" title="See this creator's profile" onClick={() => navigate(`/creator/${mod.owner}`)}>{mod.owner}</button>{!!mod.coauthors?.length && <> with {mod.coauthors.map((h, i, all) => <span key={h}>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>{h}</button></span>)}</>}</span>
