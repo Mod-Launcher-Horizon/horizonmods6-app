@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, act, cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -54,9 +54,7 @@ describe("Save snapshots in Settings", () => {
 
     await user.click(screen.getByRole("button", { name: "Choose save folder" }));
     expect(await screen.findByText(/tide-lines/)).toBeInTheDocument();
-    expect(screen.getByText(/No copies yet/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Copy now" }));
+    // the folder is copied the moment it is chosen
     const list = await screen.findByRole("list", { name: "Copies of your saves" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
 
@@ -1028,7 +1026,7 @@ describe("Messages the launcher left", () => {
     const shown = screen.getAllByText(/moderators revoked it/);
     expect(shown).toHaveLength(1);
     await user.click(within(shown[0]!.closest(".toast") as HTMLElement).getByRole("button", { name: "Dismiss notification" }));
-    expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/moderators revoked it/)).not.toBeInTheDocument()); // it folds away first
   });
 });
 
@@ -1116,5 +1114,55 @@ describe("a session the server ended", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getAllByText(/You've been logged out/)).toHaveLength(1);
+  });
+});
+
+describe("Progress brought along", () => {
+  it("onboarding lists old save folders and protects the chosen one at once", async () => {
+    const { user, backend } = setup("/onboarding");
+    for (let i = 0; i < 2; i++) await user.click(await screen.findByRole("button", { name: "Next" }));
+    await user.click(await screen.findByRole("button", { name: /^Protect C:/ }));
+    expect(await screen.findByText(/Copies are on for/)).toBeInTheDocument();
+    expect((await backend.saves.get()).snapshots).toHaveLength(1);
+  });
+  it("exports from Settings", async () => {
+    const { user, backend } = setup("/settings", { onboarded: true });
+    await backend.saves.protect("C:\\Saves");
+    await user.click(await screen.findByRole("button", { name: "Export my saves" }));
+    expect(await screen.findByText(/HorizonMods-saves-/)).toBeInTheDocument();
+  });
+});
+
+describe("Browsing bundles", () => {
+  it("lists the public sets and opens one", async () => {
+    const { user } = setup("/discover", { onboarded: true });
+    await user.click(await screen.findByRole("button", { name: "Browse bundles" }));
+    await user.click(await screen.findByRole("button", { name: "Open the bundle Night Drive" }));
+    expect(await screen.findByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+  });
+});
+
+describe("Sequence with the mouse", () => {
+  it("moves a row by pressing on it and letting go over another", async () => {
+    const { backend } = setup("/sequence", { onboarded: true });
+    const rows = within(await screen.findByRole("list", { name: "Load sequence" })).getAllByRole("listitem");
+    const before = (await backend.sequence.get()).order;
+    fireEvent.pointerDown(rows[0]!, { button: 0 });
+    fireEvent.pointerEnter(rows[2]!);
+    fireEvent.pointerUp(rows[2]!);
+    await waitFor(async () => expect((await backend.sequence.get()).order.indexOf(before[0]!)).toBe(2));
+  });
+});
+
+describe("after a game with mods closes", () => {
+  it("asks whether it crashed, as the launcher reports it: the idle state no longer names the mode", async () => {
+    const backend = new MockBackend({ onboarded: true });
+    vi.spyOn(backend.launcher, "get").mockResolvedValue({ ...(await backend.launcher.get()), exe: "/opt/port/run" });
+    render(<MemoryRouter><App backend={backend} /></MemoryRouter>);
+    await screen.findByRole("region", { name: "Game status" });
+    const emit = (launch: object) => act(() => (backend as unknown as { emit(n: string, v: object): void }).emit("launch", launch));
+    await emit({ phase: "running", mode: "modded", message: "", suspect: null });
+    await emit({ phase: "idle", mode: null, message: "", suspect: null });
+    expect(await screen.findByText(/Did the game crash\?/)).toBeInTheDocument();
   });
 });

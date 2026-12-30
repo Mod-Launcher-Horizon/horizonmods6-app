@@ -15,7 +15,7 @@ export function modStatus(mod: LibraryMod, clashed: boolean, lacking = false): {
   if (lacking) return { label: "Needs another mod", tone: "warn" };
   // (after the reasons it would not run) a copy from a file or changed on disk, of a mod the reviewed list knows: the title and files are the copy's own
   if (mod.review === "unreviewed") return { label: "Unreviewed copy", tone: "warn" };
-  if (clashed) return { label: "Clash", tone: "warn" };
+  if (clashed) return { label: "Conflict", tone: "warn" };
   if (mod.hostNote && mod.compat === "compatible") return { label: "Other setup", tone: "warn" };
   return { label: compatLabel[mod.compat], tone: mod.compat === "compatible" ? "ok" : "warn" };
 }

@@ -3,6 +3,7 @@ import type { Saves } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { FindSaves } from "./FindSaves";
+import { SavesDrop } from "./SaveFound";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -23,7 +24,14 @@ export function SavesSetting() {
   };
   const choose = async () => {
     const dir = await backend.system.pickFolder();
-    if (dir) await run(() => backend.saves.set(dir, saves?.keep ?? 5), "Save folder chosen");
+    if (dir) await run(() => backend.saves.protect(dir), "Save folder chosen");
+  };
+  const [exported, setExported] = useState<string | null>(null);
+  const exportAll = async () => {
+    const to = await backend.system.pickFolder();
+    if (!to) return;
+    const made = await act(() => backend.saves.export(to), "Saves exported");
+    if (made) setExported(made);
   };
   if (!saves) return null;
   const on = saves.dir !== "";
@@ -37,7 +45,7 @@ export function SavesSetting() {
         <button type="button" className="btn" onClick={() => void choose()}>{on ? "Change folder" : "Choose save folder"}</button>
         {on && <button type="button" className="btn btn-ghost" onClick={() => void run(() => backend.saves.set("", saves.keep), "Snapshots are off")}>Turn off</button>}
       </div>
-      {!on && <FindSaves onChoose={(dir) => run(() => backend.saves.set(dir, saves.keep), "Save folder chosen")} />}
+      {!on && <FindSaves onChoose={(dir) => run(() => backend.saves.protect(dir), "Save folder chosen")} />}
       {on && (
         <>
           <div className="row-between">
@@ -76,6 +84,14 @@ export function SavesSetting() {
             </ul>
           )}
         </>
+      )}
+      {!on && saves.snapshots.length > 0 && <p className="muted small">{saves.snapshots.length === 1 ? "1 copy is kept." : `${saves.snapshots.length} copies are kept.`} Choose the save folder to put one back.</p>}
+      <SavesDrop onSaves={setSaves} />
+      {(on || saves.snapshots.length > 0) && (
+        <div className="row-between">
+          <span className="muted small grow">{exported ? <>Exported to <span className="mono sv-path">{hide ? "hidden in streamer mode" : exported}</span></> : "Before removing HorizonMods, or to move to another PC: keep your saves and every copy in a folder of your own."}</span>
+          <button type="button" className="btn" onClick={() => void exportAll()}>Export my saves</button>
+        </div>
       )}
     </div>
   );

@@ -63,6 +63,7 @@ commands! {
     hz_catalog_following() -> Value = |b| b.catalog_following();
     hz_catalog_follow(target: String) -> () = |b| b.catalog_follow(&target);
     hz_catalog_unfollow(target: String) -> () = |b| b.catalog_unfollow(&target);
+    hz_catalog_bundles(page: u32) -> Value = |b| b.catalog_bundles(page);
     hz_catalog_bundle(code: String) -> Value = |b| b.catalog_bundle(&code);
     hz_account_bio(bio: String) -> String = |b| b.account_bio(&bio);
     hz_account_look() -> Value = |b| b.account_look();
@@ -72,7 +73,8 @@ commands! {
     hz_catalog_notes_read(ids: Vec<String>) -> () = |b| b.catalog_notes_read(&ids);
     hz_catalog_comments(ident: String, page: Option<u32>, bugs: Option<bool>) -> Value = |b| b.catalog_comments(&ident, page.unwrap_or(1), bugs.unwrap_or(false));
     hz_catalog_people(q: String) -> Value = |b| b.catalog_people(&q);
-    hz_catalog_comment_add(ident: String, body: String, parent: Option<String>, bug: Option<bool>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref(), bug.unwrap_or(false));
+    hz_catalog_comment_add(ident: String, body: String, parent: Option<String>, bug: Option<bool>, details: Option<String>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref(), bug.unwrap_or(false), details.as_deref());
+    hz_catalog_comment_mark(id: String, what: String, value: serde_json::Value) -> () = |b| b.catalog_comment_mark(&id, &what, &value);
     hz_catalog_comment_solved(id: String, solved: bool, rev: Option<String>) -> () = |b| b.catalog_comment_solved(&id, solved, rev.as_deref());
     hz_workshop_creators() -> Value = |b| b.workshop_creators();
     hz_workshop_tokens(ident: String) -> Value = |b| b.workshop_tokens(&ident);
@@ -159,6 +161,7 @@ commands! {
     hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
+    hz_workshop_set_works(ident: String, rev: String, build: String, works: bool) -> () = |b| b.workshop_set_works(&ident, &rev, &build, works);
     hz_workshop_set_changelog(ident: String, rev: String, changelog: String) -> () = |b| b.workshop_set_changelog(&ident, &rev, &changelog);
     hz_workshop_set_comments(ident: String, off: bool) -> () = |b| b.workshop_set_comments(&ident, off);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
@@ -192,6 +195,10 @@ commands! {
     hz_saves_get() -> crate::core::snapshots::Saves = |b| b.saves_get();
     hz_saves_set(dir: String, keep: u32) -> crate::core::snapshots::Saves = |b| b.saves_set(&dir, keep);
     hz_saves_find() -> Vec<crate::core::saves_find::Found> = |b| Ok(b.saves_find());
+    hz_saves_detect() -> Vec<crate::core::saves_find::Found> = |b| Ok(b.saves_detect());
+    hz_saves_protect(dir: String) -> crate::core::snapshots::Saves = |b| b.saves_protect(&dir);
+    hz_saves_import(path: String) -> crate::core::snapshots::Saves = |b| b.saves_import(&path);
+    hz_saves_export(to: String) -> String = |b| b.saves_export(&to);
     hz_saves_snapshot() -> crate::core::snapshots::Saves = |b| b.snapshot_now();
     hz_saves_restore(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_restore(&id);
     hz_saves_delete(id: String) -> crate::core::snapshots::Saves = |b| b.snapshot_delete(&id);

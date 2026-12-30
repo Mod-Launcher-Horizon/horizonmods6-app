@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
@@ -19,7 +19,10 @@ export function dependentsFirst(ids: string[], mods: LibraryMod[]): string[] {
   return out;
 }
 
-type SortKey = "title" | "owner" | "topic";
+type SortKey = "title" | "owner" | "topic" | "added" | "size";
+
+/** The versions as the Garage last showed them, in this run. */
+const lookedAt = new WeakMap<object, Map<string, string>>();
 
 export function Garage() {
   const backend = useBackend();
@@ -41,10 +44,23 @@ export function Garage() {
   const [confirm, setConfirm] = useState(false);
   const [check, setCheck] = useState(false);
   const flagged = new Set(clashes.flatMap((c) => c.idents));
+  // a row lights up once when its mod has a new version since the Garage was last looked at, also after updating elsewhere
+  const [fresh, setFresh] = useState<string[]>([]);
+  useEffect(() => {
+    const before = lookedAt.get(backend);
+    lookedAt.set(backend, new Map(mods.map((m) => [m.ident, m.rev])));
+    const changed = mods.filter((m) => before?.has(m.ident) && before.get(m.ident) !== m.rev).map((m) => m.ident);
+    if (changed.length) setFresh(changed);
+  }, [mods, backend]);
+  useEffect(() => {
+    if (!fresh.length) return;
+    const t = setTimeout(() => setFresh([]), 900);
+    return () => clearTimeout(t);
+  }, [fresh]);
 
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
-    .sort((a, b) => a[sort].localeCompare(b[sort]));
+    .sort((a, b) => (sort === "added" ? (b.addedAt ?? 0) - (a.addedAt ?? 0) : sort === "size" ? b.size - a.size : a[sort].localeCompare(b[sort])) || a.title.localeCompare(b.title));
   const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
   const installFile = async () => {
@@ -65,7 +81,7 @@ export function Garage() {
           </label>
           {(onlyUpdates || mods.some(waiting)) && <button type="button" className={`btn btn-s${onlyUpdates ? "" : " btn-ghost"}`} aria-pressed={onlyUpdates} onClick={() => setOnlyUpdates(!onlyUpdates)}>Update available ({mods.filter(waiting).length})</button>}
           <label className="small muted">Sort{" "}
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option></select>
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option><option value="added">Recently added</option><option value="size">Size</option></select>
           </label>
         </div>
         {checked.length > 0 && (
@@ -83,7 +99,7 @@ export function Garage() {
               {rows.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
                 return (
-                  <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
+                  <tr key={m.ident} className={`${selected === m.ident ? "sel" : ""}${fresh.includes(m.ident) ? " just-updated" : ""}`}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
                     <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{waiting(m) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>

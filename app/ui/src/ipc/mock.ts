@@ -235,6 +235,11 @@ export class MockBackend implements Backend {
       return { handle, name: handle, verified: true, bio: "", joined: "2026-09-01", role: "creator" as const, avatar: null, banner: null, theme: "", modCount: mods.length, installs: mods.reduce((n, m) => n + m.installs, 0), followers: 240, mods };
     },
     following: async () => ({ creators: this.creatorsFollowed.filter((f) => !f.includes("/")), mods: this.creatorsFollowed.filter((f) => f.includes("/")) }),
+    bundles: async (page) => {
+      this.requireOnline();
+      const set = await this.catalog.bundle("DUSK23");
+      return { items: page === 1 ? [{ ...set, titles: Object.fromEntries(set.idents.map((i) => [i, CATALOG.find((m) => m.ident === i)?.title ?? i])) }] : [], total: 1 };
+    },
     bundle: async (code) => {
       this.requireOnline();
       if (code !== "DUSK23") throw new Error("No such bundle.");
@@ -256,9 +261,13 @@ export class MockBackend implements Backend {
     comments: async (ident, _page, bugs) => ({ items: (this.talk.get(ident) ?? []).filter((c) => !!c.bug === !!bugs), next: null, closed: this.projects.some((p) => p.ident === ident && p.commentsOff), canSolve: this.acct.kind === "member" && ident.startsWith(`${this.acct.handle}/`), counts: { comments: (this.talk.get(ident) ?? []).filter((c) => !c.bug).reduce((n, c) => n + 1 + (c.replies?.length ?? 0), 0), openBugs: (this.talk.get(ident) ?? []).filter((c) => c.bug && !c.solved).length } }),
     solveComment: async (id, solved, rev) => { for (const [k, v] of this.talk) this.talk.set(k, v.map((c) => (c.id === id ? { ...c, solved, fixedIn: solved ? rev : undefined } : c))); },
     people: async (q) => ["beepboop", "nightowl", "sable", "marlow"].filter((h) => h.startsWith(q.toLowerCase()) && !(this.acct.kind === "member" && h === this.acct.handle)).map((handle) => ({ handle, avatar: null })),
-    addComment: async (ident, body, parent, bug) => {
+    markComment: async (id, what, value) => {
+      const set = (c: ModComment): ModComment => (c.id === id ? { ...c, [what]: value, ...(what === "state" ? { solved: false } : {}) } : { ...c, replies: c.replies?.map(set) });
+      for (const [k, v] of this.talk) this.talk.set(k, v.map(set));
+    },
+    addComment: async (ident, body, parent, bug, details) => {
       if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
-      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, ...(bug && !parent ? { bug: true, solved: false } : {}), mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
+      const c: ModComment = { id: `c${Math.random().toString(16).slice(2)}`, author: this.acct.handle, body: body.trim(), createdAt: new Date().toISOString(), editedAt: null, likes: 0, liked: false, ...(bug && !parent ? { bug: true, solved: false, ...(details ? { details } : {}) } : {}), mentions: [...body.matchAll(/(?<![\w@.])@([a-z0-9_]+)/g)].map((m) => m[1] as string), replies: [] };
       const list = this.talk.get(ident) ?? [];
       this.talk.set(ident, parent ? list.map((p) => (p.id === parent || p.replies?.some((r) => r.id === parent) ? { ...p, replies: [...(p.replies ?? []), c] } : p)) : [c, ...list]);
       return c;
@@ -535,7 +544,19 @@ export class MockBackend implements Backend {
 
   readonly saves: Backend["saves"] = {
     get: async () => this.savesView(),
-    find: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 60 }],
+    find: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 60, files: 3, bytes: 12_800 }],
+    detect: async () => [{ dir: "C:\\Users\\marlow\\Documents\\Horizon\\Saves", changedAt: Math.floor(Date.now() / 1000) - 3 * 86_400, files: 3, bytes: 12_800 }],
+    protect: async (dir) => {
+      await this.saves.set(dir, this.savesKeep);
+      if (!this.copies.length) this.addCopy("Your progress before mods");
+      return this.savesView();
+    },
+    import: async (path) => {
+      if (!path.trim()) throw new Error("That file or folder does not exist.");
+      this.addCopy("Brought in by you");
+      return this.savesView();
+    },
+    export: async (to) => `${to}\\HorizonMods-saves-${Math.floor(Date.now() / 1000)}`,
     set: async (dir, keep) => {
       if (keep < 1 || keep > 20) throw new Error("Keep between 1 and 20 copies.");
       if (dir.trim() && !/^[a-z]:[\\/].+/i.test(dir.trim())) throw new Error("Choose a real folder.");
@@ -575,7 +596,7 @@ export class MockBackend implements Backend {
     look: async () => ({ ...this.mine }),
     setImage: async (kind, data) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "upload", avatar: `data:image/webp;base64,${data}` } : { ...this.mine, bannerMode: "upload", banner: `data:image/webp;base64,${data}` }; return { ...this.mine }; },
     removeImage: async (kind) => { this.mine = kind === "avatar" ? { ...this.mine, avatarMode: "auto", avatar: null } : { ...this.mine, bannerMode: "theme", banner: null }; return { ...this.mine }; },
-    setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner ?? this.mine.bannerMode, theme: t }; return { ...this.mine }; },
+    setLook: async (c) => { const t = c.theme ?? this.mine.theme; this.mine = { ...this.mine, avatarMode: c.avatar ?? this.mine.avatarMode, bannerMode: c.banner === "fluxer" ? "theme" : (c.banner ?? this.mine.bannerMode), theme: t }; return { ...this.mine }; },
     signOut: async () => { this.acct = { kind: "guest" }; return this.acct; },
     signOutEverywhere: async () => {
       if (this.secLevel === "maximum" && !this.confirmed) throw new Error("confirm with your passkey first");
@@ -712,6 +733,9 @@ export class MockBackend implements Backend {
       }
     },
     // like the server: players keep the old text until a moderator approves the new one
+    setWorks: async (ident, rev, build, works) => {
+      this.projects = this.projects.map((p) => (p.ident === ident ? { ...p, versions: p.versions.map((v) => (v.rev === rev ? { ...v, builds: works ? [...(v.builds ?? []), build] : (v.builds ?? []).filter((b) => b !== build), alsoBuilds: works ? [...(v.alsoBuilds ?? []), build] : (v.alsoBuilds ?? []).filter((b) => b !== build) } : v)) } : p));
+    },
     setChangelog: async (ident, rev, changelog) => {
       const v = this.projects.find((x) => x.ident === ident)?.versions.find((x) => x.rev === rev);
       if (!v || v.status !== "published") throw new Error("Only the changelog of a published version can be changed here.");

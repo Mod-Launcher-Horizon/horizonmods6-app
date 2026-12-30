@@ -1,3 +1,5 @@
+import { TroubleActions } from "../components/LaunchTrouble";
+import { useChanged } from "../lib/motion";
 import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import { LAUNCH_LABEL } from "../components/Shell";
@@ -15,6 +17,8 @@ import { useApp, useBackend } from "../state/store";
 
 /** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
 const BUSY = ["applying", "verifying", "starting"];
+/** How full the Launch button is at each step. */
+const LAUNCH_AT: Record<string, number> = { applying: 33, verifying: 66, starting: 92 };
 const ORBIT: Record<string, number> = { applying: 0.25, verifying: 0.55, starting: 0.85, running: 1 };
 
 const OFFER_KEY = "hz.portOfferDismissed";
@@ -49,7 +53,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   );
 }
 
-const SEGMENTS = [["ok", "fine"], ["clash", "in a clash"], ["warn", "to check"], ["off", "off"]] as const;
+const SEGMENTS = [["ok", "fine"], ["clash", "in a conflict"], ["warn", "to check"], ["off", "off"]] as const;
 
 const SAVES_KEY = "hz.saves-later";
 /** Shown until a save folder is chosen or the person says no. A port that names its save folder switches copies on by itself. */
@@ -59,7 +63,7 @@ function SavesReminder() {
   const act = useApp((s) => s.act);
   const choose = async (found?: string) => {
     const dir = found ?? (await backend.system.pickFolder());
-    if (dir && (await act(() => backend.saves.set(dir, 5), "Save folder chosen"))) setOff(false);
+    if (dir && (await act(() => backend.saves.protect(dir), "Save folder chosen"))) setOff(false);
   };
   useEffect(() => {
     if (globalThis.localStorage?.getItem(SAVES_KEY)) return;
@@ -124,9 +128,17 @@ export function Home() {
   }, [backend, install?.id]);
   // the Xbox Series build cannot start by itself: point the person to ports before they hit the Windows errors
   const [launcherSet, setLauncherSet] = useState(true);
+  const [custom, setCustom] = useState(false); // something else starts the game, so a crash may look like a normal exit
+  const [asking, setAsking] = useState<"crash?" | "crashed" | null>(null);
+  const played = useApp((s) => s.modsPlayed);
+  const answered = useApp((s) => s.answeredCrash);
+  useEffect(() => {
+    if (custom && played) { setAsking("crash?"); answered(); }
+    else if (launch.phase !== "idle") setAsking(null);
+  }, [custom, played, launch.phase, answered]);
   const [portOffered, setPortOffered] = useState(false); // a port found on the PC is on offer, so "install a port" would only confuse
   useEffect(() => {
-    const look = () => void backend.launcher.get().then((l) => setLauncherSet(l.exe !== ""), () => undefined);
+    const look = () => void backend.launcher.get().then((l) => { setLauncherSet(l.exe !== ""); setCustom(l.exe !== ""); }, () => undefined);
     look();
     window.addEventListener(LAUNCHER_EVENT, look);
     return () => window.removeEventListener(LAUNCHER_EVENT, look);
@@ -140,10 +152,16 @@ export function Home() {
   const titleOf = (id: string) => mods.find((m) => m.ident === id)?.title ?? id;
   const suspect = mods.find((m) => m.ident === launch.suspect);
   const busy = BUSY.includes(launch.phase);
+  const started = useChanged(launch.phase, (was, now) => now === "running" && was !== "idle");
   const running = game?.running ?? false;
   const waiting = mods.map((m) => ({ m, why: lacks(m, mods) })).filter((x) => x.why.length > 0);
+  const stale = mods.filter((m) => m.enabled && (m.compat === "needs-update" || m.compat === "incompatible")).length;
+  const broken = mods.filter((m) => m.enabled && (m.damaged || m.codeChanged)).length;
+  const toCheck = mode === "stock" ? [] : [waiting.length > 0 ? `${waiting.length} ${waiting.length === 1 ? "mod is" : "mods are"} missing something` : "", broken > 0 ? `${broken} ${broken === 1 ? "mod is" : "mods are"} damaged or ${broken === 1 ? "has" : "have"} changed files` : "", open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
-  const title = running ? "Game is running" : !install ? "No game found" : (waiting.length > 0 && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
+  const title = running ? "Game is running" : !install ? "No game found" : ((waiting.length > 0 || mods.some((m) => m.enabled && m.codeChanged)) && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : "Ready to drive";
+
+  const trouble = <TroubleActions disabled={busy || running || !install} findBroken={() => { setAsking(null); setMode("safe"); void launchGame("safe"); }} playStock={() => { setAsking(null); setMode("stock"); void launchGame("stock"); }} />;
 
   return (
     <div className="home">
@@ -161,21 +179,25 @@ export function Home() {
           <div className="hero-text">
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "Game" : "Game · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
-            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on · {open.length} clash{open.length === 1 ? "" : "es"} to review</span>
+            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on{toCheck.length === 0 ? " · nothing to check" : ""}</span>
+            {install && !running && toCheck.length > 0 && <span className="small status-warn">Check before you play: {toCheck.join(" and ")}.</span>}
             {install && !running && game?.modsPlaced && <span className="small">Mod files are in the game folder and stay there when the game closes. Before you start the game from somewhere else without mods, use Reset to stock.</span>}
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will put your mods back in; settings you changed in a mod's text files stay.</span>}
             {install && !running && game && !game.modsPlaced && on > 0 && mode !== "stock" && <span className="small">The game folder has no mod files now. Launching puts your {on === 1 ? "mod" : `${on} mods`} in.</span>}
             {nothingOn && <span className="small">{mods.length > 0 ? <>No mods are on. Turn one on below, </> : <>You have no mods yet. </>}<Link to="/discover">{mods.length > 0 ? "find one in Discover" : "Find one in Discover"}</Link>, or choose Stock.</span>}
           </div>
           <div className="hero-actions">
-            <button type="button" className="btn btn-launch btn-lg" disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy ? launch.message : LAUNCH_LABEL[mode]}</button>
+            <button type="button" className={`btn btn-launch btn-lg${started > 0 ? " done" : ""}`} disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy && <span className="btn-fill" style={{ width: `${LAUNCH_AT[launch.phase] ?? 0}%` }} aria-hidden="true" />}{started > 0 ? <><span className="copied-mark" aria-hidden="true">✓</span> Running</> : busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
             <span className="break" /><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
             <button type="button" className="btn btn-ghost" disabled={running} onClick={() => void resetToStock()}>Reset to stock</button>
           </div>
         </section>
         <div role="status" className={(launch.phase === "running" || launch.phase === "idle") && launch.message ? "note note-info" : "sr-only"}>{launch.message}</div>
-        {launch.phase === "failed" && launch.message && <div className="note note-warn"><strong>The last launch did not work.</strong><span>{launch.message}</span></div>}
+        {launch.phase === "failed" && launch.message && <div className="note note-warn"><strong>The last launch did not work.</strong><span>{launch.message}</span>{trouble}</div>}
+        {asking === "crash?" && !running && <div className="note note-info" role="status"><strong>Did the game crash?</strong><span>It was started by your own launcher, so HorizonMods cannot always tell.</span>
+          <span className="ws-row"><button type="button" className="btn btn-s" onClick={() => setAsking("crashed")}>Yes, it crashed</button><button type="button" className="btn btn-s btn-ghost" onClick={() => setAsking(null)}>No</button></span></div>}
+        {asking === "crashed" && !running && <div className="note note-warn" role="note"><strong>Let’s find out why.</strong>{trouble}</div>}
         {mode === "safe" && !busy && !running && <p className="muted small">Safe launch finds the mod that makes the game crash. The first launch runs without any mods; launch Safe again to test your mods in groups. To play with your mods, choose Modded.</p>}
         {!install && <div className="note note-info"><strong>The game was not found.</strong><span>Pick the game's folder and HorizonMods finds the game files itself.</span><ChooseGameFolder /></div>}
         {install && game?.atlas === "unknown-build" && game.atlasIssuedAt && (
@@ -190,7 +212,7 @@ export function Home() {
         {install && on > 0 && <SavesReminder />}
         <div className="home-band">
           <SinceLastVisit />
-          <div className="home-card"><LoadHorizon />{open.length > 0 && <p className="small"><Link className="band-link" to="/sequence">Look at {open.length === 1 ? "the clash" : `the ${open.length} clashes`} in Sequence</Link></p>}</div>
+          <div className="home-card"><LoadHorizon />{open.length > 0 && <p className="small"><Link className="band-link" to="/sequence">Look at {open.length === 1 ? "the conflict" : `the ${open.length} conflicts`} in Sequence</Link></p>}</div>
         </div>
         {launch.phase === "bisecting" && launch.message && <div className={`note ${launch.suspect ? "note-warn" : "note-info"}`}>{launch.message}
           {suspect && (suspect.enabled

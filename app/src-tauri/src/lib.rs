@@ -129,6 +129,22 @@ fn reset_in(root: &std::path::Path) -> i32 {
     }
 }
 
+/// Writes the saves and their copies under `to`, for the Windows uninstaller. 0: done, or there was nothing to write.
+pub fn export_saves(to: &str) -> i32 {
+    let Some(root) = data_root().filter(|r| r.join("state").is_dir()) else { return 0 };
+    let done = Deps::system(Arc::new(Silent)).and_then(|d| Backend::open(&root, d)).and_then(|b| {
+        let s = b.saves_get()?;
+        if s.dir.is_empty() && s.snapshots.is_empty() { Ok(()) } else { b.saves_export(to).map(drop) }
+    });
+    match done {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{}", error::user_message(&e));
+            1
+        }
+    }
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
@@ -272,6 +288,7 @@ pub fn run() {
             commands::hz_workshop_set_description,
             commands::hz_workshop_set_comments,
             commands::hz_workshop_set_changelog,
+            commands::hz_workshop_set_works,
             commands::hz_workshop_publish_repo,
             commands::hz_workshop_capabilities,
             commands::hz_workshop_set_gallery,
@@ -283,6 +300,7 @@ pub fn run() {
             commands::hz_catalog_following,
             commands::hz_catalog_follow,
             commands::hz_catalog_unfollow,
+            commands::hz_catalog_bundles,
             commands::hz_catalog_bundle,
             commands::hz_account_bio,
             commands::hz_account_look,
@@ -304,6 +322,7 @@ pub fn run() {
             commands::hz_team_answer,
             commands::hz_team_describe,
             commands::hz_catalog_comment_add,
+            commands::hz_catalog_comment_mark,
             commands::hz_catalog_people,
             commands::hz_catalog_comment_like,
             commands::hz_catalog_recommend,
@@ -346,6 +365,10 @@ pub fn run() {
             commands::hz_saves_set,
             commands::hz_saves_snapshot,
             commands::hz_saves_find,
+            commands::hz_saves_detect,
+            commands::hz_saves_protect,
+            commands::hz_saves_import,
+            commands::hz_saves_export,
             commands::hz_saves_restore,
             commands::hz_saves_delete,
             commands::hz_system_is_online,

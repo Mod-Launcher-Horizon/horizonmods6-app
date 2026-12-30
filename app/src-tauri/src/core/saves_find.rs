@@ -13,6 +13,8 @@ const MAX_DEPTH: usize = 16;
 const MAX_ENTRIES: usize = 600_000;
 const MAX_TIME: Duration = Duration::from_secs(15);
 const MAX_FOUND: usize = 6;
+/// Without a time limit other programs' "save" folders turn up too, so more are shown for the person to pick from.
+const MAX_DETECTED: usize = 12;
 /// Folders that change all the time and never hold a game's saves.
 const SKIP: [&str; 24] = [
     "cache", "caches", "gpucache", "code cache", "shadercache", "temp", "tmp", "trash", "logs", "node_modules", ".git", "target", "windows", "program files", "program files (x86)", "common",
@@ -25,6 +27,9 @@ pub struct Found {
     pub dir: String,
     /// Unix time of the newest file in it.
     pub changed_at: i64,
+    /// What the folder holds, so the person can tell several apart.
+    pub files: u32,
+    pub bytes: u64,
 }
 
 fn says_save(name: &str) -> bool {
@@ -84,7 +89,7 @@ pub(crate) fn find(roots: &[PathBuf], own: &Path, since: SystemTime) -> Vec<Foun
 }
 
 fn newest(found: BTreeMap<PathBuf, i64>) -> Vec<Found> {
-    let mut out: Vec<Found> = found.into_iter().map(|(d, changed_at)| Found { dir: d.to_string_lossy().into_owned(), changed_at }).collect();
+    let mut out: Vec<Found> = found.into_iter().map(|(d, changed_at)| Found { dir: d.to_string_lossy().into_owned(), changed_at, files: 0, bytes: 0 }).collect();
     out.sort_by_key(|f| std::cmp::Reverse(f.changed_at));
     out
 }
@@ -112,13 +117,29 @@ fn usual_places() -> Vec<PathBuf> {
 impl Backend {
     /// Possible save folders, newest first; empty when nothing was saved in the last half hour.
     pub fn saves_find(&self) -> Vec<Found> {
+        let since = SystemTime::now().checked_sub(RECENT).unwrap_or(SystemTime::UNIX_EPOCH);
+        self.saves_look(since, MAX_FOUND)
+    }
+
+    /// The same search with no time limit, for someone who arrives with old progress and has not just saved.
+    pub fn saves_detect(&self) -> Vec<Found> {
+        self.saves_look(SystemTime::UNIX_EPOCH, MAX_DETECTED)
+    }
+
+    fn saves_look(&self, since: SystemTime, max: usize) -> Vec<Found> {
         let mut roots: Vec<PathBuf> = Vec::new();
         roots.extend(self.active_install().ok().map(|i| i.raw.root));
         roots.extend(Path::new(&self.launcher_get().exe).parent().filter(|p| p.is_absolute() && p.parent().is_some()).map(Path::to_path_buf));
         roots.extend(usual_places());
-        let since = SystemTime::now().checked_sub(RECENT).unwrap_or(SystemTime::UNIX_EPOCH);
         // only folders that can be chosen
-        find(&roots, &self.dirs.root, since).into_iter().filter(|f| self.save_folder(Path::new(&f.dir)).is_ok()).take(MAX_FOUND).collect()
+        find(&roots, &self.dirs.root, since)
+            .into_iter()
+            .filter_map(|f| {
+                let (files, bytes) = self.save_folder_size(Path::new(&f.dir))?;
+                Some(Found { files, bytes, ..f })
+            })
+            .take(max)
+            .collect()
     }
 }
 

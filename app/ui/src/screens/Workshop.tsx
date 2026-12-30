@@ -1,3 +1,8 @@
+import { WorksOn } from "../components/WorksOn";
+import { moves } from "../lib/motion";
+import { JustLive } from "../components/JustLive";
+import { CopyButton } from "../components/CopyButton";
+import { useChanged } from "../lib/motion";
 import { Feedback } from "../components/Feedback";
 import { useNavigate, useLocation, useSearchParams } from "react-router";
 import { videoAddress } from "../components/Markdown";
@@ -7,7 +12,7 @@ import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ChangelogEdit } from "../components/ChangelogEdit";
 import { PublishLine, draftAt, stuckAt } from "../components/PublishLine";
 import { CreatorStats } from "../components/CreatorStats";
@@ -219,9 +224,10 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
 function Badges({ mod }: { mod: { newComments?: number; openBugs?: number } }) {
   const fresh = mod.newComments ?? 0, bugs = mod.openBugs ?? 0;
   const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const grew = useChanged(fresh + bugs, (a, b) => b > a);
   if (!fresh && !bugs) return null;
   return (
-    <span className="ws-badges">
+    <span key={grew} className={`ws-badges${grew ? " bump" : ""}`}>
       {fresh > 0 && <span className="ws-badge" title={some(fresh, "new comment", "new comments")}><span aria-hidden="true">{fresh > 99 ? "99+" : fresh} new</span><span className="sr-only">{some(fresh, "new comment", "new comments")}</span></span>}
       {bugs > 0 && <span className="ws-badge ws-badge-bug" title={bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}><span aria-hidden="true">{bugs > 99 ? "99+ bugs" : some(bugs, "bug", "bugs")}</span><span className="sr-only">{bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}</span></span>}
     </span>
@@ -444,7 +450,8 @@ function Offers({ typed, taken, suggest, pick }: { typed: string; taken: string[
   const ask = useRef(suggest);
   ask.current = suggest;
   useEffect(() => {
-    setFound([]);
+    // the last offers stay while the next are asked for, so the list does not blink at every letter
+    if (typed.length < 2 || typed.includes("@")) setFound([]);
     // a full name with a version is done: nothing to offer
     if (typed.length < 2 || typed.includes("@")) return;
     let live = true;
@@ -502,6 +509,9 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
+  const lastStep = useRef(0);
+  const way = useRef<"" | "on" | "back">(""); // which way the last change of step went
+  if (lastStep.current !== step) { way.current = step > lastStep.current ? "on" : "back"; lastStep.current = step; }
   const [section, setSection] = useState<Section>("basics");
   const [folder, setFolder] = useState<string | null>(null);
   const [files, setFiles] = useState<string[]>([]);
@@ -784,7 +794,7 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
   );
 
   return (
-    <section className="ws-build" aria-label="Pack builder">
+    <section className="ws-build" aria-label="Pack builder" data-way={way.current || undefined}>
       <div className="sec-head"><h2>New version</h2></div>
       <Stepper at={step} reach={reach} go={setStep} />
 
@@ -978,7 +988,7 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
             </div>
             {appeared.length > 0 && <div className="note note-warn" role="alert"><strong>New files in the folder, so nothing was built</strong> {appeared.slice(0, 8).join(", ")}{appeared.length > 8 ? ` and ${appeared.length - 8} more` : ""}. Untick in step 1 what players should not get, then press Build pack again.</div>}
             {built && <p className="mono muted small ws-path">{built.path}</p>}
-            {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await backend.library.pinVersion(m.ident, String(v.json?.rev)); await refresh(); return m; }, "Added to your Garage and pinned to this version. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it.</span></div>}
+            {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await backend.library.pinVersion(m.ident, String(v.json?.rev)); await refresh(); return m; }, "Added to your Garage and pinned to this version. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it. To test privately with others, send them the pack file: they use Install from file in the Garage.</span></div>}
           </div>
 
           {built && (
@@ -990,7 +1000,7 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
                 <div className="ws-fld"><label className="field">Changelog<textarea className="input" rows={3} value={changelog} onChange={(e) => setChangelog(e.target.value)} /></label><span className={tooLong ? "ws-hint text-warn" : "ws-hint"}>What is new in this version, in English; Markdown works. {[...changelog].length}/{CHANGELOG_MAX}{tooLong ? ". Shorten it to publish." : ""}</span>
                   {folder && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.recentCommits(folder)).then((c) => c && c.length > 0 && setChangelog((cur) => [cur.trim(), ...c.slice(0, 8).map((l) => `- ${l}`)].filter(Boolean).join("\n")))}>Add recent commits</button>}</div>
               </div>
-              {taken && <p className="ws-hint">The next version needs a higher number than {rev}. Change it in step 2.</p>}
+              {taken && <p className="ws-hint" role="status">{used.includes(rev) ? <>Version {rev} is already sent. Its progress is in the line above. </> : <>{rev} is lower than a version you already sent. </>}To send another, raise the number in step 2.</p>}
               {!taken && !changelog.trim() && <p className="ws-hint">Write a changelog to enable publishing.</p>}
               {FOLDER_UPLOAD && caps.packUpload && <div><button type="button" className="btn btn-primary" disabled={!changelog.trim() || tooLong} onClick={() => void send(() => backend.workshop.publish({ projectId, packPath: built.path, channel, changelog }), "Upload started")}>Publish version</button></div>}
               {caps.repoPacks && (
@@ -1187,6 +1197,17 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
   );
 }
 
+/** Fades its box in again when another project is put into it. */
+function SwitchFade({ id }: { id: string }) {
+  const here = useRef<HTMLSpanElement>(null);
+  const shown = useRef(id);
+  useLayoutEffect(() => {
+    if (shown.current !== id && moves()) here.current?.parentElement?.animate?.([{ opacity: 0.2, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+    shown.current = id;
+  }, [id]);
+  return <span ref={here} hidden />;
+}
+
 export function Workshop() {
   const backend = useBackend();
   const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
@@ -1300,8 +1321,9 @@ export function Workshop() {
 
           {project && (
             <div className="ws-main">
+              <SwitchFade id={project.id} />
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}</div>
                 {project.deletion?.status === "requested" && (
                   <div className="note note-warn" role="note">
                     <strong>Waiting for a moderator to delete this mod</strong>
@@ -1335,19 +1357,21 @@ export function Workshop() {
                   return stuck && <><h3 className="ws-line-head">Version <span className="mono">{v.rev}</span></h3><PublishLine label={`Where ${v.rev} is`} stuck={stuck} /></>;
                 })()}
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges key={project.id} mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>
                 ) : (
                   <ul className="ws-timeline">{project.versions.slice(0, allFor === project.id ? undefined : FEW).map((v) => (
-                    <li key={v.rev}>
+                    <li key={`${project.ident}@${v.rev}`}>
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
+                      <JustLive ident={project.ident} rev={v.rev} status={v.status} />
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
                       {v.status !== "published" && v.status !== "rejected" && stuckAt(v) && <PublishLine bare label={`Progress of ${v.rev}`} stuck={stuckAt(v)!} />}
                       <p className="small muted">{hint(v, project.hidden)}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
+                      {!former && v.status === "published" && !v.revoked && <WorksOn ident={project.ident} version={v} onChange={() => refresh()} />}
                       {!former && v.status === "published" && !v.revoked && typeof v.changelog === "string" && <ChangelogEdit key={`${project.id}@${v.rev}`} ident={project.ident} version={v} />}
                       {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
                         <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
@@ -1382,6 +1406,7 @@ export function Workshop() {
                   {project.versions.length > FEW && allFor !== project.id && <li><button type="button" className="btn btn-s btn-ghost" onClick={() => setAllFor(project.id)}>Show all {project.versions.length} versions</button></li>}</ul>
                 )}
                 </div>
+              {project.deletion?.status !== "requested" && <div className="ws-danger"><strong className="small">Danger zone</strong><button type="button" className="btn btn-s btn-danger" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
               </section>
               {!former && <>
                 <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>

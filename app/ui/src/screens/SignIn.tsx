@@ -105,13 +105,14 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const locked = look?.locked;
   return (
     <div className="signin-card profile">
+      <div data-motion="">
       <EditableImage kind="banner" handle={handle} mayUpload={can} look={look} onLook={setLook}>
-        {look?.banner ?? me?.banner ? <img className="cover cover-panel cover-img" src={(look?.banner ?? me?.banner)!} alt="" /> : <Cover ident={(look?.theme ?? me?.theme) ? `theme/${look?.theme ?? me?.theme}` : `creator/${handle}`} size="panel" />}
+        {(look ? look.banner : me?.banner) ? <img className="cover cover-panel cover-img" src={(look ? look.banner : me?.banner)!} alt="" /> : <Cover ident={((look ? look.theme : me?.theme)) ? `theme/${(look ? look.theme : me?.theme)}` : `creator/${handle}`} size="panel" />}
       </EditableImage>
       <div className="profile-top">
         <EditableImage kind="avatar" handle={handle} mayUpload={can} look={look} onLook={setLook}>
         <span className={`profile-av${me?.verified ? " verified" : ""}`} aria-hidden="true">
-          {(look?.avatar ?? me?.avatar) && (look?.avatar ?? me?.avatar) !== badAvatar ? <img src={(look?.avatar ?? me?.avatar)!} alt="" referrerPolicy="no-referrer" onError={() => setBadAvatar((look?.avatar ?? me?.avatar) ?? null)} /> : handle.slice(0, 1).toUpperCase()}
+          {((look ? look.avatar : me?.avatar)) && ((look ? look.avatar : me?.avatar)) !== badAvatar ? <img src={((look ? look.avatar : me?.avatar))!} alt="" referrerPolicy="no-referrer" onError={() => setBadAvatar(((look ? look.avatar : me?.avatar)) ?? null)} /> : handle.slice(0, 1).toUpperCase()}
         </span>
         </EditableImage>
         <div className="grow">
@@ -123,6 +124,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
           <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={() => { setTab("security"); void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere"); }}>Sign out everywhere</button>
         </div>
+      </div>
       </div>
       {locked && <p className="note note-warn" role="note"><strong>A moderator locked your picture, banner and bio</strong>{locked.reason && <span>Reason: {locked.reason}</span>}<span>You can't change them until a moderator unlocks them. Everything else in your account works as before.</span></p>}
       {draft === null || locked ? (

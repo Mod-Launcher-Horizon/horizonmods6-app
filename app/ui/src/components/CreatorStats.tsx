@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ModStats } from "../ipc/contract";
+import { useCountUp, useSeen } from "../lib/motion";
 import { useBackend } from "../state/store";
 
 /** Another mod of the same creator, to compare with: all-time totals, which the Workshop list already has. */
@@ -21,11 +22,12 @@ function changed(now: number, before: number, range: number): { arrow: string; t
   return { arrow: diff > 0 ? "▲" : "▼", text: `${num.format(Math.abs(diff))} ${diff > 0 ? "more" : "fewer"} than the ${range} days before${share}` };
 }
 
-function Card({ label, value, note }: { label: string; value: string; note: ReactNode }) {
+function Card({ label, value, count, note }: { label: string; value: string; count?: number; note: ReactNode }) {
+  const counted = useCountUp(count ?? 0);
   return (
     <div className="cs-tile" role="group" aria-label={label}>
       <span className="muted small">{label}</span>
-      <strong>{value}</strong>
+      <strong>{count === undefined || counted === count ? value : <><span className="sr-only">{value}</span><span aria-hidden="true">{num.format(counted)}</span></>}</strong>
       <span className="small">{note}</span>
     </div>
   );
@@ -34,16 +36,18 @@ function Card({ label, value, note }: { label: string; value: string; note: Reac
 /** A table whose numbers are also drawn as bars: the bar is decoration, the number is what is read. */
 function Bars({ title, head, rows }: { title: string; head: string; rows: { key: string; name: string; value: number; note?: string; current?: boolean }[] }) {
   const [all, setAll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
   const top = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <div className="cs-panelbox">
+    <div ref={box} className="cs-panelbox" data-unseen={seen ? undefined : ""}>
       <table className="cs-bars">
         <caption>{title}</caption>
         <thead className="sr-only"><tr><th scope="col">{head}</th><th scope="col">Share of the largest</th><th scope="col">Count</th></tr></thead>
-        <tbody>{(all ? rows : rows.slice(0, FEW)).map((r) => (
+        <tbody>{(all ? rows : rows.slice(0, FEW)).map((r, i) => (
           <tr key={r.key} aria-current={r.current || undefined}>
             <th scope="row" title={r.name}>{r.name}{r.note && <span className="muted small"> {r.note}</span>}</th>
-            <td aria-hidden="true"><span className="cs-bar" style={{ width: `${(r.value / top) * 100}%` }} /></td>
+            <td aria-hidden="true"><span className="cs-bar" style={{ width: `${(r.value / top) * 100}%`, "--n": Math.min(i, 8) } as CSSProperties} /></td>
             <td>{num.format(r.value)}</td>
           </tr>
         ))}</tbody>
@@ -56,12 +60,14 @@ function Bars({ title, head, rows }: { title: string; head: string; rows: { key:
 /** `today`: the last of `days`, still running, so its bar is marked as partial. */
 function Chart({ days, releases, summary, today }: { days: ModStats["days"]; releases: Map<string, string[]>; summary: string; today: string }) {
   const [at, setAt] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
   const top = Math.max(...days.map((d) => d.count));
   const peak = days.findIndex((d) => d.count === top);
   const shown = at === null ? null : days[at];
   const released = days.filter((d) => releases.has(d.day));
   return (
-    <div className="cs-panelbox">
+    <div ref={box} className="cs-panelbox" data-unseen={seen ? undefined : ""}>
       <h4>Downloads per day</h4>
       {/* what is under the pointer; keyboard and screen readers have the table below */}
       <p className="muted small" aria-hidden="true">{shown ? `${date(shown.day)}${shown.day === today ? " (today so far)" : ""}: ${plural(shown.count, "download")}${releases.has(shown.day) ? `, ${releases.get(shown.day)!.join(" and ")} released` : ""}` : "Point at a bar to see its day."}</p>
@@ -69,7 +75,7 @@ function Chart({ days, releases, summary, today }: { days: ModStats["days"]; rel
         {days.map((d, i) => (
           <div key={d.day} className={`cs-col${releases.has(d.day) ? " cs-release" : ""}${d.day === today ? " cs-today" : ""}`} onPointerEnter={() => setAt(i)}>
             {top > 0 && i === peak && <span className="cs-peak" style={{ [i < days.length / 2 ? "left" : "right"]: 0 }}>{num.format(top)}</span>}
-            {d.count > 0 && <span className="cs-bar" style={{ height: `${(d.count / top) * 100}%` }} />}
+            {d.count > 0 && <span className="cs-bar" style={{ height: `${(d.count / top) * 100}%`, "--d": `${Math.round((i / days.length) * 300)}ms` } as CSSProperties} />}
           </div>
         ))}
       </div>
@@ -139,9 +145,9 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
         {([30, 90] as const).map((n) => <button key={n} type="button" className={`btn btn-s${range === n ? "" : " btn-ghost"}`} aria-pressed={range === n} onClick={() => setRange(n)}>Last {n} days</button>)}
       </div>
       <div className="cs-tiles">
-        <Card label={`Downloads, last ${range} days`} value={num.format(total)} note={<>{delta ? <><span aria-hidden="true">{delta.arrow} </span>{delta.text}</> : "Nothing to compare with yet"}{today.count > 0 && <>. {num.format(today.count)} more today so far</>}</>} />
-        <Card label="Downloads, all time" value={num.format(stats.downloads)} note={plural(stats.versions.length, "released version")} />
-        <Card label="Followers" value={num.format(stats.followers)} note={fresh ? `${num.format(fresh)} of them began in the last ${range} days` : `No new ones in the last ${range} days`} />
+        <Card label={`Downloads, last ${range} days`} value={num.format(total)} count={total} note={<>{delta ? <><span aria-hidden="true">{delta.arrow} </span>{delta.text}</> : "Nothing to compare with yet"}{today.count > 0 && <>. {num.format(today.count)} more today so far</>}</>} />
+        <Card label="Downloads, all time" value={num.format(stats.downloads)} count={stats.downloads} note={plural(stats.versions.length, "released version")} />
+        <Card label="Followers" value={num.format(stats.followers)} count={stats.followers} note={fresh ? `${num.format(fresh)} of them began in the last ${range} days` : `No new ones in the last ${range} days`} />
         <Card label="Rating" value={count ? `${average} of 5` : "None yet"} note={count ? `${plural(count, "rating")}, ${recent ? `${num.format(recent)} given or changed in the last ${range} days` : `none given or changed in the last ${range} days`}` : "Players rate after 15 minutes"} />
       </div>
       {total > 0 || latest || today.count > 0 || releases.has(today.day) ? <Chart days={[...days, today]} today={today.day} releases={releases} summary={summary} /> : <p className="ws-help">{summary}</p>}

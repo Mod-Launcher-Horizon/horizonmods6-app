@@ -4,6 +4,9 @@ import { TOUR_KEY } from "../components/Tour";
 import { ChooseGameFolder, Cover, GameIcon } from "../components/ui";
 import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
 import { FindSaves } from "../components/FindSaves";
+import { SavesDrop, SavesFound } from "../components/SaveFound";
+import type { Saves } from "../ipc/contract";
+import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 const STEPS = ["Welcome", "Your game", "Your saves", "How launching works"] as const;
@@ -16,13 +19,13 @@ export function Onboarding() {
     refresh: useApp((s) => s.refresh), act: useApp((s) => s.act),
   };
   const [step, setStep] = useState(0);
-  const [saves, setSaves] = useState("");
-  useEffect(() => { backend.saves.get().then((s) => setSaves(s.dir), () => undefined); }, [backend]);
+  const [saves, setSaves] = useState<Saves | null>(null);
+  useEffect(() => { backend.saves.get().then(setSaves, () => undefined); }, [backend]);
   const chooseSaves = async (found?: string) => {
     const dir = found ?? (await backend.system.pickFolder());
     if (!dir) return;
-    const s = await act(async () => backend.saves.set(dir, (await backend.saves.get()).keep), "Save folder chosen");
-    if (s) setSaves(s.dir);
+    const s = await act(() => backend.saves.protect(dir), "Save folder chosen");
+    if (s) setSaves(s);
   };
   // the tour is offered here instead of starting by itself on top of the first screen
   const finish = async (tour: boolean) => { if (!tour) globalThis.localStorage?.setItem(TOUR_KEY, "1"); await update({ onboarded: true }); navigate("/"); };
@@ -61,15 +64,21 @@ export function Onboarding() {
             ) : <p>We did not find the game. Choose its folder below, or continue and set it up later.</p>}
             <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
             <ChooseGameFolder />
+            {game?.installs.some((i) => i.id === game.activeId && (i.needsLauncher ?? i.consoleBuild)) && <p className="note note-info" role="note">This copy of the game does not start by itself on this PC. You need a game port or your own launcher: after setup, Home offers a port with one button.</p>}
+            {!game?.installs.length && <p className="muted small">Look for the folder that holds the game’s program. Steam keeps games under steamapps/common, Epic under the folder you chose when you installed it.</p>}
             {game?.installs.length && game.atlas === "unknown-build" ? <p className="muted small">HorizonMods does not know this game build yet. Mods that contain code may not work until it does.</p> : null}
           </div>
         )}
         {step === 2 && (
           <div className="stack">
-            <p>A mod can break a save. Choose the folder with your saves and HorizonMods copies it before every launch with mods, so you can go back.</p>
-            <div className="row-end start"><button type="button" className="btn" onClick={() => void chooseSaves()}>{saves ? "Choose another folder" : "Choose save folder"}</button></div>
-            {!saves && <FindSaves onChoose={chooseSaves} />}
-            {saves ? <p className="status-ok">Copies are on for <span className="mono small">{saves}</span></p> : <p className="muted small">Not sure where they are? Skip this and choose it later in Settings.</p>}
+            <p>Your progress stays where it is: the game reads the same folder whether you play with mods or without. A mod can break a save, so HorizonMods makes a copy now and before every launch with mods.</p>
+            {saves?.dir ? (
+              <p className="status-ok" role="status">Copies are on for <span className="mono small">{saves.dir}</span>
+                {saves.snapshots[0] && <><br /><span className="small">Latest copy: {saves.snapshots[0].files} files, {formatBytes(saves.snapshots[0].bytes)}.</span></>}</p>
+            ) : <><SavesFound onProtect={(d) => void chooseSaves(d)} /><FindSaves onChoose={chooseSaves} /></>}
+            <div className="row-end start"><button type="button" className="btn" onClick={() => void chooseSaves()}>{saves?.dir ? "Choose another folder" : "Choose save folder"}</button></div>
+            <SavesDrop onSaves={setSaves} onUseFolder={(d) => void chooseSaves(d)} />
+            {!saves?.dir && <p className="muted small">You can also skip this and choose it later in Settings.</p>}
           </div>
         )}
         {step === 3 && (

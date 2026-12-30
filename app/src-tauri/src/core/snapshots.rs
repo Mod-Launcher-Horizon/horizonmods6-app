@@ -28,11 +28,21 @@ pub struct Snapshot {
 }
 
 /// The label of a copy the person asked for. Only they delete those.
+/// The chosen folder that had nothing in it yet, so its first copy is still to be made.
+const AWAITS_FIRST: &str = "saves_await_first";
 const BY_HAND: &str = "Copy you made";
+/// The copy taken the moment the folder is chosen: the progress as it was before any mod.
+const FIRST: &str = "Your progress before mods";
+/// A folder or archive the person dropped on the app. It is only kept as a copy; putting it back is a separate step.
+const BROUGHT: &str = "Brought in by you";
+/// The same, for a folder chosen after mods had already been played.
+const CHOSEN: &str = "When you chose this folder";
+const LAUNCH: &str = "Before a launch with mods";
+const BEFORE_RESTORE: &str = "Before putting a copy back";
 
 impl Snapshot {
     fn by_hand(&self) -> bool {
-        self.label == BY_HAND
+        [BY_HAND, FIRST, BROUGHT, CHOSEN].contains(&self.label.as_str())
     }
 }
 
@@ -164,6 +174,7 @@ impl Backend {
     pub(crate) fn saves_adopt(&self, dir: &Path) {
         if self.saves_dir().is_none() {
             let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
+            self.first_copy_or_say();
         }
     }
 
@@ -173,6 +184,7 @@ impl Backend {
             && let Ok(dir) = self.save_folder(dir)
         {
             let _ = self.set_kv(DIR_KEY, &dir.to_string_lossy());
+            self.first_copy_or_say();
         }
     }
 
@@ -194,6 +206,12 @@ impl Backend {
             return Err(invalid("That folder holds HorizonMods' own files. Choose the game's save folder."));
         }
         scan(path).map(|_| path.to_owned())
+    }
+
+    /// How many files and bytes a folder that can be chosen holds.
+    pub(crate) fn save_folder_size(&self, path: &Path) -> Option<(u32, u64)> {
+        let real = self.save_folder(path).ok()?;
+        scan(&real).ok().map(|s| (s.files.len() as u32, s.bytes))
     }
 
     fn saves_dir(&self) -> Option<PathBuf> {
@@ -253,6 +271,11 @@ impl Backend {
         if automatic && self.snapshot_list().first().is_some_and(|n| n.fingerprint == print) {
             return Ok(None);
         }
+        self.store(&s, &dir, label, print).map(Some)
+    }
+
+    /// Writes the files of `s`, found under `from`, as one more copy.
+    fn store(&self, s: &Scan, from: &Path, label: &str, print: u64) -> Res<Snapshot> {
         let root = self.snapshots_root();
         fs::create_dir_all(&root).map_err(|e| io("Could not create the snapshot folder", e))?;
         let at = self.now();
@@ -265,22 +288,25 @@ impl Backend {
         let tmp = root.join(format!("{id}.tmp"));
         let _ = fs::remove_dir_all(&tmp);
         let made = Snapshot { id: id.clone(), at, label: label.to_owned(), bytes: s.bytes, files: s.files.len() as u32, fingerprint: print };
-        let built = copy_into(&s, &dir, &tmp.join("data")).and_then(|()| {
+        let built = copy_into(s, from, &tmp.join("data")).and_then(|()| {
             fs::write(tmp.join("meta.json"), serde_json::to_vec(&made).map_err(|e| invalid(e.to_string()))?).map_err(|e| io("Could not write the copy", e))
         });
         if let Err(e) = built.and_then(|()| fs::rename(&tmp, root.join(&id)).map_err(|e| io("Could not finish the copy", e))) {
             let _ = fs::remove_dir_all(&tmp);
             return Err(e);
         }
-        Ok(Some(made))
+        Ok(made)
     }
 
     /// Removes the oldest automatic copies beyond `keep`, never `spare` and never one the person made: backing up before
     /// trying a risky mod is exactly when that copy must still be there after a few launches.
     fn prune(&self, spare: Option<&str>) {
         let keep = self.saves_keep() as usize;
-        for old in self.snapshot_list().into_iter().filter(|s| !s.by_hand()).skip(keep) {
-            if Some(old.id.as_str()) != spare {
+        let all = self.snapshot_list();
+        // what was there before the last "put back" is the way out of putting back the wrong one
+        let undo = all.iter().find(|s| s.label == BEFORE_RESTORE).map(|s| s.id.clone());
+        for old in all.into_iter().filter(|s| !s.by_hand()).skip(keep) {
+            if Some(old.id.as_str()) != spare && Some(&old.id) != undo.as_ref() {
                 let _ = fs::remove_dir_all(self.snapshots_root().join(&old.id));
             }
         }
@@ -290,6 +316,140 @@ impl Backend {
                 let _ = fs::remove_dir_all(e.path());
             }
         }
+    }
+
+    /// Chooses the folder and copies it at once, so there is a copy before the first mod is ever on.
+    pub fn saves_protect(&self, dir: &str) -> Res<Saves> {
+        if dir.trim().is_empty() {
+            return Err(invalid("Choose the save folder first."));
+        }
+        self.saves_set(dir, self.saves_keep())?;
+        self.first_copy()?;
+        self.saves_get()
+    }
+
+    /// A copy that is never pruned, of the folder as it was when it became the save folder.
+    fn first_copy(&self) -> Res<()> {
+        let s = self.saves_dir().and_then(|d| scan(&d).ok());
+        let print = s.as_ref().map(fingerprint);
+        let all = self.snapshot_list();
+        if s.as_ref().is_some_and(|s| s.files.is_empty()) {
+            self.set_kv(AWAITS_FIRST, &self.kv(DIR_KEY).unwrap_or_default())?;
+        }
+        // nothing saved yet is nothing to copy, and the same progress is not kept twice
+        if s.is_some_and(|s| !s.files.is_empty()) && !all.iter().any(|c| c.by_hand() && Some(c.fingerprint) == print) {
+            self.take_snapshot(if all.iter().any(|c| c.label == LAUNCH) { CHOSEN } else { FIRST }, false)?;
+        }
+        Ok(())
+    }
+
+    fn first_copy_or_say(&self) {
+        if let Err(e) = self.first_copy() {
+            self.notice("saves", &format!("Your saves were not copied: {}", e.message));
+        }
+    }
+
+    /// Keeps a folder or `.zip` of saves as a copy. The game's own save folder is not touched: putting the copy back is its own
+    /// step, which asks first and copies the current saves.
+    pub fn saves_import(&self, path: &str) -> Res<Saves> {
+        let path = Path::new(path);
+        let meta = fs::symlink_metadata(path).map_err(|_| invalid("That file or folder does not exist."))?;
+        let zipped = meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+        if !path.is_absolute() || !(meta.is_dir() || zipped) {
+            return Err(invalid("Drop the folder that holds your saves, or a .zip of it."));
+        }
+        let stage = self.dirs.root.join("saves-import.tmp");
+        let _ = fs::remove_dir_all(&stage);
+        let done = self.saves_take_in(path, zipped.then_some(stage.as_path()));
+        let _ = fs::remove_dir_all(&stage);
+        done?;
+        self.saves_get()
+    }
+
+    /// Whether the one folder at the top of an archive is just what was zipped, not part of the saves. A folder the save folder
+    /// itself holds (one per account, say) is part of them; with no save folder yet, only an obvious name is taken for a wrapper.
+    fn is_wrapper(&self, name: &std::ffi::OsStr, zip: &Path) -> bool {
+        let n = name.to_string_lossy().to_lowercase();
+        // one folder per account, named by its number: part of the saves wherever they go
+        if n.len() >= 6 && n.chars().all(|c| c.is_ascii_hexdigit()) && n.chars().any(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        match self.saves_dir() {
+            Some(d) => !d.join(name).is_dir(),
+            None => zip.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == n) || ["save", "saves", "savedata", "savegame", "savegames", "saved games", "current"].contains(&n.as_str()),
+        }
+    }
+
+    fn saves_take_in(&self, path: &Path, stage: Option<&Path>) -> Res<()> {
+        let mut from = path.to_owned();
+        if let Some(stage) = stage {
+            super::port_install::unpack_zip_within(path, stage, MAX_BYTES, MAX_FILES)?;
+            from = stage.to_owned();
+            // an archive of a folder holds that folder: its content is what is wanted
+            let inside: Vec<_> = fs::read_dir(stage).map_err(|e| io("Could not read the archive", e))?.flatten().collect();
+            if let [only] = inside.as_slice()
+                && only.file_type().is_ok_and(|t| t.is_dir())
+                // a folder the save folder itself holds (one per account, say) is part of the saves, not a wrapper
+                && self.is_wrapper(&only.file_name(), path)
+            {
+                from = only.path();
+            }
+        } else if from.starts_with(&self.dirs.root) || self.dirs.root.starts_with(&from) {
+            return Err(invalid("That folder holds HorizonMods' own files. Drop the folder with the saves."));
+        }
+        // an export brought back: the saves that were current are what is wanted
+        let entries: Vec<_> = fs::read_dir(&from).map_err(|e| io("Could not read that folder", e))?.flatten().map(|e| e.file_name()).collect();
+        if !entries.is_empty() && entries.iter().all(|n| n == "current" || n == "copies") {
+            if !from.join("current").is_dir() {
+                return Err(invalid("This export has only older copies. Drop one of the folders inside its copies folder."));
+            }
+            from = from.join("current");
+        }
+        let s = scan(&from)?;
+        if !s.links.is_empty() {
+            return Err(invalid("That folder holds links to other places. Drop a folder with the save files themselves."));
+        }
+        if s.files.is_empty() {
+            return Err(invalid("There are no files in it."));
+        }
+        self.store(&s, &from, BROUGHT, fingerprint(&s))?;
+        Ok(())
+    }
+
+    /// Writes the current saves and every copy into a new folder under `to`, for keeping outside HorizonMods (before it is
+    /// removed, or when moving to another computer). Returns that folder.
+    pub fn saves_export(&self, to: &str) -> Res<String> {
+        let to = Path::new(to);
+        if !to.is_absolute() || !to.is_dir() {
+            return Err(invalid("Choose a folder to export into."));
+        }
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
+        let target = real(to);
+        let dir = self.saves_dir().filter(|d| d.is_dir());
+        if target.starts_with(real(&self.dirs.root)) || dir.as_deref().is_some_and(|d| target.starts_with(real(d))) {
+            return Err(invalid("Choose a folder outside HorizonMods' own files and outside the save folder."));
+        }
+        let copies = self.snapshot_list();
+        if dir.is_none() && copies.is_empty() {
+            return Err(invalid("There is nothing to export yet: no save folder is chosen and there are no copies."));
+        }
+        let out = to.join(format!("HorizonMods-saves-{}", self.now()));
+        fs::create_dir(&out).map_err(|e| io("Could not create the export folder", e))?;
+        let done = (|| {
+            if let Some(dir) = &dir {
+                copy_into(&scan(dir)?, dir, &out.join("current"))?;
+            }
+            for c in &copies {
+                let data = self.snapshots_root().join(&c.id).join("data");
+                copy_into(&scan(&data)?, &data, &out.join("copies").join(&c.id))?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = done {
+            let _ = fs::remove_dir_all(&out);
+            return Err(e);
+        }
+        Ok(out.to_string_lossy().into_owned())
     }
 
     pub fn snapshot_now(&self) -> Res<Saves> {
@@ -303,8 +463,20 @@ impl Backend {
         if self.saves_dir().is_none() {
             return;
         }
-        match self.take_snapshot("Before a launch with mods", true) {
-            Ok(Some(_)) => self.prune(None),
+        // a folder that was still empty when chosen gets its one kept copy as soon as there is something in it
+        let dir = self.kv(DIR_KEY).unwrap_or_default();
+        let first = self.kv(AWAITS_FIRST).as_deref() == Some(dir.as_str());
+        // nothing in it yet: an empty copy would use up the one that is kept
+        if first && self.saves_dir().and_then(|d| scan(&d).ok()).is_some_and(|s| s.files.is_empty()) {
+            return;
+        }
+        match self.take_snapshot(if first { FIRST } else { LAUNCH }, true) {
+            Ok(Some(_)) => {
+                if first {
+                    let _ = self.set_kv(AWAITS_FIRST, "");
+                }
+                self.prune(None);
+            }
             Ok(None) => {}
             Err(e) => self.notice("saves", &format!("Your saves were not copied before the launch: {}", e.message)),
         }
@@ -371,7 +543,7 @@ impl Backend {
         let dir = self.saves_dir().ok_or_else(|| invalid("Choose the save folder first."))?;
         self.require_game_stopped()?;
         if dir.is_dir() {
-            self.take_snapshot("Before putting a copy back", false).map_err(|e| invalid(format!("Nothing was changed: the current saves could not be copied first. {}", e.message)))?;
+            self.take_snapshot(BEFORE_RESTORE, false).map_err(|e| invalid(format!("Nothing was changed: the current saves could not be copied first. {}", e.message)))?;
         }
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let (staging, old) = (dir.with_file_name(format!("{name}.hz-new-{id}")), dir.with_file_name(format!("{name}.hz-old-{id}")));

@@ -1,3 +1,4 @@
+import { CopyButton } from "./CopyButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublishToken } from "../ipc/contract";
 import { useApp, useAppStore, useBackend } from "../state/store";
@@ -42,11 +43,11 @@ export function PublishTokens({ ident, verified = true }: { ident: string; verif
       <p className="ws-help">A token lets a script or CI, such as GitHub Actions, send a new version of this mod from your verified repository to review. It can do nothing else, and every version is reviewed as usual. Anyone who has it can do that, so keep it in your CI&apos;s secrets, never in the repository.</p>
       <p><button type="button" className="linkish" onClick={() => void backend.system.openUrl(DOCS)}>How to use it, with an example workflow</button></p>
       {made && (
-        <div className="note note-warn" role="status">
+        <div className="note note-warn ws-token-new" role="status">
           <strong>Copy the token &quot;{made.name}&quot; now. It is not shown again.</strong>
           <input ref={shown} className="input mono" readOnly aria-label="New publish token" value={made.token} onFocus={(e) => e.target.select()} />
           <div className="toolbar">
-            <button type="button" className="btn btn-s" onClick={() => void act(() => navigator.clipboard.writeText(made.token), "Token copied")}>Copy</button>
+            <CopyButton className="btn btn-s" copy={async () => (await act(async () => { await navigator.clipboard.writeText(made.token); return true; }, "Token copied")) === true}>Copy</CopyButton>
             <button type="button" className="btn btn-s btn-ghost" onClick={() => setMade(ident, null)}>Done</button>
           </div>
         </div>

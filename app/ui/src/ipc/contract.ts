@@ -43,6 +43,8 @@ export type LibraryMod = {
   pinnedRev: string | null;
   enabled: boolean;
   compat: Compat;
+  /** When it was added here (Unix seconds); 0 or absent when that is not known. */
+  addedAt?: number;
   scan: ScanState;
   verifiedCreator: boolean;
   blurb: string;
@@ -185,7 +187,8 @@ export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** The fields after `editedAt` are absent from older servers, which have no replies or likes. */
 /** Someone who can be mentioned with "@". */
 export type Person = { handle: string; avatar: string | null };
-export type ModComment = { id: string; author: string; /** The writer's picture; absent on a server that does not send it. */ avatar?: string | null; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
+export type BugState = "" | "need_info" | "wontfix" | "duplicate";
+export type ModComment = { id: string; author: string; /** The writer's picture; absent on a server that does not send it. */ avatar?: string | null; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; hidden?: boolean; pinned?: boolean; state?: BugState; /** A log, sent only to the writer and the mod's team. */ details?: string; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
 export type Recommendation = { count: number; mine: boolean; own: boolean };
 export type NoticeLevel = "all" | "important" | "off";
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
@@ -197,12 +200,14 @@ export type ReportReason = "spam" | "nsfw" | "malware" | "copyright" | "abuse" |
 /** One copy of the save folder. */
 export type SaveCopy = { id: string; at: number; label: string; bytes: number; files: number };
 /** `dir` is empty until the person chooses the folder; then snapshots are on. `bytes` is what the folder holds now. Copies are newest first. */
+/** A folder that looks like saves. */
+export type SaveFolder = { dir: string; changedAt: number; files: number; bytes: number };
 export type Saves = { dir: string; keep: number; bytes: number | null; snapshots: SaveCopy[] };
 export type Launcher = { exe: string; args: string; standalone: boolean };
 
 /** A community port that lets the game run on a PC, from the short list HorizonMods offers (larp, PengVIn). `nvidia`/`amd` say which cards it supports. */
 export type Port = { name: string; authors: string; url: string; nvidia: boolean; amd: boolean; notes: string; installable: boolean; local: boolean; supported: boolean };
-export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
+export type MyLook = { avatar: string | null; banner: string | null; theme: string; avatarMode: "auto" | "none" | "upload"; bannerMode: "theme" | "upload"; hasFluxerBanner?: boolean; /** A moderator locked the picture, banner and bio, and why. */ locked?: { reason: string } | null };
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** A set of mods somebody shared. `idents` holds only what this person can open. */
@@ -211,6 +216,8 @@ export type SharedLoadout = { code: string; link: string; shared: string[]; left
 /** One of your own shared codes; `mods` holds names. */
 export type SharedCode = { code: string; title: string; mods: string[] };
 export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
+/** `titles` names the mods of each set by ident. */
+export type BundleList = { items: (Bundle & { titles: Record<string, string> })[]; total: number };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
 /** What the team tells this one person: something about their account, or that a report they sent was handled. */
@@ -239,6 +246,8 @@ export type WorkshopVersion = {
   rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
   /** Disabled on every machine by an approved revocation. */ revoked?: boolean;
+  /** The game builds it works with: from its pack, and those its creator added since. */ builds?: string[];
+  /** The ones added since, which can be taken back. */ alsoBuilds?: string[];
   /** The changelog players read; null or absent when the server cannot take a change. */
   changelog?: string | null;
   /** A changed changelog waiting for a moderator. */ pendingChangelog?: string | null;
@@ -336,6 +345,7 @@ export interface Backend {
     follow(target: string): Promise<void>;
     unfollow(target: string): Promise<void>;
     /** A shared set of mods by its 6-character code; rejects when there is none (or it is not for this person). */
+    bundles(page: number): Promise<BundleList>;
     bundle(code: string): Promise<Bundle>;
     /** Releases from followed creators, newest first. Needs a sign-in. */
     notes(): Promise<Notes>;
@@ -354,7 +364,9 @@ export interface Backend {
     /** Names that start with `q` (two letters or more). Signed-in people only. */
     people(q: string): Promise<Person[]>;
     /** With `parent`, a reply to that comment. */
-    addComment(ident: string, body: string, parent?: string, bug?: boolean): Promise<ModComment>;
+    addComment(ident: string, body: string, parent?: string, bug?: boolean, details?: string): Promise<ModComment>;
+    /** What a mod's creator or co-author does to a comment under it. */
+    markComment(id: string, what: "hidden" | "pinned" | "state", value: boolean | BugState): Promise<void>;
     /** A bug report fixed, or open again: for the mod's creator and co-authors. */
     solveComment(id: string, solved: boolean, rev?: string): Promise<void>;
     likeComment(id: string, on: boolean): Promise<{ likes: number; liked: boolean }>;
@@ -450,7 +462,7 @@ export interface Backend {
     setImage(kind: "avatar" | "banner", data: string): Promise<MyLook>;
     removeImage(kind: "avatar" | "banner"): Promise<MyLook>;
     /** Picture source (auto: Fluxer picture, none: letter, upload), banner source (theme, upload) and banner theme (t1 to t12, "" for the default). Own images are sent from the website. */
-    setLook(change: { avatar?: "auto" | "none" | "upload"; banner?: "theme" | "upload"; theme?: string }): Promise<MyLook>;
+    setLook(change: { avatar?: "auto" | "none" | "upload"; banner?: "theme" | "upload" | "fluxer"; theme?: string }): Promise<MyLook>;
     /** Whether this account has given a date of birth, and whether it makes them 18 or older. Guests are not asked. */
     age(): Promise<AgeStatus>;
     /** Given once, right after signing in. Only the month and year are kept. */
@@ -492,6 +504,8 @@ export interface Backend {
     setComments(ident: string, off: boolean): Promise<void>;
     /** A new changelog of your published version; players read it once a moderator approved it. */
     setChangelog(ident: string, rev: string, changelog: string): Promise<void>;
+    /** Says your published version also works on a newer game build, or takes that back. */
+    setWorks(ident: string, rev: string, build: string, works: boolean): Promise<void>;
     /** You have read the comments of a mod you own or co-author. */
     commentsSeen(ident: string): Promise<void>;
     /** The publish tokens of your own mod, without the tokens themselves. */
@@ -570,7 +584,15 @@ export interface Backend {
     /** An empty `dir` turns snapshots off. `keep` is 1 to 20. Refuses a missing folder, a drive root, or HorizonMods' own data. */
     set(dir: string, keep: number): Promise<Saves>;
     /** Folders that look like saves and changed in the last half hour, newest first. Nothing is chosen. */
-    find(): Promise<{ dir: string; changedAt: number }[]>;
+    find(): Promise<SaveFolder[]>;
+    /** The same with no time limit, for someone who arrives with old progress. */
+    detect(): Promise<SaveFolder[]>;
+    /** Chooses the folder and copies it at once; that copy is never deleted by itself. */
+    protect(dir: string): Promise<Saves>;
+    /** Keeps a folder or .zip of saves as a copy. The game's folder is not changed. */
+    import(path: string): Promise<Saves>;
+    /** Writes the saves and every copy into a new folder under `to`, and returns that folder. */
+    export(to: string): Promise<string>;
     /** Copies the folder now. */
     snapshot(): Promise<Saves>;
     /** Needs the game closed. Copies the current saves first and changes nothing if that fails. */

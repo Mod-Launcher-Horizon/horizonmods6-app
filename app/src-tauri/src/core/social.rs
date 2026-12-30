@@ -143,6 +143,12 @@ impl Backend {
         self.gateway_get_json(&format!("creators/{handle}"))
     }
 
+    /// The public sets of mods, newest first, a page at a time.
+    pub fn catalog_bundles(&self, page: u32) -> Res<Value> {
+        let adult = if self.stored_settings().nsfw { "&nsfw=1" } else { "" };
+        self.gateway_get_json(&format!("bundles?page={}{adult}", page.clamp(1, 1000)))
+    }
+
     /// A shared set of mods, by its code. 18+ mods are in it only for an adult who shows them; the server decides.
     pub fn catalog_bundle(&self, code: &str) -> Res<Value> {
         let code = super::deeplink::share_code(code)?;
@@ -183,7 +189,7 @@ impl Backend {
 
     /// Picture source (auto: the Fluxer picture, none: a letter, upload: an image sent from the website), banner source and banner theme (t1 to t12, empty for the default).
     pub fn account_set_look(&self, avatar: Option<&str>, banner: Option<&str>, theme: Option<&str>) -> Res<Value> {
-        if avatar.is_some_and(|a| !["auto", "none", "upload"].contains(&a)) || banner.is_some_and(|b| !["theme", "upload"].contains(&b)) {
+        if avatar.is_some_and(|a| !["auto", "none", "upload"].contains(&a)) || banner.is_some_and(|b| !["theme", "upload", "fluxer"].contains(&b)) {
             return Err(invalid("That is not a picture or banner choice."));
         }
         if theme.is_some_and(|t| !t.is_empty() && !(t.starts_with('t') && t[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)))) {
@@ -298,7 +304,7 @@ impl Backend {
         Ok(self.gateway_get_json(&format!("people?q={q}"))?.get("items").cloned().unwrap_or_else(|| json!([])))
     }
 
-    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool) -> Res<Value> {
+    pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool, details: Option<&str>) -> Res<Value> {
         require_ident(ident)?;
         let token = self.signed_in()?;
         let mut sent = json!({ "body": body.trim() });
@@ -307,6 +313,9 @@ impl Backend {
             sent["parentId"] = json!(parent);
         } else if bug {
             sent["bug"] = json!(true);
+            if let Some(details) = details.map(str::trim).filter(|d| !d.is_empty()) {
+                sent["details"] = json!(details);
+            }
         }
         let req = ApiRequest::json("POST", String::new(), &sent).with_token(Some(token));
         let text = self.gateway(req, &format!("mods/{ident}/comments"))?;
@@ -322,6 +331,25 @@ impl Backend {
             body["rev"] = json!(rev);
         }
         self.gateway(ApiRequest::json("PUT", String::new(), &body).with_token(Some(token)), &format!("comments/{id}/solved"))?;
+        Ok(())
+    }
+
+    /// What a mod's creator or co-author does to a comment: `hidden` or `pinned` (true or false), or a bug report's `state`.
+    /// The server says who may.
+    pub fn catalog_comment_mark(&self, id: &str, what: &str, value: &Value) -> Res<()> {
+        let token = self.signed_in()?;
+        comment_id(id)?;
+        let fits = match what {
+            "hidden" | "pinned" => value.is_boolean(),
+            "state" => value.as_str().is_some_and(|v| ["", "need_info", "wontfix", "duplicate"].contains(&v)),
+            _ => false,
+        };
+        if !fits {
+            return Err(invalid("That cannot be done to a comment."));
+        }
+        let mut body = serde_json::Map::new();
+        body.insert(what.to_owned(), value.clone());
+        self.gateway(ApiRequest::json("PUT", String::new(), &Value::Object(body)).with_token(Some(token)), &format!("comments/{id}/{what}"))?;
         Ok(())
     }
 

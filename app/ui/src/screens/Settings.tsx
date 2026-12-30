@@ -1,8 +1,10 @@
+import { Words } from "../components/Words";
 import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../components/ui";
 import type { DeployMethod, GameInstall, NoticeLevel, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
+import { useInk } from "../lib/motion";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
 import { GamePorts } from "../components/GamePorts";
@@ -39,6 +41,8 @@ export function Settings() {
   const asked = params.get("section");
   const [here, setHere] = useState<string>("game");
   const page = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  useInk(nav, "[aria-current]");
   const ready = !!settings;
   const show = (id: string) => page.current?.querySelector<HTMLElement>(`#set-${id}`)?.scrollIntoView?.({ block: "start" });
   // a link may name the section; what loads above it moves it, so look once more
@@ -54,7 +58,8 @@ export function Settings() {
     const main = page.current?.closest("main");
     if (!main) return;
     const look = () => {
-      const all = [...page.current!.querySelectorAll<HTMLElement>("section[id^=set-]")];
+      if (!page.current) return; // a last scroll can come after the page is gone
+      const all = [...page.current.querySelectorAll<HTMLElement>("section[id^=set-]")];
       const line = main.getBoundingClientRect().top + 80;
       const end = main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
       const at = end ? all.at(-1) : all.filter((s) => s.getBoundingClientRect().top <= line).at(-1) ?? all[0];
@@ -95,7 +100,7 @@ export function Settings() {
   return (
     <div className="page settings" ref={page}>
       <h1>Settings</h1>
-      <nav className="set-nav" aria-label="Settings sections">
+      <nav ref={nav} className="set-nav" aria-label="Settings sections">
         {sections.map(([id, title]) => <button key={id} type="button" aria-current={here === id ? "true" : undefined} onClick={() => jump(id)}>{title}</button>)}
       </nav>
       <div className="set-body">
@@ -153,9 +158,10 @@ export function Settings() {
       <section id="set-help" aria-labelledby="set-help-h" className="stack card-section">{head("help", "Help")}
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
+        <Words />
         <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system and the latest messages, without your home folder name.</p>
         <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
-        <p className="muted small">Removing HorizonMods from this PC? On Windows the uninstaller takes the mods out of the game. On Linux use Reset to stock on Home first, or mod files stay in the game folder.</p>
+        <p className="muted small">Removing HorizonMods from this PC? On Windows the uninstaller takes the mods out of the game. On Linux use Reset to stock on Home first, or mod files stay in the game folder, and use Export my saves under Saves: removing the app cannot ask you. Your game’s own saves are never removed.</p>
       </section>
       <section id="set-keyboard" aria-labelledby="set-keyboard-h" className="stack card-section">{head("keyboard", "Keyboard")}
         <dl className="shortcuts">{SHORTCUTS.map(([k, d]) => <div key={k}><dt className="mono">{k}</dt><dd>{d}</dd></div>)}</dl>

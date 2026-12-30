@@ -29,6 +29,9 @@ export type AppState = {
   age: AgeStatus | null;
   setAge(age: AgeStatus | null): void;
   launch: LaunchState;
+  /** A game played with mods has just closed: worth asking whether it crashed. */
+  modsPlayed: boolean;
+  answeredCrash(): void;
   projects: WorkshopProject[];
   toasts: Toast[];
   /** File clashes the person has decided on (lib/settled.ts). */
@@ -199,7 +202,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
 
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, modsPlayed: false, answeredCrash: () => set({ modsPlayed: false }), projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
       newTokens: {},
       forgetTokens: () => set({ newTokens: {} }),
       keepToken: (ident, made) => set((s) => { const next = { ...s.newTokens }; if (made) next[ident] = made; else delete next[ident]; return { newTokens: next }; }),
@@ -210,8 +213,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       // Only passing messages make room for a new one: a sticky one stays until the person closes it.
       settleClash: (clash, on) => { const settled = settle(clash, get().settled, on); writeSettled(settled); set({ settled }); },
       toast: (kind, text, sticky, action) => set((s) => {
-        const passing = s.toasts.filter((t) => !t.sticky).slice(-3);
-        return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t)), { id: nextToast++, kind, text, sticky, action }] };
+        // errors stay until closed, so later messages must not push them out either
+        const passing = s.toasts.filter((t) => !t.sticky && t.kind !== "error").slice(-3);
+        const errors = s.toasts.filter((t) => !t.sticky && t.kind === "error" && t.text !== text).slice(-4);
+        return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t) || errors.includes(t)), { id: nextToast++, kind, text, sticky, action }] };
       }),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
@@ -332,7 +337,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         .then(([mods, sequence, loadouts]) => s.setState({ mods, sequence, loadouts }), () => undefined);
     }
   });
-  backend.on("launch", (launch) => s.setState({ launch }));
+  // The idle that follows a game no longer says how it was started: the running state before it did.
+  backend.on("launch", (launch) => s.setState((now) => ({ launch, modsPlayed: launch.phase === "idle" ? now.modsPlayed || (now.launch.phase === "running" && now.launch.mode === "modded") : false })));
   // A review that finishes while the app is open is worth a word, whatever screen is showing.
   const DECIDED: Partial<Record<WorkshopStatus, string>> = { published: "is live in Discover", changes_requested: "needs changes", rejected: "was not accepted" };
   backend.on("workshop", (projects) => {

@@ -18,6 +18,10 @@ pub(crate) fn auto_targets(report: &UpdateReport) -> Vec<(String, String)> {
     report.mods.iter().filter(|m| m.policy == UpdatePolicy::Auto && m.compatible).map(|m| (m.ident.clone(), m.to.clone())).collect()
 }
 
+pub(crate) fn works_key(ident: &str, rev: &str, build: &str) -> String {
+    format!("works:{ident}:{rev}:{build}")
+}
+
 impl Backend {
     /// Called on every background tick: about once an hour, queues the newest compatible reviewed release of each mod set
     /// to "Update automatically". Not while the game runs or offline; a failure waits for the next run. Installing only
@@ -137,8 +141,26 @@ impl Backend {
         if !reached {
             return Err(offline("Could not reach the server to look for updates."));
         }
+        self.note_confirmed(&newest, build.as_deref());
         let app = AppUpdate { current: env!("CARGO_PKG_VERSION").to_owned(), available: None, forced: false, failed: false };
         Ok(UpdateReport { checked_at: iso_utc(self.now()), mods, app })
+    }
+
+    /// A creator can say after a game update that the version already here still works. Only mods whose pack does not name
+    /// this build are asked about; the answer is remembered, so the Garage shows them as compatible.
+    fn note_confirmed(&self, installed: &std::collections::BTreeMap<String, Version>, build: Option<&str>) {
+        let Some(build) = build else { return };
+        let Ok(mods) = self.library_list() else { return };
+        for m in mods.into_iter().filter(|m| (m.compat == super::dto::Compat::NeedsUpdate || self.kv(&works_key(&m.ident, &m.rev, build)).is_some()) && installed.contains_key(&m.ident)) {
+            let Ok(detail) = self.gateway_get_json(&format!("mods/{}", m.ident)) else { continue };
+            let works = detail["versions"].as_array().is_some_and(|all| {
+                all.iter().any(|v| v["rev"].as_str() == Some(m.rev.as_str()) && v["builds"].as_array().is_some_and(|b| b.iter().any(|x| x.as_str() == Some(build))))
+            });
+            // also how a creator taking it back reaches this computer
+            if works || self.kv(&works_key(&m.ident, &m.rev, build)).is_some() {
+                let _ = self.set_kv(&works_key(&m.ident, &m.rev, build), if works { "1" } else { "0" });
+            }
+        }
     }
 
     pub fn updates_apply_mod(&self, ident: &str) -> Res<Transfer> {

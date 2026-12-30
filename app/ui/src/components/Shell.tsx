@@ -1,3 +1,6 @@
+import { lacks } from "../lib/needs";
+import { useOpenClashes } from "../lib/settled";
+import { moves, useChanged } from "../lib/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useAppStore, useBackend, updatesFound } from "../state/store";
@@ -31,6 +34,12 @@ const TOOLS = [
   { to: "/updates", label: "Updates" },
   { to: "/transfers", label: "Transfers" },
 ] as const;
+/** A number beside a tool: it hops when it changes. */
+function Count({ n }: { n: number }) {
+  const changed = useChanged(n);
+  return n ? <span key={changed} className={`mono muted${changed ? " bump" : ""}`}>{n}</span> : null;
+}
+
 const PAGE_TITLE = [...TABS, ...TOOLS].filter((t) => t.to !== "/").map((t) => [t.to, t.label] as const).concat([["/settings", "Settings"], ["/sign-in", "Account"], ["/creator", "Creator"], ["/bundle", "Bundle"]] as never[]);
 // Store-like pages use the full width; library-like pages get the left list.
 const WIDE = ["/discover", "/workshop"];
@@ -45,17 +54,22 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
   const [hold, setHold] = useState(false);
   const close = useRef(onDismiss);
   close.current = onDismiss;
+  const [leaving, setLeaving] = useState(false);
+  /** It folds away before it goes; where nothing moves it goes at once. */
+  const leave = () => { if (!moves()) return close.current(); setLeaving(true); window.setTimeout(() => close.current(), 160); };
+  const go = useRef(leave);
+  go.current = leave;
   useEffect(() => {
-    if (hold || t.sticky) return;
-    const id = window.setTimeout(() => close.current(), t.kind === "error" || t.action ? 10_000 : 5_000);
+    if (hold || t.sticky || t.kind === "error") return;
+    const id = window.setTimeout(() => go.current(), t.action ? 10_000 : 5_000);
     return () => window.clearTimeout(id);
   }, [hold, t.id, t.kind, t.sticky, t.action]);
   return (
-    <div className={`toast toast-${t.kind}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
+    <div className={`toast toast-${t.kind}${leaving ? " leaving" : ""}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
       <span className="toast-text">{t.text}</span>
-      {t.action && <button type="button" className="btn btn-s" onClick={() => { t.action?.run(); onDismiss(); }}>{t.action.label}</button>}
-      <button type="button" className="icon-btn toast-x" onClick={onDismiss} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
+      {t.action && <button type="button" className="btn btn-s" onClick={() => { t.action?.run(); leave(); }}>{t.action.label}</button>}
+      <button type="button" className="icon-btn toast-x" onClick={leave} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
     </div>
   );
 }
@@ -142,11 +156,14 @@ export function Shell() {
     let dead = false;
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
-      if (p.type === "over") setDragging(true);
+      // a saves drop zone on the screen shows its own highlight
+      if (p.type === "over") setDragging(!document.querySelector("[data-save-drop]"));
       else if (p.type === "drop") {
         setDragging(false);
         void (async () => {
           const packs = hzpackPaths(p.paths);
+          // a saves drop zone on the screen takes anything that is not a mod
+          if (!packs.length && document.querySelector("[data-save-drop]")) return;
           if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
           for (const f of packs) await installFile(f);
           await refresh();
@@ -167,6 +184,10 @@ export function Shell() {
   const toasts = useApp((s) => s.toasts);
   const dismiss = useApp((s) => s.dismissToast);
   const paletteOpen = useApp((s) => s.paletteOpen);
+  const clashes = useOpenClashes();
+  const flagged = new Set(clashes.flatMap((c) => c.idents));
+  // the same things Home asks you to check
+  const needsLook = (m: (typeof mods)[number]) => flagged.has(m.ident) || m.damaged || m.codeChanged || m.compat === "needs-update" || m.compat === "incompatible" || lacks(m, mods).length > 0;
   // how tall the messages at the bottom are right now, so windows over the app end above them
   const [toastRow, setToastRow] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -233,6 +254,7 @@ export function Shell() {
   const total = live.reduce((a, t) => a + t.bytesTotal, 0);
   const done = live.reduce((a, t) => a + t.bytesDone, 0);
   const pct = total ? Math.round((done / total) * 100) : 0;
+  const joined = useChanged(live.length, (was, now) => now > was);
   const counts: Record<string, number> = { "/loadouts": loadouts.length, "/transfers": live.length, "/updates": useApp((s) => s.updatesReady) ?? 0 };
   // the window and screen readers name the page, not only the app
   const page = PAGE_TITLE.find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1] ?? "Home";
@@ -306,7 +328,7 @@ export function Shell() {
             <h2 className="side-h">Tools</h2>
             {TOOLS.map((n) => (
               <NavLink key={n.to} to={n.to} className="side-link">
-                <span>{n.label}</span>{counts[n.to] ? <span className="mono muted">{counts[n.to]}</span> : null}
+                <span>{n.label}</span><Count n={counts[n.to] ?? 0} />
               </NavLink>
             ))}
             <h2 className="side-h">Mods ({mods.length})</h2>
@@ -314,9 +336,9 @@ export function Shell() {
               {shown.map((m) => (
                 <li key={m.ident}>
                   <button type="button" className="side-link" onClick={() => { select(m.ident); navigate("/garage"); }}>
-                    <span className={m.enabled ? "dot dot-on" : "dot"} aria-hidden="true" /><span className="side-title">{m.title}</span>
+                    <span className={!m.enabled ? "dot" : needsLook(m) ? "dot dot-warn" : "dot dot-on"} aria-hidden="true" /><span className="side-title">{m.title}</span>
                     {m.review === "unreviewed" && <span className="side-flag" title="Not a reviewed release">unreviewed</span>}
-                    <span className="sr-only">{m.enabled ? "on" : "off"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
+                    <span className="sr-only">{!m.enabled ? "off" : needsLook(m) ? "on, needs a look" : "on"}{m.review === "unreviewed" ? ", not a reviewed release" : ""}</span>
                   </button>
                 </li>
               ))}
@@ -348,7 +370,7 @@ export function Shell() {
         <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>
         <NavLink to="/transfers" className="status-item status-dl">
           <span>Downloads{live.length ? ` · ${live.length} active` : ""}</span>
-          <span className="dl-bar" aria-hidden="true"><i style={{ width: `${live.length ? pct : 0}%` }} /></span>
+          <span key={joined} className={`dl-bar${joined ? " pulse" : ""}`} aria-hidden="true"><i style={{ width: `${live.length ? pct : 0}%` }} /></span>
         </NavLink>
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>

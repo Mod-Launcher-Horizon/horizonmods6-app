@@ -116,6 +116,8 @@ pub struct LibraryMod {
     pub topic: String,
     pub class: String,
     pub rev: String,
+    /// When the newest version kept here was added (Unix seconds); 0 when that is not known.
+    pub added_at: i64,
     pub other_revs: Vec<String>,
     /// Installed versions that were revoked, so they cannot be chosen.
     pub revoked_revs: Vec<String>,
@@ -454,6 +456,10 @@ pub struct WorkshopVersion {
     pub pending_changelog: Option<String>,
     /// Why a moderator turned down the last change, until a new one is sent.
     pub changelog_rejected: Option<String>,
+    /// The game builds it works with: from its pack, and those its creator added since.
+    pub builds: Vec<String>,
+    /// The ones added since, which can be taken back.
+    pub also_builds: Vec<String>,
 }
 
 /// A commit of the creator's local repository that is on its upstream branch (pushed), to publish a pack from.

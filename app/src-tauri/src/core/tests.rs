@@ -3704,3 +3704,124 @@ fn a_shared_loadout_sends_what_is_on_and_names_what_is_left_out() {
     e.b.loadouts_unshare("dusk23").unwrap();
     assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/bundles/DUSK23")));
 }
+
+#[test]
+fn choosing_the_folder_to_protect_copies_it_at_once_and_that_copy_is_never_pruned() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let s = e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    assert_eq!(s.snapshots.len(), 1);
+    assert_eq!(e.b.saves_protect(dir.to_str().unwrap()).unwrap().snapshots.len(), 1, "the same progress is not kept twice");
+    let first = s.snapshots[0].id.clone();
+    e.b.saves_set(dir.to_str().unwrap(), 1).unwrap();
+    for n in 0..3 {
+        std::fs::write(dir.join("slot1/save.dat"), vec![b'x'; 10 + n]).unwrap();
+        e.b.snapshot_before_launch();
+    }
+    assert!(e.b.saves_get().unwrap().snapshots.iter().any(|c| c.id == first));
+}
+
+#[test]
+fn dropped_saves_become_a_copy_and_the_game_folder_is_not_touched() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    let other = e.scratch.path().join("from-old-pc");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("save.dat"), b"old pc").unwrap();
+    let s = e.b.saves_import(other.to_str().unwrap()).unwrap();
+    assert_eq!(s.snapshots.len(), 1);
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"first", "nothing is written into the game's folder");
+
+    let zip = e.scratch.path().join("saves.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    w.start_file("MySaves/a.sav", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut w, b"zipped").unwrap();
+    w.finish().unwrap();
+    let s = e.b.saves_import(zip.to_str().unwrap()).unwrap();
+    assert_eq!(s.snapshots.len(), 2);
+    e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
+    assert_eq!(std::fs::read(dir.join("a.sav")).unwrap(), b"zipped", "the one folder in the archive is unwrapped");
+
+    for bad in ["relative", e.scratch.path().join("nothing").to_str().unwrap(), dir.join("a.sav").to_str().unwrap()] {
+        assert!(e.b.saves_import(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn saves_are_exported_outside_the_apps_own_files() {
+    let e = Env::new();
+    let out = e.scratch.path().join("documents");
+    std::fs::create_dir_all(&out).unwrap();
+    assert!(e.b.saves_export(out.to_str().unwrap()).is_err(), "nothing to export yet");
+    let dir = saves_folder(&e);
+    e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    assert!(e.b.saves_export(dir.to_str().unwrap()).is_err(), "not into the save folder");
+    let made = std::path::PathBuf::from(e.b.saves_export(out.to_str().unwrap()).unwrap());
+    assert_eq!(std::fs::read(made.join("current/slot1/save.dat")).unwrap(), b"first");
+    assert_eq!(std::fs::read_dir(made.join("copies")).unwrap().count(), 1);
+}
+
+#[test]
+fn an_export_brought_back_holds_the_saves_that_were_current() {
+    let e = Env::new();
+    let out = e.scratch.path().join("documents");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = saves_folder(&e);
+    e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    let made = e.b.saves_export(out.to_str().unwrap()).unwrap();
+    std::fs::write(dir.join("slot1/save.dat"), b"later").unwrap();
+    let s = e.b.saves_import(&made).unwrap();
+    e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
+    assert_eq!(std::fs::read(dir.join("slot1/save.dat")).unwrap(), b"first");
+    std::fs::remove_dir_all(std::path::Path::new(&made).join("current")).unwrap();
+    assert!(e.b.saves_import(&made).is_err(), "only older copies: the person picks one");
+}
+
+#[test]
+fn a_save_folder_a_port_brings_is_copied_at_once_and_a_lone_account_folder_in_a_zip_stays() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let zip = e.scratch.path().join("backup.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    w.start_file("76561190000000000/a.sav", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut w, b"zipped").unwrap();
+    w.finish().unwrap();
+    // no folder chosen yet: a name that is not obviously a wrapper is kept
+    let brought = e.b.saves_import(zip.to_str().unwrap()).unwrap().snapshots.len();
+    assert_eq!(brought, 1);
+    e.b.saves_adopt(&dir);
+    let s = e.b.saves_get().unwrap();
+    assert_eq!(s.snapshots.len(), 2, "copied as soon as it became the save folder");
+    let id = s.snapshots.iter().find(|c| c.label == "Brought in by you").unwrap().id.clone();
+    e.b.snapshot_restore(&id).unwrap();
+    assert_eq!(std::fs::read(dir.join("76561190000000000/a.sav")).unwrap(), b"zipped");
+}
+
+#[test]
+fn an_account_folder_stays_in_a_zip_and_a_folder_empty_when_adopted_keeps_its_first_progress() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("fresh-port-saves");
+    std::fs::create_dir_all(&dir).unwrap();
+    e.b.saves_adopt(&dir);
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty());
+    e.b.saves_set(dir.to_str().unwrap(), 1).unwrap();
+    e.b.snapshot_before_launch();
+    assert!(e.b.saves_get().unwrap().snapshots.is_empty(), "nothing to copy, and nothing used up");
+    std::fs::write(dir.join("save.dat"), b"one").unwrap();
+    e.b.snapshot_before_launch();
+    let first = e.b.saves_get().unwrap().snapshots[0].id.clone();
+    for n in 0..3 {
+        std::fs::write(dir.join("save.dat"), vec![b'x'; 10 + n]).unwrap();
+        e.b.snapshot_before_launch();
+    }
+    assert!(e.b.saves_get().unwrap().snapshots.iter().any(|c| c.id == first));
+    let zip = e.scratch.path().join("steam.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    w.start_file("76561190000000000/a.sav", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut w, b"zipped").unwrap();
+    w.finish().unwrap();
+    let s = e.b.saves_import(zip.to_str().unwrap()).unwrap();
+    e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
+    assert!(dir.join("76561190000000000/a.sav").is_file());
+}

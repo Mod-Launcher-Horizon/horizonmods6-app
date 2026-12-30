@@ -1,0 +1,2 @@
+{"ident":"aa/bb","title":"T","rev":"1.0.0","blurb":"By HorizonMods","credits":[{"who":"X","role":"r"}],
+        "licence":"MIT","class":"asset","target":{"game":"horizon","builds":["1.0"]},"place":[{"src":"d/","dest":"game:/horizon/d/"}]}

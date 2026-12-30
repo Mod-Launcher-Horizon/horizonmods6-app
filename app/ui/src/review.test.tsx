@@ -40,13 +40,13 @@ describe("clashes the person has decided on", () => {
     const state = await backend.sequence.get();
     vi.spyOn(backend.sequence, "get").mockResolvedValue({ ...state, locked: [], clashes: [{ kind: "file", idents: [one!.ident, two!.ident, three!.ident], files: ["horizon/f"], winner: three!.ident, explanation: "They meet." }] });
     const { user } = setup("/sequence", backend);
-    const side = within(await screen.findByRole("complementary", { name: "Clashes" }));
+    const side = within(await screen.findByRole("complementary", { name: "Conflicts" }));
     expect(await side.findByRole("button", { name: `Let ${one!.title} win` })).toBeInTheDocument();
     expect(side.getByRole("button", { name: `Let ${two!.title} win` })).toBeInTheDocument();
-    expect(screen.getByText(/1 clash$/)).toBeInTheDocument();
+    expect(screen.getByText(/1 conflict$/)).toBeInTheDocument();
     await user.click(side.getByRole("button", { name: `Keep ${three!.title}` }));
     expect(await side.findByText("Decided")).toBeInTheDocument();
-    expect(screen.getByText(/0 clashes$/)).toBeInTheDocument();
+    expect(screen.getByText(/0 conflicts$/)).toBeInTheDocument();
   });
 });
 
