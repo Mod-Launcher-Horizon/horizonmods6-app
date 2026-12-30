@@ -35,7 +35,7 @@ const TOOLS = [
 /** A number beside a tool: it hops when it changes. */
 function Count({ n }: { n: number }) {
   const changed = useChanged(n);
-  return n ? <span className={`mono muted${changed ? " bump" : ""}`}>{n}</span> : null;
+  return n ? <span key={changed} className={`mono muted${changed ? " bump" : ""}`}>{n}</span> : null;
 }
 
 const PAGE_TITLE = [...TABS, ...TOOLS].filter((t) => t.to !== "/").map((t) => [t.to, t.label] as const).concat([["/settings", "Settings"], ["/sign-in", "Account"], ["/creator", "Creator"], ["/bundle", "Bundle"]] as never[]);

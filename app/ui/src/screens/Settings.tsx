@@ -57,7 +57,8 @@ export function Settings() {
     const main = page.current?.closest("main");
     if (!main) return;
     const look = () => {
-      const all = [...page.current!.querySelectorAll<HTMLElement>("section[id^=set-]")];
+      if (!page.current) return; // a last scroll can come after the page is gone
+      const all = [...page.current.querySelectorAll<HTMLElement>("section[id^=set-]")];
       const line = main.getBoundingClientRect().top + 80;
       const end = main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
       const at = end ? all.at(-1) : all.filter((s) => s.getBoundingClientRect().top <= line).at(-1) ?? all[0];

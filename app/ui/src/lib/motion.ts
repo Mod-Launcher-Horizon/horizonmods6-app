@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 /** False where the system asks for less motion, and where that cannot be asked: then nothing moves by itself. */
 export const moves = () => globalThis.matchMedia?.("(prefers-reduced-motion: no-preference)").matches === true;
 
-/** A number that counts up to its value, from the one it showed before. */
+/** A number that counts up to its value, from the one it showed before; at first from most of the way there, so it never reads as nothing. */
 export function useCountUp(value: number, ms = 450): number {
-  const [shown, setShown] = useState(() => (moves() ? 0 : value));
+  const [shown, setShown] = useState(() => (moves() ? Math.floor(value * 0.7) : value));
   const from = useRef(shown);
   useEffect(() => {
     const start = from.current;
@@ -42,18 +42,31 @@ export function useInk(box: RefObject<HTMLElement | null>, chosen: string) {
   });
 }
 
-/** True for a moment after the value changes in the wanted way; never on the first look. */
-export function useChanged<T>(value: T, wanted: (before: T, now: T) => boolean = (a, b) => a !== b): boolean {
+/** True from the moment the box has been on screen; where that cannot be told, or nothing moves, it is true at once. */
+export function useSeen(box: RefObject<Element | null>): boolean {
+  const [seen, setSeen] = useState(() => !moves() || typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (seen || !box.current) return;
+    const watch = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setSeen(true); }, { threshold: 0.2 });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  });
+  return seen;
+}
+
+/** Counts the changes in the wanted way, never the first look: used as a key, so that each one plays again. 0 once it is over. */
+export function useChanged<T>(value: T, wanted: (before: T, now: T) => boolean = (a, b) => a !== b): number {
   const before = useRef(value);
-  const [on, setOn] = useState(false);
+  const times = useRef(0);
+  const [on, setOn] = useState(0);
   useEffect(() => {
     const was = before.current;
     before.current = value;
-    if (was !== value && wanted(was, value)) setOn(true);
+    if (was !== value && wanted(was, value)) setOn(++times.current);
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(() => setOn(false), 900);
+    const t = setTimeout(() => setOn(0), 900);
     return () => clearTimeout(t);
   }, [on]);
   return on;

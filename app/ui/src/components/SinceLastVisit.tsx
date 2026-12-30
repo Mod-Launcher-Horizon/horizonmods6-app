@@ -1,6 +1,7 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Backend, Notes, Notice } from "../ipc/contract";
+import { useSeen } from "../lib/motion";
 import { noticeTarget } from "../lib/notices";
 import { ago } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
@@ -74,12 +75,15 @@ export function SinceLastVisit() {
   const nothing = updates.length + replies.length + team.length + releases.length === 0;
   const [first] = useState(() => !arrived.has(backend));
   const ready = !member || notes !== undefined;
-  useEffect(() => { if (ready && !nothing) arrived.add(backend); }, [ready, nothing, backend]);
+  // the cascade waits until the card is on screen
+  const box = useRef<HTMLElement>(null);
+  const onScreen = useSeen(box);
+  useEffect(() => { if (ready && !nothing && onScreen) arrived.add(backend); }, [ready, nothing, onScreen, backend]);
   // where each group starts in the one cascade
   const at = (...before: unknown[][]) => before.reduce((n, g) => n + Math.min(g.length, SHOWN), 0);
 
   return (
-    <section className={`home-card since${first ? " since-arrive" : ""}`} aria-label="Since your last visit">
+    <section ref={box} data-unseen={onScreen || !first ? undefined : ""} className={`home-card since${first ? " since-arrive" : ""}`} aria-label="Since your last visit">
       <div className="row-between"><strong className="display">Since your last visit</strong>{since && <span className="muted small">{ago(since)}</span>}</div>
       <Group title="Updates for your mods" from={0} rows={updates} />
       <Group title="Replies to you" from={at(updates)} rows={replies} />

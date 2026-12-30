@@ -1,6 +1,6 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ModStats } from "../ipc/contract";
-import { useCountUp } from "../lib/motion";
+import { useCountUp, useSeen } from "../lib/motion";
 import { useBackend } from "../state/store";
 
 /** Another mod of the same creator, to compare with: all-time totals, which the Workshop list already has. */
@@ -27,7 +27,7 @@ function Card({ label, value, count, note }: { label: string; value: string; cou
   return (
     <div className="cs-tile" role="group" aria-label={label}>
       <span className="muted small">{label}</span>
-      <strong>{count === undefined ? value : num.format(counted)}</strong>
+      <strong>{count === undefined || counted === count ? value : <><span className="sr-only">{value}</span><span aria-hidden="true">{num.format(counted)}</span></>}</strong>
       <span className="small">{note}</span>
     </div>
   );
@@ -36,16 +36,18 @@ function Card({ label, value, count, note }: { label: string; value: string; cou
 /** A table whose numbers are also drawn as bars: the bar is decoration, the number is what is read. */
 function Bars({ title, head, rows }: { title: string; head: string; rows: { key: string; name: string; value: number; note?: string; current?: boolean }[] }) {
   const [all, setAll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
   const top = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <div className="cs-panelbox">
+    <div ref={box} className="cs-panelbox" data-unseen={seen ? undefined : ""}>
       <table className="cs-bars">
         <caption>{title}</caption>
         <thead className="sr-only"><tr><th scope="col">{head}</th><th scope="col">Share of the largest</th><th scope="col">Count</th></tr></thead>
         <tbody>{(all ? rows : rows.slice(0, FEW)).map((r, i) => (
           <tr key={r.key} aria-current={r.current || undefined}>
             <th scope="row" title={r.name}>{r.name}{r.note && <span className="muted small"> {r.note}</span>}</th>
-            <td aria-hidden="true"><span className="cs-bar" style={{ width: `${(r.value / top) * 100}%`, "--n": i } as CSSProperties} /></td>
+            <td aria-hidden="true"><span className="cs-bar" style={{ width: `${(r.value / top) * 100}%`, "--n": Math.min(i, 8) } as CSSProperties} /></td>
             <td>{num.format(r.value)}</td>
           </tr>
         ))}</tbody>
@@ -58,12 +60,14 @@ function Bars({ title, head, rows }: { title: string; head: string; rows: { key:
 /** `today`: the last of `days`, still running, so its bar is marked as partial. */
 function Chart({ days, releases, summary, today }: { days: ModStats["days"]; releases: Map<string, string[]>; summary: string; today: string }) {
   const [at, setAt] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
   const top = Math.max(...days.map((d) => d.count));
   const peak = days.findIndex((d) => d.count === top);
   const shown = at === null ? null : days[at];
   const released = days.filter((d) => releases.has(d.day));
   return (
-    <div className="cs-panelbox">
+    <div ref={box} className="cs-panelbox" data-unseen={seen ? undefined : ""}>
       <h4>Downloads per day</h4>
       {/* what is under the pointer; keyboard and screen readers have the table below */}
       <p className="muted small" aria-hidden="true">{shown ? `${date(shown.day)}${shown.day === today ? " (today so far)" : ""}: ${plural(shown.count, "download")}${releases.has(shown.day) ? `, ${releases.get(shown.day)!.join(" and ")} released` : ""}` : "Point at a bar to see its day."}</p>

@@ -49,7 +49,7 @@ export function PublishLine({ stuck, label, bare = false }: { stuck: Stuck; labe
   const stations = STATIONS.filter((s) => !(s === "Checks" && stuck.unchecked));
   const at = stuck.at === null ? stations.length : stations.indexOf(stuck.at);
   return (
-    <div className={`ws-line ws-line-${stuck.tone}`}>
+    <div className={`ws-line ws-line-${stuck.tone}${stuck.next === NOTHING ? " ws-line-wait" : ""}`}>
       <ol className="ws-track" aria-label={label}>
         {stations.map((s, n) => (
           <li key={s} className={n < at ? "done" : n === at ? "on" : ""} style={{ "--n": n } as CSSProperties} aria-current={n === at ? "step" : undefined}>

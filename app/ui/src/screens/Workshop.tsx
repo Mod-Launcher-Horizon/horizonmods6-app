@@ -1,3 +1,4 @@
+import { CopyButton } from "../components/CopyButton";
 import { useChanged } from "../lib/motion";
 import { Feedback } from "../components/Feedback";
 import { useNavigate, useLocation, useSearchParams } from "react-router";
@@ -223,7 +224,7 @@ function Badges({ mod }: { mod: { newComments?: number; openBugs?: number } }) {
   const grew = useChanged(fresh + bugs, (a, b) => b > a);
   if (!fresh && !bugs) return null;
   return (
-    <span className={`ws-badges${grew ? " bump" : ""}`}>
+    <span key={grew} className={`ws-badges${grew ? " bump" : ""}`}>
       {fresh > 0 && <span className="ws-badge" title={some(fresh, "new comment", "new comments")}><span aria-hidden="true">{fresh > 99 ? "99+" : fresh} new</span><span className="sr-only">{some(fresh, "new comment", "new comments")}</span></span>}
       {bugs > 0 && <span className="ws-badge ws-badge-bug" title={bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}><span aria-hidden="true">{bugs > 99 ? "99+ bugs" : some(bugs, "bug", "bugs")}</span><span className="sr-only">{bugs > 99 ? "99+ open bug reports" : some(bugs, "open bug report", "open bug reports")}</span></span>}
     </span>
@@ -446,7 +447,8 @@ function Offers({ typed, taken, suggest, pick }: { typed: string; taken: string[
   const ask = useRef(suggest);
   ask.current = suggest;
   useEffect(() => {
-    setFound([]);
+    // the last offers stay while the next are asked for, so the list does not blink at every letter
+    if (typed.length < 2 || typed.includes("@")) setFound([]);
     // a full name with a version is done: nothing to offer
     if (typed.length < 2 || typed.includes("@")) return;
     let live = true;
@@ -1303,7 +1305,7 @@ export function Workshop() {
           {project && (
             <div className="ws-main">
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")}>Copy link</button>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}{project.deletion?.status !== "requested" && <button type="button" className="btn btn-s btn-ghost" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button>}</div>
                 {project.deletion?.status === "requested" && (
                   <div className="note note-warn" role="note">
                     <strong>Waiting for a moderator to delete this mod</strong>
@@ -1337,7 +1339,7 @@ export function Workshop() {
                   return stuck && <><h3 className="ws-line-head">Version <span className="mono">{v.rev}</span></h3><PublishLine label={`Where ${v.rev} is`} stuck={stuck} /></>;
                 })()}
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges key={project.id} mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>

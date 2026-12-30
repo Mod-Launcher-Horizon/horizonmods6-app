@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
@@ -21,6 +21,9 @@ export function dependentsFirst(ids: string[], mods: LibraryMod[]): string[] {
 
 type SortKey = "title" | "owner" | "topic";
 
+/** The versions as the Garage last showed them, in this run. */
+const lookedAt = new WeakMap<object, Map<string, string>>();
+
 export function Garage() {
   const backend = useBackend();
   const clashes = useOpenClashes();
@@ -41,14 +44,19 @@ export function Garage() {
   const [confirm, setConfirm] = useState(false);
   const [check, setCheck] = useState(false);
   const flagged = new Set(clashes.flatMap((c) => c.idents));
-  // a row lights up once when its mod changes version while the Garage is open
-  const revs = useRef(new Map<string, string>());
+  // a row lights up once when its mod has a new version since the Garage was last looked at, also after updating elsewhere
   const [fresh, setFresh] = useState<string[]>([]);
   useEffect(() => {
-    const changed = mods.filter((m) => revs.current.has(m.ident) && revs.current.get(m.ident) !== m.rev).map((m) => m.ident);
-    revs.current = new Map(mods.map((m) => [m.ident, m.rev]));
+    const before = lookedAt.get(backend);
+    lookedAt.set(backend, new Map(mods.map((m) => [m.ident, m.rev])));
+    const changed = mods.filter((m) => before?.has(m.ident) && before.get(m.ident) !== m.rev).map((m) => m.ident);
     if (changed.length) setFresh(changed);
-  }, [mods]);
+  }, [mods, backend]);
+  useEffect(() => {
+    if (!fresh.length) return;
+    const t = setTimeout(() => setFresh([]), 900);
+    return () => clearTimeout(t);
+  }, [fresh]);
 
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
