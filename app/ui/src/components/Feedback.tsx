@@ -73,17 +73,19 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
   };
   return (
     <>
-      <label className="field">{label}<textarea ref={box} className="input" rows={rows} maxLength={max} value={value} onChange={(e) => { setActive(0); onChange(e.target.value); }} onKeyDown={keys} placeholder={placeholder}
-        aria-autocomplete="list" aria-controls={open ? list : undefined} aria-activedescendant={open ? `${list}-${current}` : undefined} /></label>
-      {open && (
-        <ul id={list} className="fb-people" role="listbox" aria-label="People to mention">
-          {offered.map((p, n) => (
-            <li key={p.handle} id={`${list}-${n}`} role="option" aria-selected={n === current} aria-label={`@${p.handle}`} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(n)} onClick={() => pick(p.handle)}>
-              <Face handle={p.handle} src={p.avatar} /><span>@{p.handle}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="fb-write-box">
+        <label className="field">{label}<textarea ref={box} className="input" rows={rows} maxLength={max} value={value} onChange={(e) => { setActive(0); onChange(e.target.value); }} onKeyDown={keys} placeholder={placeholder}
+          aria-autocomplete="list" aria-controls={open ? list : undefined} aria-activedescendant={open ? `${list}-${current}` : undefined} /></label>
+        {open && (
+          <ul id={list} className="fb-people" role="listbox" aria-label="People to mention">
+            {offered.map((p, n) => (
+              <li key={p.handle} id={`${list}-${n}`} role="option" aria-selected={n === current} aria-label={`@${p.handle}`} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(n)} onClick={() => pick(p.handle)}>
+                <Face handle={p.handle} src={p.avatar} /><span>@{p.handle}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </>
   );
 }
