@@ -3,7 +3,7 @@ import { Confirm, Empty } from "../components/ui";
 import { UpdateApp } from "../components/UpdateApp";
 import { Icon } from "../components/icons";
 import type { HeldUpdate, UpdatePolicy, UpdateReport } from "../ipc/contract";
-import { useApp, useAppStore, useBackend } from "../state/store";
+import { updatesFound, useApp, useAppStore, useBackend } from "../state/store";
 
 /** Falls back to the mod's name when it is not in the Garage (its title is not known here). */
 const nice = (ident: string) => { const s = ident.split("/")[1] ?? ident; return s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()); };
@@ -20,7 +20,7 @@ export function Updates() {
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const seen = useAppStore();
   const [failed, setFailed] = useState(false);
-  const check = () => { setFailed(false); void act(() => backend.updates.check()).then((r) => { if (!r) { setFailed(true); return; } setReport(r); seen.setState({ updatesReady: r.mods.filter((m) => m.compatible && m.policy !== "never").length }); }); };
+  const check = () => { setFailed(false); void act(() => backend.updates.check()).then((r) => { if (!r) { setFailed(true); return; } setReport(r); seen.setState(updatesFound(r)); }); };
   useEffect(check, []); // once on open; check closes over stable store actions only
   // When the downloads this screen started are done, the list is checked again so a finished update leaves it.
   const transfers = useApp((s) => s.transfers);
@@ -62,6 +62,7 @@ export function Updates() {
         {report?.mods.map((m) => (
           <li key={m.ident} className="row-card">
             <div className="grow"><strong>{title(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
+              <WhatsNew ident={m.ident} from={m.from} to={m.to} />
               {!m.compatible && <span className="status-warn small">Not compatible with your game build, so it will not update on its own.</span>}
               {held.filter((h) => h.ident === m.ident).map((h) => (
                 <span key={h.to} className="small">
@@ -87,5 +88,25 @@ export function Updates() {
         </Confirm>
       )}
     </div>
+  );
+}
+
+/** What the versions between the installed one and the new one changed, read when asked for. */
+function WhatsNew({ ident, from, to }: { ident: string; from: string; to: string }) {
+  const backend = useBackend();
+  const [notes, setNotes] = useState<{ rev: string; changelog: string }[] | "failed" | null>(null);
+  const load = () => void backend.catalog.detail(ident).then((d) => {
+    // newest first: from the offered version down to the one before the installed one
+    const start = d.versions.findIndex((v) => v.rev === to), end = d.versions.findIndex((v) => v.rev === from);
+    setNotes(start < 0 ? [] : d.versions.slice(start, end < 0 ? start + 1 : end).map((v) => ({ rev: v.rev, changelog: v.changelog })));
+  }, () => setNotes("failed"));
+  return (
+    <details className="small" onToggle={(e) => { if (e.currentTarget.open && (notes === null || notes === "failed")) load(); }}>
+      <summary aria-label={`What changed in ${ident.split("/")[1]}`}>What changed</summary>
+      {notes === null && <p className="muted" role="status">Loading…</p>}
+      {notes === "failed" && <p className="status-warn">Could not read the changes. Close and open this to try again.</p>}
+      {Array.isArray(notes) && notes.length === 0 && <p className="muted">The notes for this version are not available.</p>}
+      {Array.isArray(notes) && notes.length > 0 && (notes.every((n) => !n.changelog.trim()) ? <p className="muted">The creator wrote nothing about it.</p> : notes.map((n) => <p key={n.rev} className="notes-body"><span className="mono">{n.rev}</span> {n.changelog}</p>))}
+    </details>
   );
 }

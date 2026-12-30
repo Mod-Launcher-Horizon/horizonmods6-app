@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { Confirm, Empty } from "../components/ui";
-import type { Loadout } from "../ipc/contract";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { Confirm, Empty, Modal } from "../components/ui";
+import type { Loadout, SharedCode, SharedLoadout } from "../ipc/contract";
+import { webLink } from "../lib/share";
 import { useApp, useBackend } from "../state/store";
 
 export function Loadouts() {
@@ -9,6 +11,26 @@ export function Loadouts() {
   const { loadouts, act, refresh, activate, toast } = { loadouts: useApp((s) => s.loadouts), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh), activate: useApp((s) => s.activateLoadout), toast: useApp((s) => s.toast) };
   const [name, setName] = useState("");
   const [del, setDel] = useState<Loadout | null>(null);
+  const [shared, setShared] = useState<(SharedLoadout & { name: string }) | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const navigate = useNavigate();
+  const member = useApp((s) => s.account.kind === "member");
+  const [askSignIn, setAskSignIn] = useState(false);
+  /** The codes shared so far; null for a guest and while being asked. */
+  const [codes, setCodes] = useState<SharedCode[] | "failed" | null>(null);
+  const loadCodes = useCallback(() => { if (member) backend.loadouts.shared().then(setCodes, () => setCodes("failed")); else setCodes(null); }, [backend, member]);
+  useEffect(loadCodes, [loadCodes]);
+  const [stopping, setStopping] = useState<string | null>(null);
+  /** Where the focus goes once a code's row is gone: the next code, or "" for the heading. */
+  const [after, setAfter] = useState<string | null>(null);
+  /** One was stopped here, so the section stays to say there is none left. */
+  const [stopped, setStopped] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (after === null) return;
+    section.current?.querySelector<HTMLElement>(after ? `[data-code="${after}"] button` : "h2")?.focus();
+    setAfter(null); // once: a later reload leaves the focus where the person has it
+  }, [after]);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
@@ -18,6 +40,23 @@ export function Loadouts() {
   const exportOne = async (l: Loadout) => {
     const dir = await backend.system.pickFolder();
     if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported");
+  };
+  const shareOne = async (l: Loadout) => {
+    if (!member) return setAskSignIn(true);
+    setSharing(true);
+    const s = await act(() => backend.loadouts.share(l.id));
+    setSharing(false);
+    if (s) { setShared({ ...s, name: l.name }); loadCodes(); }
+  };
+  const copy = (text: string, done: string) => void act(async () => { await navigator.clipboard.writeText(text); return true; }, done);
+  const stopSharing = async (code: string) => {
+    if ((await act(async () => { await backend.loadouts.unshare(code); return true; }, "The code no longer opens")) !== true) return;
+    if (!Array.isArray(codes)) return loadCodes();
+    const at = codes.findIndex((c) => c.code === code);
+    const left = codes.filter((c) => c.code !== code);
+    setCodes(left);
+    setStopped(true);
+    setAfter(left[Math.min(Math.max(at, 0), left.length - 1)]?.code ?? "");
   };
   const importOne = async () => {
     const path = await backend.system.pickFile(["hzloadout"]);
@@ -55,10 +94,56 @@ export function Loadouts() {
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Rename ${l.name}`} onClick={() => setEdit({ id: l.id, name: l.name })}>Rename</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Share ${l.name}`} disabled={sharing} onClick={() => void shareOne(l)}>Share</button>
               <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Delete ${l.name}`} onClick={() => setDel(l)}>Delete</button>
             </li>
           ))}
         </ul>
+      )}
+      {(codes === "failed" || (Array.isArray(codes) && (codes.length > 0 || stopped))) && (
+        <section aria-label="Your shared codes" ref={section}>
+          <h2 tabIndex={-1}>Your shared codes</h2>
+          {codes === "failed" ? <p className="note note-warn" role="alert">Could not load your shared codes. <button type="button" className="btn btn-s" onClick={loadCodes}>Retry</button></p> : codes.length === 0 ? <p className="muted small">You are not sharing anything now.</p> : (
+            <ul className="rows">
+              {codes.map((c) => (
+                <li key={c.code} className="row-card" data-code={c.code}>
+                  <div className="grow"><strong className="mono">{c.code}</strong> {c.title}<br /><span className="muted small">{c.mods.length ? c.mods.join(", ") : "No mod in it can be opened right now."}</span></div>
+                  <button type="button" className="btn btn-s btn-ghost" aria-label={`Copy code ${c.code}`} onClick={() => copy(c.code, "Code copied")}>Copy code</button>
+                  <button type="button" className="btn btn-s btn-ghost" aria-label={`Copy web link of ${c.code}`} onClick={() => copy(webLink(c.code), "Link copied")}>Copy web link</button>
+                  <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Stop sharing ${c.code}`} onClick={() => setStopping(c.code)}>Stop sharing</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {stopping && <Confirm title={`Stop sharing ${stopping}?`} confirmLabel="Stop sharing" onClose={() => setStopping(null)} onConfirm={() => void stopSharing(stopping)}><p>The code and its web page stop opening for everyone. Your loadout stays.</p></Confirm>}
+      {askSignIn && (
+        <Modal title="Sign in to share" onClose={() => setAskSignIn(false)}>
+          <p>A code belongs to an account, so that you can find it again and take it back. Signing in is free and your loadouts stay as they are.</p>
+          <div className="toolbar">
+            <button type="button" className="btn btn-primary" onClick={() => navigate("/sign-in")}>Sign in</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setAskSignIn(false)}>Not now</button>
+          </div>
+        </Modal>
+      )}
+      {shared && (
+        <Modal title={`Share “${shared.name}”`} onClose={() => setShared(null)}>
+          <p>Your friend types <strong className="mono">{shared.code}</strong> into the search of Discover, or opens <span className="mono">{webLink(shared.code)}</span>, which also says how to get HorizonMods. They choose what to install.</p>
+          <div className="toolbar">
+            <button type="button" className="btn btn-primary" onClick={() => copy(shared.code, "Code copied")}>Copy code</button>
+            <button type="button" className="btn" onClick={() => copy(webLink(shared.code), "Link copied")}>Copy web link</button>
+          </div>
+          <p className="small">In it ({shared.shared.length}): {shared.shared.join(", ")}.</p>
+          {shared.leftOut.length > 0 && (
+            <div className="note note-warn" role="note">
+              <strong>Left out ({shared.leftOut.length})</strong>
+              <ul aria-label="Left out">{shared.leftOut.map((m, i) => <li key={i}>{m.title}: {m.why}</li>)}</ul>
+            </div>
+          )}
+          <p className="small muted">Only the mods that are on are shared, not their versions, options or order. Anyone with the code sees the loadout’s name and your user name.</p>
+          <button type="button" className="btn btn-s btn-ghost btn-danger" onClick={() => { setStopping(shared.code); setShared(null); }}>Stop sharing</button>
+        </Modal>
       )}
       {del && <Confirm title={`Delete “${del.name}”?`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={() => void run(() => backend.loadouts.remove(del.id), "Loadout deleted")}><p>Your installed mods are not touched.</p></Confirm>}
     </div>

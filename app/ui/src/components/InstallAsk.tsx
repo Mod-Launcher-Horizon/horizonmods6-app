@@ -2,7 +2,7 @@ import { useApp } from "../state/store";
 import { ExternalNeeds } from "./ExternalNeeds";
 import { Confirm } from "./ui";
 
-/** Asked before installing when there is something to know: what comes along, what to get yourself, and source nobody can read. */
+/** Asked before installing when there is something to know: a program, what comes along, what to get yourself, and source nobody can read. */
 export function InstallAsk() {
   const ask = useApp((s) => s.installAsks[0]);
   const answer = useApp((s) => s.answerInstall);
@@ -10,6 +10,7 @@ export function InstallAsk() {
   const count = ask.needs.length + ask.items.length;
   return (
     <Confirm key={ask.key} title={`Install ${ask.title}?`} confirmLabel={count === 1 ? "Install" : `Install ${count} mods`} danger={false} onClose={() => answer(ask.key, false)} onConfirm={() => answer(ask.key, true)}>
+      {ask.code.length > 0 && <p><strong>{ask.code.join(", ")}</strong> {ask.code.length === 1 ? "contains a program that runs" : "contain programs that run"} with your game, so {ask.code.length === 1 ? "it" : "they"} can do more than textures or sounds. It was scanned for viruses and approved by a moderator. We are people and can make mistakes: a virus or another problem may slip past us. We try to deal with everything as soon as we can.</p>}
       {ask.closed.length > 0 && <p><strong className="status-warn">{ask.closed.join(", ")}: the source code is not published</strong>, so nobody outside its creator can read what the program does.</p>}
       {ask.needs.length > 0 && <div><p><strong>Installed with it:</strong></p><ul className="mv-list">{ask.needs.map((n) => <li key={n.ident}>{n.title} <span className="muted mono small">{n.ident}</span></li>)}</ul></div>}
       {ask.external.length > 0 && <div>

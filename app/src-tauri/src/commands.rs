@@ -1,6 +1,6 @@
 //! The IPC commands. Each is a thin wrapper: run the core call off the UI thread, map the error to text.
 use crate::core::dto::{
-    Account, ApplyPreview, BuiltPack, ConfirmCode, FileHash, FolderScan, LocalNotice, ScanResult, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
+    Account, ApplyPreview, BuiltPack, ConfirmCode, FileHash, FolderScan, LocalNotice, ScanResult, SharedCode, SharedLoadout, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, PublishRequest, SequenceState, Settings,
     SettingsPatch, Transfer, UpdatePolicy, UpdateReport, WorkshopProject,
 };
 use crate::core::Backend;
@@ -75,8 +75,13 @@ commands! {
     hz_catalog_comment_add(ident: String, body: String, parent: Option<String>, bug: Option<bool>) -> Value = |b| b.catalog_comment_add(&ident, &body, parent.as_deref(), bug.unwrap_or(false));
     hz_catalog_comment_solved(id: String, solved: bool, rev: Option<String>) -> () = |b| b.catalog_comment_solved(&id, solved, rev.as_deref());
     hz_workshop_creators() -> Value = |b| b.workshop_creators();
+    hz_workshop_tokens(ident: String) -> Value = |b| b.workshop_tokens(&ident);
+    hz_workshop_create_token(ident: String, name: String, days: u32) -> Value = |b| b.workshop_create_token(&ident, &name, days);
+    hz_workshop_revoke_token(ident: String, id: String) -> () = |b| b.workshop_revoke_token(&ident, &id);
     hz_workshop_team(ident: String) -> Value = |b| b.workshop_team(&ident);
     hz_workshop_team_set(ident: String, handle: String, on: bool) -> () = |b| b.workshop_team_set(&ident, &handle, on);
+    hz_workshop_comments_seen(ident: String) -> () = |b| b.workshop_comments_seen(&ident);
+    hz_workshop_stats(ident: String) -> Value = |b| b.workshop_stats(&ident);
     hz_team_list() -> Value = |b| b.team_list();
     hz_team_answer(ident: String, accept: bool) -> () = |b| b.team_answer(&ident, accept);
     hz_team_describe(ident: String, text: String) -> () = |b| b.team_describe(&ident, &text);
@@ -96,6 +101,10 @@ commands! {
     hz_loadouts_activate(id: String) -> () = |b| b.loadouts_activate(&id);
     hz_loadouts_export(id: String, path: String) -> () = |b| b.loadouts_export(&id, &path);
     hz_loadouts_import(path: String) -> Loadout = |b| b.loadouts_import(&path);
+    hz_loadouts_share(id: String) -> SharedLoadout = |b| b.loadouts_share(&id);
+    hz_loadouts_unshare(code: String) -> () = |b| b.loadouts_unshare(&code);
+    hz_loadouts_shared() -> Vec<SharedCode> = |b| b.loadouts_shared();
+    hz_loadouts_from(name: String, idents: Vec<String>) -> Loadout = |b| b.loadouts_from(&name, &idents);
 
     hz_sequence_get() -> SequenceState = |b| b.sequence_get();
     hz_sequence_set(order: Vec<String>, locked: Vec<String>) -> SequenceState = |b| b.sequence_set(&order, &locked);
@@ -150,6 +159,7 @@ commands! {
     hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);
+    hz_workshop_set_changelog(ident: String, rev: String, changelog: String) -> () = |b| b.workshop_set_changelog(&ident, &rev, &changelog);
     hz_workshop_set_comments(ident: String, off: bool) -> () = |b| b.workshop_set_comments(&ident, off);
     hz_workshop_import_repo(url: String) -> FolderScan = |b| b.workshop_import_repo(&url);
     hz_workshop_creator_status() -> Value = |b| b.workshop_creator_status();

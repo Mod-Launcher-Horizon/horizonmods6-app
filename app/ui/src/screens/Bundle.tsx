@@ -27,6 +27,9 @@ export function Bundle() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const act = useApp((s) => s.act);
+  /** The loadout made from this set, once it was. */
+  const [kept, setKept] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     setB(null); setMods(null); setErr(null);
@@ -62,9 +65,11 @@ export function Bundle() {
           </div>
           <div className="profile-actions">
             <button type="button" className="btn btn-primary" disabled={busy || left.length === 0} onClick={() => void all()}>{busy ? "Adding" : left.length > 0 ? `Get ${left.length === 1 ? "1 mod" : `all ${left.length} mods`}` : here ? "All installed" : (mods ?? []).some((m) => stateOf(m.ident) === "queued") ? "In Transfers" : "Nothing to add"}</button>
+            <button type="button" className="btn" disabled={kept !== null || b.idents.length === 0} onClick={() => void act(() => backend.loadouts.from(b.title, b.idents)).then((l) => { if (l) { setKept(l.name); void refresh(); } })}>Save as a loadout</button>
             {account.kind === "member" && account.handle !== b.curator && <button type="button" className="btn btn-ghost" onClick={() => setReporting(true)}>Report</button>}
           </div>
         </div>
+        {kept && <p className="note" role="status">Saved as the loadout “{kept}”. <button type="button" className="btn btn-s" onClick={() => navigate("/loadouts")}>Open Loadouts</button></p>}
         {b.blurb && <p className="profile-bio">{b.blurb}</p>}
         <div className="profile-body">
           {mods === null ? <div className="skel-row" aria-busy="true" /> : mods.length === 0 ? <p className="small muted">None of its mods can be opened right now.</p> : (

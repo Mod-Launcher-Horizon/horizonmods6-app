@@ -397,7 +397,7 @@ describe("Discover", () => {
 
   it("hides adult content until the user opts in", async () => {
     setup("/discover");
-    await screen.findByRole("heading", { name: "Featured" });
+    await screen.findByRole("region", { name: "Featured mod" });
     expect(screen.queryByText("After Hours Pack")).not.toBeInTheDocument();
   });
 
@@ -638,7 +638,7 @@ describe("Workshop details step", () => {
     const write = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     await userEvent.click(within(screen.getByRole("dialog", { name: "Mod details" })).getByRole("button", { name: "Copy link" }));
-    expect(write).toHaveBeenCalledWith("horizon://mod/marlow/low-tide-traffic");
+    expect(write).toHaveBeenCalledWith("https://horizonmods.horizon-gateway.workers.dev/mods/marlow/low-tide-traffic");
     expect(await screen.findByText("Link copied")).toBeInTheDocument();
   });
 
@@ -737,9 +737,9 @@ describe("Workshop details step", () => {
     const { user, backend } = setup("/workshop", { role: "creator" });
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await backend.catalog.addComment("marlow/low-tide-traffic", "Does it work at night?");
-    await user.click(await screen.findByRole("tab", { name: "Comments" }));
+    await user.click(await screen.findByRole("tab", { name: /^Comments/ }));
     expect(await screen.findByText("Does it work at night?")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Bug reports" }));
+    await user.click(screen.getByRole("button", { name: /^Bug reports/ }));
     expect(await screen.findByText("No bug reports.")).toBeInTheDocument();
   });
 

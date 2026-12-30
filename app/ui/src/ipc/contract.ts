@@ -46,6 +46,8 @@ export type LibraryMod = {
   scan: ScanState;
   verifiedCreator: boolean;
   blurb: string;
+  /** Bytes the kept copies of this mod take on disk, every installed version. */
+  size: number;
   needs: string[];
   /** Needed mods that are on in a version this one does not accept; the launch is refused. */
   needsOther?: { ident: string; have: string; range: string }[];
@@ -153,7 +155,9 @@ export type Settings = {
 /** The automatic release checks (GitHub Actions). "none": not checked (checks are off, or the version predates them). */
 export type ReleaseChecks = "none" | "queued" | "running" | "passed" | "failed" | "error";
 export type RevocationReason = "malware" | "stolen" | "licence" | "broken" | "withdrawn" | "other";
-export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[] };
+export type GalleryState = { items: { path: string; status: "in_review" | "published"; commit: string; position: number }[];
+  /** Why a moderator turned the last screenshots down or removed them, until new ones are sent. */
+  decision?: { action: "rejected" | "removed"; message: string; at: string } | null };
 /** The forges whose sign-in the server runs; Radicle is proven with a signed challenge instead. */
 export type Forge = "github" | "gitlab" | "codeberg";
 export type RepoKind = Forge | "radicle";
@@ -202,6 +206,10 @@ export type MyLook = { avatar: string | null; banner: string | null; theme: stri
 export type CreatorProfile = { handle: string; name: string; verified: boolean; bio: string; joined: string; role: "user" | "creator" | "moderator" | "admin" | "host"; avatar: string | null; banner: string | null; theme: string; modCount: number; installs: number; followers: number; mods: ModSummary[] };
 
 /** A set of mods somebody shared. `idents` holds only what this person can open. */
+/** A loadout shared as a bundle that opens by its code; `shared` and `leftOut` hold mod names. */
+export type SharedLoadout = { code: string; link: string; shared: string[]; leftOut: { title: string; why: string }[] };
+/** One of your own shared codes; `mods` holds names. */
+export type SharedCode = { code: string; title: string; mods: string[] };
 export type Bundle = { code: string; title: string; blurb: string; curator: string; idents: string[] };
 /** An alert: a followed creator (or mod) published `ident` (`new`) or released a later version (`update`). */
 export type Note = { id: string; kind: "new" | "update"; ident: string; rev: string; title: string; creator: string; createdAt: string; read: boolean };
@@ -225,10 +233,16 @@ export type Account = { kind: "guest" } | { kind: "member"; handle: string; offl
 
 // ---- workshop ----
 export type WorkshopStatus = "uploading" | "processing" | "in_review" | "published" | "changes_requested" | "rejected" | "withdrawn";
+/** A token a script or CI sends new versions of one mod with. The token itself is only in the answer that made it. */
+export type PublishToken = { id: string; name: string; createdAt: string; expiresAt: string; lastUsedAt: string | null };
 export type WorkshopVersion = {
   rev: string; channel: ReleaseChannel; status: WorkshopStatus; note: string | null; at: string; size: number; downloads: number;
   /** The automatic release checks; absent from older builds of the app. */ checks?: ReleaseChecks;
   /** Disabled on every machine by an approved revocation. */ revoked?: boolean;
+  /** The changelog players read; null or absent when the server cannot take a change. */
+  changelog?: string | null;
+  /** A changed changelog waiting for a moderator. */ pendingChangelog?: string | null;
+  /** Why a moderator turned down the last change. */ changelogRejected?: string | null;
 };
 /** A pushed commit of the creator's local repository, to publish a pack from. */
 export type PushedCommit = { sha: string; subject: string; at: string };
@@ -242,13 +256,27 @@ export type WorkshopProject = {
   descriptionRejected: string | null;
   /** The creator closed comments under it; absent when the server did not say. */
   commentsOff?: boolean;
+  /** Comments by others since the creator last read them, and bug reports nobody marked fixed. */
+  newComments?: number;
+  openBugs?: number;
   /** Published at some point, even if withdrawn since: deleting it goes through a moderator. */
   released?: boolean;
   /** Set while a request to delete the mod waits for a moderator, or after it was turned down (`message` says why). */
   deletion?: { status: "requested" | "rejected"; at: string; message: string } | null;
 };
+/** A mod's own numbers. `days` are the last 180 UTC days, today last; `stars` counts ratings of 1 to 5 stars. */
+export type ModStats = {
+  days: { day: string; count: number }[];
+  downloads: number;
+  versions: { rev: string; channel: string; status: string; downloads: number; publishedAt: string | null }[];
+  followers: number;
+  /** Followers there now who began in the last 30 or 90 days. */
+  newFollowers: { d30: number; d90: number };
+  /** `recent`: ratings given or changed in the last 30 or 90 days. */
+  rating: { average: number | null; count: number; stars: number[]; recent: { d30: number; d90: number } };
+};
 /** Someone else's mod you help with; the text comes once you accepted. */
-export type TeamMod = { ident: string; title: string; accepted: boolean; description?: string; pendingDescription?: string | null; descriptionRejected?: string | null };
+export type TeamMod = { ident: string; title: string; accepted: boolean; description?: string; pendingDescription?: string | null; descriptionRejected?: string | null; newComments?: number; openBugs?: number };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
 export type RepoRef = { kind: RepoKind; name: string; prefix: string };
 export type ImageFile = { path: string; size: number };
@@ -351,6 +379,13 @@ export interface Backend {
     activate(id: string): Promise<void>;
     exportTo(id: string, path: string): Promise<void>;
     importFrom(path: string): Promise<Loadout>;
+    /** Shares the mods that are on as a code; needs a sign-in. */
+    share(id: string): Promise<SharedLoadout>;
+    unshare(code: string): Promise<void>;
+    /** The codes you shared and have not taken back. */
+    shared(): Promise<SharedCode[]>;
+    /** A new loadout with these mods switched on (not switched to); those not installed are listed as missing. */
+    from(name: string, idents: string[]): Promise<Loadout>;
   };
   sequence: {
     get(): Promise<SequenceState>;
@@ -455,6 +490,15 @@ export interface Backend {
     /** The long description on the mod's page. */
     setDescription(ident: string, text: string): Promise<void>;
     setComments(ident: string, off: boolean): Promise<void>;
+    /** A new changelog of your published version; players read it once a moderator approved it. */
+    setChangelog(ident: string, rev: string, changelog: string): Promise<void>;
+    /** You have read the comments of a mod you own or co-author. */
+    commentsSeen(ident: string): Promise<void>;
+    /** The publish tokens of your own mod, without the tokens themselves. */
+    tokens(ident: string): Promise<PublishToken[]>;
+    /** Makes a publish token that lasts `days` (90 at most). `token` is shown once; nothing keeps it. */
+    createToken(ident: string, name: string, days: number): Promise<PublishToken & { token: string }>;
+    revokeToken(ident: string, id: string): Promise<void>;
     /** The co-authors of your own mod. */
     team(ident: string): Promise<{ handle: string; accepted: boolean }[]>;
     setTeam(ident: string, handle: string, on: boolean): Promise<void>;
@@ -462,6 +506,8 @@ export interface Backend {
     invitations(): Promise<TeamMod[]>;
     answerInvite(ident: string, accept: boolean): Promise<void>;
     setTeamDescription(ident: string, text: string): Promise<void>;
+    /** Totals for a mod you own or co-author. */
+    stats(ident: string): Promise<ModStats>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */

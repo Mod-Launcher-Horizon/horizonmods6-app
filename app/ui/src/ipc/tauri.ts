@@ -1,6 +1,6 @@
 // Maps every Backend method to a Tauri command named hz_<area>_<verb>. Arguments are sent as one
 // camelCase object (Tauri maps them to snake_case Rust parameters). Events arrive on `hz://<event>`.
-import type { TeamMod } from "./contract";
+import type { ModStats, TeamMod } from "./contract";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, Events, Unsubscribe } from "./contract";
@@ -62,6 +62,10 @@ export const tauriBackend: Backend = {
     activate: (id) => call("hz_loadouts_activate", { id }),
     exportTo: (id, path) => call("hz_loadouts_export", { id, path }),
     importFrom: (path) => call("hz_loadouts_import", { path }),
+    share: (id) => call("hz_loadouts_share", { id }),
+    unshare: (code) => call("hz_loadouts_unshare", { code }),
+    shared: () => call("hz_loadouts_shared"),
+    from: (name, idents) => call("hz_loadouts_from", { name, idents }),
   },
   sequence: {
     get: () => call("hz_sequence_get"),
@@ -131,12 +135,18 @@ export const tauriBackend: Backend = {
     pushedCommits: (folder) => call("hz_workshop_pushed_commits", { folder }),
     image: (folder, path) => call("hz_workshop_image", { folder, rel: path }),
     setDescription: async (ident, text) => { await call("hz_workshop_set_description", { ident, text }); },
+    tokens: (ident) => call("hz_workshop_tokens", { ident }),
+    createToken: (ident, name, days) => call("hz_workshop_create_token", { ident, name, days }),
+    revokeToken: async (ident, id) => { await call("hz_workshop_revoke_token", { ident, id }); },
     team: async (ident) => (await call<{ items?: { handle: string; accepted: boolean }[] }>("hz_workshop_team", { ident })).items ?? [],
     setTeam: async (ident, handle, on) => { await call("hz_workshop_team_set", { ident, handle, on }); },
     invitations: async () => (await call<{ items?: TeamMod[] }>("hz_team_list", {})).items ?? [],
     answerInvite: async (ident, accept) => { await call("hz_team_answer", { ident, accept }); },
     setTeamDescription: async (ident, text) => { await call("hz_team_describe", { ident, text }); },
+    stats: (ident) => call<ModStats>("hz_workshop_stats", { ident }),
     setComments: async (ident, off) => { await call("hz_workshop_set_comments", { ident, off }); },
+    setChangelog: async (ident, rev, changelog) => { await call("hz_workshop_set_changelog", { ident, rev, changelog }); },
+    commentsSeen: async (ident) => { await call("hz_workshop_comments_seen", { ident }); },
     importRepo: (url) => call("hz_workshop_import_repo", { url }),
     creatorStatus: () => call("hz_workshop_creator_status"),
     applyCreator: (about, link) => call("hz_workshop_creator_apply", { about, link }),

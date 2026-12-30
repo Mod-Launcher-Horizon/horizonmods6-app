@@ -1,15 +1,19 @@
 //! Loadouts: named sets of enabled mods, their order and options, per game.
-use super::dto::Loadout;
+use super::api::ApiRequest;
+use super::dto::{LeftOut, Loadout, SharedCode, SharedLoadout};
 use super::paths::{existing_file, new_file, write_atomic};
 use super::time::iso_utc;
 use super::{Backend, Res};
 use crate::error::{invalid, not_found};
-use hz_vault::VaultError;
-use serde_json::{Map, Value};
+use hz_vault::{Entry, Source, VaultError};
+use serde_json::{json, Map, Value};
 
 const MAX_LOADOUT_FILE: u64 = 1024 * 1024;
 /// The longest loadout name, in characters, however it was made (created, duplicated or imported).
 const NAME_MAX: usize = 60;
+/// The most mods the server takes in one share; it keeps the first 30 that are published.
+const SHARE_MAX: usize = 200;
+const OVER_WHY: &str = "a shared loadout holds 30 mods";
 
 /// `base` followed by `suffix`, shortened so the whole name fits in NAME_MAX characters.
 fn fit_name(base: &str, suffix: &str) -> String {
@@ -202,6 +206,103 @@ impl Backend {
         // 18+ mods stay off for anyone not known to be 18 or older, in this loadout as in the others
         self.hold_adult_mods();
         Ok(())
+    }
+
+    /// Shares what the loadout has switched on as a bundle that opens by its code and is not listed. Only published
+    /// mods go in; every other one is named with the reason. Versions, options and order pins stay here.
+    pub fn loadouts_share(&self, id: &str) -> Res<SharedLoadout> {
+        let l = self.loadout_by_id(id)?;
+        let token = self.signed_in()?;
+        let entries = self.vault().entries(l.id)?;
+        let installed = self.installed_revs()?;
+        let sources = self.vault().installed()?;
+        let mut titles = std::collections::BTreeMap::new();
+        let mut idents = Vec::new();
+        let mut left_out = Vec::new();
+        for e in entries.iter().filter(|e| e.enabled && e.ident != super::plugin_loader::LOADER_IDENT) {
+            let rev = installed.get(&e.ident).and_then(|revs| Self::effective_rev(e, revs));
+            let title = rev.as_ref().and_then(|r| self.manifest_of(&e.ident, r)).map_or_else(|| e.ident.clone(), |m| m.title);
+            let own_file = rev.as_ref().is_some_and(|r| sources.iter().any(|m| m.ident == e.ident && &m.rev == r && m.source == Source::Local) && self.review_state(&e.ident, r) == "unreviewed");
+            if own_file {
+                left_out.push(LeftOut { title, why: "installed from a file that is not a published release".into() });
+            } else if idents.len() == SHARE_MAX {
+                left_out.push(LeftOut { title, why: OVER_WHY.into() });
+            } else {
+                idents.push(e.ident.clone());
+                titles.insert(e.ident.clone(), title);
+            }
+        }
+        if idents.is_empty() {
+            let why = left_out.iter().map(|m| format!("{}: {}", m.title, m.why)).collect::<Vec<_>>().join("; ");
+            return Err(invalid(if why.is_empty() { "Nothing to share: this loadout has no mod switched on.".into() } else { format!("Nothing to share. {why}.") }));
+        }
+        let body = json!({ "title": l.name, "idents": idents, "unlisted": true });
+        let text = self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "bundles")?;
+        let answer: Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        let list = |key: &str| answer[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(|i| titles.get(i).cloned().unwrap_or_else(|| i.to_owned())).collect::<Vec<_>>();
+        let code = super::deeplink::share_code(answer["code"].as_str().unwrap_or_default()).map_err(|_| invalid("The server sent something unexpected."))?;
+        left_out.extend(list("skipped").into_iter().map(|title| LeftOut { title, why: "not published on HorizonMods".into() }));
+        left_out.extend(list("over").into_iter().map(|title| LeftOut { title, why: OVER_WHY.into() }));
+        Ok(SharedLoadout { link: format!("horizon://bundle/{code}"), shared: list("idents"), left_out, code })
+    }
+
+    /// Takes back a code made by sharing: it stops opening for everyone.
+    pub fn loadouts_unshare(&self, code: &str) -> Res<()> {
+        let code = super::deeplink::share_code(code)?;
+        let token = self.signed_in()?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("bundles/{code}"))?;
+        Ok(())
+    }
+
+    /// The codes this account shared and has not taken back, newest first.
+    pub fn loadouts_shared(&self) -> Res<Vec<SharedCode>> {
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me/bundles")?;
+        let answer: Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        let items = answer["items"].as_array().ok_or_else(|| invalid("The server sent something unexpected."))?;
+        Ok(items
+            .iter()
+            .filter(|b| b["unlisted"] == true)
+            .filter_map(|b| {
+                Some(SharedCode {
+                    code: super::deeplink::share_code(b["code"].as_str()?).ok()?,
+                    title: b["title"].as_str()?.to_owned(),
+                    mods: b["mods"].as_array().into_iter().flatten().filter_map(|m| m["title"].as_str().map(str::to_owned)).collect(),
+                })
+            })
+            .collect())
+    }
+
+    /// A new loadout with these mods switched on, to keep what a friend shared. It is not switched to. Mods that are not installed
+    /// are listed with it as missing, like in an imported one.
+    pub fn loadouts_from(&self, name: &str, idents: &[String]) -> Res<Loadout> {
+        let part = |s: &str| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        if idents.is_empty() || idents.len() > SHARE_MAX || !idents.iter().all(|i| i.split_once('/').is_some_and(|(o, s)| part(o) && part(s))) {
+            return Err(invalid("These are not mods a loadout can hold."));
+        }
+        let base = Some(name.trim()).filter(|n| !n.is_empty()).unwrap_or("Shared loadout");
+        let gid = self.game_row_id()?;
+        for n in 1..20 {
+            let name = if n == 1 { fit_name(base, "") } else { fit_name(base, &format!(" ({n})")) };
+            let made = self.vault().create_loadout(gid, &name);
+            match made {
+                Ok(l) => {
+                    let mut entries: Vec<Entry> = Vec::new();
+                    for i in idents {
+                        if !entries.iter().any(|e| &e.ident == i) {
+                            entries.push(Entry { ident: i.clone(), enabled: true, pinned_rev: None, tunables: json!({}) });
+                        }
+                    }
+                    self.vault().set_entries(l.id, &entries)?;
+                    self.touch_loadout(l.id)?;
+                    self.hold_adult_mods();
+                    return self.loadout_dto(&l, self.active_loadout()?.id);
+                }
+                Err(VaultError::Conflict(_)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(invalid("A loadout with that name already exists."))
     }
 
     pub fn loadouts_export(&self, id: &str, path: &str) -> Res<()> {

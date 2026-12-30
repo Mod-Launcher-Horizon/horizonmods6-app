@@ -3292,6 +3292,48 @@ fn a_version_in_review_or_sent_back_can_be_deleted_by_its_creator() {
 }
 
 #[test]
+fn publish_tokens_are_asked_for_your_own_mod_only() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("publish-tokens", Ok(json!({"items": [{"id": "ab-12", "name": "ci"}], "token": "hzp_x"}).to_string()));
+    assert_eq!(e.b.workshop_tokens("ann/proj").unwrap()[0]["name"], "ci");
+    assert_eq!(e.b.workshop_create_token("ann/proj", " ci ", 30).unwrap()["token"], "hzp_x");
+    e.b.workshop_revoke_token("ann/proj", "ab-12").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/creator/projects/proj/publish-tokens/ab-12")), "{:?}", lock(&e.api.seen));
+    assert!(e.b.workshop_tokens("bob/proj").is_err(), "only your own");
+    assert!(e.b.workshop_create_token("bob/proj", "ci", 30).is_err());
+    assert!(e.b.workshop_revoke_token("ann/proj", "../x").is_err());
+}
+
+#[test]
+fn a_changelog_can_be_changed_and_the_comment_badges_come_through() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("changelog", Ok(json!({}).to_string()));
+    e.api.on("creator/seen", Ok(String::new()));
+    e.api.on("creator/projects", Ok(json!({"items": [
+        {"ident": "ann/proj", "title": "P", "newComments": 3, "openBugs": 1, "versions": [{"rev": "1.0.0", "channel": "release", "status": "published", "changelog": "Old.", "pendingChangelog": "New.", "changelogRejected": null}]},
+        {"ident": "ann/older", "title": "O", "versions": [{"rev": "1.0.0", "channel": "release", "status": "published", "changelog": "Old."}]}
+    ]}).to_string()));
+    let all = e.b.workshop_projects().unwrap();
+    let p = all.iter().find(|p| p.ident == "ann/proj").unwrap();
+    assert_eq!((p.new_comments, p.open_bugs), (3, 1));
+    assert_eq!((p.versions[0].changelog.as_deref(), p.versions[0].pending_changelog.as_deref()), (Some("Old."), Some("New.")));
+    assert_eq!(all.iter().find(|p| p.ident == "ann/older").unwrap().versions[0].changelog, None, "an older server cannot take a change");
+    e.b.workshop_set_changelog("ann/proj", "1.0.0", "New.").unwrap();
+    e.b.workshop_comments_seen("ann/proj").unwrap();
+    let seen = lock(&e.api.seen).clone();
+    assert!(seen.iter().any(|s| s.starts_with("PUT ") && s.ends_with("/creator/projects/proj/versions/1.0.0/changelog")), "{seen:?}");
+    assert!(seen.iter().any(|s| s.starts_with("POST ") && s.ends_with("/creator/seen/ann/proj")), "{seen:?}");
+    assert!(e.b.workshop_set_changelog("bob/proj", "1.0.0", "x").is_err(), "only your own");
+    assert!(e.b.workshop_set_changelog("ann/proj", "../x", "x").is_err());
+}
+
+#[test]
 fn a_page_text_waiting_for_review_or_turned_down_shows_on_the_project() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
@@ -3604,4 +3646,61 @@ fn the_folder_above_the_game_will_do_when_there_is_one_game_in_it() {
     put(games.join("copies/second"));
     let said = crate::error::user_message(&e.b.add_game_folder(games.to_str().unwrap()).unwrap_err());
     assert!(said.contains("more than one game") && said.contains("second"), "{said}");
+}
+
+#[test]
+fn shared_codes_are_listed_and_a_set_can_be_kept_as_a_loadout() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert!(e.b.loadouts_shared().is_err(), "a guest has none");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("me/bundles", Ok(json!({"items": [{"code": "DUSK23", "title": "Night", "unlisted": true, "mods": [{"ident": "ann/one", "title": "One"}]}, {"code": "LSTD23", "title": "Listed", "unlisted": false, "mods": []}]}).to_string()));
+    let list = e.b.loadouts_shared().unwrap();
+    assert_eq!(list.iter().map(|c| (c.code.as_str(), c.mods.clone())).collect::<Vec<_>>(), vec![("DUSK23", vec!["One".to_owned()])]);
+
+    let idents = vec!["ann/one".to_owned(), "bob/gone".to_owned()];
+    let made = e.b.loadouts_from("Night", &idents).unwrap();
+    assert_eq!((made.name.as_str(), made.active, made.enabled_count, made.missing.clone()), ("Night", false, 1, vec!["bob/gone".to_owned()]));
+    assert_eq!(e.b.loadouts_from("Night", &idents).unwrap().name, "Night (2)");
+    assert!(e.b.loadouts_from("Night", &["../x".to_owned()]).is_err());
+}
+
+#[test]
+fn a_shared_loadout_sends_what_is_on_and_names_what_is_left_out() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "b.cfg");
+    let id = e.b.loadouts_list().unwrap()[0].id.clone();
+    assert!(e.b.library_list().unwrap().iter().all(|m| m.size > 0), "each mod has a size on disk");
+    assert!(e.b.loadouts_share(&id).is_err(), "a guest cannot share");
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    assert!(e.b.loadouts_share("999").is_err());
+    let empty = e.b.loadouts_create("Empty").unwrap();
+    assert!(e.b.loadouts_share(&empty.id).unwrap_err().message.contains("no mod switched on"));
+    // a file from elsewhere is not a published release (this build checks the signed list and has none that names it)
+    let refused = e.b.loadouts_share(&id).unwrap_err().message;
+    assert!(refused.contains("Nothing to share") && refused.contains("not a published release"), "{refused}");
+    assert!(!lock(&e.api.seen).iter().any(|s| s.ends_with("/bundles")), "nothing is sent");
+
+    let installed = e.b.vault().installed().unwrap(); // the lock is let go before the loop writes
+    for mut m in installed {
+        if m.ident == "ann/one" {
+            m.source = hz_vault::Source::Platform;
+            e.b.vault().upsert_installed(&m).unwrap();
+        }
+    }
+    e.api.on("bundles", Ok(json!({"code": "DUSK23", "idents": ["ann/one"], "skipped": [], "over": []}).to_string()));
+    let shared = e.b.loadouts_share(&id).unwrap();
+    assert_eq!((shared.code.as_str(), shared.link.as_str()), ("DUSK23", "horizon://bundle/DUSK23"));
+    assert_eq!((shared.shared.len(), shared.left_out.len()), (1, 1));
+    e.api.on("bundles", Ok(json!({"code": "DUSK23", "idents": [], "skipped": ["ann/one"], "over": []}).to_string()));
+    assert!(e.b.loadouts_share(&id).unwrap().left_out.iter().any(|m| m.why == "not published on HorizonMods"));
+    assert!(e.b.loadouts_unshare("../me").is_err());
+    e.api.on("bundles/DUSK23", Ok("{}".into()));
+    e.b.loadouts_unshare("dusk23").unwrap();
+    assert!(lock(&e.api.seen).iter().any(|s| s.starts_with("DELETE ") && s.ends_with("/bundles/DUSK23")));
 }

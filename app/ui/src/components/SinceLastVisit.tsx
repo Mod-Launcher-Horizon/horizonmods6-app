@@ -1,0 +1,86 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+import type { Backend, Notes, Notice } from "../ipc/contract";
+import { noticeTarget } from "../lib/notices";
+import { ago } from "../lib/time";
+import { useApp, useBackend } from "../state/store";
+
+const VISIT_KEY = "hz.visit";
+const visits = new WeakMap<Backend, string | null>();
+/** When the person was last here: read once per run of the app, so going back to Home does not empty the panel. */
+function lastVisit(backend: Backend): string | null {
+  if (!visits.has(backend)) {
+    visits.set(backend, globalThis.localStorage?.getItem(VISIT_KEY) ?? null);
+    globalThis.localStorage?.setItem(VISIT_KEY, new Date().toISOString());
+  }
+  return visits.get(backend)!;
+}
+
+const SHOWN = 3;
+
+function Group({ title, rows }: { title: string; rows: { key: string; text: ReactNode; meta: string; action: string; run(): void }[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <section className="since-group" aria-label={title}>
+      <h3>{title} <span className="since-count">{rows.length}</span></h3>
+      <ul>
+        {rows.slice(0, SHOWN).map((r) => (
+          <li key={r.key}><span className="grow">{r.text}<span className="muted small"> {r.meta}</span></span><button type="button" className="btn btn-s" onClick={r.run}>{r.action}</button></li>
+        ))}
+      </ul>
+      {rows.length > SHOWN && <p className="muted small">and {rows.length - SHOWN} more.</p>}
+    </section>
+  );
+}
+
+/** What happened while the person was away: updates for their mods, what was written to them, and releases from those they follow. */
+export function SinceLastVisit() {
+  const backend = useBackend();
+  const navigate = useNavigate();
+  const member = useApp((s) => s.account.kind === "member");
+  const mods = useApp((s) => s.mods);
+  const updatable = useApp((s) => s.updatable);
+  const [since] = useState(() => lastVisit(backend));
+  /** undefined while asking, null when the server could not be asked. */
+  const [notes, setNotes] = useState<Notes | null | undefined>(undefined);
+  useEffect(() => {
+    setNotes(undefined);
+    if (!member) return;
+    let live = true;
+    void backend.catalog.notes().then((r) => live && setNotes(r), () => live && setNotes(null));
+    return () => { live = false; };
+  }, [member, backend]);
+
+  const fresh = <T extends { read: boolean; createdAt: string }>(list: T[]) => list.filter((n) => !n.read || (since !== null && n.createdAt > since)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const seen = (id: string) => {
+    setNotes((r) => r && { ...r, items: r.items.map((n) => (n.id === id ? { ...n, read: true } : n)), notices: r.notices?.map((n) => (n.id === id ? { ...n, read: true } : n)) });
+    void backend.catalog.notesRead([id]).catch(() => undefined);
+  };
+  const message = (n: Notice) => ({ key: n.id, text: <b>{n.title}</b>, meta: ago(n.createdAt), action: noticeTarget(n) ? "Open" : "Got it", run: () => { seen(n.id); const to = noticeTarget(n); if (to) navigate(to); } });
+
+  const updates = updatable.flatMap((u) => {
+    const m = mods.find((x) => x.ident === u.ident);
+    return m && m.rev !== u.to ? [{ key: u.ident, text: <b>{m.title}</b>, meta: `${m.rev} → ${u.to}`, action: "Review", run: () => navigate("/updates") }] : [];
+  });
+  const notices = fresh(notes?.notices ?? []);
+  const replies = notices.filter((n) => n.kind === "reply" || n.kind === "mention" || n.kind === "comment" || n.kind === "like" || n.kind === "bug").map(message);
+  const team = notices.filter((n) => !replies.some((r) => r.key === n.id)).map(message);
+  const releases = fresh(notes?.items ?? []).map((n) => ({
+    key: n.id, text: <><b>{n.creator}</b> {n.kind === "new" ? "published" : "released an update to"} <b>{n.title}</b></>, meta: ago(n.createdAt), action: "View",
+    run: () => { seen(n.id); navigate(`/discover?mod=${n.ident}`); },
+  }));
+  const nothing = updates.length + replies.length + team.length + releases.length === 0;
+
+  return (
+    <section className="home-card since" aria-label="Since your last visit">
+      <div className="row-between"><strong className="display">Since your last visit</strong>{since && <span className="muted small">{ago(since)}</span>}</div>
+      <Group title="Updates for your mods" rows={updates} />
+      <Group title="Replies to you" rows={replies} />
+      <Group title="From the team" rows={team} />
+      <Group title="New from creators you follow" rows={releases} />
+      {member && notes === null && <p className="muted small" role="status">Could not check for replies and new releases.</p>}
+      {member && notes && nothing && <p className="muted small">Nothing new. Follow a creator or a mod in <Link className="band-link" to="/discover">Discover</Link> and their releases show up here.</p>}
+      {!member && <p className="muted small"><Link className="band-link" to="/sign-in">Sign in</Link> to see replies and new releases from people you follow.</p>}
+    </section>
+  );
+}

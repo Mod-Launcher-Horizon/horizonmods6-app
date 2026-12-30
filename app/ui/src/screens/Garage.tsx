@@ -5,7 +5,7 @@ import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
 import type { Compat, LibraryMod } from "../ipc/contract";
 import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
-import { modStatus } from "../lib/status";
+import { formatBytes, modStatus } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 /** Mods that need another one go first, so a group can be switched off or removed in one go. */
@@ -30,8 +30,11 @@ export function Garage() {
     setEnabled: useApp((s) => s.setEnabled), uninstall: useApp((s) => s.uninstall), act: useApp((s) => s.act), refresh: useApp((s) => s.refresh),
   };
   const running = useApp((s) => s.game?.running ?? false);
+  const updatable = useApp((s) => s.updatable);
+  const waiting = (m: { ident: string; rev: string }) => updatable.some((u) => u.ident === m.ident && u.to !== m.rev);
   const [q, setQ] = useState("");
   const [compat, setCompat] = useState<Compat | "all">("all");
+  const [onlyUpdates, setOnlyUpdates] = useState(false);
   const [sort, setSort] = useState<SortKey>("title");
   const [ticked, setChecked] = useState<string[]>([]);
   const checked = ticked.filter((id) => mods.some((m) => m.ident === id)); // one can be uninstalled from the panel meanwhile
@@ -40,7 +43,7 @@ export function Garage() {
   const flagged = new Set(clashes.flatMap((c) => c.idents));
 
   const rows = mods
-    .filter((m) => (compat === "all" || m.compat === compat) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => a[sort].localeCompare(b[sort]));
   const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
@@ -60,6 +63,7 @@ export function Garage() {
               <option value="all">All</option><option value="compatible">Compatible</option><option value="needs-update">Needs update</option><option value="incompatible">Incompatible</option><option value="unknown">Unknown</option>
             </select>
           </label>
+          {(onlyUpdates || mods.some(waiting)) && <button type="button" className={`btn btn-s${onlyUpdates ? "" : " btn-ghost"}`} aria-pressed={onlyUpdates} onClick={() => setOnlyUpdates(!onlyUpdates)}>Update available ({mods.filter(waiting).length})</button>}
           <label className="small muted">Sort{" "}
             <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}><option value="title">Name</option><option value="owner">Creator</option><option value="topic">Type</option></select>
           </label>
@@ -74,7 +78,7 @@ export function Garage() {
         )}
         <section aria-label="Installed mods" className="table-wrap">
           <table className="list">
-            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th>Status</th><th>On</th></tr></thead>
+            <thead><tr><th><span className="sr-only">Select</span></th><th>Mod</th><th className="col-type">Type</th><th>Version</th><th className="col-size">Size</th><th>Status</th><th>On</th></tr></thead>
             <tbody>
               {rows.map((m) => {
                 const st = modStatus(m, flagged.has(m.ident), lacks(m, mods).length > 0);
@@ -82,7 +86,7 @@ export function Garage() {
                   <tr key={m.ident} className={selected === m.ident ? "sel" : ""}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
-                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{waiting(m) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );
@@ -91,6 +95,7 @@ export function Garage() {
           </table>
           {rows.length === 0 && <Empty title="No mods here">{mods.length ? "No mod matches these filters." : "Install from Discover or from a .hzpack file."}</Empty>}
         </section>
+        {mods.length > 0 && <p className="small muted">{mods.length} {mods.length === 1 ? "mod" : "mods"} installed, {formatBytes(mods.reduce((n, m) => n + m.size, 0))} on disk.</p>}
       </div>
       <ModPanel mod={mods.find((m) => m.ident === selected)} detailed />
       {check && <CheckFile onClose={() => setCheck(false)} />}

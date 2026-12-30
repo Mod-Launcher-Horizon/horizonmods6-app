@@ -5,8 +5,7 @@ import { externalKey, markTold, newToThem, readHave, type ExternalNeed } from ".
 import { agreeToCode, chainOf, unagreedCode } from "../lib/needs";
 import { readSettled, settle, writeSettled } from "../lib/settled";
 import type { AgeStatus,
-  Account, Backend, Clash, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus,
-} from "../ipc/contract";
+  Account, Backend, Clash, GameStatus, LaunchMode, LaunchState, LibraryMod, Loadout, SequenceState, Settings, Transfer, UpdatePolicy, WorkshopProject, WorkshopStatus, ModUpdate, UpdateReport } from "../ipc/contract";
 
 /** `sticky`: stays until closed (messages the launcher left while no one was looking). */
 export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean; /** One thing to do about it, right there. */ action?: { label: string; run(): void } };
@@ -14,7 +13,7 @@ export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; s
 type Item = { ident: string; rev?: string };
 /** Several asked for at once: say how many went in, also when it is one. */
 const COUNTED = "counted";
-export type InstallAsk = { key: string; title: string; items: Item[]; needs: { ident: string; title: string }[]; external: ExternalNeed[]; closed: string[]; done?: string };
+export type InstallAsk = { key: string; title: string; items: Item[]; needs: { ident: string; title: string }[]; external: ExternalNeed[]; closed: string[]; code: string[]; done?: string };
 
 export type AppState = {
   ready: boolean;
@@ -37,6 +36,13 @@ export type AppState = {
   settleClash(clash: Clash, on: boolean): void;
   /** Mod updates that can be installed, for the badge; null until checked. */
   updatesReady: number | null;
+  /** The updates that count in `updatesReady`; Home names them. */
+  updatable: ModUpdate[];
+  /** Publish tokens just made and not yet dismissed, by mod. The server never says one again. */
+  newTokens: Record<string, { id: string; name: string; token: string }>;
+  keepToken(ident: string, made: { id: string; name: string; token: string } | null): void;
+  /** Forgets them all: a sign-in was ended, which ends every publish token. */
+  forgetTokens(): void;
   /** Mods waiting for a yes before their unreviewed program is switched on. */
   codeAsk: { ident: string; title: string; code: string[]; /** A loadout already has it on. */ isOn?: boolean }[];
   answerCode(ident: string, yes: boolean): void;
@@ -90,6 +96,12 @@ function tellExternal(app: AppState, mods: LibraryMod[]) {
   }
 }
 
+/** What the last update check means for the app: a mod set to Never is not counted. */
+export const updatesFound = (r: UpdateReport) => {
+  const updatable = r.mods.filter((m) => m.compatible && m.policy !== "never");
+  return { updatesReady: updatable.length, updatable };
+};
+
 export function createAppStore(backend: Backend): StoreApi<AppState> {
   let gameEvents = 0;
   backend.on("game", () => { gameEvents++; });
@@ -136,11 +148,12 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const needs: { ident: string; title: string }[] = [];
         const external = new Map<string, ExternalNeed>();
         const closed: string[] = [];
+        const code: string[] = [];
         const seen = new Set(items.map((i) => i.ident));
         const own: string[] = [], wanted: Item[] = [], unread: string[] = [];
         // One item and everything it needs. A page that can't be read leaves that item out: what it needs would be neither brought nor said.
         const collect = async (item: Item) => {
-          const found = { needs: [] as { ident: string; title: string }[], external: new Map<string, ExternalNeed>(), closed: [] as string[], seen: new Set(seen) };
+          const found = { needs: [] as { ident: string; title: string }[], external: new Map<string, ExternalNeed>(), closed: [] as string[], code: [] as string[], seen: new Set(seen) };
           const walk = async (id: string, rev?: string): Promise<string | undefined> => {
             const page = await act(() => backend.catalog.detail(id));
             if (!page) return undefined;
@@ -148,6 +161,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
             const at = rev === undefined ? undefined : page.versions.find((v) => v.rev === rev)?.requires;
             const d = at ? { title: page.title, needs: at.needs, externalNeeds: at.externalNeeds, closedSource: at.closedSource } : (page as ModDetail & { closedSource?: boolean });
             if (d.closedSource) found.closed.push(d.title);
+            // it runs with the game: said before it is installed, also from a card
+            if (page.class === "plugin" || page.class === "hook" || (page.permissions?.length ?? 0) > 0) found.code.push(d.title);
             for (const e of d.externalNeeds ?? []) found.external.set(externalKey(e), e);
             for (const n of d.needs) {
               if (found.seen.has(n.ident) || busy(n.ident)) continue;
@@ -166,6 +181,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
           wanted.push(item);
           needs.push(...found.needs);
           closed.push(...found.closed);
+          code.push(...found.code);
           for (const [k, e] of found.external) external.set(k, e);
           for (const id of found.seen) seen.add(id);
         };
@@ -174,8 +190,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (unread.length > 0) get().toast("error", `Left out, its page could not be read: ${unread.join(", ")}`);
         const have = readHave();
         const missing = [...external].filter(([k]) => !have.includes(k)).map(([, e]) => e);
-        if (needs.length === 0 && missing.length === 0 && closed.length === 0) await installAll(wanted, [], done);
-        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items: wanted, needs, external: missing, closed, done }] }));
+        if (needs.length === 0 && missing.length === 0 && closed.length === 0 && code.length === 0) await installAll(wanted, [], done);
+        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items: wanted, needs, external: missing, closed, code, done }] }));
       } finally {
         reading.delete(key);
       }
@@ -183,7 +199,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
 
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      newTokens: {},
+      forgetTokens: () => set({ newTokens: {} }),
+      keepToken: (ident, made) => set((s) => { const next = { ...s.newTokens }; if (made) next[ident] = made; else delete next[ident]; return { newTokens: next }; }),
       setPalette: (paletteOpen) => set({ paletteOpen }),
       select: (selected) => set({ selected }),
       reveal: null,
@@ -328,10 +347,18 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     s.setState({ projects });
   });
   backend.on("online", (online) => s.setState({ online }));
-  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => { s.setState({ mods, sequence }); tellExternal(s.getState(), mods); }, () => undefined));
+  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => {
+    s.setState({ mods, sequence });
+    const { updatable } = s.getState();
+    const left = updatable.filter((u) => !mods.some((m) => m.ident === u.ident && m.rev === u.to));
+    if (left.length !== updatable.length) s.setState({ updatable: left, updatesReady: left.length });
+    tellExternal(s.getState(), mods);
+  }, () => undefined));
   // Being logged out is said by the message the launcher leaves for it (Shell), which also covers the start of the app.
   backend.on("account", (account) => {
     s.setState({ account });
+    // one account's secrets do not stay for the next
+    if (account.kind !== "member") s.setState({ newTokens: {} });
     if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
   });
   return store;

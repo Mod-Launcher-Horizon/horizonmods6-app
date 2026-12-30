@@ -108,7 +108,7 @@ impl Backend {
         self.kv_json::<BTreeMap<String, u64>>(&key_for(&handle)).and_then(|t| t.get(ident).copied()).unwrap_or(0) / 60
     }
 
-    fn signed_in(&self) -> Res<String> {
+    pub(crate) fn signed_in(&self) -> Res<String> {
         self.token().ok_or_else(|| invalid("Sign in to do this."))
     }
 
@@ -359,6 +359,22 @@ impl Backend {
         let req = ApiRequest::json(if on { "PUT" } else { "DELETE" }, String::new(), &json!({})).with_token(Some(token));
         self.gateway(req, &format!("creator/projects/{slug}/team/{handle}"))?;
         Ok(())
+    }
+
+    /// You have read the comments of a mod you own or co-author.
+    pub fn workshop_comments_seen(&self, ident: &str) -> Res<()> {
+        let token = self.signed_in()?;
+        require_ident(ident)?;
+        self.gateway(ApiRequest::json("POST", String::new(), &json!({})).with_token(Some(token)), &format!("creator/seen/{ident}"))?;
+        Ok(())
+    }
+
+    /// Totals (downloads, followers, ratings) for a mod you own or co-author.
+    pub fn workshop_stats(&self, ident: &str) -> Res<Value> {
+        let token = self.signed_in()?;
+        require_ident(ident)?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/stats/{ident}"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
     /// Other people's mods you were invited to help with.

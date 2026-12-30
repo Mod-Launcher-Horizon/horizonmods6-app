@@ -2,7 +2,7 @@
 import { compareRev } from "../lib/version";
 import { checkPack, type Discover, type ModDetail, type ModSummary, type SearchQuery, type SearchResult } from "@horizon/contracts";
 import { autoSort, computeClashes } from "../lib/sequence";
-import type { TeamDecision,
+import type { PublishToken, TeamDecision,
   Note, Notice, MyLook, LocalNotice,
   ModComment,
   NoticeLevel,
@@ -29,7 +29,7 @@ const SEEDS: Seed[] = [
 
 const mkMod = ([ident, title, owner, topic, rev, enabled, files, extra]: Seed): LibraryMod => ({
   ident, title, owner, topic, rev, enabled, files, otherRevs: [], pinnedRev: null, compat: "compatible", scan: "clean", verifiedCreator: false,
-  class: "asset", blurb: `By ${owner}. ${title} for the game.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false, damaged: false,
+  class: "asset", size: 48_000_000, blurb: `By ${owner}. ${title} for the game.`, needs: [], clashes: [], loadAfter: [], hostNote: null, startsGame: false, damaged: false,
   tunables: [{ key: "intensity", label: "Intensity", kind: "number", value: 5, range: [0, 10] }, { key: "ambient", label: "Ambient layer", kind: "toggle", value: true }],
   ...extra,
 });
@@ -61,6 +61,7 @@ export class MockBackend implements Backend {
   private handlers: { [E in keyof Events]: Set<(p: Events[E]) => void> } = { library: new Set(), transfers: new Set(), portInstall: new Set(), appUpdate: new Set(), game: new Set(), launch: new Set(), workshop: new Set(), online: new Set(), account: new Set(), deeplink: new Set() };
   private galleryPaths: string[] = [];
   private teams = new Map<string, Set<string>>();
+  private tokens = new Map<string, PublishToken[]>();
   /** Minutes this player has with each mod, ratings and comments, for the mock catalog. */
   private savesDir = "";
   private savesKeep = 5;
@@ -83,6 +84,7 @@ export class MockBackend implements Backend {
   private order = this.mods.map((m) => m.ident);
   private locked: string[] = [];
   private lo: (Loadout & { on: Set<string> })[] = [];
+  private codes: { code: string; title: string; mods: string[] }[] = [];
   private tr: Transfer[] = [];
   private launchState: LaunchState = { phase: "idle", mode: null, message: "", suspect: null };
   private online: boolean;
@@ -106,8 +108,8 @@ export class MockBackend implements Backend {
   ];
   private projects: WorkshopProject[] = [{ id: "p1", ident: "marlow/low-tide-traffic", title: "Low Tide Traffic", folder: null, adult: false, hidden: false, pendingDescription: null, descriptionRejected: null, versions: [
     { rev: "1.5.0-beta.1", channel: "beta", status: "in_review", note: null, at: DAY, size: 51_200_000, downloads: 0, checks: "running" },
-    { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284 },
-    { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903 }] }];
+    { rev: "1.4.2", channel: "release", status: "published", note: null, at: "2026-12-10T10:00:00Z", size: 48_000_000, downloads: 1284, changelog: "Fewer cars at night. Fixed a crash near the pier." },
+    { rev: "1.4.1", channel: "release", status: "published", note: null, at: "2026-11-28T10:00:00Z", size: 47_400_000, downloads: 903, changelog: "First public version.", changelogRejected: "Please keep adverts out of changelogs." }], newComments: 3, openBugs: 1 }];
   private policies = new Map<string, UpdatePolicy>();
 
   private creator: CreatorStatus = { role: "creator", level: "", repos: [], request: null };
@@ -320,6 +322,30 @@ export class MockBackend implements Backend {
       if (!name.trim()) throw new Error("Give the loadout a name.");
       if (this.lo.some((x) => x.id !== id && x.name === name.trim())) throw new Error("A loadout with that name already exists.");
       l.name = name.trim();
+      const { on: _on, ...pub } = l;
+      return pub;
+    },
+    share: async (id) => {
+      this.requireOnline();
+      if (this.acct.kind !== "member") throw new Error("Sign in to do this.");
+      const l = this.lo.find((x) => x.id === id);
+      if (!l) throw new Error("No such loadout");
+      const on = l.active ? this.mods.filter((m) => m.enabled).map((m) => m.ident) : [...l.on];
+      const named = (i: string) => this.mods.find((m) => m.ident === i)?.title ?? i;
+      const published = on.filter((i) => CATALOG.some((m) => m.ident === i));
+      if (published.length === 0) throw new Error("Nothing to share.");
+      this.codes = [{ code: "DUSK23", title: l.name, mods: published.map(named) }, ...this.codes.filter((c) => c.code !== "DUSK23")];
+      return { code: "DUSK23", link: "horizon://bundle/DUSK23", shared: published.map(named), leftOut: on.filter((i) => !published.includes(i)).map((i) => ({ title: named(i), why: "not published on HorizonMods" })) };
+    },
+    unshare: async (code) => { this.requireOnline(); this.codes = this.codes.filter((c) => c.code !== code); },
+    shared: async () => { this.requireOnline(); return this.codes.map((c) => ({ ...c })); },
+    from: async (name, idents) => {
+      const base = name.trim() || "Shared loadout";
+      let next = base;
+      for (let n = 2; this.lo.some((l) => l.name === next); n++) next = `${base} (${n})`;
+      const have = idents.filter((i) => this.mods.some((x) => x.ident === i));
+      const l = { ...this.mkLoadout(next, false, have), enabledCount: have.length, missing: idents.filter((i) => !have.includes(i)) };
+      this.lo.push(l);
       const { on: _on, ...pub } = l;
       return pub;
     },
@@ -633,6 +659,14 @@ export class MockBackend implements Backend {
     ],
     image: async () => ({ mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }),
     // like the server: the text waits for a moderator, and sending the approved text again withdraws the change
+    tokens: async (ident) => [...(this.tokens.get(ident) ?? [])],
+    createToken: async (ident, name, days) => {
+      const at = new Date();
+      const made = { id: `t-${this.tokens.size}-${at.getTime()}`, name, createdAt: at.toISOString(), expiresAt: new Date(at.getTime() + days * 86_400_000).toISOString(), lastUsedAt: null };
+      this.tokens.set(ident, [...(this.tokens.get(ident) ?? []), made]);
+      return { ...made, token: "hzp_example-token-shown-once" };
+    },
+    revokeToken: async (ident, id) => { this.tokens.set(ident, (this.tokens.get(ident) ?? []).filter((t) => t.id !== id)); },
     team: async (ident) => [...(this.teams.get(ident) ?? [])].map((handle) => ({ handle, accepted: false })),
     setTeam: async (ident, handle, on) => {
       const t = this.teams.get(ident) ?? new Set<string>();
@@ -643,6 +677,25 @@ export class MockBackend implements Backend {
     creators: async () => ["sable", "kestrel", "lumen", "tern"],
     answerInvite: async () => {},
     setTeamDescription: async () => {},
+    // made-up numbers: a weekly rhythm, more after each release
+    stats: async (ident) => {
+      const p = this.projects.find((x) => x.ident === ident);
+      const versions = (p?.versions ?? []).filter((v) => v.status === "published").map((v) => ({ rev: v.rev, channel: v.channel, status: v.status, downloads: v.downloads, publishedAt: v.at }));
+      const today = Date.parse(new Date().toISOString().slice(0, 10));
+      const out = versions.map((v) => Date.parse(v.publishedAt.slice(0, 10)));
+      const days = Array.from({ length: 181 }, (_, i) => {
+        const t = today - (180 - i) * 86_400_000;
+        const since = Math.min(...out.filter((r) => r <= t).map((r) => (t - r) / 86_400_000), Infinity);
+        const count = since === Infinity ? 0 : Math.round(6 + ((i * 5) % 7) + 48 * Math.exp(-since / 6));
+        return { day: new Date(t).toISOString().slice(0, 10), count };
+      });
+      const any = versions.length > 0;
+      return {
+        days, versions, downloads: versions.reduce((a, v) => a + v.downloads, 0),
+        followers: any ? 214 : 0, newFollowers: any ? { d30: 37, d90: 102 } : { d30: 0, d90: 0 },
+        rating: any ? { average: 4.4, count: 58, stars: [1, 2, 5, 14, 36], recent: { d30: 9, d90: 26 } } : { average: null, count: 0, stars: [0, 0, 0, 0, 0], recent: { d30: 0, d90: 0 } },
+      };
+    },
     setComments: async (ident, off) => {
       const p = this.projects.find((x) => x.ident === ident);
       if (p) p.commentsOff = off;
@@ -658,6 +711,17 @@ export class MockBackend implements Backend {
         this.emit("workshop", structuredClone(this.projects));
       }
     },
+    // like the server: players keep the old text until a moderator approves the new one
+    setChangelog: async (ident, rev, changelog) => {
+      const v = this.projects.find((x) => x.ident === ident)?.versions.find((x) => x.rev === rev);
+      if (!v || v.status !== "published") throw new Error("Only the changelog of a published version can be changed here.");
+      const t = changelog.trim();
+      if (!t) v.changelog = "";
+      v.pendingChangelog = t && t !== v.changelog ? t : null;
+      v.changelogRejected = null;
+      this.emit("workshop", structuredClone(this.projects));
+    },
+    commentsSeen: async (ident) => { const p = this.projects.find((x) => x.ident === ident); if (p) p.newComments = 0; },
     importRepo: async (url) => this.workshop.scanFolder(`imports/${url.split("/").pop()}`),
     creatorStatus: () => tick(structuredClone(this.creator)),
     applyCreator: async (_about, link) => {

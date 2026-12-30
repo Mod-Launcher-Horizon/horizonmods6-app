@@ -7,7 +7,7 @@ export const TOUR_EVENT = "hz:tour";
 export const WORKSHOP_TOUR_KEY = "hz.tour.workshop";
 export const WORKSHOP_TOUR_EVENT = "hz:tour-workshop";
 
-type Step = { side?: "right"; target?: string; route?: string; /** The Workshop tab the target is on. */ tab?: "version" | "versions"; title: string; text: string };
+type Step = { side?: "right"; target?: string; route?: string; /** The Workshop tab the target is on. */ tab?: "version" | "versions" | "stats" | "tokens"; title: string; text: string };
 
 const MAIN_STEPS: Step[] = [
   { route: "/", title: "Welcome to HorizonMods", text: "A two-minute tour of the places you will use most. Nothing here changes your game files, and you can leave at any time with Esc." },
@@ -27,7 +27,9 @@ export const WORKSHOP_STEPS: Step[] = [
   { target: ".ws-steps", tab: "version", title: "Three steps", text: "This bar shows where you are. You can go back to any step you have finished." },
   { target: ".ws-folder", tab: "version", title: "Your files", text: "Pick the folder with your finished mod. Keep the same folder layout the game uses, because the pack keeps it. HorizonMods lists what it found." },
   { target: ".ws-shots", tab: "version", title: "Screenshots", text: "The pictures found in your folder show up here. Click the ones players should see, in the order you want. They are optional, and a reviewer approves them before anyone sees them." },
-  { target: ".ws-versions", tab: "versions", title: "Review and status", text: "After you publish, a version goes through Uploading, Processing and In review before it is Published. If changes are needed, the note explains what to fix and you publish a new version." },
+  { target: ".ws-versions", tab: "versions", title: "Review and status", text: "After you publish, a version goes through the automatic checks and waits for a moderator before it is Published. The line above shows where it is. If changes are asked for, the note says what to fix and you publish a new version." },
+  { target: "#ws-tab-stats", tab: "stats", title: "Statistics", text: "Once a version was sent, this shows downloads, followers and ratings, in totals only: never who. A download is not a player count." },
+  { target: "#ws-tab-tokens", tab: "tokens", title: "Automation", text: "A publish token lets a script or CI send new versions from your repository to review. It can do nothing else, and you are told each time it sends one." },
   { target: ".ws-head .btn", title: "Come back any time", text: "This tutorial is always one click away from here." },
 ];
 
@@ -41,7 +43,8 @@ export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void;
   const last = i === steps.length - 1;
 
   const measure = useCallback(() => {
-    const el = step.target ? document.querySelector(step.target) : null;
+    const found = step.target ? document.querySelector(step.target) : null;
+    const el = found?.closest("[hidden]") ? null : found;
     el?.scrollIntoView?.({ block: "nearest" });
     setRect(el ? el.getBoundingClientRect() : null);
   }, [step]);
