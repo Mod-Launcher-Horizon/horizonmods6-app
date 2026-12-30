@@ -43,7 +43,7 @@ describe("clashes the person has decided on", () => {
     const side = within(await screen.findByRole("complementary", { name: "Conflicts" }));
     expect(await side.findByRole("button", { name: `Let ${one!.title} win` })).toBeInTheDocument();
     expect(side.getByRole("button", { name: `Let ${two!.title} win` })).toBeInTheDocument();
-    expect(screen.getByText(/1 clash$/)).toBeInTheDocument();
+    expect(screen.getByText(/1 conflict$/)).toBeInTheDocument();
     await user.click(side.getByRole("button", { name: `Keep ${three!.title}` }));
     expect(await side.findByText("Decided")).toBeInTheDocument();
     expect(screen.getByText(/0 clashes$/)).toBeInTheDocument();
