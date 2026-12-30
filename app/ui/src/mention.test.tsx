@@ -50,4 +50,12 @@ describe("mentioning someone", () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith("marlow/low-tide-traffic", "Great mod", undefined, false));
     expect(await screen.findByText("Great mod", { selector: "p" })).toBeInTheDocument();
   });
+
+  it("puts the caret in the reply box at once", async () => {
+    const { user, box } = await open();
+    await user.type(box, "Great mod");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.click(await screen.findByRole("button", { name: "Reply" }));
+    expect(screen.getByLabelText("Your reply")).toHaveFocus();
+  });
 });

@@ -48,7 +48,7 @@ function useOffered(at: string | undefined, people: Person[]): Person[] {
 }
 
 /** A comment field. Typing "@" offers names to pick with the mouse or the arrows; Ctrl+Enter sends. */
-function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, max = MAX }: { max?: number; label: string; value: string; onChange(v: string): void; onSend(): void; people: Person[]; rows?: number; placeholder?: string }) {
+function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, max = MAX, focus = false }: { /** Opened by a button: typing starts at once. */ focus?: boolean; max?: number; label: string; value: string; onChange(v: string): void; onSend(): void; people: Person[]; rows?: number; placeholder?: string }) {
   const at = /(?:^|\s)@([a-z0-9_]*)$/i.exec(value)?.[1]?.toLowerCase();
   const offered = useOffered(at, people);
   const [active, setActive] = useState(0);
@@ -58,6 +58,8 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
   const current = Math.min(active, offered.length - 1);
   const list = useId();
   const box = useRef<HTMLTextAreaElement>(null);
+  // the caret goes to the end, after the name a reply starts with
+  useEffect(() => { const t = box.current; if (focus && t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, [focus]);
   const pick = (handle: string) => { onChange(`${value.slice(0, value.length - (at?.length ?? 0))}${handle} `); setActive(0); box.current?.focus(); };
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSend(); return; }
@@ -257,7 +259,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       </div>
       {editing?.id === c.id ? (
         <div className="fb-form">
-          <Write label="Edit your comment" people={people} onSend={() => { if (editing.text.trim() && editing.text.trim() !== c.body) void save(); }} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
+          <Write focus label="Edit your comment" people={people} onSend={() => { if (editing.text.trim() && editing.text.trim() !== c.body) void save(); }} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
           <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
         </div>
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
@@ -273,7 +275,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       )}
       {replying?.id === c.id && (
         <div className="fb-form">
-          <Write label="Your reply" rows={2} people={people} onSend={() => { if (replying.text.trim()) void reply(); }} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
+          <Write focus label="Your reply" rows={2} people={people} onSend={() => { if (replying.text.trim()) void reply(); }} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
           <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
