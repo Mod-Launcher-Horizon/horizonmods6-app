@@ -8,6 +8,7 @@ import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CreatorStats } from "../components/CreatorStats";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { PageEditor } from "../components/PageEditor";
 import { Tabs } from "../components/Tabs";
@@ -189,6 +190,7 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
   const theirs = (mod.pendingDescription ?? mod.description ?? "").trim();
   const [text, setText] = useState(() => unsent.get(mod.ident) ?? mod.pendingDescription ?? mod.description ?? "");
   const [leaving, setLeaving] = useState(false);
+  const [numbers, setNumbers] = useState(false);
   // what is typed and not sent survives a look at another screen
   useEffect(() => { if (mod.accepted && text.trim() !== theirs) unsent.set(mod.ident, text); else unsent.delete(mod.ident); }, [mod.ident, mod.accepted, text, theirs]);
   const seen = useRef(theirs);
@@ -204,7 +206,8 @@ function SharedMod({ mod, changed }: { mod: TeamMod; changed(): void }) {
     <section className="ws-card" aria-label={`Shared mod ${mod.title}`}>
       <h3>{mod.title} <span className="muted small mono">{mod.ident}</span></h3>
       {!mod.accepted ? <p className="ws-help">{mod.ident.split("/")[0]} invited you to co-author this mod. If you accept, your name appears on its page; you can edit the page text and mark bug reports fixed. <button type="button" className="btn btn-s" onClick={() => void answer(true)}>Accept</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => void answer(false)}>Decline</button></p> : <>
-        <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}`)}>Open mod page</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=bugs`)}>Read bug reports</button></p>
+        <p><button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}`)}>Open mod page</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${mod.ident}&tab=bugs`)}>Read bug reports</button> <button type="button" className="btn btn-s btn-ghost" aria-expanded={numbers} onClick={() => setNumbers(!numbers)}>Statistics</button></p>
+        {numbers && <CreatorStats ident={mod.ident} />}
         {mod.pendingDescription && <p className="ws-note" role="status">A new text is waiting for a moderator.</p>}
         {!mod.pendingDescription && mod.descriptionRejected && <p className="ws-note ws-note-bad" role="status">A moderator turned down the last text: {mod.descriptionRejected}</p>}
         <p className="ws-hint">Markdown works: **bold**, # headings, - lists and https links.</p>
@@ -307,7 +310,7 @@ const PLAIN: Record<string, string> = { ł: "l", đ: "d", ø: "o", ß: "ss", æ:
 export const slug = (s: string) => s.toLowerCase().replace(/[łđøßæœıþð]/g, (c) => PLAIN[c]!).normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 49);
 const IDENT = /^[a-z0-9][a-z0-9-]{1,38}\/[a-z0-9][a-z0-9-]{1,48}$/;
 
-type Part = "version" | "versions" | "text" | "talk" | "team";
+type Part = "version" | "versions" | "text" | "talk" | "team" | "stats";
 const STEPS = ["Source and screenshots", "Details", "Publish"];
 /** The sections of step 2, and which problems of pack.json each one holds. */
 type Section = "basics" | "page" | "compat" | "deps" | "code" | "more";
@@ -1234,7 +1237,7 @@ export function Workshop() {
   const listed = former ? projects.filter((p) => p.versions.length > 0) : projects;
   const project = listed.find((p) => p.id === sel) ?? listed[0];
   // a project never published has nothing under the last two
-  const shownPart: Part = (part === "talk" || part === "team") && !project?.versions.length ? "version" : part;
+  const shownPart: Part = (part === "talk" || part === "team" || part === "stats") && !project?.versions.length ? "version" : part;
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
   const lastStatus = (p: WorkshopProject) => p.versions[0]?.status;
 
@@ -1318,7 +1321,7 @@ export function Workshop() {
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", "Comments"], ["team", "Co-authors"], ["stats", "Statistics"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>
@@ -1371,7 +1374,9 @@ export function Workshop() {
                 {project.versions.length > 0 ? <>
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
-                </> : <p className="muted small">Comments, bug reports and co-authors appear here after your first version.</p>}
+                  {/* asked for only while the tab is open */}
+                  <div id="ws-panel-stats" role="tabpanel" aria-labelledby="ws-tab-stats" hidden={shownPart !== "stats"}>{shownPart === "stats" && <section className="ws-card" aria-label="Statistics"><h3>Statistics</h3><CreatorStats key={project.id} ident={project.ident} others={projects.filter((p) => p.versions.length).map((p) => ({ ident: p.ident, title: p.title, downloads: p.versions.reduce((a, v) => a + v.downloads, 0) }))} /></section>}</div>
+                </> : <p className="muted small">Comments, bug reports, co-authors and statistics appear here after your first version.</p>}
               </>}
             </div>
           )}

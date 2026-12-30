@@ -249,6 +249,17 @@ export type WorkshopProject = {
   /** Set while a request to delete the mod waits for a moderator, or after it was turned down (`message` says why). */
   deletion?: { status: "requested" | "rejected"; at: string; message: string } | null;
 };
+/** A mod's own numbers. `days` are the last 180 UTC days, today last; `stars` counts ratings of 1 to 5 stars. */
+export type ModStats = {
+  days: { day: string; count: number }[];
+  downloads: number;
+  versions: { rev: string; channel: string; status: string; downloads: number; publishedAt: string | null }[];
+  followers: number;
+  /** Followers there now who began in the last 30 or 90 days. */
+  newFollowers: { d30: number; d90: number };
+  /** `recent`: ratings given or changed in the last 30 or 90 days. */
+  rating: { average: number | null; count: number; stars: number[]; recent: { d30: number; d90: number } };
+};
 /** Someone else's mod you help with; the text comes once you accepted. */
 export type TeamMod = { ident: string; title: string; accepted: boolean; description?: string; pendingDescription?: string | null; descriptionRejected?: string | null };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
@@ -464,6 +475,8 @@ export interface Backend {
     invitations(): Promise<TeamMod[]>;
     answerInvite(ident: string, accept: boolean): Promise<void>;
     setTeamDescription(ident: string, text: string): Promise<void>;
+    /** Totals for a mod you own or co-author. */
+    stats(ident: string): Promise<ModStats>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */

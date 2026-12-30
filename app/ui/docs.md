@@ -130,6 +130,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_set_description` | `{ ident, text }` |
 | workshop | `hz_workshop_set_comments` | `{ ident, off }` |
 | catalog | `hz_catalog_comment_solved` | `{ id, solved, rev }` |
+| workshop | `hz_workshop_stats` | `{ ident }` → totals for a mod you own or co-author (`ModStats`): downloads per day for the last 180 UTC days, all-time downloads and release day per version, followers, ratings. Asked for only when the Statistics tab (or a shared mod's Statistics button) is opened. The dashboard compares a period with the one before only when the mod was out for all of it |
 | workshop | `hz_workshop_team` | `{ ident }` |
 | workshop | `hz_workshop_team_set` | `{ ident, handle, on }` |
 | workshop | `hz_workshop_creators` | `{}` |

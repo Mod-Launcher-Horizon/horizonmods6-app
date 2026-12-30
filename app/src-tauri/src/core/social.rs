@@ -361,6 +361,14 @@ impl Backend {
         Ok(())
     }
 
+    /// Totals (downloads, followers, ratings) for a mod you own or co-author.
+    pub fn workshop_stats(&self, ident: &str) -> Res<Value> {
+        let token = self.signed_in()?;
+        require_ident(ident)?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), &format!("creator/stats/{ident}"))?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
     /// Other people's mods you were invited to help with.
     pub fn team_list(&self) -> Res<Value> {
         let token = self.signed_in()?;
