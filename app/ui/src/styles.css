@@ -842,12 +842,14 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .mv-safe { margin: 0; padding: 10px 14px; border: 1px solid var(--hz-line); border-radius: var(--hz-radius-m); color: var(--hz-text-2); }
 .installing progress { width: 100%; }
 .note { overflow-wrap: anywhere; }
-/* Notifications have a row of their own above the status bar, so they never lie over a button. Dialogs make room for them. */
+/* Notifications have a row of their own at the very bottom, under the status bar, so they never lie over a button. Dialogs end above it. */
 .toasts { position: relative; left: auto; right: auto; bottom: auto; gap: 6px; align-items: stretch; max-height: 40vh; overflow: auto; }
 .toasts:has(.toast) { padding: 6px 14px; background: var(--chrome); border-top: 1px solid var(--hz-line-soft); }
 .toast { width: auto; align-items: center; padding: 4px 6px; border: 0; background: none; box-shadow: none; }
 .toast-text { padding-top: 0; }
-.shell:has(.toast) .dialog { max-height: 70vh; }
+.scrim { bottom: var(--toasts-h, 0px); }
+.dialog { max-height: calc(76vh - var(--toasts-h, 0px)); }
+.dialog.dialog-wide { max-height: calc(92vh - var(--toasts-h, 0px)); }
 .seq-n { min-width: 26px; width: auto; background: none; border: 0; padding: 4px 2px; font: inherit; font-family: var(--hz-font-mono); cursor: pointer; }
 .seq-n:hover { color: var(--hz-text); text-decoration: underline; }
 .seq-to { width: 64px; }

@@ -167,6 +167,15 @@ export function Shell() {
   const toasts = useApp((s) => s.toasts);
   const dismiss = useApp((s) => s.dismissToast);
   const paletteOpen = useApp((s) => s.paletteOpen);
+  // how tall the messages at the bottom are right now, so windows over the app end above them
+  const [toastRow, setToastRow] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!toastRow || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement.style;
+    const watch = new ResizeObserver(() => root.setProperty("--toasts-h", `${toastRow.offsetHeight}px`));
+    watch.observe(toastRow);
+    return () => { watch.disconnect(); root.removeProperty("--toasts-h"); };
+  }, [toastRow]);
   const launchGame = useApp((s) => s.launchGame);
   const running = useApp((s) => s.game?.running ?? false);
   const select = useApp((s) => s.select);
@@ -335,9 +344,6 @@ export function Shell() {
         </div>
         <div id="panel-slot" className="panel-slot" />
       </div>
-      <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
-        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
-      </div>
       <footer className="statusbar">
         <NavLink to="/discover" className="status-item">+ Add a mod</NavLink>
         <NavLink to="/transfers" className="status-item status-dl">
@@ -346,6 +352,9 @@ export function Shell() {
         </NavLink>
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
+      <div ref={setToastRow} className="toasts" role="region" aria-label="Notifications" aria-live="polite">
+        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
+      </div>
       {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
       {paletteOpen && <Palette />}
     </div>
