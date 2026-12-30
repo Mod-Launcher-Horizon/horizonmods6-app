@@ -42,6 +42,7 @@ export const tauriBackend: Backend = {
     bundle: (code) => call("hz_catalog_bundle", { code }),
     notesRead: (ids) => call("hz_catalog_notes_read", { ids: ids ?? [] }),
     comments: (ident, page, bugs) => call("hz_catalog_comments", { ident, page: page ?? 1, bugs: !!bugs }),
+    people: (q) => call("hz_catalog_people", { q }),
     addComment: (ident, body, parent, bug) => call("hz_catalog_comment_add", { ident, body, parent: parent ?? null, bug: !!bug }),
     solveComment: async (id, solved, rev) => { await call("hz_catalog_comment_solved", { id, solved, rev: rev ?? null }); },
     likeComment: (id, on) => call("hz_catalog_comment_like", { id, on }),

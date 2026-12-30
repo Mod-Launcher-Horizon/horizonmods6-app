@@ -179,7 +179,9 @@ export type TeamDecision = {
 export type AgeStatus = { adult: boolean; birthSet: boolean };
 /** What players say about a mod. The text is plain; render it as text. */
 /** The fields after `editedAt` are absent from older servers, which have no replies or likes. */
-export type ModComment = { id: string; author: string; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
+/** Someone who can be mentioned with "@". */
+export type Person = { handle: string; avatar: string | null };
+export type ModComment = { id: string; author: string; /** The writer's picture; absent on a server that does not send it. */ avatar?: string | null; body: string; createdAt: string; editedAt: string | null; likes?: number; liked?: boolean; bug?: boolean; solved?: boolean; fixedIn?: string; removed?: boolean; mentions?: string[]; replies?: ModComment[] };
 export type Recommendation = { count: number; mine: boolean; own: boolean };
 export type NoticeLevel = "all" | "important" | "off";
 /** `mine` and `minutes` are null when signed out; `minutes` is the play time the server knows, `needed` what a rating takes. */
@@ -321,6 +323,8 @@ export interface Backend {
     rate(ident: string, stars: number): Promise<{ stars: number; average: number; count: number }>;
     /** Newest first, a page at a time; `next` is the page with older ones, or null. */
     comments(ident: string, page?: number, bugs?: boolean): Promise<{ items: ModComment[]; next: number | null; closed?: boolean; canSolve?: boolean; counts?: { comments: number; openBugs: number } }>;
+    /** Names that start with `q` (two letters or more). Signed-in people only. */
+    people(q: string): Promise<Person[]>;
     /** With `parent`, a reply to that comment. */
     addComment(ident: string, body: string, parent?: string, bug?: boolean): Promise<ModComment>;
     /** A bug report fixed, or open again: for the mod's creator and co-authors. */

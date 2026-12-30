@@ -288,6 +288,16 @@ impl Backend {
         Ok(page)
     }
 
+    /// Names that start with what was typed after "@", with their pictures. Signed-in people only.
+    pub fn catalog_people(&self, q: &str) -> Res<Value> {
+        let q = q.to_ascii_lowercase();
+        if !(2..=40).contains(&q.len()) || !q.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(invalid("Type at least two letters of the name."));
+        }
+        self.signed_in()?;
+        Ok(self.gateway_get_json(&format!("people?q={q}"))?.get("items").cloned().unwrap_or_else(|| json!([])))
+    }
+
     pub fn catalog_comment_add(&self, ident: &str, body: &str, parent: Option<&str>, bug: bool) -> Res<Value> {
         require_ident(ident)?;
         let token = self.signed_in()?;

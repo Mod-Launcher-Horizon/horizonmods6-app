@@ -1,10 +1,11 @@
 import { useSearchParams } from "react-router";
-import { useEffect, useState, useRef } from "react";
-import type { ModComment, RatingState, Recommendation, ReportReason } from "../ipc/contract";
+import { useEffect, useId, useState, useRef, type KeyboardEvent } from "react";
+import type { ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
 import { ago } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 import type { PageTab, TalkInfo } from "./ModView";
 import { Modal } from "./ui";
+import { Face } from "./Face";
 
 const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or harassment"], ["nsfw", "Adult content"], ["malware", "Malware"], ["copyright", "Copyright"], ["other", "Something else"]];
 const MAX = 500;
@@ -27,17 +28,57 @@ export function CommentBody({ text, mentions = [] }: { text: string; mentions?: 
   );
 }
 
-/** A comment field. Typing "@" offers the people already in the talk; any other name can be typed in full. */
-function Write({ label, value, onChange, people, rows = 3, placeholder, max = MAX }: { max?: number; label: string; value: string; onChange(v: string): void; people: string[]; rows?: number; placeholder?: string }) {
+const OFFERED = 6;
+
+/** Who a "@" can offer: the people in this talk first, then anyone whose name starts the same, asked for from two letters. */
+function useOffered(at: string | undefined, people: Person[]): Person[] {
+  const backend = useBackend();
+  const [found, setFound] = useState<{ q: string; items: Person[] }>({ q: "", items: [] });
+  useEffect(() => {
+    if (at === undefined || at.length < 2) return;
+    let live = true;
+    // a short wait, so a name typed quickly asks once; a server without this list just leaves the talk's own people
+    const t = setTimeout(() => backend.catalog.people(at).then((items) => { if (live) setFound({ q: at, items }); }, () => undefined), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [backend, at]);
+  if (at === undefined) return [];
+  // the last answer still helps while the next letter is on its way
+  const all = [...people, ...(at.startsWith(found.q) && found.q ? found.items : [])].filter((p) => p.handle.startsWith(at) && p.handle !== at);
+  return all.filter((p, n) => all.findIndex((x) => x.handle === p.handle) === n).slice(0, OFFERED);
+}
+
+/** A comment field. Typing "@" offers names to pick with the mouse or the arrows; Ctrl+Enter sends. */
+function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, max = MAX }: { max?: number; label: string; value: string; onChange(v: string): void; onSend(): void; people: Person[]; rows?: number; placeholder?: string }) {
   const at = /(?:^|\s)@([a-z0-9_]*)$/i.exec(value)?.[1]?.toLowerCase();
-  const offered = at === undefined ? [] : people.filter((p) => p.startsWith(at) && p !== at).slice(0, 5);
+  const offered = useOffered(at, people);
+  const [active, setActive] = useState(0);
+  /** The text for which the list was closed with Escape: typing on opens it again. */
+  const [closed, setClosed] = useState<string | null>(null);
+  const open = offered.length > 0 && closed !== value;
+  const current = Math.min(active, offered.length - 1);
+  const list = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  const pick = (handle: string) => { onChange(`${value.slice(0, value.length - (at?.length ?? 0))}${handle} `); setActive(0); box.current?.focus(); };
+  const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSend(); return; }
+    if (!open) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((current + (e.key === "ArrowDown" ? 1 : offered.length - 1)) % offered.length); }
+    else if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); pick(offered[current]!.handle); }
+    // only the list closes, not the window the comments are in
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setClosed(value); }
+  };
   return (
     <>
-      <label className="field">{label}<textarea className="input" rows={rows} maxLength={max} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} /></label>
-      {offered.length > 0 && (
-        <div className="fb-people" aria-label="People to mention">
-          {offered.map((p) => <button key={p} type="button" className="btn btn-s btn-ghost" onClick={() => onChange(`${value.slice(0, value.length - (at?.length ?? 0))}${p} `)}>@{p}</button>)}
-        </div>
+      <label className="field">{label}<textarea ref={box} className="input" rows={rows} maxLength={max} value={value} onChange={(e) => { setActive(0); onChange(e.target.value); }} onKeyDown={keys} placeholder={placeholder}
+        aria-autocomplete="list" aria-controls={open ? list : undefined} aria-activedescendant={open ? `${list}-${current}` : undefined} /></label>
+      {open && (
+        <ul id={list} className="fb-people" role="listbox" aria-label="People to mention">
+          {offered.map((p, n) => (
+            <li key={p.handle} id={`${list}-${n}`} role="option" aria-selected={n === current} aria-label={`@${p.handle}`} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(n)} onClick={() => pick(p.handle)}>
+              <Face handle={p.handle} src={p.avatar} /><span>@{p.handle}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );
@@ -184,7 +225,8 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   };
 
   // the people a "@" can offer: who already wrote here
-  const people = [...new Set((comments ?? []).flatMap((c) => [c, ...(c.replies ?? [])]).map((c) => c.author))].filter((a) => a && a !== me);
+  const written = (comments ?? []).flatMap((c) => [c, ...(c.replies ?? [])]).filter((c) => c.author && c.author !== me);
+  const people: Person[] = written.filter((c, n) => written.findIndex((x) => x.author === c.author) === n).map((c) => ({ handle: c.author, avatar: c.avatar ?? null }));
   const solve = async (c: ModComment) => {
     const fixedIn = c.solved ? undefined : fixIn[c.id] || undefined;
     if (await act(async () => { await backend.catalog.solveComment(c.id, !c.solved, fixedIn); return true; }, c.solved ? "Report reopened" : "Marked as fixed")) {
@@ -204,7 +246,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   };
   const one = (c: ModComment) => (
     <>
-      <div className="row-between"><span><strong>{c.removed ? "Removed" : c.author}</strong> <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span>{c.bug && !c.removed && <> <span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? (c.fixedIn ? `Fixed in ${c.fixedIn}` : "Fixed") : "Open"}</span></>}</span>
+      <div className="row-between"><span className="fb-who">{c.removed ? <strong>Removed</strong> : <a href={`#/creator/${c.author}`}><Face handle={c.author} src={c.avatar} /><strong>{c.author}</strong></a>} <span className="muted small">{ago(c.createdAt)}{c.editedAt ? " (edited)" : ""}</span>{c.bug && !c.removed && <> <span className={c.solved ? "pill bug-fixed" : "pill"}>{c.solved ? (c.fixedIn ? `Fixed in ${c.fixedIn}` : "Fixed") : "Open"}</span></>}</span>
         {me !== null && !c.removed && (
           <span className="fb-actions">
             {c.author === me && !shut && <button type="button" className="btn btn-s btn-ghost" onClick={() => { if (editing?.id !== c.id) setEditing({ id: c.id, text: c.body }); }}>Edit</button>}
@@ -219,7 +261,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       </p>}
       {editing?.id === c.id ? (
         <div className="fb-form">
-          <Write label="Edit your comment" people={people} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
+          <Write label="Edit your comment" people={people} onSend={() => { if (editing.text.trim() && editing.text.trim() !== c.body) void save(); }} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
           <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
         </div>
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
@@ -231,7 +273,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       )}
       {replying?.id === c.id && (
         <div className="fb-form">
-          <Write label="Your reply" rows={2} people={people} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
+          <Write label="Your reply" rows={2} people={people} onSend={() => { if (replying.text.trim()) void reply(); }} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
           <div className="row-between"><span className="muted small">{replying.text.length}/{MAX}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
@@ -276,7 +318,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {part && me === null && !shut && <p className="small"><a href="#/sign-in">{bugs ? "Sign in to report a bug" : "Sign in to comment"}</a></p>}
       {me !== null && !shut && (
         <div className="fb-form">
-          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
+          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} onSend={() => { if (text.trim() && text.length <= max) void post(); }} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
           {bugs && context && <span className="muted small">Added to your report: {context}.</span>}
           <div className="row-between"><span className="muted small">{text.length}/{max}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
         </div>
