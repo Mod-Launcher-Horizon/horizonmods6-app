@@ -2,7 +2,7 @@ import { checkPack } from "@horizon/contracts";
 import { act as flush, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { Installing } from "./components/Installing";
 import { Segmented } from "./components/ui";
@@ -19,8 +19,6 @@ const setup = (path: string, backend = new MockBackend({ simulate: false })) => 
   render(<MemoryRouter initialEntries={[path]}><App backend={backend} /></MemoryRouter>);
   return { backend, user };
 };
-beforeEach(() => localStorage.setItem("hz.tour", "1"));
-afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("clashes the person has decided on", () => {
   const c = (extra: Partial<Clash> = {}): Clash => ({ kind: "file", idents: ["a", "b"], files: ["f"], winner: "b", explanation: "", ...extra });
@@ -322,7 +320,6 @@ describe("second review", () => {
 });
 
 it("a loadout that has an unreviewed program on asks before it stays on", async () => {
-  localStorage.clear();
   const backend = new MockBackend({ simulate: false });
   const real = backend.library.list.bind(backend.library);
   const on = (await real()).find((m) => m.enabled && m.needs.length === 0 && m.ident !== "horizon/pulse-runtime")!;
@@ -336,10 +333,6 @@ it("a loadout that has an unreviewed program on asks before it stays on", async 
 
 describe("third review", () => {
   const openDetails = async (backend: MockBackend, change: (d: Record<string, unknown>) => void) => {
-    localStorage.clear();
-    // cleared, the first-run tours would start on a slow machine and take the page away from under the test
-    localStorage.setItem("hz.tour", "1");
-    localStorage.setItem("hz.tour.workshop", "1");
     const scan = backend.workshop.scanFolder.bind(backend.workshop);
     vi.spyOn(backend.workshop, "scanFolder").mockImplementation(async (f) => { const r = await scan(f); const draft = structuredClone(r.draft) as Record<string, unknown>; change(draft); return { ...r, draft } as typeof r; });
     const { user } = setup("/workshop", backend);
@@ -387,7 +380,6 @@ describe("third review", () => {
   });
 
   it("offers to try again when the creator account cannot be loaded", async () => {
-    localStorage.clear();
     const backend = new MockBackend({ simulate: false });
     vi.spyOn(backend.workshop, "creatorStatus").mockRejectedValueOnce(new Error("offline"));
     const { user } = setup("/workshop", backend);
@@ -397,7 +389,6 @@ describe("third review", () => {
   });
 
   it("moves a mod to a typed place", async () => {
-    localStorage.clear();
     const backend = new MockBackend({ simulate: false });
     const { user } = setup("/sequence", backend);
     await user.click(await screen.findByRole("button", { name: /^Place 5\. / }));
@@ -407,7 +398,6 @@ describe("third review", () => {
   });
 
   it("says that mod files stay in the game folder, and picks the save folder right on Home", async () => {
-    localStorage.clear();
     const backend = new MockBackend({ simulate: false });
     const status = backend.game.status.bind(backend.game);
     vi.spyOn(backend.game, "status").mockImplementation(async () => ({ ...(await status()), modsPlaced: true }));
@@ -420,7 +410,6 @@ describe("third review", () => {
 });
 
 it("the preview tabs of the Workshop answer to the arrow keys, and a long list of versions starts short", async () => {
-  localStorage.clear();
   const backend = new MockBackend({ simulate: false });
   const list = backend.workshop.projects.bind(backend.workshop);
   vi.spyOn(backend.workshop, "projects").mockImplementation(async () => (await list()).map((p) => ({ ...p, versions: Array.from({ length: 5 }, (_, n) => ({ ...p.versions[0]!, rev: `1.0.${9 - n}` })) })));
