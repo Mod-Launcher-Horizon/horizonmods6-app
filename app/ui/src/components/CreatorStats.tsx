@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ModStats } from "../ipc/contract";
 import { useCountUp, useSeen } from "../lib/motion";
+import { CopyButton } from "./CopyButton";
 import { useBackend } from "../state/store";
 
 /** Another mod of the same creator, to compare with: all-time totals, which the Workshop list already has. */
@@ -13,6 +14,13 @@ const plural = (n: number, one: string) => `${num.format(n)} ${one}${n === 1 ? "
 const sum = (days: ModStats["days"]) => days.reduce((a, d) => a + d.count, 0);
 /** How many rows a comparison shows before "Show all". */
 const FEW = 6;
+
+/** Every day that is kept, for a spreadsheet: the date, the downloads and what came out. */
+export function csv(stats: ModStats): string {
+  const out = new Map<string, string[]>();
+  for (const v of [...stats.versions].reverse()) if (v.publishedAt) { const d = v.publishedAt.slice(0, 10); out.set(d, [...(out.get(d) ?? []), v.rev]); }
+  return ["day,downloads,released", ...stats.days.map((d) => `${d.day},${d.count},${(out.get(d.day) ?? []).join(" ")}`)].join("\n");
+}
 
 /** The change from the period before, in words. A percentage only when there is enough to take one of. */
 function changed(now: number, before: number, range: number): { arrow: string; text: string } {
@@ -144,6 +152,7 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
       <div className="toolbar" role="group" aria-label="Period">
         {([30, 90] as const).map((n) => <button key={n} type="button" className={`btn btn-s${range === n ? "" : " btn-ghost"}`} aria-pressed={range === n} onClick={() => setRange(n)}>Last {n} days</button>)}
       </div>
+      <CopyButton className="btn btn-s btn-ghost" copy={() => navigator.clipboard.writeText(csv(stats)).then(() => true, () => false)}>Copy daily numbers as CSV</CopyButton>
       <div className="cs-tiles">
         <Card label={`Downloads, last ${range} days`} value={num.format(total)} count={total} note={<>{delta ? <><span aria-hidden="true">{delta.arrow} </span>{delta.text}</> : "Nothing to compare with yet"}{today.count > 0 && <>. {num.format(today.count)} more today so far</>}</>} />
         <Card label="Downloads, all time" value={num.format(stats.downloads)} count={stats.downloads} note={plural(stats.versions.length, "released version")} />

@@ -3,7 +3,7 @@ import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../compo
 import type { DeployMethod, GameInstall, NoticeLevel, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { THEMES, applyTheme, getTheme, type Theme } from "../lib/theme";
+import { SIZES, THEMES, applyTextSize, applyTheme, getTextSize, getTheme, type Theme } from "../lib/theme";
 import { useInk } from "../lib/motion";
 import { useApp, useBackend } from "../state/store";
 import { TOUR_EVENT } from "../components/Tour";
@@ -27,6 +27,7 @@ export function Settings() {
   const member = useApp((s) => s.account.kind === "member");
   const [askBirth, setAskBirth] = useState(false);
   const [theme, setTheme] = useState<Theme>(getTheme);
+  const [size, setSize] = useState(getTextSize);
   // Kept on the account, not on this PC. Null while signed out, and on a server that has no such setting yet.
   const [level, setLevel] = useState<NoticeLevel | null>(null);
   useEffect(() => {
@@ -134,6 +135,9 @@ export function Settings() {
       </section>
       <section id="set-appearance" aria-labelledby="set-appearance-h" className="stack card-section">{head("appearance", "Appearance")}
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
+        <label className="setting"><strong>Text size</strong><br />
+          <select value={size} onChange={(e) => { const n = Number(e.target.value); setSize(n); applyTextSize(n); }}>{SIZES.map((n) => <option key={n} value={n}>{n}%</option>)}</select>
+        </label>
       </section>
       <section id="set-updates" aria-labelledby="set-updates-h" className="stack card-section">{head("updates", "Updates")}
         <label className="setting"><strong>Default mod update policy</strong><br />
