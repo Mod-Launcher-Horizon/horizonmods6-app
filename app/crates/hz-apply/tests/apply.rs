@@ -45,6 +45,33 @@ fn applying_again_replaces_the_previous_deployment() {
     assert_eq!(f.t.snapshot(), f.stock);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_game_file_is_not_replaced_through_its_short_name() {
+    let t = hz_bench::TempGame::new();
+    t.write("game.exe", b"EXE");
+    t.write("horizon/longfilename.core", b"STOCK");
+    t.write("horizon/car~1.core", b"STOCK-CAR");
+    if !t.root.join("horizon/LONGFI~1.COR").exists() {
+        return; // short names are switched off on this drive
+    }
+    let place = |ident: &str, name: &str| {
+        let m = hz_bench::PackFolder::new(ident, "1.0.0").file("a.core", b"MOD").place("a.core", Some(&format!("game:/horizon/{name}")));
+        plan(&[stage_pack(&t, m, &name.replace('~', "-"))]).unwrap()
+    };
+    let (short, real) = (place("ann/one", "LONGFI~1.COR"), place("ann/two", "CAR~1.core"));
+    let stock = t.snapshot();
+    let mut f = Fix { t, plan: short, stock };
+    let d = deployer(&f, None);
+    let e = apply(&d, &f).unwrap_err().to_string();
+    assert!(e.contains("ann/one") && e.contains("LONGFI~1.COR"), "{e}");
+    assert_eq!(f.t.snapshot(), f.stock);
+
+    // a file that is really called that is an ordinary one
+    f.plan = real;
+    assert_eq!(apply(&d, &f).unwrap().backed_up, 1);
+}
+
 #[test]
 fn cross_volume_fallback_copies_and_still_resets() {
     let f = fixture();

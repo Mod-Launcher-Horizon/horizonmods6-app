@@ -168,6 +168,14 @@ fn plain_parents(game_root: &Path, path: &SafePath) -> Result<()> {
     Ok(())
 }
 
+/// Whether the file found at `path` really has another, longer name. Windows also finds `longfilename.core` as `LONGFI~1.COR`; once
+/// moved to the backup folder it has only the name it was moved back to, so the game would not find it after an undo.
+fn is_short_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).filter(|n| cfg!(windows) && n.contains('~')) else { return false };
+    let mut there = path.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten();
+    !there.any(|e| e.file_name().to_string_lossy().to_lowercase() == name)
+}
+
 /// Where the changed copy of a settings file is stored. The time of the mod's stored file is part of the name, so a mod that
 /// was installed again (or a file the launcher wrote anew) starts from its own settings. `None` when there is no such file.
 fn edit_slot(state_dir: &Path, src: &Path, dest: &SafePath) -> Option<PathBuf> {
@@ -590,6 +598,9 @@ impl Deployer {
             let target = f.dest.join_to(&self.game_root);
             match fs::symlink_metadata(&target) {
                 Ok(m) if m.is_dir() => return Err(ApplyError::Invalid(format!("{} is a directory in the game folder", f.dest.as_str()))),
+                Ok(_) if is_short_name(&target) => {
+                    return Err(ApplyError::UnsafeContent(format!("{} wants to replace {}, which is only Windows' short name for another file in the game folder. Switch the mod off to play.", f.ident, f.dest.as_str())));
+                }
                 Ok(m) => {
                     let bdir = SafePath::parse(BACKUP_DIR)?;
                     self.ensure_dir(&lpath, &bdir)?;
