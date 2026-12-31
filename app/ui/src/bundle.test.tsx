@@ -25,7 +25,7 @@ describe("a bundle code", () => {
 describe("a shared bundle", () => {
   it("opens from its link, says who made it, and installs only what the person asks for", async () => {
     const { backend, user } = await setup();
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     const install = vi.spyOn(backend.catalog, "install");
     link(backend, { kind: "bundle", code: "DUSK23" });
     expect(await screen.findByRole("heading", { name: "Night Drive" })).toBeInTheDocument();

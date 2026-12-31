@@ -329,7 +329,10 @@ impl Backend {
         let lines: Vec<&str> = log.lines().collect();
         let tail = lines[lines.len().saturating_sub(LINES)..].join("\n");
         let build = self.active_install().ok().and_then(|i| i.dto.build).unwrap_or_else(|| "unknown".into());
-        format!("HorizonMods {}\nSystem: {} {}\nGame build: {build}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, if tail.is_empty() { "The log is empty." } else { &tail })
+        // which mods were in, in load order: the first thing a creator asks about a crash
+        let on: Vec<String> = self.library_list().unwrap_or_default().iter().filter(|m| m.enabled).map(|m| format!("{} {}", m.ident, m.rev)).collect();
+        let mods = if on.is_empty() { "none".to_owned() } else { on.join(", ") };
+        format!("HorizonMods {}\nSystem: {} {}\nGame build: {build}\nMods switched on, in load order: {mods}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, if tail.is_empty() { "The log is empty." } else { &tail })
     }
 
     /// Messages not shown yet, oldest first. The UI shows each once, then marks it read.

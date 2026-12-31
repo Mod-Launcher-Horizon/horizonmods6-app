@@ -130,6 +130,7 @@ export const tauriBackend: Backend = {
     setHidden: async (ident, hidden) => { await call("hz_workshop_set_hidden", { ident, hidden }); },
     gallery: (ident) => call("hz_workshop_gallery", { ident }),
     setGallery: async (ident, paths, repo, pairs) => { await call("hz_workshop_set_gallery", { ident, paths, repo, pairs: pairs ?? null }); },
+    clearGallery: async (ident) => { await call("hz_workshop_clear_gallery", { ident }); },
     creators: () => call("hz_workshop_creators"),
     scanFolder: (folder) => call("hz_workshop_scan_folder", { folder }),
     recentCommits: (folder) => call("hz_workshop_recent_commits", { folder }),

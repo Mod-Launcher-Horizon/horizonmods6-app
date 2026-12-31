@@ -23,7 +23,7 @@ pub enum WireError {
     Network(String),
     #[error("{}", status_text(*.0))]
     Status(u16),
-    #[error("local io: {0}")]
+    #[error("problem with a file on this computer: {}", hz_kernel::io_message(.0))]
     Io(#[from] std::io::Error),
     #[error("sha-256 mismatch")]
     HashMismatch,

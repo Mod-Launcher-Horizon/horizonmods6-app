@@ -292,6 +292,7 @@ pub fn run() {
             commands::hz_workshop_publish_repo,
             commands::hz_workshop_capabilities,
             commands::hz_workshop_set_gallery,
+            commands::hz_workshop_clear_gallery,
             commands::hz_catalog_gallery,
             commands::hz_catalog_rating,
             commands::hz_catalog_rate,

@@ -488,6 +488,8 @@ export interface Backend {
     /** Sends up to five PNG or JPEG paths of your verified repository for review. The server reads the files itself. */
     /** `repo`: which verified repository the images come from; only needed when there are several. */
     setGallery(ident: string, paths: string[], repo?: string, pairs?: [number, number][]): Promise<void>;
+    /** Takes every screenshot down, published and waiting. */
+    clearGallery(ident: string): Promise<void>;
     /** Names of creators, to suggest one to invite. */
     creators(): Promise<string[]>;
     scanFolder(folder: string): Promise<FolderScan>;

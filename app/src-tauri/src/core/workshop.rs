@@ -770,6 +770,13 @@ impl Backend {
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
     }
 
+    /// Takes every screenshot of your mod down, the published ones and any waiting for review.
+    pub fn workshop_clear_gallery(&self, ident: &str) -> Res<()> {
+        let (token, slug) = self.own_slug(ident)?;
+        self.gateway(ApiRequest::json("DELETE", String::new(), &json!({})).with_token(Some(token)), &format!("creator/projects/{slug}/gallery"))?;
+        Ok(())
+    }
+
     fn own_slug(&self, ident: &str) -> Res<(String, String)> {
         let (token, handle) = self.require_member()?;
         require_ident(ident)?;

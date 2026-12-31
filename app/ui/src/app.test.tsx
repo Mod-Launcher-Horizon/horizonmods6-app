@@ -300,20 +300,20 @@ describe("Home", () => {
     const list = await backend.library.list(); const first = list[0]!;
     vi.spyOn(backend.library, "list").mockResolvedValue(list.map((m, i) => (i === 0 ? { ...m, enabled: true, startsGame: true } : m)));
     render(<MemoryRouter initialEntries={["/"]}><App backend={backend} /></MemoryRouter>);
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     expect(screen.queryByRole("region", { name: "Port needed" })).toBeNull();
   });
 
   it("shows game status, the load horizon summary and a Launch button", async () => {
     setup();
-    expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Loadout health: \d+ fine/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Launch with mods" })).toBeEnabled();
   });
 
   it("switches the launch mode and launches stock", async () => {
     const { user, backend } = setup();
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     await user.click(screen.getByRole("radio", { name: "Stock" }));
     await user.click(screen.getByRole("button", { name: "Launch stock" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Game is running" })).toBeInTheDocument());
@@ -322,7 +322,7 @@ describe("Home", () => {
 
   it("toggles a mod and shows the clash note for the selected one", async () => {
     const { user } = setup();
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     await user.click(within(screen.getByRole("main")).getByRole("button", { name: /Low Tide Traffic/ }));
     expect(within(screen.getByRole("complementary", { name: "Selected mod" })).getByText(/both write/)).toBeInTheDocument();
     const sw = screen.getByRole("switch", { name: "Quiet Streets on" });
@@ -414,7 +414,7 @@ describe("Onboarding", () => {
     for (let i = 0; i < 3; i++) await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("heading", { name: "How launching works" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish" }));
-    expect(await screen.findByRole("heading", { name: "Ready to drive" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ })).toBeInTheDocument();
   });
 });
 
@@ -619,7 +619,7 @@ describe("Workshop details step", () => {
 
   it("an install link opens the mod page and installs nothing by itself", async () => {
     const { backend } = setup("/");
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     const install = vi.spyOn(backend.library, "installFromFile");
     act(() => (backend as unknown as { emit(e: string, p: unknown): void }).emit("deeplink", { kind: "install", ident: "marlow/low-tide-traffic" }));
     expect(await within(await screen.findByRole("dialog", { name: "Mod details" })).findByRole("heading", { name: "Low Tide Traffic" })).toBeInTheDocument();
@@ -628,7 +628,7 @@ describe("Workshop details step", () => {
 
   it("follows a horizon:// link: the Workshop after a proof, a mod page from a shared link", async () => {
     const { backend } = setup("/");
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     const emit = (p: { kind: string; ident?: string }) => (backend as unknown as { emit(e: string, p: unknown): void }).emit("deeplink", p);
     act(() => emit({ kind: "workshop" }));
     await waitFor(() => expect(screen.getByRole("link", { name: "Workshop" })).toHaveAttribute("aria-current", "page"));
@@ -1003,7 +1003,7 @@ describe("18+", () => {
 describe("Palette", () => {
   it("opens with Ctrl+K and navigates", async () => {
     const { user } = setup();
-    await screen.findByRole("heading", { name: "Ready to drive" });
+    await screen.findByRole("heading", { name: /^Ready(, with warnings| to drive)$/ });
     await user.keyboard("{Control>}k{/Control}");
     const box = screen.getByRole("combobox", { name: /Search commands/ });
     expect(box).toHaveFocus();

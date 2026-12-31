@@ -26,7 +26,7 @@ export function SignInPanel({ reason }: { reason?: string }) {
           <Cover ident="horizonmods/workshop" size="panel" />
           <h1>Sign in</h1>
           <p>{reason ?? "Your Garage, Loadouts and Launch work without an account. Sign in to publish in the Workshop, rate mods and follow creators."}</p>
-          <p className="small muted">New here? Signing in with Fluxer creates your account. We only read your Fluxer name, never your e-mail or password. While you are signed in, HorizonMods sends the server how long you played with each mod, so it knows whether you can rate it.</p>
+          <p className="small muted">New here? Signing in with Fluxer creates your account. From Fluxer we take your name, account ID and picture (and a banner, if it gives one), never your e-mail or password. While you are signed in, HorizonMods sends the server how long you played with each mod, so it knows whether you can rate it.</p>
           <div className="toolbar">
             <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.account.signIn().then(() => true)).then((started) => { if (started) toast("info", "Finish signing in in your browser"); return refresh(); })}>Sign in with Fluxer</button>
             <button type="button" className="btn" onClick={() => navigate("/")}>Continue as guest</button>

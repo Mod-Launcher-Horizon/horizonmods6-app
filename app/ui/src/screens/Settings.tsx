@@ -159,7 +159,7 @@ export function Settings() {
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
         <Words />
-        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system and the latest messages, without your home folder name.</p>
+        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system, the names of the mods switched on (18+ ones too) and the latest messages, without your home folder name. Read them before you post them.</p>
         <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
         <p className="muted small">Removing HorizonMods from this PC? On Windows the uninstaller takes the mods out of the game. On Linux use Reset to stock on Home first, or mod files stay in the game folder, and use Export my saves under Saves: removing the app cannot ask you. Your game’s own saves are never removed.</p>
       </section>
