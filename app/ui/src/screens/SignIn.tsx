@@ -8,6 +8,7 @@ import { DecisionsPanel } from "../components/DecisionsPanel";
 import { ConfirmBanner, SecurityPanel } from "../components/SecurityPanel";
 import { useApp, useBackend } from "../state/store";
 
+const PANEL = "https://horizonmods-admin.horizon-gateway.workers.dev";
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
 const ROLE: Record<string, string> = { user: "Player", creator: "Creator", staff: "Staff" };
 
@@ -121,6 +122,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         </div>
         <div className="profile-actions">
           <button type="button" className="btn" onClick={() => open(`/creators/${handle}`)}>View public page</button>
+          {status?.role === "staff" && <button type="button" className="btn" onClick={() => void backend.system.openUrl(PANEL).catch(() => undefined)}>Open admin panel</button>}
           <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
           <button type="button" className="btn btn-ghost" title="Ends your session on every device, including the website" onClick={() => { setTab("security"); void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere"); }}>Sign out everywhere</button>
         </div>

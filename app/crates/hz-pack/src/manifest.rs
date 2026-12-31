@@ -790,3 +790,12 @@ mod external_need_tests {
         assert!(!SEEN_RE.is_match("   "));
     }
 }
+
+#[cfg(test)]
+mod starter_tests {
+    #[test]
+    fn the_starter_mod_is_valid() {
+        let text = include_str!("../../../../docs/starter-mod/pack.json");
+        assert_eq!(super::validate(&serde_json::from_str(text).unwrap()).err().unwrap_or_default().iter().map(|i| i.message.clone()).collect::<Vec<_>>(), Vec::<String>::new());
+    }
+}

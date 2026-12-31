@@ -93,7 +93,7 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
 }
 
 /** Tells the moderators about a mod, a comment or a bundle: why, and anything to add. */
-export function ReportModal({ kind, id, title, about, onClose }: { kind: "comment" | "mod" | "bundle"; id: string; title: string; about: string; onClose(): void }) {
+export function ReportModal({ kind, id, title, about, onClose }: { kind: "comment" | "mod" | "bundle" | "user"; id: string; title: string; about: string; onClose(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [reason, setReason] = useState<ReportReason>("spam");

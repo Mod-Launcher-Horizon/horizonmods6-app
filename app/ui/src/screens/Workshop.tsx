@@ -24,7 +24,7 @@ import { Confirm, Cover, Modal } from "../components/ui";
 import { forgetShots } from "../lib/shots";
 import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "../components/Tour";
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
-import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, TeamMod, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
+import type { InboxItem, BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, TeamMod, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { SITE } from "../lib/share";
 import { useApp, useBackend, useAppStore } from "../state/store";
@@ -200,6 +200,33 @@ function TeamCard({ ident }: { ident: string }) {
 const unsent = new Map<string, string>();
 
 /** Other people's mods this account was invited to. */
+/** Comments and bug reports from all of one's mods, so nobody has to open them one by one. Nothing to show: nothing is drawn. */
+function Inbox() {
+  const backend = useBackend();
+  const navigate = useNavigate();
+  const [items, setItems] = useState<InboxItem[]>([]);
+  const [all, setAll] = useState(false);
+  const { key } = useLocation();
+  useEffect(() => { backend.workshop.inbox().then((r) => setItems(r.items), () => undefined); }, [backend, key]);
+  if (items.length === 0) return null;
+  const waiting = items.filter((c) => !c.answered);
+  const list = all ? items : waiting;
+  return (
+    <section className="ws-card" aria-label="Inbox">
+      <h3>Inbox <span className="muted small">{waiting.length} not answered</span></h3>
+      {list.length === 0 && <p className="muted small">You have answered everything.</p>}
+      <ul className="stack-s">{list.slice(0, all ? 50 : 20).map((c) => (
+        <li key={c.id}>
+          <p className="small"><strong>@{c.handle}</strong> {c.reply ? "replied under" : c.bug ? "reported a bug in" : "commented on"} {c.title} <span className="muted">{c.at.slice(0, 10)}</span></p>
+          <p className="small muted">{c.body}</p>
+          <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${c.ident}&tab=${c.bug ? "bugs" : "comments"}`)}>Open</button>
+        </li>
+      ))}</ul>
+      <button type="button" className="linkish" onClick={() => setAll(!all)}>{all ? "Only the unanswered" : `Show all ${items.length}`}</button>
+    </section>
+  );
+}
+
 function SharedMods() {
   const backend = useBackend();
   const [mods, setMods] = useState<TeamMod[]>([]);
@@ -1340,6 +1367,7 @@ export function Workshop() {
 
       {creatorFailed && <div className="note note-warn" role="alert">Your creator account could not be loaded, so your repositories are not shown. <button type="button" className="btn btn-s" onClick={() => setAgain((n) => n + 1)}>Try again</button></div>}
       {creator?.role === "user" && <CreatorApply status={creator} onChange={(s) => { setCreator(s); if (s.role !== "user") void refresh(); }} />}
+      {member && <Inbox />}
       {member && <SharedMods />}
       {creator?.role === "user" && !former ? null : projects.length === 0 ? (
         <section className="ws-first" aria-label="First project">

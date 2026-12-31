@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "visible": false,
         "title": "HorizonMods",
         "width": 1280,
         "height": 800,
@@ -38,8 +39,8 @@
     "license": "MIT",
     "homepage": "https://horizonmods.horizon-gateway.workers.dev/",
     "linux": {
-      "deb": { "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml", "/usr/share/licenses/horizon-mods/LICENSE": "../../LICENSE" } },
-      "rpm": { "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml", "/usr/share/licenses/horizon-mods/LICENSE": "../../LICENSE" } },
+      "deb": { "depends": ["libayatana-appindicator3-1"], "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml", "/usr/share/licenses/horizon-mods/LICENSE": "../../LICENSE" } },
+      "rpm": { "depends": ["libayatana-appindicator-gtk3"], "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml", "/usr/share/licenses/horizon-mods/LICENSE": "../../LICENSE" } },
       "appimage": { "files": { "/usr/share/metainfo/app.horizonmods.launcher.metainfo.xml": "installer/app.horizonmods.launcher.metainfo.xml" } }
     },
     "targets": ["nsis"],

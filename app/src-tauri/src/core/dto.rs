@@ -389,6 +389,8 @@ pub struct StoredSettings {
     pub streamer_mode: bool,
     pub update_policy: UpdatePolicy,
     pub onboarded: bool,
+    /// Closing the window leaves the launcher running, with a tray icon and system notifications.
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -407,6 +409,7 @@ pub struct SettingsPatch {
     pub streamer_mode: Option<bool>,
     pub update_policy: Option<UpdatePolicy>,
     pub onboarded: Option<bool>,
+    pub background: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

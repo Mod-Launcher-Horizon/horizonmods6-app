@@ -700,6 +700,7 @@ export class MockBackend implements Backend {
     answerInvite: async () => {},
     setTeamDescription: async () => {},
     // made-up numbers: a weekly rhythm, more after each release
+    inbox: async () => ({ items: [] }),
     stats: async (ident) => {
       const p = this.projects.find((x) => x.ident === ident);
       const versions = (p?.versions ?? []).filter((v) => v.status === "published").map((v) => ({ rev: v.rev, channel: v.channel, status: v.status, downloads: v.downloads, publishedAt: v.at }));
@@ -809,6 +810,8 @@ export class MockBackend implements Backend {
     fileHash: () => tick({ sha256: "0123456789abcdef".repeat(4), size: 4_200_000 }),
     isOnline: () => tick(this.online),
     loaderWanted: async () => false,
+    autostart: async () => false,
+    setAutostart: async () => undefined,
     openUrl: async () => {},
     defenderScan: () => tick({ clean: true, detail: "Windows Defender found no threats in this file." }),
     pendingLink: async () => null,

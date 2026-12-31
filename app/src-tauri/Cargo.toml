@@ -17,7 +17,7 @@ serde_json.workspace = true
 dev-index-key = ["hz-index/dev-index-key"]
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
@@ -41,6 +41,9 @@ base64.workspace = true
 url.workspace = true
 getrandom = "0.3"
 ssh-key = { version = "0.7", default-features = false, features = ["std", "ed25519", "encryption", "rand_core"] }
+fs4 = "0.13"
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The desktop's password store holds the key of the saved sign-in (core/keyring.rs). Over zbus, which single-instance already brings.

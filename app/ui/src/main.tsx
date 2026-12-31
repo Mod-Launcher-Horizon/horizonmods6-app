@@ -12,9 +12,10 @@ import { HashRouter } from "react-router";
 import { App } from "./App";
 import { createBackend } from "./ipc";
 import { playOnHover } from "./lib/playOnHover";
-import { applyTheme, getTheme } from "./lib/theme";
+import { applyTextSize, applyTheme, getTextSize, getTheme } from "./lib/theme";
 
 applyTheme(getTheme());
+applyTextSize(getTextSize());
 playOnHover();
 
 createRoot(document.getElementById("root") as HTMLElement).render(

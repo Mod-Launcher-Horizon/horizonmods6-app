@@ -1,5 +1,6 @@
 //! All application logic. It knows nothing about Tauri: the shell hands it a `Notifier` and the
 //! system seams in `Deps`, so every command can be exercised in tests without a window.
+mod news;
 pub mod account;
 mod browser;
 pub mod api;

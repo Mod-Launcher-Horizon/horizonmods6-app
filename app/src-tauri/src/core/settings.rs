@@ -37,6 +37,7 @@ impl Backend {
         s.streamer_mode = p.streamer_mode.unwrap_or(s.streamer_mode);
         s.update_policy = p.update_policy.unwrap_or(s.update_policy);
         s.onboarded = p.onboarded.unwrap_or(s.onboarded);
+        s.background = p.background.unwrap_or(s.background);
         self.set_kv_json(KEY, &s)?;
         Ok(self.settings_get())
     }

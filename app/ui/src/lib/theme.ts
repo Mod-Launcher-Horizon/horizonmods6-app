@@ -16,3 +16,17 @@ export function applyTheme(t: Theme, animate = false): void {
   else set();
   try { localStorage.setItem("hz.theme", t); } catch { /* storage blocked: the theme just will not persist */ }
 }
+
+/** How large everything is drawn, in percent. The whole window is zoomed, so no screen has to know about it. */
+// 115 is the most at which the window buttons still fit in the smallest window (960 wide)
+export const SIZES = [100, 108, 115] as const;
+export function getTextSize(): number {
+  let n = 100;
+  try { n = Number(localStorage.getItem("hz.textsize") ?? 100); } catch { /* storage blocked */ }
+  return (SIZES as readonly number[]).includes(n) ? n : 100;
+}
+export function applyTextSize(n: number): void {
+  try { localStorage.setItem("hz.textsize", String(n)); } catch { /* storage blocked: the size just will not persist */ }
+  // outside the app (tests, a browser) there is no window to zoom
+  if ("__TAURI_INTERNALS__" in window) void import("@tauri-apps/api/webview").then((w) => w.getCurrentWebview().setZoom(n / 100)).catch(() => undefined);
+}

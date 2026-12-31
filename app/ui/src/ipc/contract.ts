@@ -153,6 +153,8 @@ export type Settings = {
   streamerMode: boolean;
   updatePolicy: UpdatePolicy;
   onboarded: boolean;
+  /** Closing the window leaves the launcher running (tray icon, system notifications). */
+  background?: boolean;
 };
 /** The automatic release checks (GitHub Actions). "none": not checked (checks are off, or the version predates them). */
 export type ReleaseChecks = "none" | "queued" | "running" | "passed" | "failed" | "error";
@@ -279,11 +281,17 @@ export type ModStats = {
   downloads: number;
   versions: { rev: string; channel: string; status: string; downloads: number; publishedAt: string | null }[];
   followers: number;
+  /** Absent from a server without them. */
+  recommends?: number;
+  comments?: number;
+  openBugs?: number;
   /** Followers there now who began in the last 30 or 90 days. */
   newFollowers: { d30: number; d90: number };
   /** `recent`: ratings given or changed in the last 30 or 90 days. */
   rating: { average: number | null; count: number; stars: number[]; recent: { d30: number; d90: number } };
 };
+/** A comment somebody else left under one of your mods. */
+export type InboxItem = { id: string; handle: string; ident: string; title: string; body: string; bug: boolean; reply: boolean; at: string; answered: boolean };
 /** Someone else's mod you help with; the text comes once you accepted. */
 export type TeamMod = { ident: string; title: string; accepted: boolean; description?: string; pendingDescription?: string | null; descriptionRejected?: string | null; newComments?: number; openBugs?: number };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
@@ -378,7 +386,7 @@ export interface Backend {
     editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
     /** Your own comment. */
     deleteComment(id: string): Promise<void>;
-    report(kind: "comment" | "mod" | "bundle", target: string, reason: ReportReason, detail: string): Promise<void>;
+    report(kind: "comment" | "mod" | "bundle" | "user", target: string, reason: ReportReason, detail: string): Promise<void>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };
@@ -524,6 +532,7 @@ export interface Backend {
     setTeamDescription(ident: string, text: string): Promise<void>;
     /** Totals for a mod you own or co-author. */
     stats(ident: string): Promise<ModStats>;
+    inbox(): Promise<{ items: InboxItem[] }>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */
@@ -614,6 +623,8 @@ export interface Backend {
     loaderWanted(): Promise<boolean>;
     /** The horizon:// link that started the app, once; null when it was started normally or the link was already taken. */
     pendingLink(): Promise<{ kind: string; ident?: string; code?: string } | null>;
+    autostart(): Promise<boolean>;
+    setAutostart(on: boolean): Promise<void>;
     /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
     /** Scans one file with Windows Defender on this PC. Nothing is uploaded or removed. */
