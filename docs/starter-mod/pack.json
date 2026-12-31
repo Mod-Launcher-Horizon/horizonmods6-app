@@ -2,7 +2,7 @@
   "ident": "yourname/my-first-mod",
   "title": "My first mod",
   "rev": "1.0.0",
-  "blurb": "One sentence that says what the mod changes.",
+  "blurb": "One sentence that says what the mod changes, by Your name.",
   "credits": [{ "who": "Your name", "role": "author" }],
   "licence": "MIT",
   "class": "asset",
