@@ -60,7 +60,7 @@ export function SavesSetting() {
             <ul className="sv-list" aria-label="Copies of your saves">
               {saves.snapshots.map((c) => (
                 <li key={c.id}>
-                  <span><strong>{when(c.at)}</strong> <span className="muted small">{c.label} · {c.files} files · {formatBytes(c.bytes)}</span></span>
+                  <span><strong>{when(c.at)}</strong> <span className="muted small">{c.label} · {c.files} {c.files === 1 ? "file" : "files"} · {formatBytes(c.bytes)}</span></span>
                   {sure === c.id ? (
                     <span className="sv-sure">
                       <span className="small">Replace your saves with this copy?</span>
