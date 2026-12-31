@@ -17,4 +17,14 @@ describe("a creator's Markdown in the launcher", () => {
     await userEvent.click(screen.getByRole("button", { name: "the guide" }));
     expect(open).toHaveBeenCalledWith("https://evil.example/x");
   });
+
+  it("reads in the order it was written, however the turning marks are typed", () => {
+    const backend = new MockBackend({ simulate: false });
+    for (const mark of ["\u202e", "&#x202e;", "&#8238;", "&#x20&#x202e;2e;", "\u202e&#x20\u202e2E;", "&#82&#8238;38;"]) {
+      const { container, unmount } = render(<StoreContext.Provider value={{ store: createAppStore(backend), backend }}><Markdown text={`[${mark}moc.elpmaxe//:sptth](https://evil.example/x) ![${mark}a](https://a.example/p.png) \`${mark}b\``} /></StoreContext.Provider>);
+      expect(container.textContent, mark).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+      expect(container.textContent).toContain("(evil.example)");
+      unmount();
+    }
+  });
 });

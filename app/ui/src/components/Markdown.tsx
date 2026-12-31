@@ -48,8 +48,19 @@ function elsewhere(href: string, words: string): string {
 /** One kind of line ending and no byte order mark: the checks below must see the lines the parser sees. */
 export const plainLines = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(TURNING, "");
 
-/** Marks that turn the reading direction round, typed or written as a character reference: they make words read as others. */
-const TURNING = /[\u202A-\u202E\u2066-\u2069]|&#(?:x0*20(?:2[a-e]|6[6-9])|0*(?:823[4-8]|829[4-7]));/gi;
+/** Marks that turn the reading direction round: they make words read as others. */
+const TURNING = /[\u202A-\u202E\u2066-\u2069]/g;
+
+type Piece = { value?: string; alt?: string | null; children?: Piece[] };
+/** Takes them out of the words once they are parsed: only then is it known which were written as a character reference. */
+const noTurning = () => (tree: Piece) => {
+  for (const todo = [tree]; todo.length;) {
+    const n = todo.pop()!;
+    if (n.value) n.value = n.value.replace(TURNING, "");
+    if (n.alt) n.alt = n.alt.replace(TURNING, "");
+    if (n.children) todo.push(...n.children);
+  }
+};
 
 /**
  * List or quote markers piled up further than anyone writes, anywhere in a line: a footnote or definition can start a list in
@@ -113,7 +124,7 @@ export function Markdown({ text, top = 3 }: { text: string; top?: 3 | 4 | 5 }) {
     <div className="md">
       {tooMuch(text) ? <p className="md-raw">{asTyped(text)}</p> : (
         <AsTyped key={text} text={text}>
-          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={httpsOnly} components={components} remarkRehypeOptions={{ clobberPrefix, footnoteLabel: "Notes" }}>{plainLines(text)}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, noTurning]} urlTransform={httpsOnly} components={components} remarkRehypeOptions={{ clobberPrefix, footnoteLabel: "Notes" }}>{plainLines(text)}</ReactMarkdown>
         </AsTyped>
       )}
     </div>
