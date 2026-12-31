@@ -264,6 +264,10 @@ pub async fn hz_updates_apply_app(app: AppHandle, state: Shared<'_>) -> CmdResul
     let bytes = update.download(progress, || {}).await.map_err(|_| "The update could not be downloaded. Nothing was changed.".to_owned())?;
     // the game may have been started while it downloaded
     tauri::async_runtime::spawn_blocking(move || backend.ready_to_restart()).await.map_err(|e| e.to_string())?.map_err(|e| user_message(&e))?;
+    // the person is looking at the app: what comes back after the update must be visible
+    if let Ok(dir) = tauri::Manager::path(&app).app_data_dir() {
+        let _ = std::fs::write(dir.join(crate::background::SHOW_ONCE), "");
+    }
     update.install(bytes).map_err(|_| "The update could not be installed. Nothing was changed.".to_owned())?;
     app.restart();
 }

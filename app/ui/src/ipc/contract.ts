@@ -623,9 +623,9 @@ export interface Backend {
     loaderWanted(): Promise<boolean>;
     /** The horizon:// link that started the app, once; null when it was started normally or the link was already taken. */
     pendingLink(): Promise<{ kind: string; ident?: string; code?: string } | null>;
-    /** Opens a web address in the default browser. */
     autostart(): Promise<boolean>;
     setAutostart(on: boolean): Promise<void>;
+    /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
     /** Scans one file with Windows Defender on this PC. Nothing is uploaded or removed. */
     defenderScan(path: string): Promise<{ clean: boolean; detail: string }>;

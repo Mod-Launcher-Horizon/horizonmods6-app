@@ -13,6 +13,8 @@ use crate::core::Backend;
 
 /// The argument the system starts the launcher with: no window until asked for.
 pub const HIDDEN: &str = "--hidden";
+/// A file in the data folder: the next start shows the window whatever its arguments say.
+pub const SHOW_ONCE: &str = "show-once";
 const LOOK_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Set once the tray icon is there; without one, closing the window must not leave a program nobody can see.
@@ -39,11 +41,11 @@ pub fn start(app: &App, backend: Arc<Backend>) {
         Ok(Ok(())) => TRAY.store(true, Ordering::Relaxed),
         _ => eprintln!("HorizonMods has no tray icon here, so closing the window quits it."),
     }
-    if std::env::args().any(|a| a == HIDDEN)
-        && stays(&backend)
-        && let Some(w) = app.get_webview_window("main")
-    {
-        let _ = w.hide();
+    // The window is made invisible (tauri.conf.json) so a hidden start never flashes it. A restart after an update carries the
+    // same arguments, so the update leaves a note to show the window this once.
+    let updated = app.path().app_data_dir().is_ok_and(|d| std::fs::remove_file(d.join(SHOW_ONCE)).is_ok());
+    if updated || !(std::env::args().any(|a| a == HIDDEN) && stays(&backend)) {
+        crate::focus_main(app.handle());
     }
     let handle = app.handle().clone();
     std::thread::spawn(move || {

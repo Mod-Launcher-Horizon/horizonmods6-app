@@ -142,8 +142,6 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_create_token` | `{ ident, name, days }` (the token is in this answer only) |
 | workshop | `hz_workshop_revoke_token` | `{ ident, id }` |
 | workshop | `hz_workshop_stats` | `{ ident }` → totals for a mod you own or co-author (`ModStats`): downloads per day for the last 180 UTC days, all-time downloads and release day per version, followers, ratings. Asked for only when the Statistics tab (or a shared mod's Statistics button) is opened. The dashboard compares a period with the one before only when the mod was out for all of it |
-| `hz_system_autostart_get` | none | `boolean`, started with the computer |
-| `hz_system_autostart_set` | `{ on }` | starts the launcher hidden with the computer, or stops doing so |
 | `hz_workshop_inbox` | none | `{ items: InboxItem[] }`, others' latest comments under your mods |
 | workshop | `hz_workshop_team` | `{ ident }` |
 | workshop | `hz_workshop_team_set` | `{ ident, handle, on }` |
@@ -155,6 +153,8 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_creator_status` | none (role and latest creator application) |
 | workshop | `hz_workshop_creator_apply` | `{ about, link }` (apply for the creator role) |
 | workshop | `hz_workshop_verify_forge` | `{ forge: "github"\|"gitlab"\|"codeberg", link }` (link optional; opens that forge's sign-in to prove you may publish from the repository: admin on GitHub and Codeberg, Maintainer or Owner on GitLab. Only an approved creator can choose the repository, otherwise it is the application link) |
+| system | `hz_system_autostart_get` | none | `boolean`, started with the computer |
+| system | `hz_system_autostart_set` | `{ on }` | starts the launcher hidden with the computer, or stops doing so |
 | system | `hz_system_open_url` | `{ url }` (https or localhost only) |
 | system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
 | system | `hz_system_notices` | none (messages the launcher left and the UI has not shown yet, oldest first) |
