@@ -1,6 +1,6 @@
 // Maps every Backend method to a Tauri command named hz_<area>_<verb>. Arguments are sent as one
 // camelCase object (Tauri maps them to snake_case Rust parameters). Events arrive on `hz://<event>`.
-import type { ModStats, TeamMod } from "./contract";
+import type { InboxItem, ModStats, TeamMod } from "./contract";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend, Events, Unsubscribe } from "./contract";
@@ -147,6 +147,7 @@ export const tauriBackend: Backend = {
     answerInvite: async (ident, accept) => { await call("hz_team_answer", { ident, accept }); },
     setTeamDescription: async (ident, text) => { await call("hz_team_describe", { ident, text }); },
     stats: (ident) => call<ModStats>("hz_workshop_stats", { ident }),
+    inbox: () => call<{ items: InboxItem[] }>("hz_workshop_inbox"),
     setComments: async (ident, off) => { await call("hz_workshop_set_comments", { ident, off }); },
     setWorks: async (ident, rev, build, works) => { await call("hz_workshop_set_works", { ident, rev, build, works }); },
     setChangelog: async (ident, rev, changelog) => { await call("hz_workshop_set_changelog", { ident, rev, changelog }); },

@@ -160,6 +160,7 @@ export function CreatorStats({ ident, others = [] }: { ident: string; others?: O
         <Card label="Rating" value={count ? `${average} of 5` : "None yet"} note={count ? `${plural(count, "rating")}, ${recent ? `${num.format(recent)} given or changed in the last ${range} days` : `none given or changed in the last ${range} days`}` : "Players rate after 15 minutes"} />
       </div>
       {total > 0 || latest || today.count > 0 || releases.has(today.day) ? <Chart days={[...days, today]} today={today.day} releases={releases} summary={summary} /> : <p className="ws-help">{summary}</p>}
+      {stats.comments !== undefined && <p className="small">{plural(stats.recommends ?? 0, "recommendation")} · {plural(stats.comments, "comment")} · {plural(stats.openBugs ?? 0, "open bug report")}</p>}
       <div className="cs-compare">
         {stats.versions.length > 0 && <Bars title="Downloads per version, all time" head="Version" rows={stats.versions.map((v) => ({ key: v.rev, name: v.rev, value: v.downloads, ...(v.channel === "release" ? {} : { note: v.channel }) }))} />}
         {mods.length > 0 && <Bars title="Your mods, all time" head="Mod" rows={mods} />}

@@ -279,11 +279,17 @@ export type ModStats = {
   downloads: number;
   versions: { rev: string; channel: string; status: string; downloads: number; publishedAt: string | null }[];
   followers: number;
+  /** Absent from a server without them. */
+  recommends?: number;
+  comments?: number;
+  openBugs?: number;
   /** Followers there now who began in the last 30 or 90 days. */
   newFollowers: { d30: number; d90: number };
   /** `recent`: ratings given or changed in the last 30 or 90 days. */
   rating: { average: number | null; count: number; stars: number[]; recent: { d30: number; d90: number } };
 };
+/** A comment somebody else left under one of your mods. */
+export type InboxItem = { id: string; handle: string; ident: string; title: string; body: string; bug: boolean; reply: boolean; at: string; answered: boolean };
 /** Someone else's mod you help with; the text comes once you accepted. */
 export type TeamMod = { ident: string; title: string; accepted: boolean; description?: string; pendingDescription?: string | null; descriptionRejected?: string | null; newComments?: number; openBugs?: number };
 /** `prefix` is where the chosen folder sits inside its repository ("" for the root, else "dir/sub/"). */
@@ -524,6 +530,7 @@ export interface Backend {
     setTeamDescription(ident: string, text: string): Promise<void>;
     /** Totals for a mod you own or co-author. */
     stats(ident: string): Promise<ModStats>;
+    inbox(): Promise<{ items: InboxItem[] }>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */

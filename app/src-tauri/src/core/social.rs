@@ -398,6 +398,13 @@ impl Backend {
     }
 
     /// Totals (downloads, followers, ratings) for a mod you own or co-author.
+    /// What others wrote lately under this person's mods.
+    pub fn workshop_inbox(&self) -> Res<Value> {
+        let token = self.signed_in()?;
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "creator/inbox")?;
+        serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
+    }
+
     pub fn workshop_stats(&self, ident: &str) -> Res<Value> {
         let token = self.signed_in()?;
         require_ident(ident)?;
