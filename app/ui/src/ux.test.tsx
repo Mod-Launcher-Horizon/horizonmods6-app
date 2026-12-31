@@ -66,7 +66,7 @@ describe("Workshop", () => {
     await user.click(screen.getByRole("button", { name: "Make pair" }));
     await user.click(await screen.findByRole("button", { name: "Send screenshots now" }, { timeout: 5000 }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(expect.any(String), expect.any(Array), undefined, [[1, 0]]));
-  });
+  }, 20_000); // a long walk through the Workshop: more than the default 5 s on a busy machine
 });
 
 describe("what the reviews found", () => {

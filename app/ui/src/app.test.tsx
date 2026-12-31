@@ -598,11 +598,11 @@ describe("Workshop details step", () => {
     expect((screen.getByLabelText("pack.json") as HTMLTextAreaElement).value.includes('"requires"')).toBe(false); // nothing ticked: no requires at all
   });
 
-  it("copies a link that opens the published mod in HorizonMods", async () => {
+  it("copies the web link of the published mod, which also works without the launcher", async () => {
     const { user } = setup("/workshop");
     await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
     await user.click(await screen.findByRole("button", { name: "Copy link" }));
-    expect(await navigator.clipboard.readText()).toBe("horizon://mod/marlow/low-tide-traffic");
+    expect(await navigator.clipboard.readText()).toBe("https://horizonmods.horizon-gateway.workers.dev/mods/marlow/low-tide-traffic");
   });
 
   it("offers the folder used last time for the same project", async () => {

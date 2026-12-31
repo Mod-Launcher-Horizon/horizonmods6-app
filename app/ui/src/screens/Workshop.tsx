@@ -26,6 +26,7 @@ import { Tour, WORKSHOP_STEPS, WORKSHOP_TOUR_EVENT, WORKSHOP_TOUR_KEY } from "..
 import { FilePicker, collapse, defaultLeftOut } from "../components/FilePicker";
 import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, ImageFile, PushedCommit, ReleaseChannel, ReleaseChecks, RepoKind, RepoRef, TeamMod, WorkshopProject, WorkshopStatus, WorkshopVersion } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
+import { SITE } from "../lib/share";
 import { useApp, useBackend, useAppStore } from "../state/store";
 import { SignInPanel } from "./SignIn";
 import { junkFiles } from "../lib/files";
@@ -75,7 +76,7 @@ export const TEMPLATE = `## What it does
 `;
 
 /** The screenshots the server holds for this mod. New ones are sent from "New version", where the folder is picked. */
-function Screenshots({ ident }: { ident: string }) {
+function Screenshots({ ident, onEdit }: { ident: string; onEdit(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [state, setState] = useState<GalleryState | null>(null);
@@ -93,7 +94,8 @@ function Screenshots({ ident }: { ident: string }) {
       {shown.length > 0 && <div className="ws-row">{shown.map((src) => <img key={src} src={src} alt="Published screenshot" width={160} />)}</div>}
       {items.length === 0 ? <p className="muted small">None yet.</p>
         : <ul className="small">{items.map((i) => <li key={`${i.status}${i.position}`}><span className="mono">{i.path}</span> <span className="pill">{i.status === "published" ? "On the page" : "Waiting for review"}</span></li>)}</ul>}
-      <p className="muted small">To add, replace or reorder them: New version, step 1, choose the folder and press “Send screenshots now”. What you send replaces the whole set.</p>
+      <p className="muted small">What you send replaces the whole set. No new version is needed.</p>
+      <div><button type="button" className="btn btn-s" onClick={onEdit}>Add, replace or reorder</button></div>
       {items.length > 0 && <div><button type="button" className="btn btn-s btn-danger" onClick={() => setAsking(true)}>Remove all screenshots</button></div>}
       {asking && (
         <Confirm title="Remove all screenshots?" confirmLabel="Remove all" onClose={() => setAsking(false)} onConfirm={() => { setAsking(false); void act(() => backend.workshop.clearGallery(ident), "Screenshots removed").then(() => { forgetShots(ident); load(); }); }}>
@@ -534,11 +536,17 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: used, unknown }: { /** How far a version has got here, for the line above. */ onStage(folder: boolean, built: boolean): void; /** The account could not be read, so nothing is known about its repositories. */ unknown: boolean; /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
+function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos, pageText, sent: used, unknown }: { /** Asked to show the screenshot picker, and told once it is there. */ toShots: boolean; onShots(): void; /** How far a version has got here, for the line above. */ onStage(folder: boolean, built: boolean): void; /** The account could not be read, so nothing is known about its repositories. */ unknown: boolean; /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
   const backend = useBackend();
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!toShots) return;
+    setStep(0);
+    const t = setTimeout(() => { document.querySelector(".ws-shots")?.scrollIntoView({ block: "start" }); onShots(); }, 50);
+    return () => clearTimeout(t);
+  }, [toShots, onShots]);
   const lastStep = useRef(0);
   const way = useRef<"" | "on" | "back">(""); // which way the last change of step went
   if (lastStep.current !== step) { way.current = step > lastStep.current ? "on" : "back"; lastStep.current = step; }
@@ -789,6 +797,20 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
     void backend.workshop.gallery(projectId).then(setOnServer, () => undefined);
   };
   /** Screenshots on their own: for a version that is already out, or when they did not go with it. */
+  // what the server holds (the waiting set, else the published one), as pictures of the chosen folder, in its order
+  const waitingShots = onServer?.items.filter((i) => i.status === "in_review") ?? [];
+  const serverSet = [...(waitingShots.length ? waitingShots : onServer?.items ?? [])].sort((a, b) => a.position - b.position);
+  const local = (path: string) => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
+  const serverShots = serverSet.map((i) => local(i.path)).filter((p) => images.some((f) => f.path === p)).slice(0, MAX_SHOTS);
+  /** Sending replaces the whole set, so the ones this folder lacks would leave the page: said before, not after. */
+  const lacking = serverSet.length - serverShots.length;
+  const fromServer = () => {
+    setShots(serverShots);
+    setPairs(serverSet.flatMap((b) => {
+      const a = b.side === "before" && serverSet.find((x) => x.side === "after" && x.n === b.n);
+      return a && serverShots.includes(local(b.path)) && serverShots.includes(local(a.path)) ? [[local(b.path), local(a.path)] as [string, string]] : [];
+    }));
+  };
   const sendShots = async () => {
     await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from, pairIndexes()), "Screenshots sent for review");
     forgetShots(projectId);
@@ -894,6 +916,8 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
                     {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
                   </div>
                   <div className="toolbar">
+                    {shots.length === 0 && serverShots.length > 0 && <button type="button" className="btn btn-s" onClick={fromServer}>Start from the ones on the server</button>}
+                    {shots.length > 0 && serverSet.length > 0 && lacking > 0 && <span className="ws-hint">{lacking} on the server {lacking === 1 ? "is" : "are"} not in this folder and would leave the page.</span>}
                     <button type="button" className="btn" disabled={shots.length === 0 || used.length === 0} onClick={() => void sendShots()}>Send screenshots now</button>
                     {onServer?.decision && <p className="note note-warn" role="status">Your screenshots were {onServer.decision.action === "rejected" ? "not accepted" : "removed"}{onServer.decision.message ? `: ${onServer.decision.message}` : "."}</p>}
                     <span className="ws-hint">{used.length === 0 ? "They are sent together with your first version." : onServer && onServer.items.length > 0 ? `On the server: ${onServer.items.length} (${onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "published"}). Sending replaces them.` : "Without a new version. They are also sent when you publish one."}</span>
@@ -1267,6 +1291,8 @@ export function Workshop() {
   const wanted = query.get("mod");
   const wantedId = projects.find((p) => p.ident === wanted)?.id;
   const wantedPart = query.get("tab") === "versions" ? "versions" : "version";
+  const [toShots, setToShots] = useState(false);
+  const shotsShown = useCallback(() => setToShots(false), []);
   useEffect(() => { if (wantedId) { setSel(wantedId); setPart(wantedPart); } }, [wantedId, wantedPart, arrived]);
   // Opening the Workshop always shows what the server says now: a reviewer may have decided, or a version been withdrawn,
   // since the app started. Offline, the projects already shown stay.
@@ -1353,7 +1379,7 @@ export function Workshop() {
             <div className="ws-main">
               <SwitchFade id={project.id} />
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`horizon://mod/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}</div>
                 {project.deletion?.status === "requested" && (
                   <div className="note note-warn" role="note">
                     <strong>Waiting for a moderator to delete this mod</strong>
@@ -1438,8 +1464,8 @@ export function Workshop() {
                 </div>
               </section>
               {!former && <>
-                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
-                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} />{shownPart === "text" && project.versions.length > 0 && <Screenshots key={`shots-${project.id}`} ident={project.ident} />}</div>
+                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} toShots={toShots} onShots={shotsShown} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
+                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} />{shownPart === "text" && project.versions.length > 0 && <Screenshots key={`shots-${project.id}`} ident={project.ident} onEdit={() => { setPart("version"); setToShots(true); }} />}</div>
                 {project.versions.length > 0 ? <>
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
