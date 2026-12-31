@@ -11,7 +11,7 @@ use zip::ZipArchive;
 pub const MANIFEST_NAME: &str = "pack.json";
 const MANIFEST_MAX: u64 = 1024 * 1024;
 /// Tiny entries can legitimately compress extremely well, so the ratio only applies above this size.
-const RATIO_MIN_SIZE: u64 = 64 * 1024;
+pub(crate) const RATIO_MIN_SIZE: u64 = 64 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Limits {
