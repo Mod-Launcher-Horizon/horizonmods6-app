@@ -63,7 +63,7 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
         let tmp = std::env::temp_dir().join(format!("HorizonMods-payload-{}.exe", std::process::id()));
         let result = (|| -> Result<(), String> {
             std::fs::write(&tmp, PAYLOAD).map_err(|_| "Could not prepare the installer in your temporary folder.".to_owned())?;
-            let mut child = Command::new(&tmp).arg("/S").arg(format!("/D={}", dir.display())).spawn().map_err(|_| "Could not start the installer.".to_owned())?;
+            let mut child = silent_install(&tmp, &dir).spawn().map_err(|_| "Could not start the installer.".to_owned())?;
             let started = Instant::now();
             loop {
                 if let Some(status) = child.try_wait().map_err(|_| "Lost track of the installer.".to_owned())? {
@@ -100,6 +100,18 @@ fn launch(location: String) -> Result<(), String> {
         return Err("HorizonMods was installed, but its program file was not found.".into());
     }
     Command::new(exe).spawn().map(|_| ()).map_err(|_| "Could not start HorizonMods.".to_owned())
+}
+
+/// NSIS takes `/D=` as everything after it, unquoted, and only as the last thing on the line. An ordinary argument with a
+/// space in it gets quotes, which NSIS does not see as `/D=`: the program would go to the default folder instead.
+fn silent_install(installer: &std::path::Path, dir: &std::path::Path) -> Command {
+    let mut command = Command::new(installer);
+    command.arg("/S");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(&mut command, format!("/D={}", dir.display()));
+    #[cfg(not(windows))]
+    command.arg(format!("/D={}", dir.display()));
+    command
 }
 
 fn main() {

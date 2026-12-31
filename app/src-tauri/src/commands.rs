@@ -84,7 +84,6 @@ commands! {
     hz_workshop_team_set(ident: String, handle: String, on: bool) -> () = |b| b.workshop_team_set(&ident, &handle, on);
     hz_workshop_comments_seen(ident: String) -> () = |b| b.workshop_comments_seen(&ident);
     hz_workshop_stats(ident: String) -> Value = |b| b.workshop_stats(&ident);
-    hz_workshop_inbox() -> Value = |b| b.workshop_inbox();
     hz_team_list() -> Value = |b| b.team_list();
     hz_team_answer(ident: String, accept: bool) -> () = |b| b.team_answer(&ident, accept);
     hz_team_describe(ident: String, text: String) -> () = |b| b.team_describe(&ident, &text);
