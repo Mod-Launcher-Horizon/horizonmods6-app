@@ -140,7 +140,7 @@ export function Settings() {
         <SavesSetting />
       </section>
       <section id="set-background" aria-labelledby="set-background-h" className="stack card-section">{head("background", "Background")}
-        {flag("background", "Keep running in the background", "Closing the window leaves an icon in the tray, and new replies, comments and releases show as system notifications while you are signed in. Quit from the tray icon; where the desktop shows no tray, open the launcher again.")}
+        {flag("background", "Keep running in the background", "Closing the window leaves an icon in the tray, and new replies, comments and releases show as system notifications while you are signed in. Quit from the tray icon; where the desktop shows no tray, open the launcher again, or press Quit HorizonMods below.")}
         <label className="row-between setting"><span><strong>Start with the computer</strong><br /><span className="muted small" id="set-autostart-help">Starts without a window when the setting above is on.</span></span><Switch describedBy="set-autostart-help" label="Start with the computer" checked={startsWithPc} onChange={startWithPc} /></label>
         <div><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.system.quit())}>Quit HorizonMods</button></div>
       </section>

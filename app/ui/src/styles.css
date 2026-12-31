@@ -675,7 +675,7 @@ details.ws-own[open] > summary { margin-bottom: 12px; }
 .fb-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wrap-any { overflow-wrap: anywhere; }
 /* the smallest window with larger text: the switches that turn mods on must stay in sight */
-@media (max-width: 900px) { .col-size { display: none; } .list th, .list td { padding-left: 4px; padding-right: 4px; } .home .panel-side { width: 196px; } }
+@media (max-width: 900px) { .col-size { display: none; } .list th, .list td { padding-left: 4px; padding-right: 4px; } }
 .fb-short { display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .fb-actions { display: inline-flex; gap: 4px; }
 .fb-social, .fb-people { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .fb-social .on, .fb .btn.on { color: var(--hz-accent); }
@@ -1131,3 +1131,6 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
   .list th { padding-top: 6px; padding-bottom: 6px; } .list td { height: 50px; }
   .list .cover-thumb, .list .cover-thumb.cover-img { width: 34px; height: 34px; }
 }
+.ws-first-steps .ws-starter { list-style: none; }
+/* the smallest window at 115%: a narrower details panel, so the table keeps every column (the panel sits outside .home) */
+@media (max-width: 900px) { .body:has(table.list) .panel-side { width: 168px; padding: 12px; } .main:has(table.list) { padding-left: 12px; padding-right: 12px; } }

@@ -331,7 +331,10 @@ function CommentsSwitch({ project, shown }: { project: WorkshopProject; shown: b
 }
 
 /** What a new creator still has to do, so the empty project is not a dead end. */
+const STARTER = "https://github.com/Mod-Launcher-Horizon/horizonmods6-app/tree/main/docs/starter-mod";
+
 function FirstSteps({ verified }: { verified: boolean }) {
+  const backend = useBackend();
   const items: [boolean, string][] = [
     [verified, verified ? "Your repository is verified." : "Verify your repository in the Repository card above, so players can download from it."],
     [false, "Keep the finished files in a folder of a clone of that repository, with the game's folder layout."],
@@ -340,6 +343,7 @@ function FirstSteps({ verified }: { verified: boolean }) {
   return (
     <ol className="ws-first-steps" aria-label="Before your first version">
       {items.map(([done, text], n) => <li key={n} className={done ? "done" : ""}><i aria-hidden="true">{done ? "✓" : n + 1}</i><span>{text}</span></li>)}
+      <li className="ws-starter"><button type="button" className="linkish" onClick={() => void backend.system.openUrl(STARTER)}>New to this? Open the starter mod</button></li>
     </ol>
   );
 }
@@ -1107,7 +1111,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
                   ) : (
                     <p className="ws-help">Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your repository (any folder, like <span className="mono">packs/</span>), commit and push it{repo?.kind === "radicle" ? ", run rad sync," : ""} and enter its path below.</p>
                   )}
-                  <p className="ws-hint">The repository must be public and one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there. <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/docs#publish")}>Read the full guide</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://github.com/Mod-Launcher-Horizon/horizonmods6-app/tree/main/docs/starter-mod")}>Open the starter mod</button></p>
+                  <p className="ws-hint">The repository must be public and one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there. <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/docs#publish")}>Read the full guide</button></p>
                   <div className="toolbar">
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
@@ -1307,6 +1311,7 @@ function SwitchFade({ id }: { id: string }) {
 
 export function Workshop() {
   const backend = useBackend();
+  const adultAccount = useAdultAccount();
   const { account, projects } = { account: useApp((s) => s.account), projects: useApp((s) => s.projects) };
   const refresh = useApp((s) => s.refresh);
   const [creator, setCreator] = useState<CreatorStatus | null>(null);
@@ -1423,7 +1428,7 @@ export function Workshop() {
             <div className="ws-main">
               <SwitchFade id={project.id} />
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && (adultAccount || project.versions.length > 0) && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}</div>
                 {project.deletion?.status === "requested" && (
                   <div className="note note-warn" role="note">
                     <strong>Waiting for a moderator to delete this mod</strong>
