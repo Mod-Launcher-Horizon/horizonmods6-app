@@ -206,6 +206,7 @@ export const tauriBackend: Backend = {
     autostart: () => call<boolean>("hz_system_autostart_get"),
     setAutostart: (on) => call<void>("hz_system_autostart_set", { on }),
     openUrl: (url) => call("hz_system_open_url", { url }),
+    quit: () => call<void>("hz_system_quit"),
     defenderScan: (path) => call("hz_system_defender_scan", { path }),
     pendingLink: () => call("hz_system_pending_link"),
     notices: () => call("hz_system_notices"),

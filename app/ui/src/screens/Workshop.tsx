@@ -92,6 +92,7 @@ function Screenshots({ ident, onEdit }: { ident: string; onEdit(): void }) {
     <section className="ws-card" aria-label="Screenshots">
       <h3>Screenshots</h3>
       {shown.length > 0 && <div className="ws-row">{shown.map((src) => <img key={src} src={src} alt="Published screenshot" width={160} />)}</div>}
+      {state?.decision && <p className="note note-warn small" role="note">A reviewer {state.decision.action === "rejected" ? "did not accept your screenshots" : "took your screenshots off the page"} on {state.decision.at.slice(0, 10)}: {state.decision.message}</p>}
       {items.length === 0 ? <p className="muted small">None yet.</p>
         : <ul className="small">{items.map((i) => <li key={`${i.status}${i.position}`}><span className="mono">{i.path}</span> <span className="pill">{i.status === "published" ? "On the page" : "Waiting for review"}</span></li>)}</ul>}
       <p className="muted small">What you send replaces the whole set. No new version is needed.</p>
@@ -200,29 +201,43 @@ function TeamCard({ ident }: { ident: string }) {
 const unsent = new Map<string, string>();
 
 /** Other people's mods this account was invited to. */
+/** Whether this account may publish a mod marked 18+. */
+function useAdultAccount() {
+  const backend = useBackend();
+  const [adult, setAdult] = useState(false);
+  useEffect(() => { backend.account.age().then((a) => setAdult(a.adult), () => undefined); }, [backend]);
+  return adult;
+}
+
 /** Comments and bug reports from all of one's mods, so nobody has to open them one by one. Nothing to show: nothing is drawn. */
 function Inbox() {
   const backend = useBackend();
   const navigate = useNavigate();
   const [items, setItems] = useState<InboxItem[]>([]);
   const [all, setAll] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [again, setAgain] = useState(0);
   const { key } = useLocation();
-  useEffect(() => { backend.workshop.inbox().then((r) => setItems(r.items), () => undefined); }, [backend, key]);
+  useEffect(() => { backend.workshop.inbox().then((r) => { setItems(r.items); setFailed(false); }, () => setFailed(true)); }, [backend, key, again]);
+  if (failed && items.length === 0) return <p className="muted small">Comments on your mods could not be loaded. <button type="button" className="linkish" onClick={() => setAgain(again + 1)}>Try again</button></p>;
   if (items.length === 0) return null;
   const waiting = items.filter((c) => !c.answered);
   const list = all ? items : waiting;
+  // the server sends the newest 50, so there may be more than what is counted here
+  const full = items.length >= 50;
   return (
     <section className="ws-card" aria-label="Inbox">
-      <h3>Inbox <span className="muted small">{waiting.length} not answered</span></h3>
+      <h3>Inbox <span className="muted small">{waiting.length}{full ? "+" : ""} not answered</span></h3>
       {list.length === 0 && <p className="muted small">You have answered everything.</p>}
-      <ul className="stack-s">{list.slice(0, all ? 50 : 20).map((c) => (
+      <ul className="stack-s">{list.map((c) => (
         <li key={c.id}>
           <p className="small"><strong>@{c.handle}</strong> {c.reply ? "replied under" : c.bug ? "reported a bug in" : "commented on"} {c.title} <span className="muted">{c.at.slice(0, 10)}</span></p>
-          <p className="small muted">{c.body}</p>
-          <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${c.ident}&tab=${c.bug ? "bugs" : "comments"}`)}>Open</button>
+          <p className="small muted wrap-any">{c.body}</p>
+          <button type="button" className="btn btn-s btn-ghost" aria-label={`Open ${c.title}: ${c.bug ? "bug report" : "comment"} by @${c.handle}, ${c.at.slice(0, 10)}`} onClick={() => navigate(`/discover?mod=${c.ident}&tab=${c.bug ? "bugs" : "comments"}`)}>Open</button>
         </li>
       ))}</ul>
       <button type="button" className="linkish" onClick={() => setAll(!all)}>{all ? "Only the unanswered" : `Show all ${items.length}`}</button>
+      {full && <p className="muted small">Only the 50 newest are listed here. Older ones are on each mod's page.</p>}
     </section>
   );
 }
@@ -1092,7 +1107,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
                   ) : (
                     <p className="ws-help">Copy <span className="mono">{built.path.split(/[\\/]/).pop()}</span> into your repository (any folder, like <span className="mono">packs/</span>), commit and push it{repo?.kind === "radicle" ? ", run rad sync," : ""} and enter its path below.</p>
                   )}
-                  <p className="ws-hint">The repository must be public and one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there. <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/docs#publish")}>Read the full guide</button></p>
+                  <p className="ws-hint">The repository must be public and one you verified. It only has to hold the pack, not your source code. Do not rewrite or delete the file later: players download it from there. <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://horizonmods.horizon-gateway.workers.dev/docs#publish")}>Read the full guide</button> <button type="button" className="btn btn-s btn-ghost" onClick={() => void backend.system.openUrl("https://github.com/Mod-Launcher-Horizon/horizonmods6-app/tree/main/docs/starter-mod")}>Open the starter mod</button></p>
                   <div className="toolbar">
                     <label className="grow"><span className="sr-only">Path of the pack in your repository</span>
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
@@ -1133,6 +1148,7 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   const [ident, setIdent] = useState("");
   const [touched, setTouched] = useState(false);
   const [adult, setAdult] = useState(false);
+  const adultAccount = useAdultAccount();
   const shown = touched ? ident : title.trim() ? `${owner}/${slug(title)}` : "";
   const ok = IDENT.test(shown) && title.trim().length > 0;
   const submit = (e: React.FormEvent) => {
@@ -1150,7 +1166,7 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
         <span className={shown && !ok ? "ws-hint status-warn" : "ws-hint"}>{shown && !ok ? "Use lowercase letters, digits and hyphens: author/name." : "The permanent address of your mod. Filled in from the name."}</span>
       </div>
       <div className="ws-fld">
-        <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> This mod is for adults (18+)</label>
+        <label className="check"><input type="checkbox" checked={adult} disabled={!adultAccount} onChange={(e) => setAdult(e.target.checked)} /> This mod is for adults (18+){!adultAccount && <span className="muted small"> · only for accounts aged 18 or older (set your month of birth in Settings)</span>}</label>
         <span className="ws-hint">Mark it if it has nudity, sexual content or strong violence. Only players aged 18 and over can see and install it. Reviewers can add or remove the mark.</span>
       </div>
       <div><button type="submit" className="btn btn-primary" disabled={!ok}>Create project</button></div>

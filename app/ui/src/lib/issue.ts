@@ -1,4 +1,4 @@
-const NEW_ISSUE = "https://github.com/Mod-Launcher-Horizon/horizonmods6-app/issues/new";
+export const NEW_ISSUE = "https://github.com/Mod-Launcher-Horizon/horizonmods6-app/issues/new";
 
 /** A GitHub issue form filled with what went wrong. Nothing is sent from here: the person reviews it in the browser and submits it themselves. */
 export function issueUrl(error: Error, screen: string): string {

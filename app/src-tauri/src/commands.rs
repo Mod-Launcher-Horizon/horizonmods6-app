@@ -323,3 +323,8 @@ pub fn hz_system_autostart_set(app: tauri::AppHandle, on: bool) -> Result<(), St
     let done = if on { auto.enable() } else { auto.disable() };
     done.map_err(|e| format!("The system did not accept the change: {e}"))
 }
+
+#[tauri::command]
+pub fn hz_system_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}

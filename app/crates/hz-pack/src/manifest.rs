@@ -796,6 +796,10 @@ mod starter_tests {
     #[test]
     fn the_starter_mod_is_valid() {
         let text = include_str!("../../../../docs/starter-mod/pack.json");
+        // a pack with no rule builds, and installs nothing
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/starter-mod/");
+        let rules = serde_json::from_str::<serde_json::Value>(text).unwrap()["place"].as_array().cloned().unwrap_or_default();
+        assert!(!rules.is_empty() && rules.iter().all(|r| std::path::Path::new(folder).join(r["src"].as_str().unwrap()).exists()));
         assert_eq!(super::validate(&serde_json::from_str(text).unwrap()).err().unwrap_or_default().iter().map(|i| i.message.clone()).collect::<Vec<_>>(), Vec::<String>::new());
     }
 }

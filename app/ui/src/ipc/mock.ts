@@ -811,6 +811,7 @@ export class MockBackend implements Backend {
     isOnline: () => tick(this.online),
     loaderWanted: async () => false,
     autostart: async () => false,
+    quit: async () => undefined,
     setAutostart: async () => undefined,
     openUrl: async () => {},
     defenderScan: () => tick({ clean: true, detail: "Windows Defender found no threats in this file." }),

@@ -202,7 +202,9 @@ impl Backend {
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
         // said before the download rather than in the middle of it; a disk that can't be asked is not held against anyone
         let have = std::fs::metadata(format!("{}.part", dest.display())).map_or(0, |m| m.len());
-        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free, size, have)) {
+        // what the downloads already queued will still take is not free for this one
+        let owed: u64 = book.items.iter().filter(|x| x.is_open()).map(|x| x.total.saturating_sub(x.done).saturating_add(x.total.saturating_mul(2))).fold(0, u64::saturating_add);
+        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free.saturating_sub(owed), size, have)) {
             return Err(invalid(why));
         }
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
