@@ -1120,3 +1120,11 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .seq-row.over { border-color: var(--hz-accent); box-shadow: 0 0 0 1px var(--hz-accent) inset; }
 /* marks what one hover covers, without a box of its own: the card's margins and layout stay those of the children */
 .motion-area { display: contents; }
+
+/* a low window (the app's smallest is 600px high): the list keeps the room, not what sits above it */
+@media (max-height: 720px) {
+  .update-bar { margin-top: 6px; padding: 4px 12px; } .banner { margin-top: 6px; }
+  .home-main { gap: 8px; } .home-main h1 { font-size: 19px; }
+  .list th { padding-top: 6px; padding-bottom: 6px; } .list td { height: 50px; }
+  .list .cover-thumb, .list .cover-thumb.cover-img { width: 34px; height: 34px; }
+}
