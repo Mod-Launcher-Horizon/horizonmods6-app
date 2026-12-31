@@ -1,0 +1,10 @@
+{
+  "ident": "yourname/my-first-mod",
+  "title": "My first mod",
+  "rev": "1.0.0",
+  "blurb": "One sentence that says what the mod changes.",
+  "credits": [{ "who": "Your name", "role": "author" }],
+  "licence": "MIT",
+  "class": "asset",
+  "target": { "game": "horizon", "builds": ["1.0.2.1"] }
+}
