@@ -701,7 +701,6 @@ export class MockBackend implements Backend {
     setTeamDescription: async () => {},
     // made-up numbers: a weekly rhythm, more after each release
     inbox: async () => ({ items: [] }),
-    commitPush: async () => undefined,
     stats: async (ident) => {
       const p = this.projects.find((x) => x.ident === ident);
       const versions = (p?.versions ?? []).filter((v) => v.status === "published").map((v) => ({ rev: v.rev, channel: v.channel, status: v.status, downloads: v.downloads, publishedAt: v.at }));

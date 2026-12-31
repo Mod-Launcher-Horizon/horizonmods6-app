@@ -531,7 +531,6 @@ export interface Backend {
     /** Totals for a mod you own or co-author. */
     stats(ident: string): Promise<ModStats>;
     inbox(): Promise<{ items: InboxItem[] }>;
-    commitPush(folder: string, path: string): Promise<void>;
     /** Clones a GitHub, GitLab, Codeberg or Radicle repository with the creator's own git sign-in (private ones work) and scans it like a chosen folder. */
     importRepo(url: string): Promise<FolderScan>;
     /** Role on the server and the latest application for the creator role (publishing needs "creator"). */

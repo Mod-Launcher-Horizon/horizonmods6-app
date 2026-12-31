@@ -147,7 +147,6 @@ export const tauriBackend: Backend = {
     answerInvite: async (ident, accept) => { await call("hz_team_answer", { ident, accept }); },
     setTeamDescription: async (ident, text) => { await call("hz_team_describe", { ident, text }); },
     stats: (ident) => call<ModStats>("hz_workshop_stats", { ident }),
-    commitPush: (folder, path) => call<void>("hz_workshop_commit_push", { folder, path }),
     inbox: () => call<{ items: InboxItem[] }>("hz_workshop_inbox"),
     setComments: async (ident, off) => { await call("hz_workshop_set_comments", { ident, off }); },
     setWorks: async (ident, rev, build, works) => { await call("hz_workshop_set_works", { ident, rev, build, works }); },
