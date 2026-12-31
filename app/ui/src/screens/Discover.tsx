@@ -17,6 +17,9 @@ import { useApp, useBackend } from "../state/store";
 
 
 type Sort = "trending" | "new" | "updated" | "rating";
+const HIDE_KEY = "hz.discover.hideInstalled";
+/** Two lists, each in the order asked for, taken in turn: one after the other would put every plugin above every hook. */
+const inTurn = <T,>([a = [], b = []]: T[][]): T[] => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter((x): x is Awaited<T> => x !== undefined) as T[];
 
 /** From how many mods the page has a featured one, and from how many it also has shelves. Below that, one list says it all. */
 const SPOTLIGHT_FROM = 6;
@@ -170,7 +173,8 @@ export function Discover() {
   const [topic, setTopic] = useState<string | null>(null);
   const [fits, setFits] = useState(false);
   const [code, setCode] = useState(false);
-  const [hideInstalled, setHideInstalled] = useState(false);
+  const [hideInstalled, setHide] = useState(() => localStorage.getItem(HIDE_KEY) === "1");
+  const setHideInstalled = (on: boolean) => { setHide(on); localStorage.setItem(HIDE_KEY, on ? "1" : "0"); };
   const installed = useApp((s) => s.mods);
   const [sort, setSort] = useState<Sort>("trending");
   const [debounced, setDebounced] = useState("");
@@ -198,7 +202,7 @@ export function Discover() {
     const found = await Promise.all((["plugin", "hook"] as const).map((c) => backend.catalog.search({ ...ask, class: c })));
     const topics = new Map<string, number>();
     for (const f of found.flatMap((r) => r.facets.topic)) topics.set(f.value, (topics.get(f.value) ?? 0) + f.count);
-    return { items: found.flatMap((r) => r.items), total: found.reduce((t, r) => t + r.total, 0), facets: { class: found[0]!.facets.class, topic: [...topics].map(([value, count]) => ({ value, count })) } };
+    return { items: inTurn(found.map((r) => r.items)), total: found.reduce((t, r) => t + r.total, 0), facets: { class: found[0]!.facets.class, topic: [...topics].map(([value, count]) => ({ value, count })) } };
   };
   const key = JSON.stringify([debounced, topic, fits && build, code, sort, retry, online]);
   useEffect(() => {

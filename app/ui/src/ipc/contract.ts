@@ -627,6 +627,8 @@ export interface Backend {
     setAutostart(on: boolean): Promise<void>;
     /** Opens a web address in the default browser. */
     openUrl(url: string): Promise<void>;
+    /** Ends the launcher, also the one left in the tray: not every desktop shows a tray to quit it from. */
+    quit(): Promise<void>;
     /** Scans one file with Windows Defender on this PC. Nothing is uploaded or removed. */
     defenderScan(path: string): Promise<{ clean: boolean; detail: string }>;
     /** Messages the launcher left that were not shown yet, oldest first. */

@@ -6,5 +6,6 @@
   "credits": [{ "who": "Your name", "role": "author" }],
   "licence": "MIT",
   "class": "asset",
-  "target": { "game": "horizon", "builds": ["1.0.2.1"] }
+  "target": { "game": "horizon", "builds": ["1.0.2.1"] },
+  "place": [{ "src": "horizon/my-first-mod/", "dest": "game:/horizon/my-first-mod/" }]
 }

@@ -200,6 +200,10 @@ pub fn run() {
             {
                 eprintln!("HorizonMods could not be added to the application menu: {e}");
             }
+            #[cfg(target_os = "linux")]
+            if let Some(file) = app.env().appimage.as_ref().filter(|_| app.config().identifier == "app.horizonmods.launcher") {
+                background::follow_appimage(app, file.as_ref());
+            }
             // an AppImage has no installer
             #[cfg(all(target_os = "linux", not(debug_assertions)))]
             if app.env().appimage.is_some()
@@ -212,6 +216,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::hz_system_autostart_get,
             commands::hz_system_autostart_set,
+            commands::hz_system_quit,
             commands::hz_game_status,
             commands::hz_game_rescan,
             commands::hz_game_add_folder,

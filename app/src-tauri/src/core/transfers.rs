@@ -202,7 +202,9 @@ impl Backend {
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
         // said before the download rather than in the middle of it; a disk that can't be asked is not held against anyone
         let have = std::fs::metadata(format!("{}.part", dest.display())).map_or(0, |m| m.len());
-        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free, size, have)) {
+        // what the downloads already queued will still take is not free for this one
+        let owed: u64 = book.items.iter().filter(|x| x.is_open()).map(|x| x.total.saturating_sub(x.done).saturating_add(x.total.saturating_mul(2))).fold(0, u64::saturating_add);
+        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free, size, have, owed)) {
             return Err(invalid(why));
         }
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
@@ -424,10 +426,11 @@ const NO_SPACE: &str = "Not enough free disk space";
 
 /// Room for the download, the unpacked mod and a little to spare. `Some`: what to tell the player when there is less.
 /// `have`: what an earlier try left on the disk, which the free space no longer counts.
-fn short_of_space(free: u64, size: u64, have: u64) -> Option<String> {
+fn short_of_space(free: u64, size: u64, have: u64, owed: u64) -> Option<String> {
     const SPARE: u64 = 100 * 1024 * 1024;
     let need = size.saturating_mul(3).saturating_add(SPARE).saturating_sub(have.min(size));
-    (free < need).then(|| format!("{NO_SPACE}: this mod needs about {} MB, and {} MB is free.", need >> 20, free >> 20))
+    let queued = if owed > 0 { format!(" The downloads already queued need about {} MB of that.", owed >> 20) } else { String::new() };
+    (free.saturating_sub(owed) < need).then(|| format!("{NO_SPACE}: this mod needs about {} MB, and {} MB is free.{queued}", need >> 20, free >> 20))
 }
 
 #[cfg(test)]
@@ -436,10 +439,11 @@ mod space_tests {
 
     #[test]
     fn a_full_disk_is_said_before_the_download() {
-        assert_eq!(short_of_space(500 << 20, 75 << 20, 0), None);
-        assert!(short_of_space(200 << 20, 75 << 20, 0).unwrap().contains("needs about 325 MB, and 200 MB is free"));
-        assert!(short_of_space(0, u64::MAX, 0).is_some());
-        assert_eq!(short_of_space(260 << 20, 75 << 20, 70 << 20), None, "what is already here is not asked for twice");
+        assert_eq!(short_of_space(500 << 20, 75 << 20, 0, 0), None);
+        assert!(short_of_space(200 << 20, 75 << 20, 0, 0).unwrap().contains("needs about 325 MB, and 200 MB is free"));
+        assert!(short_of_space(0, u64::MAX, 0, 0).is_some());
+        assert!(short_of_space(500 << 20, 75 << 20, 0, 400 << 20).unwrap().contains("500 MB is free. The downloads already queued need about 400 MB"));
+        assert_eq!(short_of_space(260 << 20, 75 << 20, 70 << 20, 0), None, "what is already here is not asked for twice");
     }
 }
 

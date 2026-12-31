@@ -44,9 +44,9 @@ export function Status({ tone, children }: { tone: Tone; children: ReactNode }) 
   return <span className={`status status-${tone}`}><span aria-hidden="true">●</span> {children}</span>;
 }
 
-export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange(v: boolean): void; label: string; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, disabled, describedBy }: { checked: boolean; onChange(v: boolean): void; label: string; disabled?: boolean; describedBy?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className="switch" onClick={() => onChange(!checked)}>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} disabled={disabled} className="switch" onClick={() => onChange(!checked)}>
       <span className="switch-knob" />
     </button>
   );

@@ -3,6 +3,7 @@ import { ChooseGameFolder, Confirm, GameIcon, Segmented, Switch } from "../compo
 import type { DeployMethod, GameInstall, NoticeLevel, Settings as S, UpdatePolicy } from "../ipc/contract";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { NEW_ISSUE } from "../lib/issue";
 import { SIZES, THEMES, applyTextSize, applyTheme, getTextSize, getTheme, type Theme } from "../lib/theme";
 import { useInk } from "../lib/motion";
 import { useApp, useBackend } from "../state/store";
@@ -10,6 +11,8 @@ import { TOUR_EVENT } from "../components/Tour";
 import { GamePorts } from "../components/GamePorts";
 import { SavesSetting } from "../components/SavesSetting";
 import { BirthGate } from "../components/BirthGate";
+
+const SITE = "https://horizonmods.horizon-gateway.workers.dev";
 
 const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
 
@@ -82,7 +85,7 @@ export function Settings() {
   };
   const head = (id: string, title: string) => <h2 id={`set-${id}-h`} tabIndex={-1}>{title}</h2>;
   const flag = (key: "nsfw" | "streamerMode" | "background", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
-    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={!!on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small" id={`set-${key}-help`}>{help}</span></span><Switch describedBy={`set-${key}-help`} label={label} checked={!!on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
   );
   // 18+ content: the date of birth is asked the first time someone turns it on, not at sign-in.
   const adultHelp = !member ? "Sign in to see mods marked 18+."
@@ -137,8 +140,9 @@ export function Settings() {
         <SavesSetting />
       </section>
       <section id="set-background" aria-labelledby="set-background-h" className="stack card-section">{head("background", "Background")}
-        {flag("background", "Keep running in the background", "Closing the window leaves an icon in the tray, and new replies, comments and releases show as system notifications. Quit from the tray icon; where the desktop shows no tray, open the launcher again.")}
-        <label className="row-between setting"><span><strong>Start with the computer</strong><br /><span className="muted small">Starts without a window when the setting above is on.</span></span><Switch label="Start with the computer" checked={startsWithPc} onChange={startWithPc} /></label>
+        {flag("background", "Keep running in the background", "Closing the window leaves an icon in the tray, and new replies, comments and releases show as system notifications while you are signed in. Quit from the tray icon; where the desktop shows no tray, open the launcher again, or press Quit HorizonMods below.")}
+        <label className="row-between setting"><span><strong>Start with the computer</strong><br /><span className="muted small" id="set-autostart-help">Starts without a window when the setting above is on.</span></span><Switch describedBy="set-autostart-help" label="Start with the computer" checked={startsWithPc} onChange={startWithPc} /></label>
+        <div><button type="button" className="btn btn-ghost" onClick={() => void act(() => backend.system.quit())}>Quit HorizonMods</button></div>
       </section>
       <section id="set-appearance" aria-labelledby="set-appearance-h" className="stack card-section">{head("appearance", "Appearance")}
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>
@@ -172,6 +176,9 @@ export function Settings() {
         <Words />
         <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system, the names of the mods switched on (18+ ones too) and the latest messages, without your home folder name. Read them before you post them.</p>
         <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
+        <p className="muted small">
+          <button type="button" className="linkish" onClick={() => void act(() => backend.system.openUrl(NEW_ISSUE))}>Report a problem with the launcher</button> (needs a GitHub account) · <button type="button" className="linkish" onClick={() => void act(() => backend.system.openUrl(`${SITE}/legal`))}>Terms and privacy</button>
+        </p>
         <p className="muted small">Removing HorizonMods from this PC? On Windows the uninstaller takes the mods out of the game. On Linux use Reset to stock on Home first, or mod files stay in the game folder, and use Export my saves under Saves: removing the app cannot ask you. Your game’s own saves are never removed.</p>
       </section>
       <section id="set-keyboard" aria-labelledby="set-keyboard-h" className="stack card-section">{head("keyboard", "Keyboard")}

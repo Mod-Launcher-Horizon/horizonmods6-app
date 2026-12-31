@@ -56,12 +56,48 @@ pub fn start(app: &App, backend: Arc<Backend>) {
                 continue;
             }
             for (title, body) in backend.background_news() {
-                if let Err(e) = handle.notification().builder().title(title).body(body).show() {
+                if let Err(e) = handle.notification().builder().title(title).body(plain(body)).show() {
                     eprintln!("A notification could not be shown: {e}");
                 }
             }
         }
     });
+}
+
+/// Linux notification servers read the body as markup, and the text here is other people's: a link in a comment must stay text.
+fn plain(body: String) -> String {
+    if cfg!(target_os = "linux") { body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") } else { body }
+}
+
+/// An autostart entry keeps the path of the AppImage it was made for. Written again when another file is run, unless the
+/// desktop itself has switched the entry off (`Hidden=true`).
+#[cfg(target_os = "linux")]
+pub fn follow_appimage(app: &App, appimage: &std::path::Path) {
+    use tauri_plugin_autostart::ManagerExt;
+    let Ok(config) = app.path().config_dir() else { return };
+    let entry = config.join("autostart").join(format!("{}.desktop", app.package_info().name));
+    let Ok(text) = std::fs::read_to_string(entry) else { return };
+    if stale(&text, &appimage.to_string_lossy())
+        && let Err(e) = app.autolaunch().enable()
+    {
+        eprintln!("Starting with the computer could not be moved to this AppImage: {e}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn stale(entry: &str, appimage: &str) -> bool {
+    !entry.contains(appimage) && !entry.lines().any(|l| l.trim() == "Hidden=true")
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn a_notification_body_is_text_and_an_autostart_entry_follows_the_appimage() {
+        assert_eq!(super::plain("<a href=x>a & b</a>".into()), "&lt;a href=x&gt;a &amp; b&lt;/a&gt;");
+        assert!(super::stale("Exec=/apps/HM-1.AppImage --hidden", "/apps/HM-2.AppImage"));
+        assert!(!super::stale("Exec=/apps/HM-2.AppImage --hidden", "/apps/HM-2.AppImage"));
+        assert!(!super::stale("Exec=/apps/HM-1.AppImage\nHidden=true", "/apps/HM-2.AppImage"));
+    }
 }
 
 fn stays(backend: &Backend) -> bool {

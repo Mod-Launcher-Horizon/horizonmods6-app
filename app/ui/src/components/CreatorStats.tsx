@@ -19,7 +19,8 @@ const FEW = 6;
 export function csv(stats: ModStats): string {
   const out = new Map<string, string[]>();
   for (const v of [...stats.versions].reverse()) if (v.publishedAt) { const d = v.publishedAt.slice(0, 10); out.set(d, [...(out.get(d) ?? []), v.rev]); }
-  return ["day,downloads,released", ...stats.days.map((d) => `${d.day},${d.count},${(out.get(d.day) ?? []).join(" ")}`)].join("\n");
+  // the last day is still running, and a spreadsheet must be able to tell
+  return ["day,downloads,released,partial", ...stats.days.map((d, i) => `${d.day},${d.count},${(out.get(d.day) ?? []).join(" ")},${i === stats.days.length - 1 ? "yes" : ""}`)].join("\n");
 }
 
 /** The change from the period before, in words. A percentage only when there is enough to take one of. */
