@@ -1,8 +1,9 @@
 //! Deterministic `.hzpack` builder: same folder contents always give identical bytes.
-use crate::archive::MANIFEST_NAME;
+use crate::archive::{Limits, MANIFEST_NAME, RATIO_MIN_SIZE};
 use crate::manifest::validate;
 use crate::safe_path::SafePath;
 use hz_kernel::{AppError, ErrorCode};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::Path;
@@ -135,23 +136,45 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         return Err(AppError::new(ErrorCode::Invalid, format!("{name} is only a Git LFS pointer, not the real file; run \"git lfs pull\" in the folder and build again")).with("path", name.clone()));
     }
 
-    let opts = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated)
-        .compression_level(Some(6))
-        .last_modified_time(DateTime::default())
-        .unix_permissions(0o644);
+    let pack = zip_files(&files, &HashSet::new())?;
+    let blank = too_compressed(&pack)?;
+    if blank.is_empty() { Ok(pack) } else { zip_files(&files, &blank) }
+}
+
+/// The files as a zip, those in `stored` without compression.
+fn zip_files(files: &[(String, std::path::PathBuf)], stored: &HashSet<String>) -> Result<Vec<u8>, AppError> {
+    let opts = SimpleFileOptions::default().last_modified_time(DateTime::default()).unix_permissions(0o644);
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, path) in files {
+        let opts = if stored.contains(name) {
+            opts.compression_method(CompressionMethod::Stored)
+        } else {
+            opts.compression_method(CompressionMethod::Deflated).compression_level(Some(6))
+        };
         zip.start_file(name, opts).map_err(io_err)?;
         zip.write_all(&fs::read(path)?)?;
     }
     Ok(zip.finish().map_err(io_err)?.into_inner())
 }
 
+/// The files that make the pack look like a zip bomb to the server and the launcher, such as an all-black texture.
+fn too_compressed(pack: &[u8]) -> Result<HashSet<String>, AppError> {
+    let max = Limits::default().max_ratio;
+    let mut zip = zip::ZipArchive::new(Cursor::new(pack)).map_err(io_err)?;
+    let mut entries = Vec::new();
+    for i in 0..zip.len() {
+        let e = zip.by_index_raw(i).map_err(io_err)?;
+        entries.push((e.name().map_err(io_err)?.into_owned(), e.size(), e.compressed_size().max(1)));
+    }
+    let (size, packed) = entries.iter().fold((0, 0), |(s, p), e| (s + e.1, p + e.2));
+    let whole = size >= RATIO_MIN_SIZE && size / packed.max(1) > max;
+    Ok(entries.into_iter().filter(|(_, size, packed)| (whole || *size >= RATIO_MIN_SIZE) && size / packed > max).map(|e| e.0).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::archive::{Limits, extract, read_manifest};
+    use crate::archive::{extract, read_manifest};
     use hz_kernel::CancelToken;
 
     const MANIFEST: &str = r#"{"ident":"aa/bb","title":"T","rev":"1.0.0","blurb":"By HorizonMods","credits":[{"who":"X","role":"r"}],
@@ -179,6 +202,23 @@ mod tests {
         let r = extract(Cursor::new(&one), out.path(), &Limits::default(), &CancelToken::new()).unwrap();
         assert_eq!(r.files, 3);
         assert_eq!(fs::read_to_string(out.path().join("d/b.txt")).unwrap(), "bbb");
+    }
+
+    #[test]
+    fn blank_files_are_stored_so_that_the_pack_can_be_installed() {
+        let opens = |t: &tempfile::TempDir| extract(Cursor::new(&build_pack(t.path()).unwrap()), tempfile::tempdir().unwrap().path(), &Limits::default(), &CancelToken::new());
+        let t = folder();
+        fs::write(t.path().join("d/black.dds"), vec![0; 512 * 1024]).unwrap();
+        assert_eq!(opens(&t).unwrap().files, 4);
+        assert_eq!(build_pack(t.path()).unwrap(), build_pack(t.path()).unwrap());
+
+        // small ones are looked at together
+        let t = folder();
+        for i in 0..40 {
+            fs::write(t.path().join(format!("d/{i}.dds")), vec![0; 60_000]).unwrap();
+        }
+        let pack = build_pack(t.path()).unwrap();
+        assert!(pack.len() * 200 > 40 * 60_000 && too_compressed(&pack).unwrap().is_empty());
     }
 
     #[test]
