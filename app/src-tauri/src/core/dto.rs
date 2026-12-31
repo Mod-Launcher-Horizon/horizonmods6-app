@@ -336,7 +336,8 @@ pub struct ModUpdate {
     pub from: String,
     pub to: String,
     pub policy: UpdatePolicy,
-    pub compatible: bool,
+    /// How the new version fits the game build here. Only `Compatible` updates by itself; `Unknown` waits for the person's click.
+    pub compat: Compat,
 }
 
 /// An update that waits for the person's word: neither "Update all" nor "Update automatically" takes it.

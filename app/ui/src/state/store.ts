@@ -101,7 +101,7 @@ function tellExternal(app: AppState, mods: LibraryMod[]) {
 
 /** What the last update check means for the app: a mod set to Never is not counted. */
 export const updatesFound = (r: UpdateReport) => {
-  const updatable = r.mods.filter((m) => m.compatible && m.policy !== "never");
+  const updatable = r.mods.filter((m) => (m.compat === "compatible" || m.compat === "unknown") && m.policy !== "never");
   return { updatesReady: updatable.length, updatable };
 };
 

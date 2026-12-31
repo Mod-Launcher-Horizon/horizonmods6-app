@@ -28,7 +28,7 @@ export function Updates() {
   const was = useRef(false);
   useEffect(() => { if (was.current && !working) check(); was.current = working; }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = report?.mods.filter((m) => m.compatible) ?? [];
+  const ready = report?.mods.filter((m) => m.compat === "compatible") ?? [];
   // "Update all" leaves mods set to Never alone; the row's own Update button still works for them.
   const all = ready.filter((m) => m.policy !== "never");
   const updateAll = async () => {
@@ -63,7 +63,8 @@ export function Updates() {
           <li key={m.ident} className="row-card">
             <div className="grow"><strong>{title(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
               <WhatsNew ident={m.ident} from={m.from} to={m.to} />
-              {!m.compatible && <span className="status-warn small">Not compatible with your game build, so it will not update on its own.</span>}
+              {m.compat === "unknown" ? <span className="status-warn small">HorizonMods does not know your game build yet, so this will not update on its own. You can still update it yourself.</span>
+                : m.compat !== "compatible" && <span className="status-warn small">Made for another game build than yours, so it can’t be updated yet.</span>}
               {held.filter((h) => h.ident === m.ident).map((h) => (
                 <span key={h.to} className="small">
                   {h.addsCode && <span className="status-warn">This version contains code for the first time. </span>}
@@ -77,7 +78,7 @@ export function Updates() {
                 <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
               </select>
             </label>
-            <button type="button" className="btn btn-s btn-primary" disabled={!m.compatible} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void act(() => backend.updates.applyMod(m.ident), "Added to Transfers"); }}>Update</button>
+            <button type="button" className="btn btn-s btn-primary" disabled={m.compat !== "compatible" && m.compat !== "unknown"} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void act(() => backend.updates.applyMod(m.ident), "Added to Transfers"); }}>Update</button>
           </li>
         ))}
       </ul>

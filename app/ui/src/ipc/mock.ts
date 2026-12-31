@@ -437,8 +437,8 @@ export class MockBackend implements Backend {
     check: async (): Promise<UpdateReport> => ({
       checkedAt: DAY,
       mods: [
-        { ident: "kestrel/neon-pavement", from: "1.2.0", to: "1.3.0", policy: this.policies.get("kestrel/neon-pavement") ?? "notify", compatible: true },
-        { ident: "tern/everglade-ambience", from: "0.9.0", to: "1.0.0", policy: this.policies.get("tern/everglade-ambience") ?? "notify", compatible: false },
+        { ident: "kestrel/neon-pavement", from: "1.2.0", to: "1.3.0", policy: this.policies.get("kestrel/neon-pavement") ?? "notify", compat: "compatible" },
+        { ident: "tern/everglade-ambience", from: "0.9.0", to: "1.0.0", policy: this.policies.get("tern/everglade-ambience") ?? "notify", compat: "needs-update" },
       ],
       app: { current: "0.1.0", available: "0.2.0", forced: false },
     }),
