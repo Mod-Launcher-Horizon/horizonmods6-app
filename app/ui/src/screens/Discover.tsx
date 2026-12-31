@@ -268,10 +268,10 @@ export function Discover() {
         ))}
         {data && !error && (items.length ? (
           <section aria-label={browsing ? restTitle : "Matching mods"}>
-            <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" ? " in all" : ""}</span></div>
+            <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" || hideInstalled ? " in all" : ""}</span></div>
             {hideInstalled && rest.length === 0 && <p className="muted small">All of these are installed already.</p>}
             <div ref={grid} className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
-            {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
+            {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} {hideInstalled ? "loaded, installed ones hidden" : "shown"}</span></p>}
           </section>
         ) : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); setHideInstalled(false); }}>Clear filters</button></Empty>)}
       </section>

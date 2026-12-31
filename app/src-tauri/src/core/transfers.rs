@@ -131,7 +131,19 @@ impl Backend {
     pub(crate) fn continue_downloads(&self) {
         for (row, ident, rev) in std::mem::take(&mut *lock(&self.unfinished)) {
             // the person may have tried again already
-            if lock(&self.book).items.iter().any(|x| x.vault_id != row && x.ident == ident && x.rev == rev) || self.catalog_install(&ident, Some(&rev)).is_err() {
+            if lock(&self.book).items.iter().any(|x| x.vault_id != row && x.ident == ident && x.rev == rev) {
+                continue;
+            }
+            if let Err(e) = self.catalog_install(&ident, Some(&rev)) {
+                // a full disk is worth saying instead of "interrupted": trying again will not help by itself
+                if e.message.starts_with(NO_SPACE) {
+                    let mut book = lock(&self.book);
+                    if let Some(x) = book.items.iter_mut().find(|x| x.vault_id == row) {
+                        x.error = Some(e.message.clone());
+                        let _ = self.vault().update_transfer(row, Db::Failed, x.done, Some(x.total), x.error.as_deref());
+                        self.emit_transfers(&mut book, true);
+                    }
+                }
                 continue;
             }
             let mut book = lock(&self.book);
@@ -154,6 +166,32 @@ impl Backend {
         self.emit("transfers", &all);
     }
 
+    /// An automatic update that could not start for lack of room: nobody clicked, so it shows in Transfers. Once per version.
+    pub(crate) fn note_no_space(&self, ident: &str, rev: &str, why: &str) {
+        let mut book = lock(&self.book);
+        if !why.starts_with(NO_SPACE) || book.items.iter().any(|x| x.ident == ident && x.rev == rev) {
+            return;
+        }
+        // the same file name a download would have: the version is read back from it at the next start
+        let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
+        let Ok(row) = self.vault().add_transfer("", &dest.display().to_string(), Some(ident), self.now()) else { return };
+        let _ = self.vault().update_transfer(row.id, Db::Failed, 0, Some(0), Some(why));
+        book.items.push(Xfer {
+            vault_id: row.id,
+            wire: None,
+            ident: ident.to_owned(),
+            rev: rev.to_owned(),
+            sha256: String::new(),
+            state: Ui::Failed,
+            done: 0,
+            total: 0,
+            speed: 0,
+            error: Some(why.to_owned()),
+            sample: None,
+        });
+        self.emit_transfers(&mut book, true);
+    }
+
     pub(crate) fn queue_download(&self, ident: &str, rev: &str, url: &str, size: u64, sha256: &str) -> Res<Transfer> {
         // Held until the transfer is in the book: two clicks at once must not download to one file, and a worker starts at once
         // while on_wire_event drops an event whose transfer is not in the book yet.
@@ -163,7 +201,8 @@ impl Backend {
         }
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
         // said before the download rather than in the middle of it; a disk that can't be asked is not held against anyone
-        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free, size)) {
+        let have = std::fs::metadata(format!("{}.part", dest.display())).map_or(0, |m| m.len());
+        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free, size, have)) {
             return Err(invalid(why));
         }
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
@@ -381,11 +420,14 @@ fn looks_like_json_error(msg: &str) -> bool {
     msg.contains(" at line ") && msg.contains(" column ")
 }
 
+const NO_SPACE: &str = "Not enough free disk space";
+
 /// Room for the download, the unpacked mod and a little to spare. `Some`: what to tell the player when there is less.
-fn short_of_space(free: u64, size: u64) -> Option<String> {
+/// `have`: what an earlier try left on the disk, which the free space no longer counts.
+fn short_of_space(free: u64, size: u64, have: u64) -> Option<String> {
     const SPARE: u64 = 100 * 1024 * 1024;
-    let need = size.saturating_mul(3).saturating_add(SPARE);
-    (free < need).then(|| format!("Not enough free disk space: this mod needs about {} MB, and {} MB is free.", need >> 20, free >> 20))
+    let need = size.saturating_mul(3).saturating_add(SPARE).saturating_sub(have.min(size));
+    (free < need).then(|| format!("{NO_SPACE}: this mod needs about {} MB, and {} MB is free.", need >> 20, free >> 20))
 }
 
 #[cfg(test)]
@@ -394,9 +436,10 @@ mod space_tests {
 
     #[test]
     fn a_full_disk_is_said_before_the_download() {
-        assert_eq!(short_of_space(500 << 20, 75 << 20), None);
-        assert!(short_of_space(200 << 20, 75 << 20).unwrap().contains("needs about 325 MB, and 200 MB is free"));
-        assert!(short_of_space(0, u64::MAX).is_some());
+        assert_eq!(short_of_space(500 << 20, 75 << 20, 0), None);
+        assert!(short_of_space(200 << 20, 75 << 20, 0).unwrap().contains("needs about 325 MB, and 200 MB is free"));
+        assert!(short_of_space(0, u64::MAX, 0).is_some());
+        assert_eq!(short_of_space(260 << 20, 75 << 20, 70 << 20), None, "what is already here is not asked for twice");
     }
 }
 
