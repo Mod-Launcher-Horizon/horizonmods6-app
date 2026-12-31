@@ -378,7 +378,7 @@ export interface Backend {
     editComment(id: string, body: string): Promise<{ id: string; body: string; editedAt: string }>;
     /** Your own comment. */
     deleteComment(id: string): Promise<void>;
-    report(kind: "comment" | "mod" | "bundle", target: string, reason: ReportReason, detail: string): Promise<void>;
+    report(kind: "comment" | "mod" | "bundle" | "user", target: string, reason: ReportReason, detail: string): Promise<void>;
     /** Queues a transfer; the mod never installs silently. */
     install(ident: string, rev?: string): Promise<Transfer>;
   };

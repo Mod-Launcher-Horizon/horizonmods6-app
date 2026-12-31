@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ProfileMods, compact } from "../components/ModView";
 import { Cover } from "../components/ui";
+import { ReportModal } from "../components/Feedback";
 import type { CreatorProfile } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
@@ -22,6 +23,7 @@ export function Creator() {
   const act = useApp((s) => s.act);
   const [following, setFollowing] = useState<boolean | null>(null);
   const [tab, setTab] = useState<"mods" | "about">("mods");
+  const [reporting, setReporting] = useState(false);
   const [badAvatar, setBadAvatar] = useState(false);
   const me = account.kind === "member" ? account.handle : null;
 
@@ -63,6 +65,7 @@ export function Creator() {
           <div className="profile-actions">
             {can && (me ? <button type="button" className={`btn ${following ? "" : "btn-primary"}`} disabled={following === null} aria-pressed={following ?? false} onClick={toggle}>{following ? "Following" : "Follow"}</button> : <button type="button" className="btn btn-primary" onClick={() => navigate("/sign-in")}>Sign in to follow</button>)}
             <button type="button" className="btn" onClick={() => void backend.system.openUrl(`${SITE}/creators/${handle}`).catch(() => undefined)}>View on website</button>
+            {me && <button type="button" className="btn btn-ghost" onClick={() => setReporting(true)}>Report</button>}
           </div>
         </div>
       </div>
@@ -86,6 +89,7 @@ export function Creator() {
           )}
         </div>
       </div>
+      {reporting && <ReportModal kind="user" id={handle} title={`Report @${handle}`} about="A moderator looks at this profile. The person is not told who reported it." onClose={() => setReporting(false)} />}
     </div>
   );
 }

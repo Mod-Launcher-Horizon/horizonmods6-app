@@ -170,6 +170,8 @@ export function Discover() {
   const [topic, setTopic] = useState<string | null>(null);
   const [fits, setFits] = useState(false);
   const [code, setCode] = useState(false);
+  const [hideInstalled, setHideInstalled] = useState(false);
+  const installed = useApp((s) => s.mods);
   const [sort, setSort] = useState<Sort>("trending");
   const [debounced, setDebounced] = useState("");
   const [data, setData] = useState<{ result: SearchResult; sections: DiscoverData["sections"] } | null>(null);
@@ -216,11 +218,11 @@ export function Discover() {
     setData((d) => d && { ...d, result: { ...d.result, total: next.total, items: [...d.result.items, ...next.items.filter((m) => !d.result.items.some((x) => x.ident === m.ident))] } });
   };
 
-  const browsing = !debounced && !topic && !fits && !code;
+  const browsing = !debounced && !topic && !fits && !code && !hideInstalled;
   const items = data?.result.items ?? [];
   const total = data?.result.total ?? 0;
   const top = browsing && data ? shelve(data.sections, total) : null;
-  const rest = top ? items.filter((m) => !top.shown.has(m.ident)) : items;
+  const rest = (top ? items.filter((m) => !top.shown.has(m.ident)) : items).filter((m) => !hideInstalled || !installed.some((x) => x.ident === m.ident));
   const restTitle = !browsing ? "Matches" : top?.shown.size ? "More mods" : "All mods";
 
   return (
@@ -239,6 +241,7 @@ export function Discover() {
         <fieldset className="stack-s"><legend className="eyebrow">SHOW</legend>
           <label className="check"><input type="checkbox" checked={fits} onChange={(e) => setFits(e.target.checked)} disabled={!build} /> Fits my build</label>
           <label className="check"><input type="checkbox" checked={code} onChange={(e) => setCode(e.target.checked)} /> Contains code</label>
+          <label className="check"><input type="checkbox" checked={hideInstalled} onChange={(e) => setHideInstalled(e.target.checked)} /> Hide installed</label>
         </fieldset>
       </aside>
       <section className="discover-main" aria-label="Results">
@@ -266,10 +269,11 @@ export function Discover() {
         {data && !error && (items.length ? (
           <section aria-label={browsing ? restTitle : "Matching mods"}>
             <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" ? " in all" : ""}</span></div>
+            {hideInstalled && rest.length === 0 && <p className="muted small">All of these are installed already.</p>}
             <div ref={grid} className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} shown</span></p>}
           </section>
-        ) : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); }}>Clear filters</button></Empty>)}
+        ) : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); setHideInstalled(false); }}>Clear filters</button></Empty>)}
       </section>
       {open && <Detail key={open} ident={open} onClose={close} />}
     </div>

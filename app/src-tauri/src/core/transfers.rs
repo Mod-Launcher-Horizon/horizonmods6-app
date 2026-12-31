@@ -162,6 +162,10 @@ impl Backend {
             return Ok(open.dto());
         }
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
+        // said before the download rather than in the middle of it; a disk that can't be asked is not held against anyone
+        if let Some(why) = fs4::available_space(&self.dirs.downloads).ok().and_then(|free| short_of_space(free, size)) {
+            return Err(invalid(why));
+        }
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
         let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
         #[cfg(test)]
@@ -375,6 +379,25 @@ pub(crate) fn read_pack_manifest(path: &std::path::Path) -> Result<hz_pack::Pack
 /// serde_json's messages end with "at line N column M".
 fn looks_like_json_error(msg: &str) -> bool {
     msg.contains(" at line ") && msg.contains(" column ")
+}
+
+/// Room for the download, the unpacked mod and a little to spare. `Some`: what to tell the player when there is less.
+fn short_of_space(free: u64, size: u64) -> Option<String> {
+    const SPARE: u64 = 100 * 1024 * 1024;
+    let need = size.saturating_mul(3).saturating_add(SPARE);
+    (free < need).then(|| format!("Not enough free disk space: this mod needs about {} MB, and {} MB is free.", need >> 20, free >> 20))
+}
+
+#[cfg(test)]
+mod space_tests {
+    use super::short_of_space;
+
+    #[test]
+    fn a_full_disk_is_said_before_the_download() {
+        assert_eq!(short_of_space(500 << 20, 75 << 20), None);
+        assert!(short_of_space(200 << 20, 75 << 20).unwrap().contains("needs about 325 MB, and 200 MB is free"));
+        assert!(short_of_space(0, u64::MAX).is_some());
+    }
 }
 
 #[cfg(test)]
