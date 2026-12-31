@@ -150,7 +150,7 @@ impl Backend {
         let ours = self.deployer(&install).placed_files().unwrap_or_default();
         let existing = plan.files.iter().filter(|f| !ours.contains(&f.dest) && std::fs::symlink_metadata(f.dest.join_to(&install.raw.root)).is_ok()).count();
         if existing > 0 {
-            warnings.push(format!("{} will be backed up and put back when you reset or launch stock.", count(existing, "file already in the game's horizon folder")));
+            warnings.push(format!("{} already in the game's horizon folder will be backed up and put back when you reset or launch stock.", count(existing, "file")));
         }
         for m in self.library_list()?.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
             warnings.push(format!("{} was made for a different game build and may not work.", m.title));

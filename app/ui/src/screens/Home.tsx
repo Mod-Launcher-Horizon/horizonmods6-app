@@ -159,7 +159,7 @@ export function Home() {
   const broken = mods.filter((m) => m.enabled && (m.damaged || m.codeChanged)).length;
   const toCheck = mode === "stock" ? [] : [waiting.length > 0 ? `${waiting.length} ${waiting.length === 1 ? "mod is" : "mods are"} missing something` : "", broken > 0 ? `${broken} ${broken === 1 ? "mod is" : "mods are"} damaged or ${broken === 1 ? "has" : "have"} changed files` : "", open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
-  const title = running ? "Game is running" : !install ? "No game found" : ((waiting.length > 0 || mods.some((m) => m.enabled && m.codeChanged)) && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : toCheck.length > 0 ? "Ready, with warnings" : "Ready to drive";
+  const title = running ? "Game is running" : !install ? "No game found" : ((waiting.length > 0 || mods.some((m) => m.enabled && (m.codeChanged || m.damaged))) && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : toCheck.length > 0 ? "Ready, with warnings" : "Ready to drive";
 
   const trouble = <TroubleActions disabled={busy || running || !install} findBroken={() => { setAsking(null); setMode("safe"); void launchGame("safe"); }} playStock={() => { setAsking(null); setMode("stock"); void launchGame("stock"); }} />;
 
