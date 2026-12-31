@@ -234,6 +234,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .list td .row-link { min-width: 210px; }
 .hero-actions .break { flex-basis: 100%; height: 0; }
 .hero-actions .btn-ghost { padding-left: 0; padding-right: 14px; }
+/* the words stay readable where the artwork is bright */
+.hero.has-art .hero-text { text-shadow: 0 1px 10px var(--hz-bg), 0 0 2px var(--hz-bg); }
 .setting.stack-s { gap: 8px; }
 .topbar { min-width: 0; } .topbar > * { flex-shrink: 0; } .topbar > .grow { flex-shrink: 1; min-width: 0; }
 @media (max-width: 1400px) { .tab { padding: 0 12px; } }

@@ -891,7 +891,7 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
                 <div className="ws-fld"><label className="field">Type<select value={String(v.json?.class ?? "")} disabled={!v.json} aria-invalid={!!err("class")} aria-describedby="ws-class" onChange={(e) => setJson("class", e.target.value)}>
                   {!v.json?.class && <option value="">Choose a type</option>}
                   <option value="asset">Asset</option><option value="plugin">Plugin</option><option value="hook">Hook</option><option value="bundle">Bundle</option></select></label><span id="ws-class" className={err("class") ? "ws-hint ws-err" : "ws-hint"}>{err("class") ?? "Asset: files only. Plugin: a program the game loads. Hook: a mod loader. Bundle: a list of other mods."}</span></div>
-                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.”", 160)}
+                {field("blurb", "Short description", "One or two sentences. It must name the author, like “By Marlow. Adds tide lines to the coast.” Players see a new title or line only with a new version.", 160)}
                 <div className="ws-fld"><label className="field">Author<input className="input" value={credits[0]?.who ?? ""} disabled={!v.json} aria-invalid={!!err("credits")} onChange={(e) => setAuthor(e.target.value)} /></label><span className={err("credits") ? "ws-hint ws-err" : "ws-hint"}>{err("credits") ?? "Who made it. Shown as the credit; add more people under Settings and credits."}</span></div>
                 <div className="ws-fld"><label className="field">Licence<input className="input" list="ws-licences" value={String(v.json?.licence ?? "")} disabled={!v.json} aria-invalid={!!err("licence")} onChange={(e) => setJson("licence", e.target.value)} /></label>
                   <datalist id="ws-licences"><option value="MIT" /><option value="Apache-2.0" /><option value="GPL-3.0-only" /><option value="CC-BY-4.0" /><option value="CC-BY-NC-4.0" /><option value="CC0-1.0" /></datalist>
@@ -1406,7 +1406,6 @@ export function Workshop() {
                   {project.versions.length > FEW && allFor !== project.id && <li><button type="button" className="btn btn-s btn-ghost" onClick={() => setAllFor(project.id)}>Show all {project.versions.length} versions</button></li>}</ul>
                 )}
                 </div>
-              {project.deletion?.status !== "requested" && <div className="ws-danger"><strong className="small">Danger zone</strong><button type="button" className="btn btn-s btn-danger" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
               </section>
               {!former && <>
                 <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
@@ -1420,6 +1419,7 @@ export function Workshop() {
                   <div id="ws-panel-stats" role="tabpanel" aria-labelledby="ws-tab-stats" hidden={shownPart !== "stats"}>{shownPart === "stats" && <section className="ws-card" aria-label="Statistics"><h3>Statistics</h3><CreatorStats key={project.id} ident={project.ident} others={projects.filter((p) => p.versions.length).map((p) => ({ ident: p.ident, title: p.title, downloads: p.versions.reduce((a, v) => a + v.downloads, 0) }))} /></section>}</div>
                 </> : <p className="muted small">Comments, bug reports, co-authors and statistics appear here after your first version.</p>}
               </>}
+              {project.deletion?.status !== "requested" && <div className="ws-danger"><strong className="small">Danger zone</strong><button type="button" className="btn btn-s btn-danger" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
             </div>
           )}
         </div>
