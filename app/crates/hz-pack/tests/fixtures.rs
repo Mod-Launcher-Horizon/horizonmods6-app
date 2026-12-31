@@ -15,6 +15,14 @@ fn dir(kind: &str) -> Vec<(String, Value)> {
 }
 
 #[test]
+fn a_file_that_is_no_pack_is_refused_in_plain_words() {
+    let read = |bytes: &[u8]| hz_pack::archive::read_manifest(std::io::Cursor::new(bytes.to_vec())).unwrap_err().message;
+    assert!(read(b"half a download").starts_with("This file is damaged or is not a mod pack."));
+    let empty_zip = [b"PK\x05\x06".as_slice(), &[0; 18]].concat();
+    assert!(read(&empty_zip).contains("no pack.json"));
+}
+
+#[test]
 fn valid_fixtures_pass() {
     for (name, v) in dir("valid") {
         assert!(validate(&v).is_ok(), "{name}: {:?}", validate(&v).err());
