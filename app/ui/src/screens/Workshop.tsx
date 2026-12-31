@@ -215,9 +215,9 @@ function Inbox() {
     <section className="ws-card" aria-label="Inbox">
       <h3>Inbox <span className="muted small">{waiting.length} not answered</span></h3>
       {list.length === 0 && <p className="muted small">You have answered everything.</p>}
-      <ul className="stack-s">{list.slice(0, 20).map((c) => (
+      <ul className="stack-s">{list.slice(0, all ? 50 : 20).map((c) => (
         <li key={c.id}>
-          <p className="small"><strong>@{c.handle}</strong> {c.bug ? "reported a bug in" : c.reply ? "replied under" : "commented on"} {c.title} <span className="muted">{c.at.slice(0, 10)}</span></p>
+          <p className="small"><strong>@{c.handle}</strong> {c.reply ? "replied under" : c.bug ? "reported a bug in" : "commented on"} {c.title} <span className="muted">{c.at.slice(0, 10)}</span></p>
           <p className="small muted">{c.body}</p>
           <button type="button" className="btn btn-s btn-ghost" onClick={() => navigate(`/discover?mod=${c.ident}&tab=${c.bug ? "bugs" : "comments"}`)}>Open</button>
         </li>
@@ -1102,6 +1102,10 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
                         setNotPushed(false);
                         await send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(commit ? { commit } : {}) }), "Sent for review");
                       })()}>{notPushed ? "Publish it anyway" : "Publish from repository"}</button>
+                    {built.repoPath && folder && repoPath.trim() === built.repoPath && (
+                      <button type="button" className="btn" disabled={!changelog.trim() || tooLong || taken || !repo} title="Commits only the pack file and pushes the branch you are on, with your own git"
+                        onClick={() => void send(async () => { await backend.workshop.commitPush(folder, built.repoPath!); return backend.workshop.publishFromRepo({ projectId, packPath: built.repoPath!, channel, changelog, repo: from }); }, "Committed, pushed and sent for review")}>Commit, push and publish</button>
+                    )}
                   </div>
                   {notPushed && <div className="note note-warn" role="alert"><strong>The pack in your repository is not the one you just built.</strong><span>Commit and push it, then publish. If you pushed it from somewhere else, you can publish anyway.</span><button type="button" className="btn btn-s" onClick={() => setNotPushed(false)}>Check again</button></div>}
                   {commits.length > 0 && (

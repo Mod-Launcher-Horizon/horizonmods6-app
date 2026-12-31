@@ -4,6 +4,7 @@ use super::dto::{BuiltPack, Deletion, FolderScan, ImageFile, PublishRequest, Pus
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
+use hz_kernel::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -426,6 +427,59 @@ fn git_in(folder: &Path) -> Option<Command> {
     cmd.env("GIT_NO_LAZY_FETCH", "1").stdin(Stdio::null()).stderr(Stdio::null());
     no_window(&mut cmd);
     Some(cmd)
+}
+
+/// Settings of a repository's own config that make git run a program or send things elsewhere. A folder somebody else prepared
+/// could carry them, so with any of these the app leaves committing and pushing to the person.
+fn config_runs_something(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    ["filter.", "credential.", "gpg.", "include.", "includeif.", "url.", "http.", "diff.", "merge.", "protocol.", "ssh.", "trailer."].iter().any(|p| k.starts_with(p))
+        || matches!(k.as_str(), "core.sshcommand" | "core.askpass" | "core.gitproxy" | "core.editor" | "core.worktree" | "core.attributesfile" | "core.alternaterefscommand" | "commit.gpgsign" | "push.gpgsign")
+        || (k.starts_with("remote.") && (k.ends_with(".receivepack") || k.ends_with(".uploadpack") || k.ends_with(".proxy") || k.ends_with(".vcs")))
+}
+
+/// Commits the one file at `path` (if it changed) and pushes the current branch, with the person's own git identity and keys.
+pub(super) fn commit_and_push(root: &Path, path: &str, message: &str) -> Res<()> {
+    let run = |args: &[&str]| -> Res<std::process::Output> {
+        let mut cmd = Command::new("git");
+        hz_locate::launch::without_appimage(&mut cmd);
+        cmd.arg("-C").arg(root).args(GIT_SAFE).args(["-c", "protocol.ext.allow=never"]).args(args);
+        // nobody can type at a hidden program: a missing password is an error, not a wait
+        cmd.env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "auto").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            cmd.env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes");
+        }
+        no_window(&mut cmd);
+        cmd.output().map_err(|_| invalid("Git is not installed. Install Git (git-scm.com) and try again."))
+    };
+    let said = |what: &str, o: &std::process::Output| {
+        let text = String::from_utf8_lossy(&o.stderr);
+        let last: String = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect();
+        invalid(format!("Git could not {what}: {last} Do this step in your usual git tool, then publish."))
+    };
+    let config = run(&["config", "--local", "--name-only", "--list"])?;
+    if !config.status.success() {
+        return Err(said("read the repository's settings", &config));
+    }
+    if let Some(key) = String::from_utf8_lossy(&config.stdout).lines().find(|k| config_runs_something(k)) {
+        return Err(AppError::new(ErrorCode::Unsafe, format!("This repository's own settings set {key}, so HorizonMods will not run git in it. Commit and push in your usual git tool.")));
+    }
+    let added = run(&["add", "--", path])?;
+    if !added.status.success() {
+        return Err(said("add the pack", &added));
+    }
+    // nothing staged for this file: it was committed before, and only the push may be left
+    if !run(&["diff", "--cached", "--quiet", "--", path])?.status.success() {
+        let done = run(&["commit", "--quiet", "-m", message, "--", path])?;
+        if !done.status.success() {
+            return Err(said("commit", &done));
+        }
+    }
+    let pushed = run(&["push", "--quiet"])?;
+    if !pushed.status.success() {
+        return Err(said("push", &pushed));
+    }
+    Ok(())
 }
 
 /// Commits on the local repository's upstream branch (so they are pushed), newest first: what a pack can be published from.
@@ -987,6 +1041,19 @@ impl Backend {
         Ok(BuiltPack { path: out.display().to_string(), size: bytes.len() as u64, sha256: hz_pack::hash::sha256_hex(&bytes), file_count: kept, repo_path })
     }
 
+    /// "Commit and push for me": the pack at `path` in the repository around `folder`.
+    pub fn workshop_commit_push(&self, folder: &str, path: &str) -> Res<()> {
+        self.require_member()?;
+        let folder = existing_dir(folder)?;
+        let path = repo_pack_path(path)?;
+        if !path.to_ascii_lowercase().ends_with(".hzpack") {
+            return Err(invalid("Only a pack file is committed for you."));
+        }
+        let (_, root) = self.repo_of(&folder).ok_or_else(|| invalid("This folder is not in a git repository."))?;
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        commit_and_push(&root, &path, &format!("Add {name}"))
+    }
+
     /// What the server can do right now: uploading a pack needs its storage, reading one from your repository does not.
     pub fn workshop_capabilities(&self) -> Res<Value> {
         self.gateway_get_json("capabilities")
@@ -1279,5 +1346,39 @@ mod tests {
         let p = parse_remote(&v);
         assert_eq!(p[0].versions[0].status, WorkshopStatus::InReview);
         assert!(in_flight(&p));
+    }
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::{commit_and_push, config_runs_something};
+    use std::process::Command;
+
+    #[test]
+    fn the_pack_is_committed_and_pushed_but_never_through_a_repository_that_runs_things() {
+        assert!(config_runs_something("core.sshCommand") && config_runs_something("filter.x.clean") && config_runs_something("remote.origin.receivepack"));
+        assert!(!config_runs_something("remote.origin.url") && !config_runs_something("branch.main.merge") && !config_runs_something("user.name"));
+        let dir = tempfile::tempdir().unwrap();
+        let (remote, repo) = (dir.path().join("remote.git"), dir.path().join("repo"));
+        let git = |at: &std::path::Path, args: &[&str]| assert!(Command::new("git").arg("-C").arg(at).args(args).output().unwrap().status.success(), "git {args:?}");
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::create_dir_all(repo.join("packs")).unwrap();
+        git(&remote, &["init", "--bare", "--quiet", "-b", "main"]);
+        git(&repo, &["init", "--quiet", "-b", "main"]);
+        git(&repo, &["config", "user.name", "t"]);
+        git(&repo, &["config", "user.email", "t@example.com"]);
+        git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        std::fs::write(repo.join("readme"), "hi").unwrap();
+        git(&repo, &["add", "readme"]);
+        git(&repo, &["commit", "--quiet", "-m", "start"]);
+        git(&repo, &["push", "--quiet", "-u", "origin", "main"]);
+        std::fs::write(repo.join("packs/a-1.0.0.hzpack"), "pack").unwrap();
+        std::fs::write(repo.join("secret"), "not part of it").unwrap();
+        commit_and_push(&repo, "packs/a-1.0.0.hzpack", "Add a").unwrap();
+        commit_and_push(&repo, "packs/a-1.0.0.hzpack", "Add a").unwrap();
+        let files = Command::new("git").arg("-C").arg(&remote).args(["ls-tree", "-r", "--name-only", "main"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&files.stdout), "packs/a-1.0.0.hzpack\nreadme\n");
+        git(&repo, &["config", "core.sshCommand", "touch bad"]);
+        assert!(commit_and_push(&repo, "packs/a-1.0.0.hzpack", "Add a").unwrap_err().message.contains("core.sshcommand"));
     }
 }

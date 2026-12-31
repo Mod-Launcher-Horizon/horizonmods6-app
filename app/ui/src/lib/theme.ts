@@ -18,7 +18,8 @@ export function applyTheme(t: Theme, animate = false): void {
 }
 
 /** How large everything is drawn, in percent. The whole window is zoomed, so no screen has to know about it. */
-export const SIZES = [100, 115, 130] as const;
+// 115 is the most at which the window buttons still fit in the smallest window (960 wide)
+export const SIZES = [100, 108, 115] as const;
 export function getTextSize(): number {
   let n = 100;
   try { n = Number(localStorage.getItem("hz.textsize") ?? 100); } catch { /* storage blocked */ }
