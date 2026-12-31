@@ -41,17 +41,22 @@ fn bad(e: impl ToString) -> AppError {
     AppError::new(ErrorCode::Invalid, e.to_string())
 }
 
+/// The zip reader's own words ("Could not find EOCD") say nothing to a player with a half-downloaded or wrong file.
+fn not_a_pack(_: zip::result::ZipError) -> AppError {
+    AppError::new(ErrorCode::Invalid, "This file is damaged or is not a mod pack. Download it again, and check that you have the .hzpack file.")
+}
+
 /// `pack.json` as it is written, not checked.
 pub fn read_manifest_json<R: Read + Seek>(reader: R) -> Result<serde_json::Value, AppError> {
-    json_of(&mut ZipArchive::new(reader).map_err(bad)?)
+    json_of(&mut ZipArchive::new(reader).map_err(not_a_pack)?)
 }
 
 pub fn read_manifest<R: Read + Seek>(reader: R) -> Result<PackManifest, AppError> {
-    manifest_of(&mut ZipArchive::new(reader).map_err(bad)?)
+    manifest_of(&mut ZipArchive::new(reader).map_err(not_a_pack)?)
 }
 
 fn json_of<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<serde_json::Value, AppError> {
-    let entry = zip.by_name(MANIFEST_NAME).map_err(|_| AppError::new(ErrorCode::Invalid, "pack.json missing"))?;
+    let entry = zip.by_name(MANIFEST_NAME).map_err(|_| AppError::new(ErrorCode::Invalid, "This archive has no pack.json, so it is not a mod pack for HorizonMods."))?;
     if entry.size() > MANIFEST_MAX {
         return Err(limit("pack.json too large"));
     }
@@ -76,7 +81,7 @@ pub fn extract<R: Read + Seek>(
     limits: &Limits,
     cancel: &CancelToken,
 ) -> Result<Extracted, AppError> {
-    let mut zip = ZipArchive::new(reader).map_err(bad)?;
+    let mut zip = ZipArchive::new(reader).map_err(not_a_pack)?;
     let manifest = manifest_of(&mut zip)?;
     if zip.len() > limits.max_files {
         return Err(limit("too many files"));
