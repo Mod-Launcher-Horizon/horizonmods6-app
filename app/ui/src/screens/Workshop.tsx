@@ -12,7 +12,7 @@ import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
-import { useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ChangelogEdit } from "../components/ChangelogEdit";
 import { PublishLine, draftAt, stuckAt } from "../components/PublishLine";
 import { CreatorStats } from "../components/CreatorStats";
@@ -73,6 +73,36 @@ export const TEMPLATE = `## What it does
 
 ## Thanks
 `;
+
+/** The screenshots the server holds for this mod. New ones are sent from "New version", where the folder is picked. */
+function Screenshots({ ident }: { ident: string }) {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const [state, setState] = useState<GalleryState | null>(null);
+  const [shown, setShown] = useState<string[]>([]);
+  const [asking, setAsking] = useState(false);
+  const load = useCallback(() => {
+    void backend.workshop.gallery(ident).then(setState, () => undefined);
+    void backend.catalog.gallery(ident).then(setShown, () => undefined);
+  }, [backend, ident]);
+  useEffect(load, [load]);
+  const items = state?.items ?? [];
+  return (
+    <section className="ws-card" aria-label="Screenshots">
+      <h3>Screenshots</h3>
+      {shown.length > 0 && <div className="ws-row">{shown.map((src) => <img key={src} src={src} alt="Published screenshot" width={160} />)}</div>}
+      {items.length === 0 ? <p className="muted small">None yet.</p>
+        : <ul className="small">{items.map((i) => <li key={`${i.status}${i.position}`}><span className="mono">{i.path}</span> <span className="pill">{i.status === "published" ? "On the page" : "Waiting for review"}</span></li>)}</ul>}
+      <p className="muted small">To add, replace or reorder them: New version, step 1, choose the folder and press “Send screenshots now”. What you send replaces the whole set.</p>
+      {items.length > 0 && <div><button type="button" className="btn btn-s btn-danger" onClick={() => setAsking(true)}>Remove all screenshots</button></div>}
+      {asking && (
+        <Confirm title="Remove all screenshots?" confirmLabel="Remove all" onClose={() => setAsking(false)} onConfirm={() => { setAsking(false); void act(() => backend.workshop.clearGallery(ident), "Screenshots removed").then(() => { forgetShots(ident); load(); }); }}>
+          <p>They go from the mod page at once, also the ones waiting for review.</p>
+        </Confirm>
+      )}
+    </section>
+  );
+}
 
 /** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
 function PageText({ project }: { project: WorkshopProject }) {
@@ -1409,7 +1439,7 @@ export function Workshop() {
               </section>
               {!former && <>
                 <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
-                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} /></div>
+                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} />{shownPart === "text" && project.versions.length > 0 && <Screenshots key={`shots-${project.id}`} ident={project.ident} />}</div>
                 {project.versions.length > 0 ? <>
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>

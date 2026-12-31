@@ -646,6 +646,7 @@ export class MockBackend implements Backend {
       this.projects.push(p);
       return structuredClone(p);
     },
+    clearGallery: async () => { this.galleryPaths = []; },
     gallery: async () => ({ items: this.galleryPaths.map((path, position) => ({ path, status: "in_review" as const, commit: "a".repeat(40), position })) }),
     setGallery: async (ident, paths) => {
       this.galleryPaths = paths;

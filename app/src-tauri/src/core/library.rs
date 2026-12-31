@@ -77,6 +77,31 @@ impl Backend {
         Ok(self.vault().upsert_installed(&InstalledMod { ident: m.ident.clone(), rev: m.rev.to_string(), source, size, installed_at: self.now() })?)
     }
 
+    /// After `rev` of `ident` was downloaded: older downloaded versions leave the disk. Kept are the one right before it
+    /// (to fall back on), every version a loadout is pinned to, and anything installed from a file (it can't be got again).
+    pub(crate) fn prune_old_revs(&self, ident: &str, rev: &str) -> Res<()> {
+        let Ok(new) = Version::parse(rev) else { return Ok(()) };
+        let game_id = self.game_row_id()?;
+        let v = self.vault();
+        let mut older: Vec<String> = v.installed()?.into_iter()
+            .filter(|m| m.ident == ident && m.source == Source::Platform && Version::parse(&m.rev).is_ok_and(|r| r < new))
+            .map(|m| m.rev).collect();
+        newest_first(&mut older);
+        let mut pinned = Vec::new();
+        for lo in v.loadouts(game_id)? {
+            pinned.extend(v.entries(lo.id)?.into_iter().filter(|e| e.ident == ident).filter_map(|e| e.pinned_rev));
+        }
+        let gone: Vec<String> = older.into_iter().skip(1).filter(|r| !pinned.contains(r)).collect();
+        for r in &gone {
+            v.remove_installed(ident, r)?;
+        }
+        drop(v);
+        for r in &gone {
+            let _ = std::fs::remove_dir_all(self.staged_dir(ident, r));
+        }
+        Ok(())
+    }
+
     /// Installed revisions per mod, newest first, then withdrawn ones, then revoked ones: with an unpinned mod the first is
     /// the one that runs, so getting an older offered version while a withdrawn or revoked one is installed switches to it.
     pub(crate) fn installed_revs(&self) -> Res<BTreeMap<String, Vec<String>>> {

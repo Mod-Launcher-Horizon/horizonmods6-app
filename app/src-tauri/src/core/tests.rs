@@ -3825,3 +3825,22 @@ fn an_account_folder_stays_in_a_zip_and_a_folder_empty_when_adopted_keeps_its_fi
     e.b.snapshot_restore(&s.snapshots[0].id).unwrap();
     assert!(dir.join("76561190000000000/a.sav").is_file());
 }
+
+#[test]
+fn a_new_download_drops_old_versions_but_the_last_one_pinned_ones_and_files() {
+    let e = Env::new();
+    let add = |rev: &str, source| {
+        e.b.vault().upsert_installed(&hz_vault::InstalledMod { ident: "ann/one".into(), rev: rev.into(), source, size: 1, installed_at: 1 }).unwrap();
+    };
+    for rev in ["1.0.0", "1.1.0", "1.2.0", "2.0.0"] {
+        add(rev, hz_vault::Source::Platform);
+    }
+    add("0.9.0", hz_vault::Source::Local);
+    let game = e.b.game_row_id().unwrap();
+    let lo = e.b.vault().create_loadout(game, "Old one").unwrap();
+    e.b.vault().set_entries(lo.id, &[hz_vault::Entry { ident: "ann/one".into(), enabled: true, pinned_rev: Some("1.0.0".into()), tunables: serde_json::json!({}) }]).unwrap();
+    e.b.prune_old_revs("ann/one", "2.0.0").unwrap();
+    let mut left: Vec<String> = e.b.vault().installed().unwrap().into_iter().map(|m| m.rev).collect();
+    left.sort();
+    assert_eq!(left, ["0.9.0", "1.0.0", "1.2.0", "2.0.0"]);
+}

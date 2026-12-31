@@ -155,6 +155,7 @@ commands! {
     hz_workshop_set_hidden(ident: String, hidden: bool) -> () = |b| b.workshop_set_hidden(&ident, hidden);
     hz_workshop_gallery(ident: String) -> Value = |b| b.workshop_gallery(&ident);
     hz_workshop_set_gallery(ident: String, paths: Vec<String>, repo: Option<String>, pairs: Option<Vec<(u8, u8)>>) -> Value = |b| b.workshop_set_gallery(&ident, &paths, repo.as_deref(), &pairs.unwrap_or_default());
+    hz_workshop_clear_gallery(ident: String) -> () = |b| b.workshop_clear_gallery(&ident);
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
     hz_workshop_pack_pushed(folder: String, commit: Option<String>, path: String, built: String) -> Option<bool> = |b| b.workshop_pack_pushed(&folder, commit.as_deref(), &path, &built);

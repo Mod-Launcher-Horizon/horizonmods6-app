@@ -128,6 +128,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
 | workshop | `hz_workshop_gallery` | `{ ident }` |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo, pairs }` (repo optional: which verified repository the images are read from; pairs: `[before, after]` positions in paths) |
+| workshop | `hz_workshop_clear_gallery` | `{ ident }` takes every screenshot of your mod down, published and waiting |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |
 | workshop | `hz_workshop_image` | `{ folder, rel }` |
 | workshop | `hz_workshop_recent_commits` | `{ folder }` |
