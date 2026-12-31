@@ -304,3 +304,18 @@ mod tests {
         assert!(!extension_ok(""));
     }
 }
+
+/// Whether the system starts the launcher (without its window) when the person signs in to the computer.
+#[tauri::command]
+pub fn hz_system_autostart_get(app: tauri::AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn hz_system_autostart_set(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let auto = app.autolaunch();
+    let done = if on { auto.enable() } else { auto.disable() };
+    done.map_err(|e| format!("The system did not accept the change: {e}"))
+}

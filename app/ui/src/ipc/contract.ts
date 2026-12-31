@@ -153,6 +153,8 @@ export type Settings = {
   streamerMode: boolean;
   updatePolicy: UpdatePolicy;
   onboarded: boolean;
+  /** Closing the window leaves the launcher running (tray icon, system notifications). */
+  background?: boolean;
 };
 /** The automatic release checks (GitHub Actions). "none": not checked (checks are off, or the version predates them). */
 export type ReleaseChecks = "none" | "queued" | "running" | "passed" | "failed" | "error";
@@ -622,6 +624,8 @@ export interface Backend {
     /** The horizon:// link that started the app, once; null when it was started normally or the link was already taken. */
     pendingLink(): Promise<{ kind: string; ident?: string; code?: string } | null>;
     /** Opens a web address in the default browser. */
+    autostart(): Promise<boolean>;
+    setAutostart(on: boolean): Promise<void>;
     openUrl(url: string): Promise<void>;
     /** Scans one file with Windows Defender on this PC. Nothing is uploaded or removed. */
     defenderScan(path: string): Promise<{ clean: boolean; detail: string }>;

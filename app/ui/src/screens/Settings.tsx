@@ -28,6 +28,9 @@ export function Settings() {
   const [askBirth, setAskBirth] = useState(false);
   const [theme, setTheme] = useState<Theme>(getTheme);
   const [size, setSize] = useState(getTextSize);
+  const [startsWithPc, setStartsWithPc] = useState(false);
+  useEffect(() => { void backend.system.autostart().then(setStartsWithPc, () => undefined); }, [backend]);
+  const startWithPc = (on: boolean) => void act(async () => { await backend.system.setAutostart(on); return true; }).then((ok) => { if (ok) setStartsWithPc(on); });
   // Kept on the account, not on this PC. Null while signed out, and on a server that has no such setting yet.
   const [level, setLevel] = useState<NoticeLevel | null>(null);
   useEffect(() => {
@@ -70,7 +73,7 @@ export function Settings() {
     return () => main.removeEventListener("scroll", look);
   }, [ready]);
   if (!settings) return null;
-  const sections: [string, string][] = [["game", "Game"], ["ports", "Game ports"], ["saves", "Saves"], ["appearance", "Appearance"], ["updates", "Updates"], ["privacy", "Privacy and content"], ...(level ? [["notifications", "Notifications"] as [string, string]] : []), ["help", "Help"], ["keyboard", "Keyboard"]];
+  const sections: [string, string][] = [["game", "Game"], ["ports", "Game ports"], ["saves", "Saves"], ["background", "Background"], ["appearance", "Appearance"], ["updates", "Updates"], ["privacy", "Privacy and content"], ...(level ? [["notifications", "Notifications"] as [string, string]] : []), ["help", "Help"], ["keyboard", "Keyboard"]];
   const jump = (id: string) => {
     setHere(id);
     setParams({ section: id }, { replace: true });
@@ -78,8 +81,8 @@ export function Settings() {
     page.current?.querySelector<HTMLElement>(`#set-${id} h2`)?.focus({ preventScroll: true });
   };
   const head = (id: string, title: string) => <h2 id={`set-${id}-h`} tabIndex={-1}>{title}</h2>;
-  const flag = (key: "nsfw" | "streamerMode", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
-    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
+  const flag = (key: "nsfw" | "streamerMode" | "background", label: string, help: string, locked = false, change?: (v: boolean) => void, on = settings[key]) => (
+    <label className="row-between setting"><span><strong>{label}</strong><br /><span className="muted small">{help}</span></span><Switch label={label} checked={!!on} disabled={locked} onChange={change ?? ((v) => void update({ [key]: v } as Partial<S>))} /></label>
   );
   // 18+ content: the date of birth is asked the first time someone turns it on, not at sign-in.
   const adultHelp = !member ? "Sign in to see mods marked 18+."
@@ -132,6 +135,10 @@ export function Settings() {
       </section>
       <section id="set-saves" aria-labelledby="set-saves-h" className="stack card-section">{head("saves", "Saves")}
         <SavesSetting />
+      </section>
+      <section id="set-background" aria-labelledby="set-background-h" className="stack card-section">{head("background", "Background")}
+        {flag("background", "Keep running in the background", "Closing the window leaves an icon in the tray, and new replies, comments and releases show as system notifications. Quit from the tray icon; where the desktop shows no tray, open the launcher again.")}
+        <label className="row-between setting"><span><strong>Start with the computer</strong><br /><span className="muted small">Starts without a window when the setting above is on.</span></span><Switch label="Start with the computer" checked={startsWithPc} onChange={startWithPc} /></label>
       </section>
       <section id="set-appearance" aria-labelledby="set-appearance-h" className="stack card-section">{head("appearance", "Appearance")}
         <div className="setting"><strong>Theme</strong><br /><Segmented<Theme> label="Theme" value={theme} onChange={(t) => { applyTheme(t, true); setTheme(t); }} options={THEMES.map((t) => ({ id: t.id, label: t.label }))} /></div>

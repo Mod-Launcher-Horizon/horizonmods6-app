@@ -1,4 +1,5 @@
 //! HorizonMods desktop shell. `core` holds all logic; this file only wires Tauri (window, plugins, events).
+mod background;
 mod commands;
 pub mod core;
 mod error;
@@ -155,6 +156,9 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::Builder::new().arg(background::HIDDEN).build())
+        .on_window_event(background::on_window_event)
         .plugin(navigation_guard())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
@@ -167,6 +171,7 @@ pub fn run() {
                 }
             };
             backend.start_background();
+            background::start(app, Arc::clone(&backend));
             app.manage(backend);
             app.manage(PendingLink(std::sync::Mutex::new(None)));
             // Started by a link (the browser's "Open in HorizonMods"): keep it for the page. Sign-in links are completed right away.
@@ -205,6 +210,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::hz_system_autostart_get,
+            commands::hz_system_autostart_set,
             commands::hz_game_status,
             commands::hz_game_rescan,
             commands::hz_game_add_folder,
