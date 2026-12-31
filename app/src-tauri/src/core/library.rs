@@ -81,15 +81,17 @@ impl Backend {
     /// (to fall back on), every version a loadout is pinned to, and anything installed from a file (it can't be got again).
     pub(crate) fn prune_old_revs(&self, ident: &str, rev: &str) -> Res<()> {
         let Ok(new) = Version::parse(rev) else { return Ok(()) };
-        let game_id = self.game_row_id()?;
+        // newest first, then withdrawn, then revoked: the first older one is the best to fall back on
+        let older: Vec<String> = self.installed_revs()?.remove(ident).unwrap_or_default();
         let v = self.vault();
-        let mut older: Vec<String> = v.installed()?.into_iter()
-            .filter(|m| m.ident == ident && m.source == Source::Platform && Version::parse(&m.rev).is_ok_and(|r| r < new))
-            .map(|m| m.rev).collect();
-        newest_first(&mut older);
+        let downloaded: Vec<String> = v.installed()?.into_iter().filter(|m| m.ident == ident && m.source == Source::Platform).map(|m| m.rev).collect();
+        let older: Vec<String> = older.into_iter().filter(|r| downloaded.contains(r) && Version::parse(r).is_ok_and(|r| r < new)).collect();
+        // the library is shared by every game folder, so a pin in any of their loadouts counts
         let mut pinned = Vec::new();
-        for lo in v.loadouts(game_id)? {
-            pinned.extend(v.entries(lo.id)?.into_iter().filter(|e| e.ident == ident).filter_map(|e| e.pinned_rev));
+        for game in v.games()? {
+            for lo in v.loadouts(game.id)? {
+                pinned.extend(v.entries(lo.id)?.into_iter().filter(|e| e.ident == ident).filter_map(|e| e.pinned_rev));
+            }
         }
         let gone: Vec<String> = older.into_iter().skip(1).filter(|r| !pinned.contains(r)).collect();
         for r in &gone {
