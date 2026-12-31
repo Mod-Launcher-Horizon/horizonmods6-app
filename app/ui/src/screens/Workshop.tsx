@@ -536,11 +536,17 @@ function ModPreview({ json, description, sources, adult, ident }: { json: Record
   );
 }
 
-function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: used, unknown }: { /** How far a version has got here, for the line above. */ onStage(folder: boolean, built: boolean): void; /** The account could not be read, so nothing is known about its repositories. */ unknown: boolean; /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
+function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos, pageText, sent: used, unknown }: { /** Asked to show the screenshot picker, and told once it is there. */ toShots: boolean; onShots(): void; /** How far a version has got here, for the line above. */ onStage(folder: boolean, built: boolean): void; /** The account could not be read, so nothing is known about its repositories. */ unknown: boolean; /** Version numbers the server already has for this mod. */ sent: string[]; projectId: string; ident: string; adult: boolean; repos: Proof[]; /** The page text the server holds: the one waiting for a moderator, else the approved one. Null while unknown. */ pageText: string | null }) {
   const backend = useBackend();
   const refresh = useApp((s) => s.refresh);
   const act = useApp((s) => s.act);
   const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!toShots) return;
+    setStep(0);
+    const t = setTimeout(() => { document.querySelector(".ws-shots")?.scrollIntoView({ block: "start" }); onShots(); }, 50);
+    return () => clearTimeout(t);
+  }, [toShots, onShots]);
   const lastStep = useRef(0);
   const way = useRef<"" | "on" | "back">(""); // which way the last change of step went
   if (lastStep.current !== step) { way.current = step > lastStep.current ? "on" : "back"; lastStep.current = step; }
@@ -793,8 +799,18 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
   /** Screenshots on their own: for a version that is already out, or when they did not go with it. */
   // what the server holds (the waiting set, else the published one), as pictures of the chosen folder, in its order
   const waitingShots = onServer?.items.filter((i) => i.status === "in_review") ?? [];
-  const serverShots = [...(waitingShots.length ? waitingShots : onServer?.items ?? [])].sort((a, b) => a.position - b.position)
-    .map((i) => (i.path.startsWith(prefix) ? i.path.slice(prefix.length) : i.path)).filter((p) => images.some((f) => f.path === p)).slice(0, MAX_SHOTS);
+  const serverSet = [...(waitingShots.length ? waitingShots : onServer?.items ?? [])].sort((a, b) => a.position - b.position);
+  const local = (path: string) => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
+  const serverShots = serverSet.map((i) => local(i.path)).filter((p) => images.some((f) => f.path === p)).slice(0, MAX_SHOTS);
+  /** Sending replaces the whole set, so the ones this folder lacks would leave the page: said before, not after. */
+  const lacking = serverSet.length - serverShots.length;
+  const fromServer = () => {
+    setShots(serverShots);
+    setPairs(serverSet.flatMap((b) => {
+      const a = b.side === "before" && serverSet.find((x) => x.side === "after" && x.n === b.n);
+      return a && serverShots.includes(local(b.path)) && serverShots.includes(local(a.path)) ? [[local(b.path), local(a.path)] as [string, string]] : [];
+    }));
+  };
   const sendShots = async () => {
     await act(() => backend.workshop.setGallery(projectId, shots.map((p) => prefix + p), from, pairIndexes()), "Screenshots sent for review");
     forgetShots(projectId);
@@ -900,7 +916,8 @@ function PackBuilder({ onStage, projectId, ident, adult, repos, pageText, sent: 
                     {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
                   </div>
                   <div className="toolbar">
-                    {shots.length === 0 && serverShots.length > 0 && <button type="button" className="btn btn-s" onClick={() => setShots(serverShots)}>Start from the ones on the server</button>}
+                    {shots.length === 0 && serverShots.length > 0 && <button type="button" className="btn btn-s" onClick={fromServer}>Start from the ones on the server</button>}
+                    {shots.length > 0 && serverSet.length > 0 && lacking > 0 && <span className="ws-hint">{lacking} on the server {lacking === 1 ? "is" : "are"} not in this folder and would leave the page.</span>}
                     <button type="button" className="btn" disabled={shots.length === 0 || used.length === 0} onClick={() => void sendShots()}>Send screenshots now</button>
                     {onServer?.decision && <p className="note note-warn" role="status">Your screenshots were {onServer.decision.action === "rejected" ? "not accepted" : "removed"}{onServer.decision.message ? `: ${onServer.decision.message}` : "."}</p>}
                     <span className="ws-hint">{used.length === 0 ? "They are sent together with your first version." : onServer && onServer.items.length > 0 ? `On the server: ${onServer.items.length} (${onServer.items.some((i) => i.status === "in_review") ? "waiting for review" : "published"}). Sending replaces them.` : "Without a new version. They are also sent when you publish one."}</span>
@@ -1274,6 +1291,8 @@ export function Workshop() {
   const wanted = query.get("mod");
   const wantedId = projects.find((p) => p.ident === wanted)?.id;
   const wantedPart = query.get("tab") === "versions" ? "versions" : "version";
+  const [toShots, setToShots] = useState(false);
+  const shotsShown = useCallback(() => setToShots(false), []);
   useEffect(() => { if (wantedId) { setSel(wantedId); setPart(wantedPart); } }, [wantedId, wantedPart, arrived]);
   // Opening the Workshop always shows what the server says now: a reviewer may have decided, or a version been withdrawn,
   // since the app started. Offline, the projects already shown stay.
@@ -1445,8 +1464,8 @@ export function Workshop() {
                 </div>
               </section>
               {!former && <>
-                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
-                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} />{shownPart === "text" && project.versions.length > 0 && <Screenshots key={`shots-${project.id}`} ident={project.ident} onEdit={() => { setPart("version"); setTimeout(() => document.querySelector(".ws-shots")?.scrollIntoView({ block: "start" }), 50); }} />}</div>
+                <div id="ws-panel-version" role="tabpanel" aria-labelledby="ws-tab-version" hidden={shownPart !== "version"}><PackBuilder key={project.id} toShots={toShots} onShots={shotsShown} onStage={(folder, built) => setStage({ id: project.id, folder, built })} projectId={project.id} ident={project.ident} adult={project.adult} repos={creator?.repos ?? []} unknown={creatorFailed} sent={project.versions.map((x) => x.rev)} pageText={project.pendingDescription ?? project.description ?? null} /></div>
+                <div id="ws-panel-text" role="tabpanel" aria-labelledby="ws-tab-text" hidden={shownPart !== "text"}><PageText key={`text-${project.id}`} project={project} />{shownPart === "text" && project.versions.length > 0 && <Screenshots key={`shots-${project.id}`} ident={project.ident} onEdit={() => { setPart("version"); setToShots(true); }} />}</div>
                 {project.versions.length > 0 ? <>
                   <div id="ws-panel-talk" role="tabpanel" aria-labelledby="ws-tab-talk" hidden={shownPart !== "talk"}><CommentsSwitch key={`talk-${project.id}`} project={project} shown={shownPart === "talk"} /></div>
                   <div id="ws-panel-team" role="tabpanel" aria-labelledby="ws-tab-team" hidden={shownPart !== "team"}><TeamCard key={`team-${project.id}`} ident={project.ident} /></div>
