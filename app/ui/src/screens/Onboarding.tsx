@@ -83,6 +83,7 @@ export function Onboarding() {
         )}
         {step === 3 && (
           <dl className="stack">
+            <div><dt><strong>Your first mod</strong></dt><dd>Open Discover and press Get on a mod, check that it is turned on in the Garage, then launch.</dd></div>
             <div><dt><strong>Launch</strong></dt><dd>Applies your enabled mods, checks the files, then starts the game.</dd></div>
             <div><dt><strong>Launch stock</strong></dt><dd>Puts every original file back first, then starts the game without mods.</dd></div>
             <div><dt><strong>Safe launch</strong></dt><dd>If the game crashes, turns mods off in halves to find the one that broke it.</dd></div>

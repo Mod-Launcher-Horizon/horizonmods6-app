@@ -5,7 +5,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, Manager, Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
@@ -23,7 +23,12 @@ static TRAY: AtomicBool = AtomicBool::new(false);
 fn tray(app: &App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open HorizonMods", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let mut icon = TrayIconBuilder::with_id("main").tooltip("HorizonMods").menu(&Menu::with_items(app, &[&open, &quit])?).on_menu_event(|app, event| match event.id.as_ref() {
+    let mut icon = TrayIconBuilder::with_id("main").tooltip("HorizonMods").menu(&Menu::with_items(app, &[&open, &quit])?).show_menu_on_left_click(false).on_tray_icon_event(|tray, event| {
+        // a click opens the window, the other button the menu; Linux sends no click events and always shows the menu
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            crate::focus_main(tray.app_handle());
+        }
+    }).on_menu_event(|app, event| match event.id.as_ref() {
         "open" => crate::focus_main(app),
         "quit" => app.exit(0),
         _ => {}
