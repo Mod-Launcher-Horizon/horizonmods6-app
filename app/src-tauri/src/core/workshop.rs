@@ -437,7 +437,7 @@ fn plain_setting(key: &str) -> bool {
         "core.repositoryformatversion" | "core.filemode" | "core.bare" | "core.logallrefupdates" | "core.ignorecase" | "core.precomposeunicode" | "core.symlinks"
             | "core.autocrlf" | "core.eol" | "core.safecrlf" | "core.longpaths" | "core.fscache" | "user.name" | "user.email" | "pull.rebase" | "pull.ff" | "fetch.prune"
     ) || (k.starts_with("remote.") && (k.ends_with(".url") || k.ends_with(".fetch")))
-        || (k.starts_with("branch.") && (k.ends_with(".remote") || k.ends_with(".merge") || k.ends_with(".rebase")))
+        || (k.starts_with("branch.") && (k.ends_with(".remote") || k.ends_with(".merge") || k.ends_with(".rebase") || k.ends_with(".vscode-merge-base")))
 }
 
 /// Somewhere over the network. A folder on this disk could be a repository with hooks of its own.
@@ -452,13 +452,16 @@ fn network_remote(url: &str) -> bool {
 pub(super) fn commit_and_push(root: &Path, path: &str, message: &str) -> Res<()> {
     const BY_HAND: &str = "Commit and push in your usual git tool, then publish.";
     let refuse = |why: String| invalid(format!("{why} {BY_HAND}"));
-    if !root.join(".git").is_dir() {
+    let dot = root.join(".git");
+    // a real folder of its own: not a pointer elsewhere, and nothing that makes git read another one or rewrite history's shape
+    if !std::fs::symlink_metadata(&dot).is_ok_and(|m| m.is_dir()) || dot.join("commondir").exists() || dot.join("info/grafts").exists() {
         return Err(refuse("This is not an ordinary repository folder.".into()));
     }
     let git = |args: &[&str], ssh: bool| -> Res<std::process::Output> {
         let mut cmd = Command::new("git");
         hz_locate::launch::without_appimage(&mut cmd);
-        cmd.arg("-C").arg(root).args(GIT_SAFE).args(["-c", "protocol.ext.allow=never", "-c", "push.recurseSubmodules=no", "-c", "submodule.recurse=false"]).args(args);
+        cmd.arg("-C").arg(root).args(GIT_SAFE).args(["-c", "protocol.ext.allow=never", "-c", "push.recurseSubmodules=no", "-c", "submodule.recurse=false", "-c", "core.commitGraph=false"]).args(args);
+        cmd.env("GIT_NO_REPLACE_OBJECTS", "1");
         // nobody can type at a hidden program: a missing password is an error, not a wait
         cmd.env("GIT_TERMINAL_PROMPT", "0").env("SSH_ASKPASS_REQUIRE", "never").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if ssh {
@@ -489,18 +492,34 @@ pub(super) fn commit_and_push(root: &Path, path: &str, message: &str) -> Res<()>
     }
 
     let Some(branch) = line(&["symbolic-ref", "--quiet", "--short", "HEAD"])? else { return Err(refuse("No branch is checked out here.".into())) };
-    let (remote, merge) = (line(&["config", &format!("branch.{branch}.remote")])?, line(&["config", &format!("branch.{branch}.merge")])?);
-    let (Some(remote), Some(merge)) = (remote, merge) else { return Err(refuse(format!("The branch {branch} has nowhere to be pushed to yet."))) };
-    let url = line(&["config", &format!("remote.{remote}.url")])?.unwrap_or_default();
+    // one value each: git would push to every address listed, not only the one looked at
+    let only = |key: String| -> Res<Option<String>> { Ok(line(&["config", "--get-all", &key])?.filter(|v| !v.is_empty() && !v.contains('\n'))) };
+    let (Some(remote), Some(merge)) = (only(format!("branch.{branch}.remote"))?, only(format!("branch.{branch}.merge"))?) else { return Err(refuse(format!("The branch {branch} has no single place to be pushed to."))) };
+    let Some(url) = only(format!("remote.{remote}.url"))? else { return Err(refuse(format!("The remote {remote} has no single address."))) };
     if !network_remote(&url) && !cfg!(test) {
         return Err(refuse("This branch pushes to a folder on this computer.".into()));
     }
-    // earlier commits would go along with ours; only ones that are about this very file (a push that failed) may
-    let waiting = git(&["log", "--format=", "--name-only", "@{upstream}..HEAD"], false)?;
-    if !waiting.status.success() {
+    // the person's own choice of ssh program wins over ours
+    let batch = std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() && line(&["config", "core.sshCommand"])?.is_none();
+    // what the server really has, not what the folder says it had
+    let listed = git(&["ls-remote", "--", &remote, &merge], batch)?;
+    if !listed.status.success() {
+        return Err(said("reach the server", &listed));
+    }
+    let text = String::from_utf8_lossy(&listed.stdout);
+    let Some(tip) = text.lines().filter_map(|l| l.split_once('\t')).find(|(_, name)| *name == merge).map(|(sha, _)| sha.to_owned()).filter(|sha| is_commit_sha(sha)) else {
+        return Err(refuse(format!("The branch {branch} is not on the server yet.")));
+    };
+    if !git(&["merge-base", "--is-ancestor", &tip, "HEAD"], false)?.status.success() {
+        return Err(refuse(format!("The server's {branch} has commits you don't have. Pull first.")));
+    }
+    // earlier commits would go along with ours; only plain ones about this very file (a push that failed) may
+    let merges = git(&["rev-list", "--merges", &format!("{tip}..HEAD")], false)?;
+    let waiting = git(&["log", "--format=", "--name-only", "--no-renames", &format!("{tip}..HEAD")], false)?;
+    if !merges.status.success() || !waiting.status.success() {
         return Err(said("compare the branch with the server", &waiting));
     }
-    if String::from_utf8_lossy(&waiting.stdout).lines().any(|l| !l.trim().is_empty() && l.trim() != path) {
+    if !merges.stdout.is_empty() || String::from_utf8_lossy(&waiting.stdout).lines().any(|l| !l.trim().is_empty() && l.trim() != path) {
         return Err(refuse(format!("The branch {branch} has other commits that are not pushed yet, and they would go along.")));
     }
 
@@ -515,8 +534,6 @@ pub(super) fn commit_and_push(root: &Path, path: &str, message: &str) -> Res<()>
             return Err(said("commit", &done));
         }
     }
-    // the person's own choice of ssh program wins over ours
-    let batch = std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() && line(&["config", "core.sshCommand"])?.is_none();
     let pushed = git(&["push", "--quiet", "--no-recurse-submodules", "--no-follow-tags", "--", &remote, &format!("HEAD:{merge}")], batch)?;
     if !pushed.status.success() {
         return Err(said("push", &pushed));
@@ -1433,6 +1450,20 @@ mod push_tests {
         assert!(commit_and_push(&repo, "packs/a-1.0.1.hzpack", "Add b").unwrap_err().message.contains("other commits"));
         assert!(!there().contains("secret"));
         git(&repo, &["reset", "--quiet", "HEAD~1"]);
+
+        // a forged note of what the server has hides nothing
+        git(&repo, &["add", "secret"]);
+        git(&repo, &["commit", "--quiet", "-m", "mine"]);
+        git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert!(commit_and_push(&repo, "packs/a-1.0.1.hzpack", "Add b").unwrap_err().message.contains("other commits"));
+        git(&repo, &["reset", "--quiet", "HEAD~1"]);
+        // two addresses: git would push to both
+        git(&repo, &["config", "--add", "remote.origin.url", "https://example.invalid/x.git"]);
+        assert!(commit_and_push(&repo, "packs/a-1.0.1.hzpack", "Add b").unwrap_err().message.contains("single address"));
+        git(&repo, &["config", "--unset", "remote.origin.url", "example.invalid"]);
+        std::fs::write(repo.join(".git/commondir"), ".").unwrap();
+        assert!(commit_and_push(&repo, "packs/a-1.0.1.hzpack", "Add b").unwrap_err().message.contains("ordinary repository"));
+        std::fs::remove_file(repo.join(".git/commondir")).unwrap();
 
         git(&repo, &["config", "extensions.worktreeConfig", "true"]);
         assert!(commit_and_push(&repo, "packs/a-1.0.1.hzpack", "Add b").unwrap_err().message.contains("extensions.worktreeconfig"));
