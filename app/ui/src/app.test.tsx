@@ -1036,8 +1036,8 @@ describe("Updates", () => {
   const report = (policy: "auto" | "notify" | "never") => ({
     checkedAt: "2026-12-20T00:00:00Z",
     mods: [
-      { ident: "kestrel/neon-pavement", from: "2.0.0", to: "2.1.0", policy, compatible: true },
-      { ident: "tern/cypress-textures", from: "0.3.0", to: "0.4.0", policy: "notify" as const, compatible: true },
+      { ident: "kestrel/neon-pavement", from: "2.0.0", to: "2.1.0", policy, compat: "compatible" as const },
+      { ident: "tern/cypress-textures", from: "0.3.0", to: "0.4.0", policy: "notify" as const, compat: "compatible" as const },
     ],
     app: { current: "0.1.0", available: null, forced: false },
   });
@@ -1053,6 +1053,20 @@ describe("Updates", () => {
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
     expect(apply).toHaveBeenCalledWith("tern/cypress-textures");
     expect(await screen.findByText("1 update added to Transfers")).toBeTruthy();
+  });
+
+  it("lets the person update on a build it does not know, but not to a version for another build", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const r = report("auto");
+    vi.spyOn(backend.updates, "check").mockResolvedValue({ ...r, mods: [{ ...r.mods[0]!, compat: "unknown" as const }, { ...r.mods[1]!, compat: "needs-update" as const }] });
+    const apply = vi.spyOn(backend.updates, "applyMod").mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/updates"]}><App backend={backend} /></MemoryRouter>);
+    expect(await screen.findByText(/does not know your game build yet, so this will not update on its own/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update all compatible" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Update cypress-textures" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Update neon-pavement" }));
+    await waitFor(() => expect(apply).toHaveBeenCalledWith("kestrel/neon-pavement"));
   });
 
   it("says how many went to Transfers when one of them fails (issue 73)", async () => {
