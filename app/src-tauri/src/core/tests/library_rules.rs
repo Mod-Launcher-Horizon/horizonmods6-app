@@ -33,6 +33,30 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
     e.b.library_uninstall("ann/one").unwrap();
 }
 
+/// A loadout file comes from anywhere: cut off, changed by hand, or saved by another editor.
+#[test]
+fn a_loadout_file_that_is_damaged_or_odd_is_answered_in_plain_words() {
+    let e = Env::new();
+    let f = e.scratch.path().join("x.hzloadout");
+    let import = |text: &str| {
+        std::fs::write(&f, text).unwrap();
+        e.b.loadouts_import(f.to_str().unwrap()).map(|l| l.name).map_err(|e| e.message)
+    };
+    let of = |version: u32, name: &str, entries: Value| json!({"format": "hz-loadout", "version": version, "name": name, "entries": entries}).to_string();
+    let one = json!({"ident": "ann/one", "enabled": true, "pinned_rev": null, "tunables": {}});
+    for text in ["[1]", "\"x\"", "7", "{}", "{\"format\":\"other\",\"version\":1}"] {
+        assert_eq!(import(text).unwrap_err(), "That is not a loadout file.", "{text}");
+    }
+    assert!(import(&of(2, "A", json!([]))).unwrap_err().contains("newer HorizonMods"));
+    for text in [of(1, "A", json!([one, one])), of(1, "A", json!([{"ident": "ann/one"}])), json!({"format": "hz-loadout", "version": 1, "name": "A"}).to_string()] {
+        assert_eq!(import(&text).unwrap_err(), "That loadout file is damaged, so nothing was imported.", "{text}");
+    }
+    assert_eq!(e.b.loadouts_list().unwrap().len(), 1, "nothing is left of them");
+    assert_eq!(import(&format!("\u{feff}{}", of(1, "Saved by an editor", json!([one])))).unwrap(), "Saved by an editor");
+    assert_eq!(import(&of(1, "a\u{202e}b\n\u{0}c", json!([]))).unwrap(), "abc");
+    assert_eq!(import(&of(1, "\u{202e}\n", json!([]))).unwrap(), "Imported loadout");
+}
+
 #[test]
 fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
     let e = Env::new();
@@ -101,6 +125,26 @@ fn options_from_a_shared_loadout_are_checked_and_what_the_pack_does_not_allow_is
     wait_idle(&e.b);
     let written: Value = serde_json::from_slice(&std::fs::read(e.game.join("horizon/options/ann__sky.json")).unwrap()).unwrap();
     assert_eq!(written["options"], json!({"haze": 0.5, "rain": false, "tone": "cold"}));
+}
+
+#[test]
+fn a_loadout_file_saved_again_as_utf_16_is_imported() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a");
+    let file = e.scratch.path().join("x.hzloadout");
+    e.b.loadouts_rename(&e.b.loadouts_list().unwrap()[0].id, "Wüste 🐎").unwrap();
+    e.b.loadouts_export(&e.b.loadouts_list().unwrap()[0].id, file.to_str().unwrap()).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    for (n, (little, mark)) in [(true, true), (false, true), (true, false), (false, false)].into_iter().enumerate() {
+        let units = mark.then_some(0xfeff).into_iter().chain(text.encode_utf16());
+        let bytes: Vec<u8> = units.flat_map(|u: u16| if little { u.to_le_bytes() } else { u.to_be_bytes() }).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let got = e.b.loadouts_import(file.to_str().unwrap()).unwrap();
+        assert_eq!((got.name, got.enabled_count), (format!("Wüste 🐎 ({})", n + 2), 1));
+        // cut off in the middle of a letter
+        std::fs::write(&file, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(e.b.loadouts_import(file.to_str().unwrap()).is_err());
+    }
 }
 
 #[test]
