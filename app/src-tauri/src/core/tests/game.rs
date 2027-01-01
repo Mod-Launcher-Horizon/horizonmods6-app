@@ -64,3 +64,32 @@ fn a_build_without_the_hook_is_said_for_mods_that_need_it() {
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].starts_with("ann/plug"));
 }
+
+/// Mods can be set up before the game is found (a game on a drive that is not in yet, or a folder that is picked later).
+#[test]
+fn what_was_set_up_before_the_first_game_folder_is_there_afterwards() {
+    let e = Env::new();
+    let nothing = e.scratch.path().join("nothing");
+    std::fs::create_dir_all(&nothing).unwrap();
+    let b = open(&e.scratch.path().join("data2"), &nothing, &e.rec, &e.api, &e.http, &e.procs, &e.spawner);
+    assert!(b.rescan().unwrap().installs.is_empty());
+    let p = PackFolder::new("ann/one", "1.0.0").file("f.bin", b"x").place("f.bin", Some("game:/horizon/a.cfg"));
+    b.library_install_from_file(e.pack(p, "one.hzpack").to_str().unwrap()).unwrap();
+    b.loadouts_create("Spare").unwrap();
+    let night = b.loadouts_create("Night").unwrap();
+    b.loadouts_activate(&night.id).unwrap();
+    b.library_set_enabled("ann/one", true).unwrap();
+
+    let seen = || (b.loadouts_list().unwrap().into_iter().map(|l| (l.name, l.active)).collect::<Vec<_>>(), b.library_list().unwrap()[0].enabled);
+    let before = seen();
+    assert!(before.0.len() == 3 && before.0.contains(&("Night".to_owned(), true)) && before.1, "{before:?}");
+    b.add_game_folder(e.game.join("Game.exe").to_str().unwrap()).unwrap();
+    assert_eq!(seen(), before);
+
+    // a second folder starts with its own
+    let second = e.scratch.path().join("second");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("Game.exe"), b"exe").unwrap();
+    b.add_game_folder(second.join("Game.exe").to_str().unwrap()).unwrap();
+    assert_eq!(seen(), (vec![("Default".to_owned(), true)], false));
+}
