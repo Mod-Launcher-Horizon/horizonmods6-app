@@ -11,6 +11,7 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 **Ledger** (`<state_dir>/ledger.jsonl`, JSON lines): `Begin`, then intent records `Mkdir`/`Backup`/`Place` that are fsynced BEFORE the matching change, `Placed` (size/mtime for `verify`), `Commit`. Originals are moved into `<game>/.hz-backup/`.
 
 **Decisions**
+- A file of one rule where another needs a folder is refused by `plan`, with the mods it comes from, before anything is changed.
 - Undo is idempotent and decided from disk state, replayed newest-first from the Ledger alone (game root, paths and backups are all in it; paths are re-validated). A repeated undo never deletes a restored original.
 - One ledger = one deployment. `apply` first undoes the current one; after a crash, `recover` always lands on stock (or leaves a committed apply alone) - it rolls back rather than rolling forward. A finished undo archives the ledger as `ledger-<id>.archived.jsonl` (the newest 20 are kept).
 - A torn last line is dropped; garbage elsewhere is an error (dropping a `Backup` record could lose a user file).

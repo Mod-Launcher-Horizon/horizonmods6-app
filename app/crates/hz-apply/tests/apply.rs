@@ -196,7 +196,16 @@ fn directory_in_the_way_is_an_error_and_rolls_back() {
     let f = fixture();
     std::fs::create_dir_all(f.t.root.join("horizon/cfg/same.cfg")).unwrap();
     let stock = f.t.snapshot();
-    assert!(matches!(apply(&deployer(&f, None), &f), Err(ApplyError::Invalid(_))));
+    assert!(matches!(apply(&deployer(&f, None), &f), Err(ApplyError::Invalid(why)) if why.contains("bob/mod-b installs the file horizon/cfg/same.cfg")));
+    assert_eq!(f.t.snapshot(), stock);
+}
+
+#[test]
+fn a_file_where_a_mod_needs_a_folder_is_an_error_and_rolls_back() {
+    let f = fixture();
+    std::fs::write(f.t.root.join("horizon/new"), b"a file of the game").unwrap();
+    let stock = f.t.snapshot();
+    assert!(matches!(apply(&deployer(&f, None), &f), Err(ApplyError::Invalid(why)) if why.contains("alice/mod-a needs the folder horizon/new,")));
     assert_eq!(f.t.snapshot(), stock);
 }
 
