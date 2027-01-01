@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { Confirm, Empty } from "../components/ui";
 import { UpdateApp } from "../components/UpdateApp";
 import { Icon } from "../components/icons";
@@ -29,7 +30,11 @@ export function Updates() {
   const was = useRef(false);
   useEffect(() => { if (was.current && !working) check(); was.current = working; }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = report?.mods.filter((m) => m.compat === "compatible") ?? [];
+  // What changed since the check: an update that is in by now leaves the list, and one in Transfers is not added a second time.
+  const listed = report?.mods.filter((m) => mods.find((x) => x.ident === m.ident)?.rev !== m.to) ?? [];
+  const onItsWay = (m: { ident: string; to: string }) => transfers.find((t) => t.ident === m.ident && t.rev === m.to && ["queued", "active", "paused", "verifying"].includes(t.state));
+  const coming = listed.filter(onItsWay).length;
+  const ready = listed.filter((m) => m.compat === "compatible" && !onItsWay(m));
   // "Update all" leaves mods set to Never alone; the row's own Update button still works for them.
   const all = ready.filter((m) => m.policy !== "never");
   const [, once] = useOnce();
@@ -52,16 +57,16 @@ export function Updates() {
       {failed && <p className="note note-warn" role="status">Could not check for updates. Look at your connection and choose Check now.</p>}
       {report?.app.failed && <p className="note note-warn" role="status">Could not check for a new version of HorizonMods itself. Try again later.</p>}
       {report === null && !failed && <p className="muted small" role="status">Checking for updates…</p>}
-      {report && <p className="page-sub mono small">{report.mods.length === 0 ? "All mods are current" : `${report.mods.length} mod ${report.mods.length === 1 ? "update" : "updates"} · ${ready.length} ready to install${ready.length > all.length ? ` · ${ready.length - all.length} set to Never` : ""}`}</p>}
+      {report && <p className="page-sub mono small">{listed.length === 0 ? "All mods are current" : `${listed.length} mod ${listed.length === 1 ? "update" : "updates"}${coming ? ` · ${coming} in Transfers` : ""} · ${ready.length} ready to install${ready.length > all.length ? ` · ${ready.length - all.length} set to Never` : ""}`}</p>}
       {report?.app.available && (
         <div className="row-card is-active">
           <div className="grow"><strong>HorizonMods {report.app.available}</strong><br /><span className="muted small">You have {report.app.current}.{report.app.forced ? " This update is required." : ""}</span></div>
           <UpdateApp />
         </div>
       )}
-      {report && report.mods.length === 0 && !report.app.available && <Empty title={report.app.failed ? "Your mods are up to date" : "Everything is up to date"}>Mods set to update automatically are checked about once an hour while HorizonMods is open.</Empty>}
+      {report && listed.length === 0 && !report.app.available && <Empty title={report.app.failed ? "Your mods are up to date" : "Everything is up to date"}>Mods set to update automatically are checked about once an hour while HorizonMods is open.</Empty>}
       <ul className="rows">
-        {report?.mods.map((m) => (
+        {report && listed.map((m) => (
           <li key={m.ident} className="row-card">
             <div className="grow"><strong>{title(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
               <WhatsNew ident={m.ident} from={m.from} to={m.to} />
@@ -80,7 +85,8 @@ export function Updates() {
                 <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
               </select>
             </label>
-            <button type="button" className="btn btn-s btn-primary" disabled={m.compat !== "compatible" && m.compat !== "unknown"} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void once(() => act(() => backend.updates.applyMod(m.ident), "Added to Transfers"), m.ident); }}>Update</button>
+            {onItsWay(m) ? <Link to="/transfers" className="btn btn-s" aria-label={`${title(m.ident)}: ${onItsWay(m)!.state === "paused" ? "paused" : "on its way"}, open Transfers`}>{onItsWay(m)!.state === "paused" ? "Paused" : "On its way"}</Link>
+              : <button type="button" className="btn btn-s btn-primary" disabled={m.compat !== "compatible" && m.compat !== "unknown"} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void once(() => act(() => backend.updates.applyMod(m.ident), "Added to Transfers"), m.ident); }}>Update</button>}
           </li>
         ))}
       </ul>
