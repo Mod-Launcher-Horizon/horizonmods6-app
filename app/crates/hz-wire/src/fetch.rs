@@ -90,7 +90,7 @@ pub(crate) fn part_path(dest: &Path) -> PathBuf {
 }
 
 fn hash_file(p: &Path) -> Result<String> {
-    let mut f = File::open(p)?;
+    let mut f = hz_kernel::when_free(|| File::open(p))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -202,7 +202,7 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
         fs::remove_file(&part)?;
         return Err(WireError::HashMismatch);
     }
-    fs::rename(&part, &spec.dest)?;
+    hz_kernel::when_free(|| fs::rename(&part, &spec.dest))?;
     Ok(Outcome::Done)
 }
 

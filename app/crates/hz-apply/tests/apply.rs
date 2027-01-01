@@ -555,3 +555,38 @@ fn a_changed_setting_stays_when_the_mod_folder_is_spelled_with_a_capital() {
     d.reset_to_stock().unwrap();
     assert!(!at.exists());
 }
+
+/// People mark a settings file read-only so the game does not change it back. That must not block the reset or the next apply.
+#[test]
+fn an_edited_settings_file_marked_read_only_is_kept_and_comes_back() {
+    let set_readonly = |p: &std::path::Path, yes: bool| {
+        let mut perms = std::fs::metadata(p).unwrap().permissions();
+        perms.set_readonly(yes);
+        std::fs::set_permissions(p, perms).unwrap();
+    };
+    let f = fixture();
+    let d = deployer(&f, None);
+    let file = f.t.root.join("horizon/cfg/same.cfg");
+    apply(&d, &f).unwrap();
+    std::fs::write(&file, b"edited by the player").unwrap();
+    set_readonly(&file, true);
+
+    // twice: the second time the stored copy, read-only too, is there already
+    for text in ["edited by the player", "edited once more"] {
+        let undone = d.reset_to_stock().unwrap();
+        assert_eq!((undone.kept.len(), undone.lost.len()), (1, 0), "{undone:?}");
+        assert_eq!(f.t.snapshot(), f.stock);
+        apply(&d, &f).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes());
+        assert!(std::fs::metadata(&file).unwrap().permissions().readonly(), "still marked as the player left it");
+        set_readonly(&file, false);
+        std::fs::write(&file, b"edited once more").unwrap();
+        set_readonly(&file, true);
+    }
+    // a copy that an interrupted try left half done does not get in the way either
+    let stored = d.reset_to_stock().unwrap().kept[0].moved_to.clone().unwrap();
+    apply(&d, &f).unwrap();
+    std::fs::copy(&stored, stored.with_file_name(".part")).unwrap();
+    d.reset_to_stock().unwrap();
+    assert_eq!(f.t.snapshot(), f.stock);
+}

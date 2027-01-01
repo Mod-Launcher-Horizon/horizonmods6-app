@@ -44,7 +44,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - **Deep links** (`horizon://mod|install|bundle|auth`) are parsed strictly in `deeplink.rs` and only focus the window and emit an
   event. Nothing is installed or opened from a link; `catalog_install` is the only way to queue a download and it is a user action.
 - **Downloads**: the ticket URL must have the gateway's origin; size and SHA-256 come from the gateway and are verified by
-  hz-wire and again by stage; the unpacked manifest must be exactly the requested `ident@rev`.
+  hz-wire and again by stage; the unpacked manifest must be exactly the requested `ident@rev`. A new file that a virus scanner
+  holds is waited for up to five seconds (`hz_kernel::when_free`); one that is gone after unpacking is said to be taken away on this PC.
 - **Gateway URL**: https, or http only for localhost, no credentials. Search/detail inputs are validated before they reach the URL.
 - **Atlas** is verified (ed25519) before it is stored or used; a bad one leaves the previous copy in place. The embedded key is
   the DEV key (see hz-atlas); a release build must replace it.

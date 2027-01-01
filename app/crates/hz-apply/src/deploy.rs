@@ -505,7 +505,7 @@ impl Deployer {
             }
             Err(e) => {
                 if let Err(re) = undo(self.fs.as_ref(), &self.state_dir, now) {
-                    sink.log(&format!("rollback incomplete ({re}); run recover"));
+                    sink.log(&format!("Some mod files are still in the game folder, because they could not be taken out again ({re}). The next launch tries again, and so does Reset to stock."));
                 }
                 Err(e)
             }

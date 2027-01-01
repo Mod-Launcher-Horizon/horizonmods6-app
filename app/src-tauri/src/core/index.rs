@@ -303,6 +303,11 @@ impl Backend {
             Ok(()) => Ok(()),
             Err(diff) => {
                 let _ = std::fs::remove_dir_all(dir);
+                // the archive was checked before it was unpacked, so a file that is not there any more was taken away here
+                if let Some(hz_index::FileMismatch::Missing(gone)) = diff.iter().find(|d| matches!(d, hz_index::FileMismatch::Missing(_))) {
+                    let name = gone.rsplit('/').next().unwrap_or(gone);
+                    return Err(AppError::new(ErrorCode::Io, format!("{name} disappeared while the mod was being unpacked, so the mod was not installed. A security program on this PC has probably removed it: look at what it has blocked, then try again.")));
+                }
                 Err(AppError::new(ErrorCode::Unsafe, "The pack does not match the release moderators reviewed, so it was not installed.").with("files", format!("{diff:?}")))
             }
         }
