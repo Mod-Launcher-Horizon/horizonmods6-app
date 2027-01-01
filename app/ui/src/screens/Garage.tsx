@@ -61,6 +61,8 @@ export function Garage() {
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => (sort === "added" ? (b.addedAt ?? 0) - (a.addedAt ?? 0) : sort === "size" ? b.size - a.size : a[sort].localeCompare(b[sort])) || a.title.localeCompare(b.title));
+  // ticked before the search or a filter was changed: still part of every bulk action, so the bar and the question say so
+  const unseen = checked.filter((id) => !rows.some((m) => m.ident === id));
   const toggle = (id: string) => setChecked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const bulk = async (on: boolean) => { for (const id of on ? checked : dependentsFirst(checked, mods)) await setEnabled(id, on); };
   const installFile = async () => {
@@ -86,7 +88,7 @@ export function Garage() {
         </div>
         {checked.length > 0 && (
           <div className="toolbar" role="group" aria-label="Bulk actions">
-            <span className="small">{checked.length} selected</span>
+            <span className="small">{checked.length} selected{unseen.length > 0 && `, ${unseen.length} of them not in the list below`}</span>
             <button type="button" className="btn btn-s" onClick={() => void bulk(true)}>Turn on</button>
             <button type="button" className="btn btn-s" onClick={() => void bulk(false)}>Turn off</button>
             <button type="button" className="btn btn-s btn-danger" onClick={() => setConfirm(true)}>Uninstall</button>
@@ -117,7 +119,8 @@ export function Garage() {
       {check && <CheckFile onClose={() => setCheck(false)} />}
       {confirm && (
         <Confirm title={`Uninstall ${checked.length} ${checked.length === 1 ? "mod" : "mods"}?`} confirmLabel="Uninstall" onClose={() => setConfirm(false)} onConfirm={() => void (async () => { await uninstall(...dependentsFirst(checked, mods)); setChecked([]); })()}>
-          <p>Their files are taken out of the game right away.</p>
+          <p>{checked.length === 1 ? "Its" : "Their"} files are taken out of the game right away.</p>
+          <ul className="small bulk-names">{[...unseen, ...checked.filter((id) => !unseen.includes(id))].map((id) => <li key={id}>{mods.find((m) => m.ident === id)?.title} <span className="mono muted">{id}</span>{unseen.includes(id) && " (not in the list right now)"}</li>)}</ul>
         </Confirm>
       )}
     </div>
