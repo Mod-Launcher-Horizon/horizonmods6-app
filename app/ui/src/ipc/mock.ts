@@ -305,6 +305,7 @@ export class MockBackend implements Backend {
       };
       return d;
     },
+    fitting: async (ident) => CATALOG.find((m) => m.ident === ident)?.latestRev ?? "1.0.0", // some are needed but not in the demo list
     install: async (ident, rev) => {
       this.requireOnline();
       const s = CATALOG.find((m) => m.ident === ident);

@@ -65,6 +65,31 @@ fn a_creators_own_withdrawal_is_not_put_on_the_moderators() {
 }
 
 #[test]
+fn a_needed_mod_that_has_to_stay_off_is_not_asked_to_be_switched_on() {
+    let e = Env::new();
+    let (mut lib, adult) = (installed(&e, "bob/lib", "1.0.0"), installed(&e, "cid/adult", "1.0.0"));
+    for (ident, need) in [("ann/app", "bob/lib"), ("dan/app", "cid/adult")] {
+        let p = PackFolder::new(ident, "1.0.0").file("f", ident.as_bytes()).place("f", Some(&format!("game:/horizon/{ident}"))).needs(need, "*");
+        e.b.library_install_from_file(e.pack(p, "app.hzpack").to_str().unwrap()).unwrap();
+    }
+    let said = |on: &str, off: &str| {
+        e.b.library_set_enabled(on, true).unwrap();
+        let said = (e.b.apply_preview(LaunchMode::Modded).unwrap_err().message, e.b.launch(LaunchMode::Modded).unwrap_err().message);
+        wait_idle(&e.b);
+        e.b.library_set_enabled(on, false).unwrap();
+        assert_eq!(said.0, said.1);
+        assert!(said.0.contains(&format!("{on} needs {off}")), "{}", said.0);
+        said.0
+    };
+    assert!(said("ann/app", "bob/lib").contains("Switch it on in the Garage"), "it can be");
+    lib["revoked"] = json!({"at": "2027-01-14T00:00:00Z", "reason": "withdrawn"});
+    serve_index(&e, 1, json!([{"ident": "bob/lib", "releases": [lib]}, {"ident": "cid/adult", "nsfw": true, "releases": [adult]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    assert_eq!(said("ann/app", "bob/lib"), "ann/app needs bob/lib. bob/lib 1.0.0 was withdrawn by its creator and stays off. Look for another version of it. Otherwise switch ann/app off.");
+    assert_eq!(said("dan/app", "cid/adult"), "dan/app needs cid/adult. cid/adult is for people aged 18 and over. Sign in to switch it on. Otherwise switch dan/app off.");
+}
+
+#[test]
 fn an_expired_index_fetched_just_now_is_not_blamed_on_the_connection() {
     let e = Env::new();
     let rel = installed(&e, "ann/one", "1.0.0");

@@ -108,4 +108,5 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   with a note because the UI has no yanked state.
 - Dependencies are not auto-installed; a missing need is reported when planning.
 - Real game identifiers in `GameSpec` are placeholders (hz-locate): until `game.spec` is set no install is found on a real machine.
+- The UI queues what a mod needs with it, each in the newest offered version that lies in the range (`catalog_fitting`, by the rule of the launch). When one that is needed has to stay off (revoked, or for adults only), the refused launch says so.
 - No Tauri-level integration test (needs a window); pickers and deep-link registration are manual checks.

@@ -21,7 +21,7 @@ fn cycle_error(path: &[String]) -> AppError {
 
 /// Whether a version lies in the range a mod gives. A test version (`2.1.0-beta.1`) counts as the version it leads to, so a creator
 /// can try one with the mods that need it. A range that cannot be read refuses nothing.
-fn accepts(range: &str, rev: &str) -> bool {
+pub(super) fn accepts(range: &str, rev: &str) -> bool {
     let (Ok(range), Ok(rev)) = (hz_kernel::graph::parse_range(range), semver::Version::parse(rev)) else { return true };
     range.matches(&rev) || range.matches(&semver::Version::new(rev.major, rev.minor, rev.patch))
 }
@@ -44,16 +44,33 @@ impl Backend {
         Ok(out)
     }
 
+    /// The switched-on mods that need `ident`, and the versions of it each of them accepts.
+    pub(crate) fn needed_by(&self, ident: &str) -> Res<Vec<(String, String)>> {
+        let installed = self.installed_revs()?;
+        let on = self.active_entries()?.1.into_iter().filter(|e| e.enabled);
+        let needs = on.filter_map(|e| Some((self.manifest_of(&e.ident, &Self::effective_rev(&e, installed.get(&e.ident)?)?)?.needs, e.ident)));
+        Ok(needs.flat_map(|(needs, by)| needs.into_iter().filter(|n| n.ident == ident).map(move |n| (by.clone(), n.range))).collect())
+    }
+
     /// Planning only orders the mods it is given, so a needed one that is not among them is noticed here.
-    pub(crate) fn refuse_missing_needs(mods: &[PlanMod]) -> Res<()> {
+    pub(crate) fn refuse_missing_needs(&self, mods: &[PlanMod]) -> Res<()> {
         let on: BTreeSet<&str> = mods.iter().map(|m| m.ident.as_str()).collect();
         for m in mods {
             let missing: Vec<&str> = m.needs.iter().map(String::as_str).filter(|n| !on.contains(n)).collect();
+            if let Some((need, why)) = missing.iter().find_map(|n| Some((n, self.stays_off(n)?))) {
+                return Err(invalid(format!("{} needs {need}. {why} Otherwise switch {} off.", m.ident, m.ident)));
+            }
             if !missing.is_empty() {
                 return Err(invalid(format!("{} needs {}, which is not switched on. Switch it on in the Garage (install it first if it is not there), or switch {} off.", m.ident, missing.join(", "), m.ident)));
             }
         }
         Ok(())
+    }
+
+    /// Why a mod can't be switched on just now, if it can't: revoked, or for adults only.
+    fn stays_off(&self, ident: &str) -> Option<String> {
+        let revoked = self.library_list().ok()?.into_iter().find(|m| m.ident == ident).and_then(|m| Some(format!("{ident} {} {} and stays off. Look for another version of it.", m.rev, super::revoked::revoked_text(&m.revoked?))));
+        revoked.or_else(|| self.refuse_adult_mod(ident).err().map(|e| e.message))
     }
 
     /// The needed mods that are on, but in a version the mod does not accept: (mod, needed one, its version, what is accepted).
