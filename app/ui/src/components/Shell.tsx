@@ -79,18 +79,16 @@ export const LAUNCH_LABEL = { modded: "Launch with mods", stock: "Launch stock",
 function useShortcuts() {
   const navigate = useNavigate();
   const setPalette = useApp((s) => s.setPalette);
-  const refresh = useApp((s) => s.refresh);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette(true); }
       else if ((e.ctrlKey || e.metaKey) && e.key === ",") { e.preventDefault(); navigate("/settings"); }
-      else if (e.key === "F5") { e.preventDefault(); void refresh(); }
       else if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); navigate(-1); }
       else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); navigate(1); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, setPalette, refresh]);
+  }, [navigate, setPalette]);
 }
 
 export function Shell() {

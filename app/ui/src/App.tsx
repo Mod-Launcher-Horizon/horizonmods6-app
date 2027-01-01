@@ -28,6 +28,16 @@ function Routed() {
   const [broken, setBroken] = useState<string | null>(null);
   const start = useCallback(() => { setBroken(null); refresh().catch((e: unknown) => setBroken(e instanceof Error ? e.message : String(e))); }, [refresh]);
   useEffect(start, [start]);
+  // F5 and Ctrl+R ask for everything again. Left to the web view they load the whole window anew, and what was typed is gone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "F5" && !((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "r")) return;
+      e.preventDefault();
+      if (!e.repeat) start();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [start]);
   if (!ready && broken !== null) return (
     <div className="pad stack" role="alert">
       <h1>HorizonMods could not load your library</h1>
