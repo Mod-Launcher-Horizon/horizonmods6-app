@@ -87,7 +87,19 @@
 !macroend
 
 ; Tauri puts this macro outside of its sections, where functions can stand.
+!define MUI_CUSTOMFUNCTION_GUIINIT KeepWhatIsInstalled
 !macro NSIS_HOOK_PREFINISHPAGE
+  ; Setup shows this installer's own window on a PC without WebView2. Over another version its page has "Uninstall before installing"
+  ; chosen, and that takes the mods out of the game and ends starting with the computer. Installing over it loses nothing, as in an
+  ; update, so that is chosen unless the person says otherwise. The same version is installed again anyway.
+  Function KeepWhatIsInstalled
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ${If} $0 != ""
+    ${AndIf} $0 != "${VERSION}"
+      StrCpy $ReinstallPageCheck 2
+    ${EndIf}
+  FunctionEnd
+
   ; HorizonMods closed itself for this update. One that could not be installed must not leave the person without it: the version
   ; they had is still there, and starts again.
   Function .onInstFailed
