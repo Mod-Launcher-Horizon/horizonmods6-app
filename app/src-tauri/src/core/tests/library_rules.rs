@@ -33,6 +33,30 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
     e.b.library_uninstall("ann/one").unwrap();
 }
 
+/// A loadout file comes from anywhere: cut off, changed by hand, or saved by another editor.
+#[test]
+fn a_loadout_file_that_is_damaged_or_odd_is_answered_in_plain_words() {
+    let e = Env::new();
+    let f = e.scratch.path().join("x.hzloadout");
+    let import = |text: &str| {
+        std::fs::write(&f, text).unwrap();
+        e.b.loadouts_import(f.to_str().unwrap()).map(|l| l.name).map_err(|e| e.message)
+    };
+    let of = |version: u32, name: &str, entries: Value| json!({"format": "hz-loadout", "version": version, "name": name, "entries": entries}).to_string();
+    let one = json!({"ident": "ann/one", "enabled": true, "pinned_rev": null, "tunables": {}});
+    for text in ["[1]", "\"x\"", "7", "{}", "{\"format\":\"other\",\"version\":1}"] {
+        assert_eq!(import(text).unwrap_err(), "That is not a loadout file.", "{text}");
+    }
+    assert!(import(&of(2, "A", json!([]))).unwrap_err().contains("newer HorizonMods"));
+    for text in [of(1, "A", json!([one, one])), of(1, "A", json!([{"ident": "ann/one"}])), json!({"format": "hz-loadout", "version": 1, "name": "A"}).to_string()] {
+        assert_eq!(import(&text).unwrap_err(), "That loadout file is damaged, so nothing was imported.", "{text}");
+    }
+    assert_eq!(e.b.loadouts_list().unwrap().len(), 1, "nothing is left of them");
+    assert_eq!(import(&format!("\u{feff}{}", of(1, "Saved by an editor", json!([one])))).unwrap(), "Saved by an editor");
+    assert_eq!(import(&of(1, "a\u{202e}b\n\u{0}c", json!([]))).unwrap(), "abc");
+    assert_eq!(import(&of(1, "\u{202e}\n", json!([]))).unwrap(), "Imported loadout");
+}
+
 #[test]
 fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
     let e = Env::new();
