@@ -75,6 +75,12 @@ fn io(what: &str, e: std::io::Error) -> AppError {
     AppError::new(hz_kernel::ErrorCode::Io, format!("{what}: {}", hz_kernel::io_message(&e)))
 }
 
+/// Windows moves no folder while another program has a file in it open. A virus scanner opens every file that was just copied, and
+/// a backup or a sync program the saves, for a moment: that is waited for.
+fn move_folder(from: &Path, to: &Path) -> Res<()> {
+    hz_kernel::when_free(|| fs::rename(from, to)).map_err(|e| io("The folder could not be moved", e))
+}
+
 /// Walks `root` without following links; they are kept as links. Errors out on a folder that is too big to be a save folder.
 fn scan(root: &Path) -> Res<Scan> {
     let mut out = Scan { dirs: Vec::new(), links: Vec::new(), files: Vec::new(), bytes: 0 };
@@ -590,16 +596,16 @@ impl Backend {
         let had = dir.is_dir();
         if had {
             let _ = fs::remove_dir_all(&old);
-            if let Err(e) = fs::rename(&dir, &old) {
+            if let Err(e) = move_folder(&dir, &old) {
                 let _ = fs::remove_dir_all(&staging);
-                return Err(invalid(format!("Nothing was changed: the save folder could not be moved ({e}). Close anything that uses it.")));
+                return Err(invalid(format!("Nothing was changed. {}. Close anything that uses the save folder, then try again.", e.message)));
             }
         }
         let carried = if had { carry_links(&old, &staging) } else { Ok(()) };
-        if let Err(e) = carried.and_then(|()| fs::rename(&staging, &dir).map_err(|e| io("The folder could not be moved", e))) {
+        if let Err(e) = carried.and_then(|()| move_folder(&staging, &dir)) {
             if had {
                 let _ = carry_links(&staging, &old);
-                let _ = fs::rename(&old, &dir);
+                let _ = move_folder(&old, &dir);
             }
             let _ = fs::remove_dir_all(&staging);
             return Err(invalid(format!("Nothing was changed: the copy could not be put in place ({}).", e.message)));
