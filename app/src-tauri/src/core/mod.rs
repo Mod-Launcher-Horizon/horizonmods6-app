@@ -229,7 +229,7 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
             let _ = v.copy_to(&copy, &[account::TOKEN_KEY]);
             (v, None)
         }
-        Err(e @ VaultError::TooNew { .. }) => (Vault::open_in_memory()?, Some(format!("{e}. Using a temporary library for this session."))),
+        Err(VaultError::TooNew { .. }) => (Vault::open_in_memory()?, Some("Your library was last used by a newer HorizonMods, and this older one can't read it. Nothing in it was changed: install the newest HorizonMods to have it back. Until then you see an empty library, and what you add to it is gone when you close HorizonMods.".into())),
         Err(e) if e.is_out_of_reach() => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Nothing in it was changed. Using a temporary library for this session: close HorizonMods, make sure the disk is not full and nothing else uses the file, then start it again."))),
         Err(e) => {
             let aside = path.with_extension(format!("corrupt-{now}.db"));

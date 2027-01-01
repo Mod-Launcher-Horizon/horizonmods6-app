@@ -1171,6 +1171,29 @@ fn a_library_that_cannot_be_opened_right_now_is_left_where_it_is() {
 }
 
 #[test]
+fn a_library_of_a_newer_version_is_left_alone_and_the_person_is_told_how_to_get_it_back() {
+    let e = Env::new();
+    e.b.set_kv("mine", "kept").unwrap();
+    let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let db = root.join("vault.db");
+    let ours = std::fs::read(&db).unwrap();
+    let mut newer = ours.clone();
+    newer[60..64].copy_from_slice(&99u32.to_be_bytes()); // where SQLite keeps user_version
+    std::fs::write(&db, &newer).unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    let told = b.vault().notices(false).unwrap().into_iter().find(|n| n.kind == "database").expect("a notice").body;
+    assert!(told.contains("newer HorizonMods") && told.contains("Nothing in it was changed") && !told.contains("schema"), "{told}");
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    assert_eq!(std::fs::read(&db).unwrap(), newer);
+    std::fs::write(&db, &ours).unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert_eq!(b.kv("mine").as_deref(), Some("kept"));
+}
+
+#[test]
 fn nothing_changes_while_the_game_runs() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");
