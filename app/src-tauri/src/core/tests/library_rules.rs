@@ -33,6 +33,26 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
     e.b.library_uninstall("ann/one").unwrap();
 }
 
+#[test]
+fn a_loadout_name_nobody_can_see_is_no_name() {
+    let e = Env::new();
+    let first = e.b.loadouts_list().unwrap()[0].id.clone();
+    for name in ["\u{200b}", " \u{2800} ", "\u{3164}", "\u{ad}\u{2060}", "\u{fe0f}", "\u{202e}\n"] {
+        assert!(e.b.loadouts_create(name).is_err(), "{name:?}");
+        assert!(e.b.loadouts_rename(&first, name).is_err(), "{name:?}");
+    }
+    assert_eq!(e.b.loadouts_list().unwrap().len(), 1);
+    e.b.loadouts_create("Weekend").unwrap();
+    assert!(e.b.loadouts_create("Weekend\u{200b}").is_err(), "it would look the same as the other one");
+    assert_eq!(e.b.loadouts_rename(&first, "a\u{202e}b\nc").unwrap().name, "abc");
+    // one from a shared set gets a name instead
+    assert_eq!(e.b.loadouts_from("\u{200b}", &["ann/one".into()]).unwrap().name, "Shared loadout");
+    // and what belongs to emoji and letters stays
+    for name in ["👨\u{200d}👩\u{200d}👧", "❤\u{fe0f}", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "می\u{200c}خواهم"] {
+        assert_eq!(e.b.loadouts_create(name).unwrap().name, name);
+    }
+}
+
 /// A loadout file comes from anywhere: cut off, changed by hand, or saved by another editor.
 #[test]
 fn a_loadout_file_that_is_damaged_or_odd_is_answered_in_plain_words() {
