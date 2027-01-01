@@ -11,9 +11,11 @@ import type { AgeStatus,
 export type Toast = { id: number; kind: "info" | "ok" | "error"; text: string; sticky?: boolean; /** One thing to do about it, right there. */ action?: { label: string; run(): void } };
 
 type Item = { ident: string; rev?: string };
+/** A mod that comes along, in the newest version every mod that needs it accepts. */
+type Needed = { ident: string; title: string; rev: string; ranges: string[] };
 /** Several asked for at once: say how many went in, also when it is one. */
 const COUNTED = "counted";
-export type InstallAsk = { key: string; title: string; items: Item[]; needs: { ident: string; title: string }[]; external: ExternalNeed[]; closed: string[]; code: string[]; done?: string };
+export type InstallAsk = { key: string; title: string; items: Item[]; needs: Needed[]; /** Needed mods for adults, which this person is not shown. */ adult: number; external: ExternalNeed[]; closed: string[]; code: string[]; done?: string };
 
 export type AppState = {
   ready: boolean;
@@ -133,11 +135,11 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     };
     const busy = (id: string) => get().mods.some((m) => m.ident === id) || get().transfers.some((t) => t.ident === id && ["queued", "active", "paused", "verifying"].includes(t.state));
     /** Queues the mods and what they need; the launch would be refused without them. */
-    const installAll = async (items: Item[], needs: string[], done?: string) => {
+    const installAll = async (items: Item[], needs: Needed[], done?: string) => {
       let got = 0, extra = 0;
       for (const i of items) if (await act(async () => { await (i.rev === undefined ? backend.catalog.install(i.ident) : backend.catalog.install(i.ident, i.rev)); return true; })) got++;
       if (got === 0) return;
-      for (const n of needs) if (!busy(n) && (await act(async () => { await backend.catalog.install(n); return true; }))) extra++;
+      for (const n of needs) if (!busy(n.ident) && (await act(async () => { await backend.catalog.install(n.ident, n.rev); return true; }))) extra++;
       const added = done === COUNTED || items.length > 1 ? `Added ${got} ${got === 1 ? "mod" : "mods"} to Transfers` : "Added to Transfers";
       get().toast("ok", extra === 0 ? (done && done !== COUNTED ? done : added) : `${added}, with ${extra} ${extra === 1 ? "mod" : "mods"} ${got === 1 ? "it needs" : "they need"}`);
     };
@@ -148,7 +150,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       if (items.length === 0 || reading.has(key) || get().installAsks.some((a) => a.key === key)) return;
       reading.add(key);
       try {
-        const needs: { ident: string; title: string }[] = [];
+        const needs: Needed[] = [];
+        let adult = 0;
+        /** What the others here accept of a mod that was itself asked for. */
+        const limits = new Map<string, string[]>();
         const external = new Map<string, ExternalNeed>();
         const closed: string[] = [];
         const code: string[] = [];
@@ -156,9 +161,9 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const own: string[] = [], wanted: Item[] = [], unread: string[] = [];
         // One item and everything it needs. A page that can't be read leaves that item out: what it needs would be neither brought nor said.
         const collect = async (item: Item) => {
-          const found = { needs: [] as { ident: string; title: string }[], external: new Map<string, ExternalNeed>(), closed: [] as string[], code: [] as string[], seen: new Set(seen) };
-          const walk = async (id: string, rev?: string): Promise<string | undefined> => {
-            const page = await act(() => backend.catalog.detail(id));
+          const found = { needs: [] as Needed[], adult: 0, external: new Map<string, ExternalNeed>(), closed: [] as string[], code: [] as string[], seen: new Set(seen) };
+          const walk = async (id: string, rev?: string, by?: string): Promise<string | undefined> => {
+            const page = await act(() => backend.catalog.detail(id).catch((e: unknown) => { throw by === undefined ? e : new Error(`${by} needs ${id}, and its page could not be opened: ${e instanceof Error ? e.message : String(e)}`); }));
             if (!page) return undefined;
             // another version than the offered one may need other things; an older server says only what the newest needs
             const at = rev === undefined ? undefined : page.versions.find((v) => v.rev === rev)?.requires;
@@ -166,13 +171,26 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
             if (d.closedSource) found.closed.push(d.title);
             // it runs with the game: said before it is installed, also from a card
             if (page.class === "plugin" || page.class === "hook" || (page.permissions?.length ?? 0) > 0) found.code.push(d.title);
+            if (rev === undefined || rev === page.latestRev) found.adult += (page as { adultNeeds?: number }).adultNeeds ?? 0;
             for (const e of d.externalNeeds ?? []) found.external.set(externalKey(e), e);
             for (const n of d.needs) {
-              if (found.seen.has(n.ident) || busy(n.ident)) continue;
+              const known = [...needs, ...found.needs].find((x) => x.ident === n.ident);
+              if (items.some((i) => i.ident === n.ident)) limits.set(n.ident, [...(limits.get(n.ident) ?? []), n.range]);
+              if (known ? known.ranges.includes(n.range) : found.seen.has(n.ident) || busy(n.ident)) continue;
+              const ranges = [...(known?.ranges ?? []), n.range];
+              const rev = await act(async () => {
+                const fits = await backend.catalog.fitting(n.ident, ranges);
+                if (fits === null && !known) throw new Error(`${d.title} needs ${n.ident}${n.range === "*" ? ", which is not offered (any more)" : ` in version ${n.range}, and no such version is offered`}.`);
+                return fits ?? known!.rev; // no version suits both: the Garage says so, and one of them can be used
+              });
+              if (rev === undefined) return undefined;
+              const entry = known ?? { ident: n.ident, title: n.ident, rev: "", ranges };
+              if (!known) found.needs.push(entry);
               found.seen.add(n.ident);
-              const entry = { ident: n.ident, title: n.ident };
-              found.needs.push(entry);
-              const title = await walk(n.ident);
+              entry.ranges = ranges;
+              if (entry.rev === rev) continue;
+              entry.rev = rev;
+              const title = await walk(n.ident, rev, d.title);
               if (title === undefined) return undefined;
               entry.title = title;
             }
@@ -183,6 +201,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
           own.push(title);
           wanted.push(item);
           needs.push(...found.needs);
+          adult += found.adult;
           closed.push(...found.closed);
           code.push(...found.code);
           for (const [k, e] of found.external) external.set(k, e);
@@ -190,14 +209,29 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         };
         for (const i of items) await collect(i);
         if (wanted.length === 0) return;
-        if (unread.length > 0) get().toast("error", `Left out, its page could not be read: ${unread.join(", ")}`);
+        for (const [k, i] of wanted.entries()) {
+          const ranges = i.rev === undefined ? limits.get(i.ident) : undefined;
+          const rev = ranges && (await act(() => backend.catalog.fitting(i.ident, ranges)));
+          if (rev) wanted[k] = { ...i, rev };
+        }
+        if (unread.length > 0) get().toast("error", `Left out, because its page or something it needs is not there: ${unread.join(", ")}`);
         const have = readHave();
         const missing = [...external].filter(([k]) => !have.includes(k)).map(([, e]) => e);
-        if (needs.length === 0 && missing.length === 0 && closed.length === 0 && code.length === 0) await installAll(wanted, [], done);
-        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items: wanted, needs, external: missing, closed, code, done }] }));
+        if (needs.length === 0 && adult === 0 && missing.length === 0 && closed.length === 0 && code.length === 0) await installAll(wanted, [], done);
+        else set((s) => ({ installAsks: [...s.installAsks, { key, title: own.length === 1 ? own[0]! : `${own.length} mods`, items: wanted, needs, adult, external: missing, closed, code, done }] }));
       } finally {
         reading.delete(key);
       }
+    };
+
+    /** Installs a mod that switched-on ones need, in the version they accept. */
+    const getFitting = async (ident: string) => {
+      const rev = await act(async () => {
+        const fits = await backend.catalog.fitting(ident, []);
+        if (fits === null) throw new Error(`${ident} is not offered (any more).`);
+        return fits;
+      });
+      if (rev !== undefined) await request([{ ident, rev }]);
     };
 
     return {
@@ -247,7 +281,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         for (const m of [...off, mod]) if (!(await act(() => backend.library.setEnabled(m.ident, true).then(() => true)))) { await reload(); return; }
         await reload();
         if (off.length > 0) get().toast("info", `Also turned on ${off.map((m) => m.title).join(", ")}, which ${mod.title} needs.`);
-        if (missing.length > 0) get().toast("error", `${mod.title} needs ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not installed.`, false, { label: missing.length === 1 ? "Get it" : "Get them", run: () => { for (const m of missing) void get().installFromCatalog(m); } });
+        if (missing.length > 0) get().toast("error", `${mod.title} needs ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not installed.`, false, { label: missing.length === 1 ? "Get it" : "Get them", run: () => { for (const m of missing) void getFitting(m); } });
       },
       answerCode: (ident, yes) => {
         const ask = get().codeAsk.find((a) => a.ident === ident);
@@ -291,7 +325,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (!ask) return;
         set((s) => ({ installAsks: s.installAsks.filter((a) => a !== ask) }));
         if (yes) markTold(ask.external);
-        if (yes) void installAll(ask.items, ask.needs.map((n) => n.ident), ask.done);
+        if (yes) void installAll(ask.items, ask.needs, ask.done);
       },
       setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
       autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },

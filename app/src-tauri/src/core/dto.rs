@@ -339,6 +339,14 @@ pub struct ModUpdate {
     pub compatible: bool,
 }
 
+/// A mod that needs another one, and the versions of it that it accepts.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedBy {
+    pub ident: String,
+    pub range: String,
+}
+
 /// An update that waits for the person's word: neither "Update all" nor "Update automatically" takes it.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -349,6 +357,8 @@ pub struct HeldUpdate {
     pub adds_code: bool,
     /// The version the person pinned, which the game keeps using.
     pub pinned_rev: Option<String>,
+    /// Switched-on mods that do not accept the new version: with it, the launch is refused.
+    pub refused_by: Vec<RefusedBy>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

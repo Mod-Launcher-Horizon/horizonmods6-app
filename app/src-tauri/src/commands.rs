@@ -93,6 +93,7 @@ commands! {
     hz_catalog_comment_edit(id: String, body: String) -> Value = |b| b.catalog_comment_edit(&id, &body);
     hz_catalog_comment_delete(id: String) -> () = |b| b.catalog_comment_delete(&id);
     hz_catalog_report(kind: String, target: String, reason: String, detail: String) -> () = |b| b.catalog_report(&kind, &target, &reason, &detail);
+    hz_catalog_fitting(ident: String, ranges: Vec<String>) -> Option<String> = |b| b.catalog_fitting(&ident, &ranges);
     hz_catalog_install(ident: String, rev: Option<String>) -> Transfer = |b| b.catalog_install(&ident, rev.as_deref());
 
     hz_loadouts_list() -> Vec<Loadout> = |b| b.loadouts_list();
