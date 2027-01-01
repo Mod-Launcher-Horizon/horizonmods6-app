@@ -1115,6 +1115,7 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .words div { display: grid; grid-template-columns: minmax(110px, 160px) 1fr; gap: 12px; }
 .words dd { margin: 0; }
 
+.bulk-names { max-height: 40vh; overflow: auto; margin: 0; padding-left: 18px; }
 .fb-log { max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
 .fb-team { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
