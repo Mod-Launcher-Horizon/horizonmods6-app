@@ -95,8 +95,10 @@ pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], 
     std::fs::create_dir_all(&staged)?;
     let file = staged.join(FILE);
     if std::fs::read(&file).map_or(true, |b| digest(&b) != digest(loader)) {
+        let _ = std::fs::remove_file(&file); // new files, here and below: the old ones may be hard-linked into another game folder
         std::fs::write(&file, loader)?;
     }
+    let _ = std::fs::remove_file(staged.join(LIST));
     std::fs::write(staged.join(LIST), format!("base={}\n{}", game.display(), list.join("\n")))?;
     let rule = |src: &str, dest: &str| -> Res<PlaceRule> { Ok(PlaceRule { src: SafePath::parse(src)?, dest: Some(SafePath::parse(dest)?), dest_dir: false }) };
     Ok(LoaderPlan::Place(PlanMod {
@@ -257,6 +259,19 @@ mod tests {
         assert_eq!(std::fs::read(m.staged.join(FILE)).unwrap(), b"L");
         // entries only (not the helper dep.dll), in the order of the Sequence
         assert_eq!(std::fs::read_to_string(m.staged.join(LIST)).unwrap(), format!("base={}\nhorizon/plugins/two.asi\nhorizon/plugins/ann/one/one.dll", game.display()));
+
+        // a second copy of the game has its own list and loader: what is linked into the first one stays as it is
+        let first = t.path().join("first");
+        std::fs::create_dir_all(&first).unwrap();
+        for f in [FILE, LIST] {
+            std::fs::hard_link(m.staged.join(f), first.join(f)).unwrap();
+        }
+        let other = t.path().join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        decide(&root, &other, &other, &both, &plan_of(&both), b"L2", &[]).unwrap();
+        assert!(std::fs::read_to_string(m.staged.join(LIST)).unwrap().starts_with(&format!("base={}\n", other.display())));
+        assert!(std::fs::read_to_string(first.join(LIST)).unwrap().starts_with(&format!("base={}\n", game.display())));
+        assert_eq!(std::fs::read(first.join(FILE)).unwrap(), b"L");
 
         // our own file left by the previous launch is fine; someone else's is not
         std::fs::write(game.join(FILE), b"L").unwrap();
