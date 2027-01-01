@@ -30,6 +30,8 @@ pub struct Snapshot {
 /// The label of a copy the person asked for. Only they delete those.
 /// The chosen folder that had nothing in it yet, so its first copy is still to be made.
 const AWAITS_FIRST: &str = "saves_await_first";
+/// The copy last put back: what the person plays on with, so it stays however old it is.
+const PUT_BACK: &str = "saves_put_back";
 const BY_HAND: &str = "Copy you made";
 /// The copy taken the moment the folder is chosen: the progress as it was before any mod.
 const FIRST: &str = "Your progress before mods";
@@ -260,14 +262,15 @@ impl Backend {
         self.saves_get()
     }
 
-    /// Copies the save folder. `automatic` copies skip a folder that has not changed since the newest copy.
+    /// Copies the save folder. `automatic` copies skip a folder that is as one of the copies holds it;
+    /// one made before putting a copy back does not count, because the next few of those push it out.
     fn take_snapshot(&self, label: &str, automatic: bool) -> Res<Option<Snapshot>> {
         let dir = self.saves_dir().ok_or_else(|| invalid("Choose the save folder first."))?;
         if !dir.is_dir() {
             return Err(invalid("The save folder is gone. Choose it again."));
         }
         let mut s = scan(&dir)?;
-        if automatic && self.snapshot_list().first().is_some_and(|n| n.fingerprint == fingerprint(&s)) {
+        if automatic && self.snapshot_list().iter().any(|c| c.label != BEFORE_RESTORE && c.fingerprint == fingerprint(&s)) {
             return Ok(None);
         }
         // The game, or the store's cloud, may be writing just now: a copy with half of it old and half new is made again.
@@ -311,14 +314,17 @@ impl Backend {
     }
 
     /// Removes the oldest automatic copies beyond `keep`, never `spare` and never one the person made: backing up before
-    /// trying a risky mod is exactly when that copy must still be there after a few launches.
+    /// trying a risky mod is exactly when that copy must still be there after a few launches. Those from before a copy was put
+    /// back are counted on their own: looking for the good one, copy after copy, must not push out the ones still to be tried.
     fn prune(&self, spare: Option<&str>) {
         let keep = self.saves_keep() as usize;
-        let all = self.snapshot_list();
-        // what was there before the last "put back" is the way out of putting back the wrong one
-        let undo = all.iter().find(|s| s.label == BEFORE_RESTORE).map(|s| s.id.clone());
-        for old in all.into_iter().filter(|s| !s.by_hand()).skip(keep) {
-            if Some(old.id.as_str()) != spare && Some(&old.id) != undo.as_ref() {
+        if let Some(id) = spare {
+            let _ = self.set_kv(PUT_BACK, id);
+        }
+        let spare = self.kv(PUT_BACK);
+        let (undo, launches): (Vec<_>, Vec<_>) = self.snapshot_list().into_iter().filter(|s| !s.by_hand()).partition(|s| s.label == BEFORE_RESTORE);
+        for old in undo.into_iter().skip(keep).chain(launches.into_iter().skip(keep)) {
+            if Some(&old.id) != spare.as_ref() {
                 let _ = fs::remove_dir_all(self.snapshots_root().join(&old.id));
             }
         }
