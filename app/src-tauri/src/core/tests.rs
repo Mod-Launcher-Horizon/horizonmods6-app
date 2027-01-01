@@ -1363,6 +1363,72 @@ fn a_mod_uninstalled_while_its_update_downloads_stays_away() {
     assert!(e.b.installed_revs().unwrap().is_empty() && !states().contains(&TransferState::Verifying));
 }
 
+/// The check of a large file takes a while, and a cancel in that time is noticed by nobody until it is over.
+#[test]
+fn a_download_cancelled_while_it_finishes_does_not_come_in_after_all() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let (answer, silent) = std::sync::mpsc::channel();
+    *lock(&e.http.1) = Some(silent);
+    let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the request", || lock(&e.http.1).is_none());
+    // what the queue says when it had the whole file before it could stop
+    e.b.transfer_cancel(&t.id).unwrap();
+    let status = hz_wire::TransferStatus { state: hz_wire::TransferState::Done, done: 1, total: 1, error: None };
+    std::fs::write(e.b.dirs.downloads.join("ann__one@1.0.0.hzpack"), std::fs::read(&pack).unwrap()).unwrap();
+    e.b.on_wire_event(hz_wire::Event { id: 0, status });
+    assert_eq!(e.b.transfers_list()[0].state, TransferState::Cancelled);
+    answer.send(()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(e.b.library_list().unwrap().is_empty() && std::fs::read_dir(&e.b.dirs.downloads).unwrap().next().is_none());
+}
+
+/// "Try again" that worked left the failed row beside the new one, with its own "Try again", for ever.
+#[test]
+fn a_version_has_one_row_however_often_it_is_tried() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let (url, _) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let bytes = lock(&e.http.0).remove(&url).unwrap();
+    let states = || e.b.transfers_list().iter().map(|t| t.state).collect::<Vec<_>>();
+    for _ in 0..2 {
+        e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+        wait_until("the failure", || states() == [TransferState::Failed]);
+    }
+    lock(&e.http.0).insert(url, bytes);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the download", || states() == [TransferState::Done]);
+    *lock(&e.b.book) = Default::default();
+    e.b.load_transfer_history();
+    assert_eq!(states(), [TransferState::Done], "nor after a restart");
+}
+
+#[test]
+fn files_of_downloads_that_are_over_are_cleared_at_the_start_and_a_whole_one_is_not_fetched_again() {
+    use hz_vault::TransferState as Db;
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let (url, _) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    lock(&e.http.0).remove(&url).unwrap(); // the server has it no more, so only the file that is here can be used
+    for (ident, state, file) in [("ann/one", Db::Running, ".hzpack"), ("ann/two", Db::Cancelled, ".hzpack.part"), ("ann/three", Db::Done, ".hzpack"), ("ann/four", Db::Failed, ".hzpack.part"), ("ann/five", Db::Failed, ".hzpack")] {
+        let dest = e.b.dirs.downloads.join(format!("{}@1.0.0.hzpack", ident.replace('/', "__")));
+        let row = e.b.vault().add_transfer("https://x.test/f", dest.to_str().unwrap(), Some(ident), 1).unwrap();
+        e.b.vault().update_transfer(row.id, state, 5, Some(9), None).unwrap();
+        std::fs::copy(&pack, dest.with_extension(&file[1..])).unwrap();
+    }
+    std::fs::copy(&pack, e.b.dirs.downloads.join("ann__nobody@1.0.0.hzpack.part")).unwrap();
+    e.b.load_transfer_history();
+    e.b.continue_downloads();
+    wait_until("the download", || e.b.transfers_list().iter().any(|t| t.ident == "ann/one" && t.state == TransferState::Done));
+    let mut left: Vec<_> = std::fs::read_dir(&e.b.dirs.downloads).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["ann__five@1.0.0.hzpack.part", "ann__four@1.0.0.hzpack.part"]);
+}
+
 #[test]
 fn a_download_cut_off_by_closing_the_app_goes_on_at_the_next_start_and_a_paused_one_waits() {
     use hz_vault::TransferState as Db;
@@ -2975,7 +3041,7 @@ fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
     assert!(e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap_err().message.contains("Press Repair"));
     assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage now offers Repair");
     e.b.library_repair("ann/plug").unwrap();
-    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    wait_until("the repair", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     assert_eq!(std::fs::read(&dll).unwrap(), b"MZ reviewed");
     assert!(!e.b.library_list().unwrap()[0].code_changed, "a fresh reviewed copy clears it");
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
@@ -3095,7 +3161,7 @@ fn a_changed_data_file_of_a_reviewed_release_blocks_the_launch_and_repair_downlo
     assert!(err.message.contains("files/data.bin") && err.message.contains("no longer the reviewed file"), "{err}");
     assert!(e.b.library_list().unwrap()[0].code_changed, "the Garage offers Repair");
     e.b.library_repair("ann/tex").unwrap();
-    wait_until("the repair", || e.b.transfers_list().iter().filter(|t| t.state == TransferState::Done).count() == 2);
+    wait_until("the repair", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     assert_eq!(std::fs::read(&data).unwrap(), b"reviewed data");
     e.b.verify_before_launch(&mods).unwrap();
 
@@ -3139,7 +3205,7 @@ fn a_release_the_index_lists_by_one_hash_installs_and_its_changes_are_noticed() 
     std::fs::write(&data, b"corrupted").unwrap();
     assert!(e.b.verify_before_launch(&mods).is_err());
     e.b.library_repair("ann/tex").unwrap();
-    wait_until("the repair", || done() == 2);
+    wait_until("the repair", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
     e.b.verify_before_launch(&mods).unwrap();
     std::fs::write(e.b.staged_dir("ann/tex", "1.0.0").join("files/extra.dll"), b"MZ").unwrap();
     assert!(e.b.verify_before_launch(&mods).is_err(), "a file added next to the reviewed ones");

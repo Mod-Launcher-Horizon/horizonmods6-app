@@ -15,7 +15,8 @@
 - **LaunchCtl**: the `LaunchState` the UI shows plus the Safe-launch `Bisect` session. A launch goes
   applying -> verifying -> starting -> running; a watcher thread waits for the process and settles the state.
 - **Book** (transfers): session list; rows from earlier sessions are loaded from the vault (unfinished ones become `failed`
-  because their download ticket is gone; installing again resumes from the `.part` file). hz-wire events go through a channel to a
+  because their download ticket is gone; installing again resumes from the `.part` file). A version has one row: a new download of
+  it takes the place of the earlier ones. Files no failed row goes on from are removed at start. hz-wire events go through a channel to a
   pump thread, which updates the book, persists state changes, emits `hz://transfers` (throttled to 150 ms for progress) and
   hands finished downloads to an unpack thread. A cancelled download shows as cancelled at once, while its worker may still be
   waiting for the server; installing it again in that time starts it once the worker has let go of the file. Uninstalling a mod cancels its downloads.
