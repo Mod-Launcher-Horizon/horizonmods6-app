@@ -3,7 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -42,6 +42,18 @@ async fn choose_location(app: AppHandle) -> Option<String> {
     Some(if dir.file_name().is_some_and(|n| n == "HorizonMods") { dir } else { dir.join("HorizonMods") }.display().to_string())
 }
 
+/// Whether files can be put into `dir`. A folder made to find out is taken away again.
+fn can_write(dir: &Path) -> bool {
+    let missing: Vec<&Path> = dir.ancestors().take_while(|d| !d.exists()).collect();
+    let probe = dir.join(format!("setup-{}.tmp", std::process::id()));
+    let ok = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&probe, [0])).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    for made in missing {
+        let _ = std::fs::remove_dir(made);
+    }
+    ok
+}
+
 fn fail(app: &AppHandle, msg: &str) {
     let _ = app.emit("setup://progress", Progress { fraction: 0.0, done: false, error: Some(msg.to_owned()) });
 }
@@ -56,6 +68,9 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
     if !dir.is_absolute() || location.contains('"') || location.len() > 200 {
         return Err("Choose a normal folder on a local drive.".into());
     }
+    if !can_write(&dir) {
+        return Err(format!("Nothing can be written to {location}. Choose another folder: one inside your own user folder always works."));
+    }
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("Setup is already running.".into());
     }
@@ -67,7 +82,7 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
             let started = Instant::now();
             loop {
                 if let Some(status) = child.try_wait().map_err(|_| "Lost track of the installer.".to_owned())? {
-                    return if status.success() { Ok(()) } else { Err("The installer stopped before it finished. Nothing was changed on your game.".to_owned()) };
+                    return if status.success() { Ok(()) } else { Err(stopped(status.code(), &dir)) };
                 }
                 // eases toward 90% so the bar keeps moving without promising a time
                 let t = started.elapsed().as_secs_f32();
@@ -102,9 +117,37 @@ fn launch(location: String) -> Result<(), String> {
     Command::new(exe).spawn().map(|_| ()).map_err(|_| "Could not start HorizonMods.".to_owned())
 }
 
+/// Why the installer ended without installing, in words that say what to do. It runs without a window, so its own message is not
+/// seen; its exit code is 2 when it gave up itself, which it does when a file can't be written.
+fn stopped(code: Option<i32>, dir: &std::path::Path) -> String {
+    if code == Some(2) {
+        return format!(
+            "The files could not be written to {}. Most often the disk is full, or another program (a virus scanner, a backup) is using HorizonMods right now. Make room or wait a moment, then try again. Nothing was changed on your game.",
+            dir.display()
+        );
+    }
+    let code = code.map_or(String::new(), |c| format!(" (code {c})"));
+    format!("The installer was stopped before it finished{code}. A virus scanner can do that. Nothing was changed on your game.")
+}
+
+#[cfg(test)]
+mod stopped_tests {
+    use super::stopped;
+    use std::path::Path;
+
+    #[test]
+    fn a_failed_installation_says_what_to_do() {
+        let held = stopped(Some(2), Path::new("D:/Games/HorizonMods"));
+        assert!(held.contains("D:/Games/HorizonMods") && held.contains("disk is full") && held.contains("virus scanner"), "{held}");
+        let ended = stopped(Some(5), Path::new("D:/Games/HorizonMods"));
+        assert!(ended.contains("code 5") && !ended.contains("disk is full"), "{ended}");
+        assert!(stopped(None, Path::new("D:/")).contains("was stopped"));
+    }
+}
+
 /// NSIS takes `/D=` as everything after it, unquoted, and only as the last thing on the line. An ordinary argument with a
 /// space in it gets quotes, which NSIS does not see as `/D=`: the program would go to the default folder instead.
-fn silent_install(installer: &std::path::Path, dir: &std::path::Path) -> Command {
+fn silent_install(installer: &Path, dir: &Path) -> Command {
     let mut command = Command::new(installer);
     command.arg("/S");
     #[cfg(windows)]
@@ -114,10 +157,61 @@ fn silent_install(installer: &std::path::Path, dir: &std::path::Path) -> Command
     command
 }
 
+/// The setup file is run from the Downloads folder, where anything may lie beside it. Windows looks in a program's own folder
+/// before its own, so without this a DLL that a web page left there would run inside setup.
+#[cfg(windows)]
+fn only_system_dlls() {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+    // SAFETY: takes a flag, no pointers. It cannot fail with this flag on the Windows versions the launcher supports.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 fn main() {
+    #[cfg(windows)]
+    only_system_dlls();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![default_location, has_payload, choose_location, start_install, launch])
         .run(tauri::generate_context!())
         .expect("setup window failed");
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::can_write;
+
+    #[test]
+    fn a_folder_is_tried_before_anything_is_installed() {
+        let t = std::env::temp_dir().join(format!("hz-setup-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&t).unwrap();
+        assert!(can_write(&t.join("Spiele \u{fc} \u{1f3ae}/a/HorizonMods")));
+        assert!(can_write(&t));
+        assert_eq!(std::fs::read_dir(&t).unwrap().count(), 0, "trying leaves nothing behind");
+        std::fs::write(t.join("file"), "mine").unwrap();
+        assert!(!can_write(&t.join("file")) && !can_write(&t.join("file/HorizonMods")));
+        assert_eq!(std::fs::read(t.join("file")).unwrap(), b"mine");
+        #[cfg(windows)]
+        if let Some(gone) = ('D'..='Z').map(|d| std::path::PathBuf::from(format!("{d}:\\"))).find(|d| !d.exists()) {
+            assert!(!can_write(&gone.join("HorizonMods")));
+        }
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows::core::w;
+
+    #[test]
+    fn a_dll_beside_the_program_is_not_loaded() {
+        let beside = std::env::current_exe().unwrap().with_file_name("hz-beside.dll");
+        std::fs::copy(r"C:\Windows\System32\version.dll", &beside).unwrap();
+        super::only_system_dlls();
+        // SAFETY: a copy of a Windows DLL under another name, which nothing calls into.
+        let (planted, system) = unsafe { (LoadLibraryW(w!("hz-beside.dll")), LoadLibraryW(w!("version.dll"))) };
+        let _ = std::fs::remove_file(&beside);
+        assert!(planted.is_err());
+        assert!(system.is_ok());
+    }
 }

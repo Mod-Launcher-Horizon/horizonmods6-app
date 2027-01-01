@@ -37,6 +37,12 @@ Core returns `hz_kernel::AppError`. `error::user_message` turns it into the sing
 trigger the cache fallback. Gateway error bodies (`{"error":{"message"}}`) are shown as sent. Panics are not part of the
 design: no `unwrap` outside tests, poisoned locks are recovered.
 
+## Windows installer
+- **An update on Windows that can't be installed** starts the version that is there again (`.onInstFailed` in `installer/hooks.nsh`): the launcher closed itself for it. A program file that a virus scanner or a backup holds is waited for, up to five seconds. The trial copy of the program (`hz-app.new`) is taken away there too: a full disk ends the installer before it gets to that line.
+- The installer's own pages (shown by Setup without WebView2, or when it is started by itself) have "Do not uninstall" chosen over another version (`KeepWhatIsInstalled`): uninstalling first takes the mods out of the game.
+- The uninstaller speaks the language the installer used (`NSIS_HOOK_POSTINSTALL`), also when Setup ran it without a window; without it, removing HorizonMods began with a window "Please select a language".
+- **When the installer ends without installing**, Setup (`app/setup`) says why from its exit code (`stopped`): 2 is NSIS's "aborted by script", which is a file that can't be written (a full disk, a program file in use).
+
 ## Security decisions
 - **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the
   right type and extension, and write via temp file + rename. Pack contents go through `hz_apply::stage` / `hz_pack` (zip-slip,
@@ -76,6 +82,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that
   installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused; Safe launch never blames the loader;
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
+- **Installing on Windows** first tries whether the program can be written to the chosen folder (`NSIS_HOOK_PREINSTALL`). If not, it ends with an error before anything is registered, and an installed version stays as it was.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
 - `hz_ports_list` returns the short hand-picked list and the names of the graphics adapters, to tell NVIDIA from AMD. Listing
