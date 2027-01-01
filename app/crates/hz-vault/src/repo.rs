@@ -191,12 +191,17 @@ impl Vault {
     pub fn duplicate_loadout(&self, id: i64, new_name: &str) -> Result<Loadout> {
         let src = self.loadout(id)?;
         let entries = self.entries(id)?;
-        let copy = self.create_loadout(src.game_id, new_name)?;
-        if let Err(e) = self.set_entries(copy.id, &entries) {
-            self.delete_loadout(copy.id)?;
+        self.create_loadout_with(src.game_id, new_name, &entries)
+    }
+
+    /// A loadout with these entries, or none at all when they cannot be stored (a full disk, a name that is not a mod's).
+    pub fn create_loadout_with(&self, game_id: i64, name: &str, entries: &[Entry]) -> Result<Loadout> {
+        let l = self.create_loadout(game_id, name)?;
+        if let Err(e) = self.set_entries(l.id, entries) {
+            self.delete_loadout(l.id)?;
             return Err(e);
         }
-        Ok(copy)
+        Ok(l)
     }
 
     pub fn export_loadout(&self, id: i64) -> Result<String> {
@@ -211,12 +216,7 @@ impl Vault {
         if file.format != LOADOUT_FORMAT || file.version != LOADOUT_VERSION {
             return Err(VaultError::Invalid(format!("unsupported loadout file {} v{}", file.format, file.version)));
         }
-        let l = self.create_loadout(game_id, &file.name)?;
-        if let Err(e) = self.set_entries(l.id, &file.entries) {
-            self.delete_loadout(l.id)?;
-            return Err(e);
-        }
-        Ok(l)
+        self.create_loadout_with(game_id, &file.name, &file.entries)
     }
 
     // ---- transfers

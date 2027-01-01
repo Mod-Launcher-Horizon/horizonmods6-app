@@ -290,18 +290,17 @@ impl Backend {
         }
         let base = Some(plain_name(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Shared loadout".to_owned());
         let gid = self.game_row_id()?;
+        let mut entries: Vec<Entry> = Vec::new();
+        for i in idents {
+            if !entries.iter().any(|e| &e.ident == i) {
+                entries.push(Entry { ident: i.clone(), enabled: true, pinned_rev: None, tunables: json!({}) });
+            }
+        }
         for n in 1..20 {
             let name = if n == 1 { fit_name(&base, "") } else { fit_name(&base, &format!(" ({n})")) };
-            let made = self.vault().create_loadout(gid, &name);
+            let made = self.vault().create_loadout_with(gid, &name, &entries);
             match made {
                 Ok(l) => {
-                    let mut entries: Vec<Entry> = Vec::new();
-                    for i in idents {
-                        if !entries.iter().any(|e| &e.ident == i) {
-                            entries.push(Entry { ident: i.clone(), enabled: true, pinned_rev: None, tunables: json!({}) });
-                        }
-                    }
-                    self.vault().set_entries(l.id, &entries)?;
                     self.touch_loadout(l.id)?;
                     self.hold_adult_mods();
                     return self.loadout_dto(&l, self.active_loadout()?.id);
