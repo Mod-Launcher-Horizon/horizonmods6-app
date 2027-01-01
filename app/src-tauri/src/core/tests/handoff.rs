@@ -1,0 +1,122 @@
+//! Who starts the game and who is still open when it ends: launches whose programs end when the test says so.
+use super::*;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// A program that ends when the other side says how, and never when it says nothing.
+struct Told(Receiver<bool>);
+
+impl GameProcess for Told {
+    fn wait_success(&mut self) -> bool {
+        self.0.recv().unwrap_or(false)
+    }
+}
+
+/// Keeps the other side of every program started.
+#[derive(Default)]
+struct Starts(Mutex<Vec<Sender<bool>>>);
+
+impl Spawner for Starts {
+    fn spawn(&self, _: &hz_locate::LaunchPlan) -> std::io::Result<Box<dyn GameProcess>> {
+        let (end, told) = channel();
+        lock(&self.0).push(end);
+        Ok(Box::new(Told(told)))
+    }
+    fn ask(&self, _: &hz_locate::LaunchPlan, _: std::time::Duration) -> std::io::Result<Vec<u8>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// The programs that run, and whether anybody has looked since they changed.
+#[derive(Default)]
+struct Shown(Mutex<(Vec<String>, bool)>);
+
+impl ProcessList for Shown {
+    fn running_exes(&self) -> Vec<String> {
+        let mut shown = lock(&self.0);
+        shown.1 = true;
+        shown.0.clone()
+    }
+}
+
+struct Play {
+    _env: Env,
+    b: Arc<Backend>,
+    starts: Arc<Starts>,
+    shown: Arc<Shown>,
+}
+
+impl Play {
+    /// One mod is switched on; the game is started by itself, or through a launcher of the person.
+    fn new(through_launcher: bool) -> Self {
+        let e = Env::new();
+        e.mod_on("ann/one", "1.0.0", "a.cfg");
+        let (starts, shown) = (Arc::new(Starts::default()), Arc::new(Shown::default()));
+        let deps = Deps {
+            notifier: e.rec.clone(),
+            api: e.api.clone(),
+            http: e.http.clone(),
+            clock: e.clock.clone(),
+            procs: shown.clone(),
+            probe: Arc::new(DiskProbe(e.scratch.path().join("pd"))),
+            spawner: starts.clone(),
+            verifier: Verifier::embedded().unwrap(),
+            index_verifier: hz_index::IndexVerifier::new(&[]).unwrap(),
+            keys: Arc::new(super::super::keyring::NoKeyStore),
+        };
+        let b = Backend::open(&e.root, deps).unwrap();
+        b.rescan().unwrap();
+        if through_launcher {
+            let tool = e.scratch.path().join("store.exe");
+            std::fs::write(&tool, b"tool").unwrap();
+            b.launcher_set(tool.to_str().unwrap(), "", false).unwrap();
+        }
+        Self { _env: e, b, starts, shown }
+    }
+
+    /// The game runs, and whoever watches it has seen that.
+    fn game_starts(&self) {
+        *lock(&self.shown.0) = (vec!["Game.exe".into()], false);
+        wait_until("a look at the game", || lock(&self.shown.0).1);
+    }
+
+    fn game_ends(&self) {
+        lock(&self.shown.0).0.clear();
+    }
+
+    /// The last program started ends.
+    fn end(&self, ok: bool) {
+        lock(&self.starts.0).last().unwrap().send(ok).unwrap();
+    }
+
+    fn over(&self) -> (LaunchPhase, String) {
+        wait_idle(&self.b);
+        let s = self.b.launch_state();
+        (s.phase, s.message)
+    }
+}
+
+#[test]
+fn a_launcher_that_stays_open_does_not_keep_the_launch_going_after_the_game() {
+    let p = Play::new(true);
+    for _ in 0..2 {
+        p.b.launch(LaunchMode::Modded).unwrap();
+        p.game_starts();
+        assert!(matches!(p.b.launch_state().phase, LaunchPhase::Running));
+        // the game is closed, its launcher goes on in the tray; the next launch is possible all the same
+        p.game_ends();
+        let (phase, said) = p.over();
+        assert!(matches!(phase, LaunchPhase::Idle) && said == "The game was closed.", "{said}");
+    }
+    assert_eq!(lock(&p.starts.0).len(), 2);
+}
+
+#[test]
+fn a_game_that_was_seen_is_not_said_to_have_never_shown_up() {
+    let p = Play::new(true);
+    p.b.launch(LaunchMode::Modded).unwrap();
+    p.game_starts();
+    p.game_ends();
+    p.end(false); // the launcher ends with the game, soon after both started
+    let (phase, said) = p.over();
+    assert!(matches!(phase, LaunchPhase::Idle) && said == "The game was closed.", "{said}");
+}

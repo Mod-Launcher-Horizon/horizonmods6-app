@@ -15,6 +15,9 @@ type Started = (Box<dyn GameProcess>, Option<(u32, usize)>, bool);
 /// How long a launcher that has exited is given to show the game it started, and how often the game is looked for.
 const HANDOFF_WAIT: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(400) } else { std::time::Duration::from_secs(25) };
 const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(10) } else { std::time::Duration::from_secs(2) };
+/// How long the game has to be gone while its launcher is still open before the launch is over: a game can start itself again, and
+/// a launcher made for one game closes with it and then tells how it went.
+const GAME_GONE: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(10) };
 /// A launcher that ran for less than this without the game showing up most likely never started it. A port that runs the game
 /// inside itself looks the same, but stays open while the player plays.
 const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(30) };
@@ -388,12 +391,15 @@ impl Backend {
     /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
     fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let began = std::time::Instant::now();
+        let before = self.launch_state();
         let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
-        let (ok, played) = if handoff { self.wait_for_launcher(proc.as_mut(), core.as_ref().map(|c| c.name.as_str())) } else { (proc.wait_success(), false) };
+        let (ended, played) = if handoff { self.wait_for_launcher(proc, core.as_ref().map(|c| c.name.as_str())) } else { (Some(proc.wait_success()), false) };
+        // a launcher that is still open (Steam in the tray) says nothing about how the game went
+        let ok = ended.unwrap_or(true);
         let quick = began.elapsed() < LAUNCHER_QUICK;
         // a core that said why it cannot start the game: there is none to wait for, and no mod is the cause
-        let report = core.as_ref().map(|_| self.core_report()).unwrap_or_default();
-        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c, &report)) {
+        let mut report = core.as_ref().map(|_| self.core_report()).unwrap_or_default();
+        if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c, &report, &Default::default())) {
             return self.launch_came_to_nothing(mode, why);
         }
         // an engine started directly ends when its game does, so once it reported the start its end is the game's own; unless the
@@ -401,17 +407,24 @@ impl Backend {
         let own_end = report.started.is_some() && core.as_ref().is_some_and(|c| c.start.is_none()) && !self.is_game_running();
         let handoff = handoff && !own_end;
         // a launcher that stayed open for the whole game (a CNF port's script does) hands nothing off: there is no game to wait for
-        let over = played && !quick && !self.is_game_running();
+        let over = ended.is_none() || played && !quick && !self.is_game_running();
         // read again after the wait: a core's own launcher can close long before the engine loads the plugins
         let crashed_loading = || self.core_report().loading.filter(|_| core.is_some() && !self.is_game_running());
         let mut culprit = crashed_loading();
-        let followed = culprit.is_some() || !handoff || over || self.follow_handoff();
+        let followed = culprit.is_some() || !handoff || over || self.follow_handoff(core.as_ref().map(|c| c.name.as_str()), before);
+        // for the same reason what the engine reported since is told now
+        if let Some(c) = &core {
+            let told = std::mem::replace(&mut report, self.core_report());
+            if let Some(why) = self.core_tell(c, &report, &told) {
+                return self.launch_came_to_nothing(mode, why);
+            }
+        }
         culprit = culprit.or_else(crashed_loading);
         if let Some(id) = culprit {
             return self.plugin_ended_the_game(mode, &id);
         }
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
-        if !followed && quick && (ok || mode != LaunchMode::Safe) {
+        if !followed && quick && if mode == LaunchMode::Safe { ok } else { !played } {
             return self.launcher_did_nothing(mode);
         }
         let state = if mode == LaunchMode::Safe {
@@ -443,55 +456,59 @@ impl Backend {
         }
     }
 
-    /// Waits for the launcher to exit. Tells whether it ended cleanly, and whether the game was seen running meanwhile. What a
-    /// core reports is shown as it comes: what it is doing until the game starts (preparing shaders can take many minutes), then
-    /// how the mods loaded.
-    fn wait_for_launcher(&self, proc: &mut dyn GameProcess, core: Option<&str>) -> (bool, bool) {
-        let gone = std::sync::atomic::AtomicBool::new(false);
-        std::thread::scope(|s| {
-            let look = s.spawn(|| {
-                let before = self.launch_state();
-                let (mut played, mut shown) = (false, before.message.clone());
-                while !gone.load(std::sync::atomic::Ordering::Relaxed) && (core.is_some() || !played) {
-                    played = played || self.is_game_running();
-                    if let Some(core) = core {
-                        let report = self.core_report();
-                        let now = match &report.status {
-                            Some(status) if report.started.is_none() => status.clone(),
-                            _ => format!("{} {}", before.message, report.summary(core)).trim_end().to_owned(),
-                        };
-                        if now != shown {
-                            self.set_launch(LaunchState { message: now.clone(), ..before.clone() });
-                            shown = now;
-                        }
-                    }
-                    std::thread::sleep(HANDOFF_POLL);
+    /// Waits for the launcher to exit, or for the game to be over when the launcher stays open after it, as a store's does. Tells
+    /// whether the launcher ended cleanly (None: it is still open), and whether the game was seen running meanwhile. What a core
+    /// reports is shown as it comes: what it is doing until the game starts (preparing shaders can take many minutes), then how
+    /// the mods loaded.
+    fn wait_for_launcher(&self, mut proc: Box<dyn GameProcess>, core: Option<&str>) -> (Option<bool>, bool) {
+        let (tell, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tell.send(proc.wait_success()));
+        let before = self.launch_state();
+        let (mut seen, mut shown) = (None, before.message.clone());
+        loop {
+            if self.is_game_running() {
+                seen = Some(std::time::Instant::now());
+            } else if seen.is_some_and(|s| s.elapsed() > GAME_GONE) {
+                return (None, true);
+            }
+            if let Some(core) = core {
+                let now = self.core_report().now(core, &before.message);
+                if now != shown {
+                    self.set_launch(LaunchState { message: now.clone(), ..before.clone() });
+                    shown = now;
                 }
-                played
-            });
-            let ok = proc.wait_success();
-            gone.store(true, std::sync::atomic::Ordering::Relaxed);
-            (ok, look.join().unwrap_or(false))
-        })
+            }
+            match ended.recv_timeout(HANDOFF_POLL) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                end => return (Some(end.unwrap_or(false)), seen.is_some()),
+            }
+        }
     }
 
     /// A launcher or loader often starts the game and exits at once. The launch is over when the game is, not the launcher:
     /// wait a while for the game to show up, then for it to end. Without it the app would say "closed" while the game plays
-    /// and count no play time. Tells whether the game showed up.
-    fn follow_handoff(&self) -> bool {
-        let before = self.launch_state();
-        if !self.is_game_running() {
-            self.set_launch(LaunchState { message: "The launcher has closed. Waiting for the game to show up.".into(), ..before.clone() });
-        }
+    /// and count no play time. Tells whether the game showed up. `before` is what was shown when the launcher was started. What a
+    /// core reports is still shown as it comes; once it says that the game cannot run, nothing is waited for.
+    fn follow_handoff(&self, core: Option<&str>, before: LaunchState) -> bool {
+        let mut shown = self.launch_state().message;
+        let mut show = |message: &str| {
+            let report = core.map(|_| self.core_report()).unwrap_or_default();
+            let now = core.map_or_else(|| message.to_owned(), |c| report.now(c, message));
+            if now != shown {
+                self.set_launch(LaunchState { message: now.clone(), ..before.clone() });
+                shown = now;
+            }
+            report.error.is_some() && report.started.is_none()
+        };
         let started = std::time::Instant::now();
         while !self.is_game_running() {
-            if started.elapsed() > HANDOFF_WAIT {
+            if show("The launcher has closed. Waiting for the game to show up.") || started.elapsed() > HANDOFF_WAIT {
                 return false;
             }
             std::thread::sleep(HANDOFF_POLL);
         }
-        self.set_launch(before);
         while self.is_game_running() {
+            show(&before.message);
             std::thread::sleep(HANDOFF_POLL);
         }
         true
