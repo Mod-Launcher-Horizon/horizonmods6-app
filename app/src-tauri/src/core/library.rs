@@ -299,7 +299,9 @@ impl Backend {
         let staged = hz_apply::stage_exact(&path, &self.dirs.staging)?;
         self.remember_pack_sha(&manifest.ident, &manifest.rev, &sha);
         let _ = self.set_kv(&super::index::code_changed_key(&manifest.ident, &manifest.rev), "0"); // a fresh copy; the next launch checks it again
-        self.register_installed(&staged, Source::Local, std::fs::metadata(&path)?.len())?;
+        // the reviewed file is the same one the catalogue hands out: it gets updates, and Repair can download it again
+        let reviewed = self.review_state(&staged.manifest.ident, &staged.manifest.rev.to_string()) == "reviewed";
+        self.register_installed(&staged, if reviewed { Source::Platform } else { Source::Local }, std::fs::metadata(&path)?.len())?;
         let ident = staged.manifest.ident;
         self.library_list()?.into_iter().find(|m| m.ident == ident).ok_or_else(|| not_found("The mod was installed but could not be listed."))
     }
