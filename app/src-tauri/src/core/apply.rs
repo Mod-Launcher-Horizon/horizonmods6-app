@@ -81,6 +81,16 @@ impl Backend {
         lock(&self.launch).busy()
     }
 
+    /// For changing what a launch reads from start to end: the saves, the loadout, the game folder. Refused while a launch is
+    /// being prepared, and one that is asked for waits until the guard is gone.
+    pub(crate) fn hold_launch(&self) -> Res<std::sync::MutexGuard<'_, ()>> {
+        let hold = lock(&self.hold);
+        if matches!(lock(&self.launch).state.phase, LaunchPhase::Applying | LaunchPhase::Verifying | LaunchPhase::Starting) {
+            return Err(invalid("The game is being started. Wait until it runs, close it, then try again."));
+        }
+        Ok(hold)
+    }
+
     /// Updating the app restarts it, which would lose track of a running game and cut off whatever is being written.
     pub fn ready_to_restart(&self) -> Res<()> {
         if self.launch_busy() || self.is_game_running() {
@@ -93,7 +103,7 @@ impl Backend {
         Ok(())
     }
 
-    fn set_launch(&self, state: LaunchState) {
+    pub(super) fn set_launch(&self, state: LaunchState) {
         if state.phase == LaunchPhase::Failed {
             self.log(&format!("launch failed: {}", state.message));
         }
@@ -176,6 +186,7 @@ impl Backend {
         if self.is_game_running() {
             return Err(invalid("Close the game first, then reset to stock."));
         }
+        let _hold = self.hold_launch()?; // a launch on its way would put the mods in again, and go on unseen
         let (undone, missing) = self.undo_everywhere().map_err(|e| match e {
             hz_apply::ApplyError::GameRunning => invalid("Close the game first, then reset to stock."),
             other => AppError::from(other),
@@ -200,6 +211,7 @@ impl Backend {
     /// Applies (or reverts) the mods and starts the game. Returns once the game process is running.
     pub fn launch(self: &Arc<Self>, mode: LaunchMode) -> Res<()> {
         {
+            let _hold = lock(&self.hold); // saves being put back are in place before the game starts
             // looked at and taken under one lock, so two clicks cannot both start a launch
             let mut lc = lock(&self.launch);
             if lc.busy() {

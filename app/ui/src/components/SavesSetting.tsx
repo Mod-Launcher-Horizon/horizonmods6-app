@@ -55,7 +55,7 @@ export function SavesSetting() {
             </select> automatic copies</label>
             <button type="button" className="btn" onClick={() => void run(() => backend.saves.snapshot(), "Copy made")}>Copy now</button>
           </div>
-          <p className="muted small">Older automatic copies are deleted when a new one is made. Copies you make yourself stay until you delete them.</p>
+          <p className="muted small">Older automatic copies are deleted when a new one is made; those from before putting a copy back are counted on their own. Copies you make yourself stay until you delete them.</p>
           {saves.snapshots.length === 0 ? <p className="muted small">No copies yet. The first one is made at your next launch with mods.</p> : (
             <ul className="sv-list" aria-label="Copies of your saves">
               {saves.snapshots.map((c) => (

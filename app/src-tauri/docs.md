@@ -23,6 +23,8 @@
 - Background thread: Atlas refresh + game scan at start, then every 30 s: retry the Atlas when offline (this is how the online
   flag recovers) and refresh Workshop status while a version is in review.
 
+While a launch is being prepared, the saves, the switched-on loadout and the chosen game folder stay as they are (`hold_launch`): putting a copy back, choosing another one or Reset to stock is refused until the game runs, and a launch waits for saves that are being put back.
+
 ### Safe launch
 `bisect.rs` is a pure state machine. Suspects start as all enabled mods in planned (dependency) order. Each launch enables
 everything cleared so far plus the first half of the suspects, so every trial is closed under dependencies. A non-zero exit of the
@@ -60,7 +62,10 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   that runs as the same person while the store is open, which includes mods with native code.
 - **Removing HorizonMods on Windows** runs `hz-app.exe --reset-to-stock` first (`installer/hooks.nsh`): no window, exit code 0 when the game is stock, 1 when it did not work (the game runs), 2 when files are left. Not on an update. CI installs, places a mod, uninstalls and looks (`windows-installer`).
 - Copies made when the folder is chosen (`hz_saves_protect`), dropped on the app (`hz_saves_import`, never written into the game's folder) or made by hand are never pruned; neither is the newest one made before putting a copy back.
+- Of the copies made before a launch and of those made before putting one back the newest `keep` stay each, so trying copy after copy pushes out none still to be tried; the one last put back stays too. A launch makes no copy when one that was not made before putting another back holds the same saves already.
 - `hz-app --export-saves <dir>` is what the Windows uninstaller runs when the person asks to keep them.
+- A copy of the saves is of one moment: when something in the folder changed while it was copied, it is copied again (at most five times).
+- A copy is deleted whole or not at all: its folder gets the `.tmp` name of an unfinished copy first, in one step, and is emptied after that. A copy with fewer files than its `meta.json` says is not put back.
 - `hz_saves_find` (`saves_find.rs`) reads names and times only, in the usual places, the game folder and the port's folder.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
