@@ -86,7 +86,7 @@ fn scan(root: &Path) -> Res<Scan> {
                 stack.push(path);
             } else if kind.is_file() {
                 let meta = entry.metadata().map_err(|e| io("Could not read the saves folder", e))?;
-                let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+                let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64);
                 out.bytes += meta.len();
                 out.files.push((path, meta.len(), mtime));
             }
@@ -114,7 +114,7 @@ fn fingerprint(s: &Scan) -> u64 {
     for (path, len, mtime) in &s.files {
         eat(path.to_string_lossy().as_bytes());
         eat(&len.to_le_bytes());
-        eat(&mtime.to_le_bytes());
+        eat(&(mtime / 1_000_000_000).to_le_bytes()); // whole seconds, as in the copies there are
     }
     h
 }
@@ -266,12 +266,24 @@ impl Backend {
         if !dir.is_dir() {
             return Err(invalid("The save folder is gone. Choose it again."));
         }
-        let s = scan(&dir)?;
-        let print = fingerprint(&s);
-        if automatic && self.snapshot_list().first().is_some_and(|n| n.fingerprint == print) {
+        let mut s = scan(&dir)?;
+        if automatic && self.snapshot_list().first().is_some_and(|n| n.fingerprint == fingerprint(&s)) {
             return Ok(None);
         }
-        self.store(&s, &dir, label, print).map(Some)
+        // The game, or the store's cloud, may be writing just now: a copy with half of it old and half new is made again.
+        for _ in 0..4 {
+            let made = self.store(&s, &dir, label, fingerprint(&s));
+            let now = scan(&dir)?;
+            if now.files == s.files {
+                return made.map(Some);
+            }
+            if let Ok(made) = made {
+                let _ = fs::remove_dir_all(self.snapshots_root().join(made.id));
+            }
+            s = now;
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        self.store(&s, &dir, label, fingerprint(&s)).map(Some)
     }
 
     /// Writes the files of `s`, found under `from`, as one more copy.

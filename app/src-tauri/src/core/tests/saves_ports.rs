@@ -7,6 +7,38 @@ fn notices(e: &Env, kind: &str) -> Vec<String> {
     e.b.vault().notices(true).unwrap().into_iter().filter(|n| n.kind == kind).map(|n| n.body).collect()
 }
 
+/// The game saves, or the store's cloud brings saves, while they are copied: the copy is of one moment, and there is no error.
+#[test]
+fn saves_that_change_while_they_are_copied_are_copied_again() {
+    let e = Env::new();
+    let (dir, copies) = (e.scratch.path().join("saves"), e.root.join("snapshots"));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..60 {
+        std::fs::write(dir.join(format!("m{n}.sav")), b"the same").unwrap();
+    }
+    for f in ["a.sav", "z.tmp"] {
+        std::fs::write(dir.join(f), b"old").unwrap();
+    }
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            // once the first file is in the copy, and long before the last one is
+            let begun = || std::fs::read_dir(&copies).is_ok_and(|d| d.flatten().any(|c| std::fs::read(c.path().join("data/a.sav")).is_ok_and(|b| b == b"old")));
+            while !begun() {
+                std::thread::yield_now();
+            }
+            std::fs::write(dir.join("a.sav"), b"new").unwrap();
+            std::fs::rename(dir.join("z.tmp"), dir.join("z.sav")).unwrap();
+        });
+        e.b.snapshot_now().unwrap();
+    });
+    let all = e.b.saves_get().unwrap().snapshots;
+    assert_eq!(all.len(), 1, "the half old copy is not kept");
+    let data = copies.join(&all[0].id).join("data");
+    assert_eq!(std::fs::read(data.join("a.sav")).unwrap(), b"new");
+    assert_eq!(std::fs::read(data.join("z.sav")).unwrap(), b"old");
+}
+
 #[test]
 fn launches_never_delete_a_copy_the_player_made() {
     let e = Env::new();
