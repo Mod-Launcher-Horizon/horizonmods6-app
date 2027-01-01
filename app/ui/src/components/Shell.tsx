@@ -356,7 +356,7 @@ export function Shell() {
           )}
           {indexExpired && (
             <div className="update-bar" role="alert">
-              <span>{indexExpired === "ours" ? "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection." : "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused."} Installed mods keep working.</span>
+              <span>{indexExpired === "ours" ? "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. If the date and time of this PC are right, this is on our side, not your connection." : "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused."} Installed mods keep working.</span>
               <button type="button" className="btn btn-s btn-primary" onClick={() => void act(() => backend.updates.refreshIndex(), "Checked").then((s) => { if (s) seeIndex(s); })}>Try again</button>
             </div>
           )}

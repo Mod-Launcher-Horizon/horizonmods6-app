@@ -29,7 +29,7 @@ impl Backend {
     pub(crate) fn auto_update_if_due(&self) {
         let now = self.deps.clock.now_unix();
         let last: i64 = self.kv_json(AUTO_KEY).unwrap_or(0);
-        if now - last < AUTO_EVERY_SECS || !self.is_online() || self.is_game_running() {
+        if !super::time::due(last, now, AUTO_EVERY_SECS) || !self.is_online() || self.is_game_running() {
             return;
         }
         let _ = self.set_kv_json(AUTO_KEY, &now);
