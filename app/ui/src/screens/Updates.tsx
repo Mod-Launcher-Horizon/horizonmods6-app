@@ -20,7 +20,22 @@ export function Updates() {
   const title = (ident: string) => mods.find((x) => x.ident === ident)?.title ?? nice(ident);
   const seen = useAppStore();
   const [failed, setFailed] = useState(false);
-  const check = () => { setFailed(false); void act(() => backend.updates.check()).then((r) => { if (!r) { setFailed(true); return; } setReport(r); seen.setState(updatesFound(r)); }); };
+  const asked = useRef(0);
+  const check = () => {
+    const mine = ++asked.current;
+    setFailed(false);
+    void act(() => backend.updates.check()).then((r) => {
+      if (mine !== asked.current) return; // a newer check is on its way
+      if (!r) { setFailed(true); return; }
+      setReport(r);
+    });
+  };
+  useEffect(() => { if (report) seen.setState(updatesFound(report)); }, [report, seen]);
+  /** The menu shows what is saved: a choice that could not be saved goes back. One set to Never no longer counts. */
+  const choose = async (ident: string, policy: UpdatePolicy) => {
+    if (!(await setPolicy(ident, policy))) return;
+    setReport((r) => r && { ...r, mods: r.mods.map((x) => (x.ident === ident ? { ...x, policy } : x)) });
+  };
   useEffect(check, []); // once on open; check closes over stable store actions only
   // When the downloads this screen started are done, the list is checked again so a finished update leaves it.
   const transfers = useApp((s) => s.transfers);
@@ -73,7 +88,7 @@ export function Updates() {
               ))}
             </div>
             <label className="small muted">Policy{" "}
-              <select value={m.policy} onChange={(e) => { void setPolicy(m.ident, e.target.value as UpdatePolicy); setReport({ ...report, mods: report.mods.map((x) => x.ident === m.ident ? { ...x, policy: e.target.value as UpdatePolicy } : x) }); }}>
+              <select value={m.policy} onChange={(e) => void choose(m.ident, e.target.value as UpdatePolicy)}>
                 <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
               </select>
             </label>
