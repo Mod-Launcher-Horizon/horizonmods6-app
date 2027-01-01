@@ -90,10 +90,10 @@
 const T = {
   en: { tag: "Mod launcher for your game", welcomeTitle: "Welcome to HorizonMods", welcomeText: "This installs HorizonMods on your computer. It does not touch your game files, and it needs no administrator rights.", change: "Change", note: "You can remove HorizonMods any time from Windows Settings. That also takes the mods out of the game.", install: "Install", loaderTitle: "Choose a game port", loaderText: "A port lets the game run on this PC and starts it with your mods. HorizonMods will show the available ones when it first opens.", cancel: "Cancel",
     installingTitle: "Installing", installingText: "Setting things up in the background. This takes a moment.", stages: ["Preparing", "Copying files", "Creating shortcuts", "Finishing"],
-    doneTitle: "HorizonMods is ready", doneText: "Everything is installed. Open it to add your game and your first mods.", launch: "Open HorizonMods", close: "Close", errorTitle: "Setup did not finish", retry: "Try again" },
+    doneTitle: "HorizonMods is ready", doneText: "Everything is installed. Open it to add your game and your first mods.", launch: "Open HorizonMods", close: "Close", errorTitle: "Setup did not finish", retry: "Back" },
   pl: { tag: "Launcher modów do Twojej gry", welcomeTitle: "Witaj w HorizonMods", welcomeText: "Ta instalacja doda HorizonMods na Twój komputer. Nie rusza plików gry i nie wymaga uprawnień administratora.", change: "Zmień", note: "HorizonMods możesz usunąć w dowolnej chwili w Ustawieniach Windows. Usunie to też mody z gry.", install: "Zainstaluj", loaderTitle: "Wybierz port gry", loaderText: "Port pozwala uruchomić grę na tym komputerze i startuje ją z Twoimi modami. HorizonMods pokaże dostępne przy pierwszym uruchomieniu.", cancel: "Anuluj",
     installingTitle: "Instalowanie", installingText: "Konfigurujemy wszystko w tle. To chwilę potrwa.", stages: ["Przygotowanie", "Kopiowanie plików", "Tworzenie skrótów", "Kończenie"],
-    doneTitle: "HorizonMods jest gotowy", doneText: "Wszystko zainstalowane. Otwórz aplikację, aby dodać grę i pierwsze mody.", launch: "Otwórz HorizonMods", close: "Zamknij", errorTitle: "Instalacja nie została ukończona", retry: "Spróbuj ponownie" },
+    doneTitle: "HorizonMods jest gotowy", doneText: "Wszystko zainstalowane. Otwórz aplikację, aby dodać grę i pierwsze mody.", launch: "Otwórz HorizonMods", close: "Zamknij", errorTitle: "Instalacja nie została ukończona", retry: "Wstecz" },
 };
 const lang = (navigator.language || "en").toLowerCase().startsWith("pl") ? "pl" : "en";
 const t = T[lang];
@@ -129,7 +129,7 @@ async function begin() {
 }
 function showError(msg) { installing = false; $("errmsg").textContent = msg; show("error"); }
 $("install").onclick = begin;
-$("retry").onclick = begin;
+$("retry").onclick = () => show("welcome"); // where the folder can be changed
 $("launch").onclick = async () => { try { await invoke("launch", { location: location_ }); win.close(); } catch (e) { showError(String(e)); } };
 
 listen("setup://progress", (e) => {
