@@ -146,6 +146,22 @@ fn still_ours(p: &Path, placed: &PlacedAs<'_>) -> bool {
     same_stat(p, placed) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
 }
 
+/// The folder the mods were really put in. A game folder that is a link, a junction or a drive letter can lead to another copy of
+/// the game by now, or nowhere: then that is the folder it led to, unless the mods came along.
+fn where_placed(records: &[Record], game_root: PathBuf, real: Option<PathBuf>) -> PathBuf {
+    let holds = |root: &Path| {
+        records.iter().any(|r| match r {
+            Record::Backup { backup, .. } => fs::symlink_metadata(backup.join_to(root)).is_ok(),
+            Record::Placed { dest, src, size, mtime_ms, .. } => still_ours(&dest.join_to(root), &PlacedAs { src, size: *size, mtime_ms: *mtime_ms }),
+            _ => false,
+        })
+    };
+    match real {
+        Some(real) if real.is_dir() && fs::canonicalize(&game_root).ok().as_ref() != Some(&real) && !holds(&game_root) => real,
+        _ => game_root,
+    }
+}
+
 fn not_plain(dir: &SafePath) -> ApplyError {
     ApplyError::UnsafeContent(format!("{} in the game folder is a link, a junction or a file, not a plain folder, so HorizonMods does not move or remove files through it.", dir.as_str()))
 }
@@ -233,20 +249,23 @@ fn keep_aside(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Resu
 fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     let path = ledger::path_in(state_dir);
     let records = ledger::read(&path)?;
-    let Some(Record::Begin { id, game_root, .. }) = records.iter().find(|r| matches!(r, Record::Begin { .. })).cloned() else {
+    let Some(Record::Begin { id, game_root, real, .. }) = records.iter().find(|r| matches!(r, Record::Begin { .. })).cloned() else {
         // Nothing durable was ever recorded, so nothing was changed.
         if path.exists() {
             fs_.remove_file(&path).ctx(|| format!("remove {}", path.display()))?;
         }
         return Ok(Undone::default());
     };
+    let game_root = where_placed(&records, game_root, real);
     // A folder that is not there (an unplugged drive, a moved game) still holds the mods: keep the record of them.
-    if !game_root.is_dir() {
+    // One that changed nothing there (a start without mods) has nothing to wait for.
+    let changed = records.iter().any(|r| matches!(r, Record::Mkdir { .. } | Record::Backup { .. } | Record::Place { .. }));
+    if changed && !game_root.is_dir() {
         return Err(ApplyError::GameMissing(game_root));
     }
     let first_try = !matches!(records.last(), Some(Record::ResetBegin { .. }));
     if first_try {
-        ledger::append(fs_, &path, &Record::ResetBegin { ts: now }, true)?;
+        ledger::Writer::new(fs_, &path).append(&Record::ResetBegin { ts: now }, true)?;
     }
     // Once a backup has been moved back, the file at its dest is the user's original and must survive
     // a repeated undo, even though the `Place` record that preceded it is still in the ledger.
@@ -412,8 +431,9 @@ pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>
             continue;
         }
         for r in &mut records {
-            if let Record::Begin { game_root: g, .. } = r {
+            if let Record::Begin { game_root: g, real, .. } = r {
                 *g = game_root.to_path_buf();
+                *real = fs::canonicalize(game_root).ok();
             }
         }
         // The Ledger of a second game folder is kept under that folder's name. Moved before it is rewritten: if this stops
@@ -556,9 +576,10 @@ impl Deployer {
     fn apply_locked(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken, now: i64) -> Result<ApplyReport> {
         let fs_ = self.fs.as_ref();
         let lpath = ledger::path_in(&self.state_dir);
+        let mut ledger = ledger::Writer::new(fs_, &lpath);
         let id = format!("a{now}");
         let mods = plan.mods.iter().map(|(ident, rev)| ModRef { ident: ident.clone(), rev: rev.clone() }).collect();
-        ledger::append(fs_, &lpath, &Record::Begin { id: id.clone(), ts: now, game_root: self.game_root.clone(), mods }, true)?;
+        ledger.append(&Record::Begin { id: id.clone(), ts: now, game_root: self.game_root.clone(), real: fs::canonicalize(&self.game_root).ok(), mods }, true)?;
 
         let mut dirs = BTreeSet::new();
         for f in &plan.files {
@@ -581,7 +602,7 @@ impl Deployer {
 
         for d in &dirs {
             tick("apply")?;
-            self.ensure_dir(&lpath, d)?;
+            self.ensure_dir(&mut ledger, d)?;
         }
 
         let (mut linked, mut backed_up) = (0, 0);
@@ -592,17 +613,17 @@ impl Deployer {
                 Ok(m) if m.is_dir() => return Err(ApplyError::Invalid(format!("{} is a directory in the game folder", f.dest.as_str()))),
                 Ok(m) => {
                     let bdir = SafePath::parse(BACKUP_DIR)?;
-                    self.ensure_dir(&lpath, &bdir)?;
+                    self.ensure_dir(&mut ledger, &bdir)?;
                     backed_up += 1;
                     let backup = bdir.join(&SafePath::parse(&format!("{id}-{backed_up}"))?);
-                    ledger::append(fs_, &lpath, &Record::Backup { dest: f.dest.clone(), backup: backup.clone(), size: m.len() }, true)?;
+                    ledger.append(&Record::Backup { dest: f.dest.clone(), backup: backup.clone(), size: m.len() }, true)?;
                     let held = backup.join_to(&self.game_root);
                     fs_.rename(&target, &held).ctx(|| format!("back up {}", target.display()))?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(source) => return Err(ApplyError::Io { what: format!("stat {}", target.display()), source }),
             }
-            ledger::append(fs_, &lpath, &Record::Place { dest: f.dest.clone() }, true)?;
+            ledger.append(&Record::Place { dest: f.dest.clone() }, true)?;
             // Links are free and instant; copying is the fallback for other volumes and FAT. A file people edit in the game
             // folder is always a copy: through a link the edit would change the stored file, and Reset to stock would not see it.
             let method = if !self.copy_only && !people_edit(&f.dest) && fs_.hard_link(&f.src, &target).is_ok() {
@@ -615,19 +636,19 @@ impl Deployer {
                 Method::Copy
             };
             let m = fs::metadata(&target).ctx(|| format!("stat {}", target.display()))?;
-            ledger::append(fs_, &lpath, &Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
+            ledger.append(&Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
         }
-        ledger::append(fs_, &lpath, &Record::Commit { ts: now, files: plan.files.len() }, true)?;
+        ledger.append(&Record::Commit { ts: now, files: plan.files.len() }, true)?;
         Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new(), lost: Vec::new() })
     }
 
-    fn ensure_dir(&self, lpath: &Path, dir: &SafePath) -> Result<()> {
+    fn ensure_dir(&self, ledger: &mut ledger::Writer<'_>, dir: &SafePath) -> Result<()> {
         let p = dir.join_to(&self.game_root);
         match fs::symlink_metadata(&p) {
             Ok(m) if m.is_dir() => Ok(()),
             Ok(_) => Err(ApplyError::Invalid(format!("{} exists and is not a directory", dir.as_str()))),
             Err(_) => {
-                ledger::append(self.fs.as_ref(), lpath, &Record::Mkdir { path: dir.clone() }, true)?;
+                ledger.append(&Record::Mkdir { path: dir.clone() }, true)?;
                 self.fs.create_dir(&p).ctx(|| format!("create {}", p.display()))
             }
         }

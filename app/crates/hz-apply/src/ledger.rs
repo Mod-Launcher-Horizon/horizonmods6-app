@@ -1,5 +1,7 @@
 use crate::{ApplyError, Fs, IoContext, Result, SafePath};
 use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 pub const LEDGER_FILE: &str = "ledger.jsonl";
@@ -23,7 +25,15 @@ pub enum Method {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Record {
-    Begin { id: String, ts: i64, game_root: PathBuf, mods: Vec<ModRef> },
+    /// `real`: where `game_root` led to then. Different when it is, or is in, a link, a junction or a drive letter of its own.
+    Begin {
+        id: String,
+        ts: i64,
+        game_root: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        real: Option<PathBuf>,
+        mods: Vec<ModRef>,
+    },
     Mkdir { path: SafePath },
     Backup { dest: SafePath, backup: SafePath, size: u64 },
     Place { dest: SafePath },
@@ -36,9 +46,50 @@ pub fn path_in(state_dir: &Path) -> PathBuf {
     state_dir.join(LEDGER_FILE)
 }
 
-pub fn append(fs: &dyn Fs, path: &Path, rec: &Record, durable: bool) -> Result<()> {
-    let line = serde_json::to_string(rec).map_err(|e| ApplyError::Invalid(e.to_string()))?;
-    fs.append_line(path, &line, durable).ctx(|| format!("append to ledger {}", path.display()))
+/// The Ledger while it is written to. The file stays open for a whole apply: opening it anew for each record takes longer than
+/// placing the files does.
+pub struct Writer<'a> {
+    fs: &'a dyn Fs,
+    path: &'a Path,
+    /// `None` before the first record, and after one that could not be written.
+    file: Option<File>,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(fs: &'a dyn Fs, path: &'a Path) -> Self {
+        Self { fs, path, file: None }
+    }
+
+    /// With `durable` the record is on disk when this returns.
+    pub fn append(&mut self, rec: &Record, durable: bool) -> Result<()> {
+        let line = serde_json::to_string(rec).map_err(|e| ApplyError::Invalid(e.to_string()))?;
+        let mut write = || {
+            let mut file = self.file.take().map_or_else(|| open(self.path), Ok)?;
+            self.fs.append_line(&mut file, &line, durable)?;
+            self.file = Some(file);
+            Ok(())
+        };
+        write().ctx(|| format!("append to ledger {}", self.path.display()))
+    }
+}
+
+/// Opens the Ledger to add to it. A crash or a failed write can leave a torn last line; it never took effect, so it is cut off.
+fn open(path: &Path) -> std::io::Result<File> {
+    let mut f = File::options().create(true).read(true).append(true).open(path)?;
+    let len = f.metadata()?.len();
+    if len > 0 {
+        f.seek(SeekFrom::End(-1))?;
+        let mut last = [0u8; 1];
+        f.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            let mut bytes = Vec::new();
+            f.seek(SeekFrom::Start(0))?;
+            f.read_to_end(&mut bytes)?;
+            let keep = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i as u64 + 1);
+            File::options().write(true).open(path)?.set_len(keep)?;
+        }
+    }
+    Ok(f)
 }
 
 /// Replaces the whole ledger at once (the old one stays until the new one is on disk).
@@ -85,6 +136,46 @@ mod tests {
 
     fn sp(s: &str) -> SafePath {
         SafePath::parse(s).unwrap()
+    }
+
+    fn append(fs: &dyn Fs, path: &Path, rec: &Record, durable: bool) -> Result<()> {
+        Writer::new(fs, path).append(rec, durable)
+    }
+
+    #[test]
+    fn the_ledger_is_opened_once_and_anew_only_after_a_record_that_could_not_be_written() {
+        struct FullDisk(std::sync::atomic::AtomicBool);
+        impl Fs for FullDisk {
+            fn create_dir(&self, _: &Path) -> std::io::Result<()> { unreachable!() }
+            fn remove_dir(&self, _: &Path) -> std::io::Result<()> { unreachable!() }
+            fn rename(&self, _: &Path, _: &Path) -> std::io::Result<()> { unreachable!() }
+            fn hard_link(&self, _: &Path, _: &Path) -> std::io::Result<()> { unreachable!() }
+            fn copy(&self, _: &Path, _: &Path) -> std::io::Result<()> { unreachable!() }
+            fn remove_file(&self, _: &Path) -> std::io::Result<()> { unreachable!() }
+            fn append_line(&self, ledger: &mut File, line: &str, durable: bool) -> std::io::Result<()> {
+                if self.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    std::io::Write::write_all(ledger, &line.as_bytes()[..line.len() / 2])?;
+                    return Err(std::io::Error::other("full"));
+                }
+                RealFs.append_line(ledger, line, durable)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (p, moved) = (path_in(dir.path()), dir.path().join("moved"));
+        let fs = FullDisk(false.into());
+        let mut w = Writer::new(&fs, &p);
+        w.append(&Record::Mkdir { path: sp("a") }, true).unwrap();
+        std::fs::rename(&p, &moved).unwrap();
+        w.append(&Record::Mkdir { path: sp("b") }, false).unwrap();
+        assert!(!p.exists(), "the same open file");
+        assert_eq!(read(&moved).unwrap().len(), 2);
+        std::fs::rename(&moved, &p).unwrap();
+
+        fs.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(w.append(&Record::Mkdir { path: sp("c") }, true).is_err());
+        assert_eq!(read(&p).unwrap().len(), 2);
+        w.append(&Record::Mkdir { path: sp("d") }, true).unwrap();
+        assert_eq!(read(&p).unwrap(), ["a", "b", "d"].map(|d| Record::Mkdir { path: sp(d) }), "nothing is added to half a line");
     }
 
     #[test]
