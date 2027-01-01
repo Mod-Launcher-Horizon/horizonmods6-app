@@ -1600,6 +1600,29 @@ fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_serve
 }
 
 #[test]
+fn a_pack_json_that_cannot_be_read_is_said_and_never_taken_for_none() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("own");
+    std::fs::create_dir_all(&folder).unwrap();
+    let at = folder.join("pack.json");
+    let scan = || e.b.workshop_scan_folder(folder.to_str().unwrap());
+    assert_eq!(scan().unwrap().draft["rev"], "0.1.0", "no pack.json: an empty form");
+    let good = r#"{"ident":"ann/own","rev":"3.2.1"}"#;
+    // what Windows editors write
+    let wide = |mark: [u8; 2], unit: fn(u16) -> [u8; 2]| mark.into_iter().chain(good.encode_utf16().flat_map(unit)).collect::<Vec<u8>>();
+    for bytes in [good.as_bytes().to_vec(), [b"\xEF\xBB\xBF", good.as_bytes()].concat(), wide([0xFF, 0xFE], u16::to_le_bytes), wide([0xFE, 0xFF], u16::to_be_bytes)] {
+        std::fs::write(&at, bytes).unwrap();
+        assert_eq!(scan().unwrap().draft["rev"], "3.2.1");
+    }
+    for (bad, words) in [(r#"{"rev":"3.2.1",}"#, "line 1 column 16"), ("{ // mine\n}", "not valid JSON"), ("", "not valid JSON"), ("null", "does not describe a mod"), ("[]", "does not describe a mod")] {
+        std::fs::write(&at, bad).unwrap();
+        let Err(err) = scan() else { panic!("{bad} was taken for an empty form") };
+        assert!(err.message.contains(words) && err.message.contains("rename it"), "{bad}: {}", err.message);
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), bad);
+    }
+}
+
+#[test]
 fn workshop_builds_validated_packs_and_requires_sign_in() {
     let e = Env::new();
     let folder = e.scratch.path().join("proj");
@@ -1617,6 +1640,28 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     std::fs::write(folder.join("pack.json"), &by_hand).unwrap();
     e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
     assert_eq!(std::fs::read_to_string(folder.join("pack.json")).unwrap(), by_hand);
+    // one with a field twice is written again: the launcher refuses it, so the pack could not be installed
+    std::fs::write(folder.join("pack.json"), by_hand.replace(r#""rev":"0.1.0""#, r#""rev":"0.1.0","rev":"0.1.0""#)).unwrap();
+    let twice = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    assert_eq!(e.b.library_install_from_file(&twice.path).unwrap().rev, "0.1.0");
+
+    // the message names the file that can't be written
+    #[cfg(windows)]
+    {
+        let at = folder.join("pack.json");
+        let before = std::fs::read(&at).unwrap();
+        let lock = |on: bool| {
+            let mut p = at.metadata().unwrap().permissions();
+            p.set_readonly(on);
+            std::fs::set_permissions(&at, p).unwrap();
+        };
+        lock(true);
+        manifest["blurb"] = json!("By Ann, and newer");
+        let said = crate::error::user_message(&e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap_err());
+        lock(false);
+        assert!(said.contains("pack.json") && said.contains("read-only"), "{said}");
+        assert_eq!(std::fs::read(&at).unwrap(), before);
+    }
 
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
@@ -3611,11 +3656,13 @@ fn the_pushed_pack_is_compared_with_the_built_one() {
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["branch", "-q", "--set-upstream-to=origin/main"]);
     let ask = |path: &str| e.b.workshop_pack_pushed(repo.to_str().unwrap(), None, path, pack.to_str().unwrap()).unwrap();
-    assert_eq!(super::workshop::pack_pushed(&repo.canonicalize().unwrap(), None, "packs/a-1.0.0.hzpack", &pack), Ok(true));
-    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(true));
-    assert_eq!(ask("packs/other.hzpack"), Some(false));
+    let tip = std::process::Command::new("git").arg("-C").arg(&repo).args(["rev-parse", "HEAD"]).output().unwrap();
+    let tip = String::from_utf8(tip.stdout).unwrap().trim().to_owned();
+    assert_eq!(super::workshop::pack_pushed(&repo.canonicalize().unwrap(), None, "packs/a-1.0.0.hzpack", &pack), Ok(tip.clone()));
+    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(tip), "the commit that was looked at is the one to publish from");
+    assert_eq!(ask("packs/other.hzpack"), Some(String::new()));
     std::fs::write(&pack, b"two").unwrap();
-    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(false), "built again, not pushed");
+    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(String::new()), "built again, not pushed");
 }
 
 #[test]
