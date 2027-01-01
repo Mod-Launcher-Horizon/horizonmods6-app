@@ -2756,6 +2756,12 @@ fn the_adult_content_choice_ends_with_the_account() {
     assert!(e.b.settings_get().stored.nsfw);
     e.b.account_sign_out().unwrap();
     assert!(!e.b.settings_get().stored.nsfw);
+
+    // the same when the session ran out: the next one to sign in may be someone else
+    sign_in_as(&e, "ann");
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+    e.b.expire_session();
+    assert!(!e.b.settings_get().stored.nsfw);
 }
 
 #[test]
