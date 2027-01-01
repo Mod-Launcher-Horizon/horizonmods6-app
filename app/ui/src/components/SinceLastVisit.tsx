@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Backend, Notes, Notice } from "../ipc/contract";
+import { disk } from "../lib/storage";
 import { useSeen } from "../lib/motion";
 import { noticeTarget } from "../lib/notices";
 import { ago } from "../lib/time";
@@ -11,8 +12,8 @@ const visits = new WeakMap<Backend, string | null>();
 /** When the person was last here: read once per run of the app, so going back to Home does not empty the panel. */
 function lastVisit(backend: Backend): string | null {
   if (!visits.has(backend)) {
-    visits.set(backend, globalThis.localStorage?.getItem(VISIT_KEY) ?? null);
-    globalThis.localStorage?.setItem(VISIT_KEY, new Date().toISOString());
+    visits.set(backend, disk.getItem(VISIT_KEY) ?? null);
+    disk.setItem(VISIT_KEY, new Date().toISOString());
   }
   return visits.get(backend)!;
 }

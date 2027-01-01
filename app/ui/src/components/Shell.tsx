@@ -1,3 +1,4 @@
+import { disk } from "../lib/storage";
 import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
 import { moves, useChanged } from "../lib/motion";
@@ -98,7 +99,7 @@ export function Shell() {
   const [tour, setTour] = useState(false);
   // first start: offer the tour once; Settings can replay it
   useEffect(() => {
-    if (!globalThis.localStorage?.getItem(TOUR_KEY)) { const t = setTimeout(() => setTour(true), 700); return () => clearTimeout(t); }
+    if (!disk.getItem(TOUR_KEY)) { const t = setTimeout(() => setTour(true), 700); return () => clearTimeout(t); }
   }, []);
   useEffect(() => {
     const open = () => setTour(true);
@@ -294,7 +295,7 @@ export function Shell() {
       <CodeAsk />
       <InstallAsk />
       {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
-      {tour && <Tour onClose={() => { globalThis.localStorage?.setItem(TOUR_KEY, "1"); setTour(false); }} />}
+      {tour && <Tour onClose={() => { disk.setItem(TOUR_KEY, "1"); setTour(false); }} />}
       <a className="skip" href="#main">Skip to content</a>
       <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
