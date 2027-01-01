@@ -369,7 +369,7 @@ impl Backend {
         for rev in &revs {
             let _ = std::fs::remove_dir_all(self.staged_dir(ident, rev));
         }
-        Ok(())
+        self.unlock_everywhere(ident)
     }
 
     pub fn library_set_enabled(&self, ident: &str, enabled: bool) -> Res<()> {
