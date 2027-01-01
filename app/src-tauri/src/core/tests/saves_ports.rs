@@ -7,6 +7,97 @@ fn notices(e: &Env, kind: &str) -> Vec<String> {
     e.b.vault().notices(true).unwrap().into_iter().filter(|n| n.kind == kind).map(|n| n.body).collect()
 }
 
+/// The game saves, or the store's cloud brings saves, while they are copied: the copy is of one moment, and there is no error.
+#[test]
+fn saves_that_change_while_they_are_copied_are_copied_again() {
+    let e = Env::new();
+    let (dir, copies) = (e.scratch.path().join("saves"), e.root.join("snapshots"));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..60 {
+        std::fs::write(dir.join(format!("m{n}.sav")), b"the same").unwrap();
+    }
+    for f in ["a.sav", "z.tmp"] {
+        std::fs::write(dir.join(f), b"old").unwrap();
+    }
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            // once the first file is in the copy, and long before the last one is
+            let begun = || std::fs::read_dir(&copies).is_ok_and(|d| d.flatten().any(|c| std::fs::read(c.path().join("data/a.sav")).is_ok_and(|b| b == b"old")));
+            while !begun() {
+                std::thread::yield_now();
+            }
+            std::fs::write(dir.join("a.sav"), b"new").unwrap();
+            std::fs::rename(dir.join("z.tmp"), dir.join("z.sav")).unwrap();
+        });
+        e.b.snapshot_now().unwrap();
+    });
+    let all = e.b.saves_get().unwrap().snapshots;
+    assert_eq!(all.len(), 1, "the half old copy is not kept");
+    let data = copies.join(&all[0].id).join("data");
+    assert_eq!(std::fs::read(data.join("a.sav")).unwrap(), b"new");
+    assert_eq!(std::fs::read(data.join("z.sav")).unwrap(), b"old");
+}
+
+/// A save is broken and nobody knows since when: the player puts the newest copy back, plays, puts back the one before, and so on.
+#[test]
+fn looking_for_the_good_copy_loses_none_of_those_still_to_be_tried() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let save = |text: &str| std::fs::write(dir.join("profile.cfg"), text).unwrap();
+    let held = |id: &str| std::fs::read_to_string(e.root.join("snapshots").join(id).join("data/profile.cfg")).unwrap();
+    let find = |text: &str| e.b.saves_get().unwrap().snapshots.into_iter().find(|s| held(&s.id) == text).map(|s| s.id);
+    e.b.saves_set(dir.to_str().unwrap(), 3).unwrap();
+    let day = |n: usize| format!("day {n}{}", "!".repeat(n));
+    for n in 1..=3 {
+        save(&day(n));
+        e.b.snapshot_before_launch();
+        e.clock.advance(86_400);
+    }
+    save("broken");
+    for n in (1..=3).rev() {
+        let id = find(&day(n)).unwrap_or_else(|| panic!("the copy of day {n} is gone"));
+        e.b.snapshot_restore(&id).unwrap();
+        e.clock.advance(60);
+        e.b.snapshot_before_launch();
+        save(&format!("saved while trying day {n}{}", "!".repeat(n)));
+        e.clock.advance(60);
+    }
+    assert!(find("broken").is_some(), "the way back to where it began");
+    // day 1 was the good one: it stays while the player goes on from it, the others make room
+    for n in 1..=4 {
+        save(&format!("new day {n}{}", "!".repeat(n)));
+        e.b.snapshot_before_launch();
+    }
+    assert!(find(&day(1)).is_some() && find(&day(2)).is_none() && find(&day(3)).is_none());
+}
+
+/// What was played on from after an undo is as worth keeping as any other start of a launch.
+#[test]
+fn saves_that_came_back_from_an_undo_get_a_copy_of_their_own_at_the_next_launch() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let save = |text: &str| std::fs::write(dir.join("profile.cfg"), text).unwrap();
+    let held = |id: &str| std::fs::read_to_string(e.root.join("snapshots").join(id).join("data/profile.cfg")).unwrap();
+    let find = |text: &str| e.b.saves_get().unwrap().snapshots.into_iter().find(|s| held(&s.id) == text).map(|s| s.id);
+    let back = |text: &str| {
+        e.clock.advance(60);
+        e.b.snapshot_restore(&find(text).unwrap()).map(drop).unwrap();
+    };
+    e.b.saves_set(dir.to_str().unwrap(), 2).unwrap();
+    save("old");
+    e.b.snapshot_before_launch();
+    save("newer!");
+    back("old");
+    back("newer!");
+    e.b.snapshot_before_launch();
+    save("newest!!");
+    back("old");
+    back("old");
+    back("old");
+    assert!(find("newer!").is_some());
+}
+
 #[test]
 fn launches_never_delete_a_copy_the_player_made() {
     let e = Env::new();
