@@ -21,11 +21,12 @@ export function NotesBell() {
   const backend = useBackend();
   const navigate = useNavigate();
   const [items, setItems] = useState<Row[]>([]);
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const unread = items.filter((n) => !n.read).length;
   const asked = useRef(0);
-  const load = useCallback(() => { asked.current = Date.now(); void backend.catalog.notes().then((r) => setItems([...(r.notices ?? []), ...r.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), () => undefined); }, [backend]);
+  const load = useCallback(() => { asked.current = Date.now(); void backend.catalog.notes().then((r) => { setFailed(false); setItems([...(r.notices ?? []), ...r.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt))); }, () => setFailed(true)); }, [backend]);
   useEffect(() => {
     const t = setTimeout(load, 5000);
     const every = setInterval(load, 10 * 60_000);
@@ -55,7 +56,9 @@ export function NotesBell() {
       {open && (
         <div className="notes-menu" role="dialog" aria-label="Notifications">
           <div className="notes-head"><strong>Notifications</strong>{unread > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => read()}>Mark all as read</button>}</div>
-          {items.length === 0 ? (
+          {items.length === 0 && failed ? (
+            <p className="notes-empty muted" role="alert">Could not load your notifications. <button type="button" className="linkish" onClick={load}>Try again</button></p>
+          ) : items.length === 0 ? (
             <p className="notes-empty muted">Nothing yet. Follow a creator or a mod and new releases show up here.</p>
           ) : (
             <ul className="notes-list">

@@ -120,13 +120,20 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const code = d?.class === "plugin" || d?.class === "hook" || (d?.permissions?.length ?? 0) > 0;
   const [err, setErr] = useState<string | null>(null);
   const [shots, setShots] = useState<string[]>([]);
-  useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
-  useEffect(() => { setD(null); setErr(null); backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
+  const [tries, setTries] = useState(0);
+  // an answer about the mod that was open before is dropped
+  useEffect(() => {
+    let live = true;
+    setD(null); setErr(null); setShots([]);
+    backend.catalog.gallery(ident).then((s) => live && setShots(s), () => undefined);
+    backend.catalog.detail(ident).then((m) => live && setD(m), (e: Error) => live && setErr(e.message));
+    return () => { live = false; };
+  }, [backend, ident, tries]);
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   const size = d?.versions.find((v) => v.rev === d.latestRev)?.size;
   return (
     <Modal title="Mod details" onClose={onClose} wide>
-      {err && <p role="alert" className="status-bad">{err}</p>}
+      {err && <div role="alert" className="stack"><p className="status-bad">{err}</p><p><button type="button" className="btn" onClick={() => setTries((n) => n + 1)}>Try again</button></p></div>}
       {!d && !err && <div className="gallery-stage mv-skel" role="status" aria-label="Loading" />}
       {d && (
         <div className="stack">

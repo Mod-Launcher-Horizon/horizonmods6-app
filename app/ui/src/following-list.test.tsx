@@ -66,3 +66,32 @@ it("the keyboard stays in the Garage after a mod is uninstalled", async () => {
   await waitFor(() => expect(within(table).queryByText(mod!.title)).toBeNull());
   await waitFor(() => expect(screen.getByRole("heading", { name: "Garage" })).toHaveFocus());
 });
+
+it("the bell says when the notifications could not be loaded, instead of that there are none", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const notes = backend.catalog.notes;
+  let down = true;
+  backend.catalog.notes = async () => { if (down) throw new Error("The server did not answer"); return notes(); };
+  await at("/garage", backend);
+  await userEvent.click(await screen.findByRole("button", { name: /^Notifications/ }));
+  const menu = screen.getByRole("dialog", { name: "Notifications" });
+  expect(await within(menu).findByText(/Could not load your notifications/)).toBeInTheDocument();
+  expect(within(menu).queryByText(/Nothing yet/)).toBeNull();
+  down = false;
+  await userEvent.click(within(menu).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(menu).queryByText(/Could not load/)).toBeNull());
+});
+
+it("a mod that could not be opened can be tried again in place", async () => {
+  const backend = new MockBackend({ simulate: false });
+  const detail = backend.catalog.detail;
+  const ident = (await backend.catalog.search({})).items[0]!.ident;
+  let down = true;
+  backend.catalog.detail = async (i) => { if (down) throw new Error("Can't reach the HorizonMods server"); return detail(i); };
+  await at(`/discover?mod=${ident}`, backend);
+  const box = await screen.findByRole("dialog", { name: "Mod details" });
+  expect(await within(box).findByText("Can't reach the HorizonMods server")).toBeInTheDocument();
+  down = false;
+  await userEvent.click(within(box).getByRole("button", { name: "Try again" }));
+  expect(await within(box).findByText("Checked before release.")).toBeInTheDocument();
+});
