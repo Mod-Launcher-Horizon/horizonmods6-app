@@ -16,6 +16,7 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 - A torn last line is dropped; garbage elsewhere is an error (dropping a `Backup` record could lose a user file).
 - Hardlink first, copy on any link failure (other volume, FAT). Backups use `rename`, which is why they live inside the game folder (same volume). Hardlinked files share bytes with staging, so a mod that edits its own files in place also edits staging; `verify(deep)` compares content to staging.
 - Install lock is `File::try_lock` on `apply.lock` (OS releases it on crash). Mutations refuse while the `RunningProbe` says the game runs.
+- An undo makes room for an original: folders it was in that are gone are made again, and a folder that took its name is moved to `.hz-kept`. When backups are missing and no placed file is there any more, the game was installed again, so nothing counts as lost.
 - Tests inject a sticky failure at every mutation (a simulated crash), then check `recover` and `reset_to_stock` give a byte-exact stock folder, including crashes during recovery.
 
 Known gaps: hash of originals is not recorded (size only); symlink deployment is not implemented.
