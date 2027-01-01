@@ -347,6 +347,7 @@ impl Backend {
         };
         let mut off = std::collections::BTreeSet::new();
         let mut covered = std::collections::BTreeMap::new();
+        let _one = super::lock(&self.entries);
         for id in loadouts {
             let mut entries = self.vault().entries(id)?;
             let mut changed = false;

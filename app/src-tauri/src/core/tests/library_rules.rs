@@ -34,6 +34,57 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
 }
 
 #[test]
+fn a_damaged_mod_does_not_lift_the_guard_of_the_others() {
+    let e = Env::new();
+    add(&e, pack("ann/lib", "1.0.0"), "lib.hzpack");
+    add(&e, pack("bob/two", "1.0.0").needs("ann/lib", "*"), "two.hzpack");
+    add(&e, pack("cat/three", "1.0.0"), "three.hzpack");
+    for i in ["ann/lib", "bob/two", "cat/three"] {
+        e.b.library_set_enabled(i, true).unwrap();
+    }
+    std::fs::remove_dir_all(e.root.join("staging/cat__three@1.0.0")).unwrap();
+    for r in [e.b.library_set_enabled("ann/lib", false), e.b.library_uninstall("ann/lib")] {
+        assert!(r.unwrap_err().message.starts_with("bob/two needs ann/lib."));
+    }
+    e.b.library_uninstall("cat/three").unwrap();
+}
+
+/// Quick clicks arrive side by side, and each one reads the loadout, changes it and stores it.
+#[test]
+fn switches_at_the_same_moment_all_count() {
+    let e = Env::new();
+    let idents: Vec<String> = (0..12).map(|i| format!("ann/m{i}x")).collect();
+    for i in &idents {
+        add(&e, pack(i, "1.0.0"), "one.hzpack");
+    }
+    let mut order = idents.clone();
+    order.reverse();
+    for on in [true, false, true] {
+        std::thread::scope(|s| {
+            for i in &idents {
+                s.spawn(|| e.b.library_set_enabled(i, on).unwrap());
+            }
+            s.spawn(|| e.b.sequence_set(&order, &[]).unwrap());
+        });
+        let now = e.b.library_list().unwrap();
+        assert!(now.iter().all(|m| m.enabled == on), "{:?}", now.iter().map(|m| (&m.ident, m.enabled)).collect::<Vec<_>>());
+        order.reverse();
+    }
+}
+
+#[test]
+fn nothing_is_uninstalled_while_a_launch_is_prepared() {
+    let e = Env::new();
+    add(&e, pack("ann/one", "1.0.0"), "one.hzpack");
+    for phase in [LaunchPhase::Applying, LaunchPhase::Verifying, LaunchPhase::Starting] {
+        e.b.set_launch(super::super::dto::LaunchState { phase, mode: Some(LaunchMode::Modded), message: String::new(), suspect: None });
+        assert!(e.b.library_uninstall("ann/one").unwrap_err().message.contains("The game is starting"));
+    }
+    e.b.set_launch(super::super::dto::LaunchState { phase: LaunchPhase::Idle, mode: None, message: String::new(), suspect: None });
+    e.b.library_uninstall("ann/one").unwrap();
+}
+
+#[test]
 fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
     let e = Env::new();
     add(&e, pack("ann/one", "1.0.0").field("clashes", json!(["bob/two"])).field("title", json!("One")), "one.hzpack");
@@ -141,4 +192,34 @@ fn a_new_loadout_does_not_inherit_the_locks_of_a_deleted_one() {
     let copy = e.b.loadouts_duplicate(&new.id).unwrap();
     e.b.loadouts_activate(&copy.id).unwrap();
     assert_eq!(e.b.sequence_get().unwrap().locked, ["ann/one"]);
+}
+
+#[test]
+fn a_shared_loadout_keeps_its_missing_mods_until_they_are_installed() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/four", "1.0.0", "d.cfg");
+    let own = e.b.loadouts_list().unwrap()[0].id.clone();
+    let l = e.b.loadouts_from("From a friend", &["ann/one", "bob/two", "bob/three", "ann/four"].map(str::to_owned)).unwrap();
+    assert_eq!(l.missing, ["bob/two", "bob/three"]);
+
+    e.b.loadouts_activate(&l.id).unwrap();
+    let listed = || e.b.loadouts_list().unwrap().into_iter().find(|x| x.id == l.id).unwrap().missing;
+    assert_eq!(listed(), ["bob/two", "bob/three"], "switching to it does not drop them");
+    e.b.library_set_enabled("ann/one", false).unwrap();
+    e.b.sequence_set(&["ann/four".into(), "ann/one".into()], &[]).unwrap();
+    assert_eq!(listed(), ["bob/two", "bob/three"], "nor does a change in the Garage");
+    assert_eq!(e.b.enabled_plan_mods().unwrap().len(), 1, "a launch goes on without them");
+
+    let p = PackFolder::new("bob/two", "1.0.0").file("f.bin", b"two").place("f.bin", Some("game:/horizon/b.cfg"));
+    e.b.library_install_from_file(e.pack(p, "two.hzpack").to_str().unwrap()).unwrap();
+    assert!(e.b.library_list().unwrap().iter().any(|m| m.ident == "bob/two" && m.enabled), "installed: now it is on");
+    assert_eq!(e.b.sequence_get().unwrap().order, ["ann/four", "ann/one", "bob/two"], "where the friend had it: behind ann/one");
+    assert_eq!(listed(), ["bob/three"]);
+
+    // uninstalled by the person: gone from every loadout
+    e.b.library_uninstall("bob/two").unwrap();
+    assert_eq!(listed(), ["bob/three"]);
+    e.b.loadouts_activate(&own).unwrap();
+    assert_eq!(e.b.loadouts_list().unwrap().iter().flat_map(|x| x.missing.clone()).collect::<Vec<_>>(), ["bob/three"]);
 }

@@ -11,7 +11,9 @@
   Scanning hashes the exe, so it runs in the background thread at start and on `rescan`, never in `status`.
 - **Active loadout** = vault loadout chosen per game. Its entries are the library state (enabled, pinned rev, options) and the
   Sequence (order). `active_entries` reconciles entries with installed mods on every read: new mods are appended switched off,
-  uninstalled ones dropped. The UI therefore always sees every installed mod.
+  ones that are not installed are left out. The UI therefore always sees every installed mod. Entries of mods that are not
+  installed (a shared or imported loadout) stay stored in their place, so such a mod is on as soon as it is installed;
+  uninstalling a mod takes it out of every loadout.
 - **LaunchCtl**: the `LaunchState` the UI shows plus the Safe-launch `Bisect` session. A launch goes
   applying -> verifying -> starting -> running; a watcher thread waits for the process and settles the state.
 - **Book** (transfers): session list; rows from earlier sessions are loaded from the vault (unfinished ones become `failed`
@@ -98,7 +100,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Linux packages: `.deb` and `.rpm` bring their own entry for the application menu. An AppImage writes one at start (`menu.rs`: `hz-app.desktop` and its icon in `~/.local/share`), pointing at where the file is now; the entry hides once the file is deleted.
 - Linux: a folder or file that is on disk under another letter case keeps its name there (`hz_apply::plan_in`), a game or save folder picked through a link is taken by its real path, and a mod loader that is an `.exe` is started through the launcher (wine) with the game after it.
 - Hand-off: when a launcher or mod loader starts the game, its process may end while the game goes on. The launch then stays `running` until the game exe has appeared (up to 25 s) and gone again, so play time is counted and "closed" is not shown early.
-- Dependents: `library_set_enabled(false)` and `library_uninstall` refuse while a switched-on mod `needs` that mod, naming it, instead of failing at the next launch.
+- Dependents: `library_set_enabled(false)` and `library_uninstall` refuse while a switched-on mod `needs` that mod, naming it, instead of failing at the next launch. A damaged mod does not lift that for the others. Nothing is uninstalled while a launch is being prepared.
+- `Backend::entries` is held from reading a loadout's entries until they are stored again; whatever changes entries takes it, before `vault`.
 - Launcher `standalone`: ports ship their own launcher that finds the game by itself and rejects extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument. Ports installed by `hz_ports_install` are standalone; a launcher saved before the option existed inside `<data>/ports` counts as standalone.
 - `Settings.deploy`: `hardlink` links files and copies when it cannot; `copy` always copies. Text files people edit (.ini, .cfg, .json and
   the like) are copied either way. A change made to one in the game folder is stored beside the Ledger (`edits/`) when the mods are taken out, and used

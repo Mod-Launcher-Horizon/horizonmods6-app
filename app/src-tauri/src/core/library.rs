@@ -1,13 +1,13 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
 use super::dto::{Compat, FileHash, LibraryMod, Transfer, NeedsOther, Tunable};
 use super::revoked::revoked_text;
-use super::{Backend, Res, require_ident, require_rev};
+use super::{Backend, Res, lock, require_ident, require_rev};
 use crate::error::{invalid, not_found};
 use hz_apply::StagedPack;
 use hz_atlas::Compat as AtlasCompat;
 use hz_pack::PackManifest;
 use hz_pack::manifest::{PackClass, TunableKind};
-use hz_vault::{Entry, InstalledMod, Loadout, Source};
+use hz_vault::{Entry, InstalledMod, Loadout, Source, Vault};
 use semver::Version;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,6 +53,24 @@ pub(crate) fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Va
             _ => Err(bad()),
         },
     }
+}
+
+/// Stores the entries `active_entries` gave out. What the loadout holds besides them, its mods that are not installed, stays in it,
+/// each behind the entry it stood behind.
+pub(crate) fn save_entries(v: &Vault, loadout: i64, entries: &[Entry]) -> Res<()> {
+    let stored = v.entries(loadout)?;
+    let mut out = entries.to_vec();
+    for (n, e) in stored.iter().enumerate() {
+        let at = |ident: &str| out.iter().position(|o| o.ident == ident);
+        if at(&e.ident).is_none() {
+            let behind = n.checked_sub(1).and_then(|before| at(&stored[before].ident)).map_or(0, |i| i + 1);
+            out.insert(behind, e.clone());
+        }
+    }
+    if out != stored {
+        v.set_entries(loadout, &out)?;
+    }
+    Ok(())
 }
 
 impl Backend {
@@ -124,8 +142,9 @@ impl Backend {
         entry.pinned_rev.iter().find(|p| revs.contains(p)).or(revs.first()).cloned()
     }
 
-    /// The active loadout's entries, brought in line with what is installed (new mods appended
-    /// switched off, uninstalled ones dropped) and saved when that changed anything.
+    /// The active loadout's entries, brought in line with what is installed: new mods are appended switched off and saved, and
+    /// those that are not installed are left out here. Their stored entries stay, so that a mod of a shared loadout is on once
+    /// it is installed.
     pub(crate) fn active_entries(&self) -> Res<(Loadout, Vec<Entry>)> {
         let lo = self.active_loadout()?;
         let installed = self.installed_revs()?;
@@ -134,17 +153,16 @@ impl Backend {
         let mut entries: Vec<Entry> = stored.iter().filter(|e| installed.contains_key(&e.ident)).cloned().collect();
         let known: BTreeSet<String> = entries.iter().map(|e| e.ident.clone()).collect();
         entries.extend(installed.keys().filter(|i| !known.contains(*i)).map(|i| Entry { ident: i.clone(), enabled: false, pinned_rev: None, tunables: json!({}) }));
-        if entries != stored {
-            v.set_entries(lo.id, &entries)?;
-        }
+        save_entries(&v, lo.id, &entries)?;
         Ok((lo, entries))
     }
 
     pub(crate) fn edit_entries<R>(&self, f: impl FnOnce(&mut Vec<Entry>, &BTreeMap<String, Vec<String>>) -> Res<R>) -> Res<R> {
+        let _one = lock(&self.entries);
         let (lo, mut entries) = self.active_entries()?;
         let installed = self.installed_revs()?;
         let out = f(&mut entries, &installed)?;
-        self.vault().set_entries(lo.id, &entries)?;
+        save_entries(&self.vault(), lo.id, &entries)?;
         self.touch_loadout(lo.id)?;
         Ok(out)
     }
@@ -307,17 +325,27 @@ impl Backend {
     /// The switched-on mods that need `ident`: taking it away would make the next launch fail. Mods that `ident` itself needs
     /// are left out: they need each other in a loop, which cannot be launched anyway, and one of them has to go first.
     fn dependents_of(&self, ident: &str) -> Res<Vec<String>> {
-        let on = self.enabled_plan_mods()?;
+        let (_, entries) = self.active_entries()?;
+        let installed = self.installed_revs()?;
+        // a mod whose files are damaged says nothing about its needs; those of the others still count
+        let on: Vec<(&str, Vec<String>)> = entries
+            .iter()
+            .filter(|e| e.enabled)
+            .filter_map(|e| {
+                let m = self.manifest_of(&e.ident, &Self::effective_rev(e, installed.get(&e.ident)?)?)?;
+                Some((e.ident.as_str(), m.needs.into_iter().map(|n| n.ident).collect()))
+            })
+            .collect();
         let mut needed = BTreeSet::new();
         let mut todo = vec![ident];
         while let Some(i) = todo.pop() {
-            for n in on.iter().filter(|m| m.ident == i).flat_map(|m| &m.needs) {
+            for n in on.iter().filter(|(m, _)| *m == i).flat_map(|(_, needs)| needs) {
                 if needed.insert(n.as_str()) {
                     todo.push(n);
                 }
             }
         }
-        Ok(on.iter().filter(|m| m.ident != ident && !needed.contains(m.ident.as_str()) && m.needs.iter().any(|n| n == ident)).map(|m| m.ident.clone()).collect())
+        Ok(on.iter().filter(|(m, needs)| *m != ident && !needed.contains(m) && needs.iter().any(|n| n == ident)).map(|(m, _)| (*m).to_owned()).collect())
     }
 
     fn refuse_if_needed(&self, ident: &str, what: &str) -> Res<()> {
@@ -352,17 +380,24 @@ impl Backend {
     pub fn library_uninstall(&self, ident: &str) -> Res<()> {
         require_ident(ident)?;
         self.require_game_stopped()?;
+        if self.launch_busy() {
+            // the launch reads this mod's files
+            return Err(invalid("The game is starting. Wait until it runs, close it, then uninstall the mod."));
+        }
         self.refuse_if_needed(ident, &format!("uninstall {ident}"))?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
-        let game_id = self.game_row_id()?;
         self.take_out_uninstalled(ident);
+        let _one = lock(&self.entries);
         let v = self.vault();
         for rev in &revs {
             v.remove_installed(ident, rev)?;
         }
-        for lo in v.loadouts(game_id)? {
-            let kept: Vec<Entry> = v.entries(lo.id)?.into_iter().filter(|e| e.ident != ident).collect();
-            v.set_entries(lo.id, &kept)?;
+        // the library is shared by every game folder, so it leaves the loadouts of all of them
+        for game in v.games()? {
+            for lo in v.loadouts(game.id)? {
+                let kept: Vec<Entry> = v.entries(lo.id)?.into_iter().filter(|e| e.ident != ident).collect();
+                v.set_entries(lo.id, &kept)?;
+            }
         }
         drop(v);
         // Staged copies are only a cache of what the vault knows; a leftover folder is harmless.
