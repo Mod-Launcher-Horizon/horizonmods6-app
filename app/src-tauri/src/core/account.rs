@@ -9,6 +9,9 @@ use serde_json::json;
 
 /// How long a signed-in session keeps working without reaching the server.
 const OFFLINE_GRACE_SECS: i64 = 14 * 24 * 3600;
+/// How long a sign-in that was started can be finished. The server gives the browser ten minutes for the sign-in itself, and its own
+/// pages come after that: someone who makes a Fluxer account first, with a mail to confirm, needs most of it.
+const SIGN_IN_SECS: i64 = 15 * 60;
 
 #[derive(Deserialize)]
 struct Session {
@@ -135,12 +138,12 @@ impl Backend {
         Ok(self.account_get())
     }
 
-    /// Waits (up to 5 minutes) for the browser to hit /auth on the local listener, then finishes the sign-in.
-    fn await_browser(&self, listener: &std::net::TcpListener) {
+    /// Waits (for as long as the sign-in can be finished) for the browser to hit /auth on the local listener, then finishes the sign-in.
+    pub(crate) fn await_browser(&self, listener: &std::net::TcpListener) {
         use std::io::{BufRead, BufReader, Write};
         let _ = listener.set_nonblocking(true);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
-        while std::time::Instant::now() < deadline {
+        let started = self.now();
+        while (0..=SIGN_IN_SECS).contains(&(self.now() - started)) {
             let Ok((mut stream, _)) = listener.accept() else {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 continue;
@@ -174,13 +177,13 @@ impl Backend {
         }
     }
 
-    /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, under 15 minutes old) is accepted.
+    /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, not older than `SIGN_IN_SECS`) is accepted.
     pub fn account_complete_sign_in(&self, code: &str, state: &str) -> Res<Account> {
         let pending = self.kv("auth.state").unwrap_or_default();
         let mut parts = pending.split(' ');
         let (want, started, verifier) = (parts.next().unwrap_or_default(), parts.next().unwrap_or("0"), parts.next().unwrap_or_default());
         let age = self.now() - started.parse::<i64>().unwrap_or(0);
-        if want.is_empty() || want != state || !(0..=900).contains(&age) {
+        if want.is_empty() || want != state || !(0..=SIGN_IN_SECS).contains(&age) {
             return Err(invalid("This sign-in link is not for this session. Start again from HorizonMods."));
         }
         let mut body = json!({ "code": code, "state": state });
