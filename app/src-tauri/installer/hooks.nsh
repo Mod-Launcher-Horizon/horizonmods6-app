@@ -45,6 +45,15 @@
   ${EndIf}
 !macroend
 
+; The uninstaller asks for a language when none is written down, and Tauri's installer writes it down only when its window is shown.
+; Setup runs it without one. The language is the one of the person's Windows, so there is nothing to ask.
+!macro NSIS_HOOK_POSTINSTALL
+  ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+  ${If} $0 == ""
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
+  ${EndIf}
+!macroend
+
 ; Nothing is registered before the program is known to fit in its folder: a file that can't be written is passed over without a
 ; word in a silent run, and what follows would leave shortcuts and links to a program that is not there.
 !macro NSIS_HOOK_PREINSTALL

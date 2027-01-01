@@ -40,6 +40,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 ## Windows installer
 - **An update on Windows that can't be installed** starts the version that is there again (`.onInstFailed` in `installer/hooks.nsh`): the launcher closed itself for it. A program file that a virus scanner or a backup holds is waited for, up to five seconds.
 - The installer's own pages (shown by Setup without WebView2, or when it is started by itself) have "Do not uninstall" chosen over another version (`KeepWhatIsInstalled`): uninstalling first takes the mods out of the game.
+- The uninstaller speaks the language the installer used (`NSIS_HOOK_POSTINSTALL`), also when Setup ran it without a window; without it, removing HorizonMods began with a window "Please select a language".
 
 ## Security decisions
 - **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the
