@@ -216,7 +216,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         // errors stay until closed, so later messages must not push them out either
         const passing = s.toasts.filter((t) => !t.sticky && t.kind !== "error").slice(-3);
         const errors = s.toasts.filter((t) => !t.sticky && t.kind === "error" && t.text !== text).slice(-4);
-        return { toasts: [...s.toasts.filter((t) => t.sticky || passing.includes(t) || errors.includes(t)), { id: nextToast++, kind, text, sticky, action }] };
+        const lasting = (t: Toast) => t.sticky && !(t.kind === kind && t.text === text); // said again, it stands once, as the newest
+        return { toasts: [...s.toasts.filter((t) => lasting(t) || passing.includes(t) || errors.includes(t)), { id: nextToast++, kind, text, sticky, action }] };
       }),
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
       act,
