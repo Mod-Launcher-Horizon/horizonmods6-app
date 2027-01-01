@@ -13,7 +13,7 @@
   Sequence (order). `active_entries` reconciles entries with installed mods on every read: new mods are appended switched off,
   uninstalled ones dropped. The UI therefore always sees every installed mod.
 - **LaunchCtl**: the `LaunchState` the UI shows plus the Safe-launch `Bisect` session. A launch goes
-  applying -> verifying -> starting -> running; a watcher thread waits for the process and settles the state.
+  applying -> verifying -> starting -> running; a watcher thread waits for the process and settles the state. A core's engine that was started last counts as the game for as long as it runs, also when the core is updated or removed meanwhile.
 - **Book** (transfers): session list; rows from earlier sessions are loaded from the vault (unfinished ones become `failed`
   because their download ticket is gone; installing again resumes from the `.part` file). hz-wire events go through a channel to a
   pump thread, which updates the book, persists state changes, emits `hz://transfers` (throttled to 150 ms for progress) and
