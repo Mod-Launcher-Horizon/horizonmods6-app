@@ -1757,6 +1757,30 @@ fn a_project_the_server_no_longer_has_is_not_listed_but_offline_keeps_it() {
 }
 
 #[test]
+fn the_app_does_not_restart_for_an_update_while_a_mod_is_sent() {
+    let e = Env::new();
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    let pack = e.pack(PackFolder::new("ann/proj", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "proj.hzpack");
+    e.api.on("creator/projects", Ok(json!({"items": [{"ident": "ann/proj", "title": "Proj", "versions": []}]}).to_string()));
+    let req = super::dto::PublishRequest { project_id: "ann/proj".into(), pack_path: pack.display().to_string(), channel: "release".into(), changelog: String::new(), repo: None, commit: None };
+    let before = lock(&e.api.seen).len();
+    std::thread::scope(|s| {
+        let held = lock(&e.api.routes); // the server takes its time
+        let sending = s.spawn(|| e.b.workshop_publish(&req).map(|_| ()));
+        while lock(&e.api.seen).len() == before {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let asked = e.b.ready_to_restart();
+        drop(held);
+        sending.join().unwrap().unwrap();
+        assert!(asked.unwrap_err().message.contains("sending a mod"));
+    });
+    e.b.ready_to_restart().unwrap();
+}
+
+#[test]
 fn signed_in_creator_publishes_and_sees_review_status() {
     let e = Env::new();
     for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {

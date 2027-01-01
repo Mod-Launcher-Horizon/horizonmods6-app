@@ -90,6 +90,9 @@ impl Backend {
         if self.transfers_list().iter().any(|t| matches!(t.state, TransferState::Active | TransferState::Verifying | TransferState::Queued)) {
             return Err(invalid("Mods are still downloading. Wait until they are done or pause them, then update HorizonMods."));
         }
+        if self.working.try_write().is_err() {
+            return Err(invalid("HorizonMods is still copying files or sending a mod. Wait until it is done, then update HorizonMods."));
+        }
         Ok(())
     }
 
@@ -173,6 +176,7 @@ impl Backend {
     /// Emergency reset: uses only the Ledger, so it works without sign-in and with a broken database.
     /// Returns what could not be put back, in plain sentences; empty when the game is stock.
     pub fn reset_to_stock(&self) -> Res<Vec<String>> {
+        let _work = self.at_work();
         if self.is_game_running() {
             return Err(invalid("Close the game first, then reset to stock."));
         }

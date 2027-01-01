@@ -52,7 +52,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::time::Duration;
 
 pub type Res<T> = Result<T, AppError>;
@@ -194,6 +194,8 @@ pub struct Backend {
     pub(crate) unfinished: Mutex<Vec<(i64, String, String)>>,
     /// Held while a port is installed, updated or taken off: these share folders.
     pub(crate) ports: Mutex<()>,
+    /// Read-held by work a restart would cut off (`at_work`).
+    pub(crate) working: RwLock<()>,
     /// The person asked to stop the port download that is running.
     pub(crate) port_cancel: AtomicBool,
     pub(crate) online: AtomicBool,
@@ -271,6 +273,7 @@ impl Backend {
             book: Mutex::default(),
             unfinished: Mutex::default(),
             ports: Mutex::default(),
+            working: RwLock::default(),
             port_cancel: AtomicBool::new(false),
             online: AtomicBool::new(true),
         });
@@ -351,6 +354,11 @@ impl Backend {
             vault.mark_notice_read(*id)?;
         }
         Ok(())
+    }
+
+    /// Kept for as long as something is written or sent that the app must not restart in the middle of.
+    pub(crate) fn at_work(&self) -> std::sync::RwLockReadGuard<'_, ()> {
+        self.working.read().unwrap_or_else(|p| p.into_inner())
     }
 
     pub(crate) fn kv(&self, key: &str) -> Option<String> {

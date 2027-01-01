@@ -352,6 +352,7 @@ impl Backend {
     /// Keeps a folder or `.zip` of saves as a copy. The game's own save folder is not touched: putting the copy back is its own
     /// step, which asks first and copies the current saves.
     pub fn saves_import(&self, path: &str) -> Res<Saves> {
+        let _work = self.at_work();
         let path = Path::new(path);
         let meta = fs::symlink_metadata(path).map_err(|_| invalid("That file or folder does not exist."))?;
         let zipped = meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
@@ -419,6 +420,7 @@ impl Backend {
     /// Writes the current saves and every copy into a new folder under `to`, for keeping outside HorizonMods (before it is
     /// removed, or when moving to another computer). Returns that folder.
     pub fn saves_export(&self, to: &str) -> Res<String> {
+        let _work = self.at_work();
         let to = Path::new(to);
         if !to.is_absolute() || !to.is_dir() {
             return Err(invalid("Choose a folder to export into."));
@@ -453,6 +455,7 @@ impl Backend {
     }
 
     pub fn snapshot_now(&self) -> Res<Saves> {
+        let _work = self.at_work();
         self.take_snapshot(BY_HAND, false)?;
         self.prune(None);
         self.saves_get()
@@ -533,6 +536,7 @@ impl Backend {
 
     /// Puts a copy back. The current folder is copied first, and the swap happens only after the copy is fully written.
     pub fn snapshot_restore(&self, id: &str) -> Res<Saves> {
+        let _work = self.at_work();
         if !valid_id(id) {
             return Err(invalid("No such copy."));
         }

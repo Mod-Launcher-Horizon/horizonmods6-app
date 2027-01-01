@@ -287,6 +287,7 @@ impl Backend {
     }
 
     pub fn library_install_from_file(&self, raw: &str) -> Res<LibraryMod> {
+        let _work = self.at_work();
         let path = super::paths::existing_file(raw, "hzpack")?;
         let manifest = super::transfers::read_pack_manifest(&path)?;
         // A file from elsewhere: if it is exactly a reviewed release it counts as one; a revoked release is refused.
