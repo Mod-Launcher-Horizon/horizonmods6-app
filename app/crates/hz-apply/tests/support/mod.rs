@@ -7,6 +7,7 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, UNIX_EPOCH};
 
 pub struct Quiet;
 impl EventSink for Quiet {
@@ -28,12 +29,14 @@ pub struct FlakyFs {
     pub fail_at: Option<usize>,
     pub sticky: bool,
     pub no_link: bool,
+    /// The disk rounds the time of a file it gets down to so many milliseconds.
+    pub time_step: u64,
     dead: AtomicBool,
 }
 
 impl FlakyFs {
     pub fn new(fail_at: Option<usize>, sticky: bool, no_link: bool) -> Self {
-        Self { ops: Arc::new(AtomicUsize::new(0)), fail_at, sticky, no_link, dead: AtomicBool::new(false) }
+        Self { ops: Arc::new(AtomicUsize::new(0)), fail_at, sticky, no_link, time_step: 1, dead: AtomicBool::new(false) }
     }
 
     fn gate(&self) -> io::Result<bool> {
@@ -73,7 +76,9 @@ impl Fs for FlakyFs {
     }
     fn copy(&self, a: &Path, b: &Path) -> io::Result<()> {
         if self.gate()? {
-            return RealFs.copy(a, b);
+            RealFs.copy(a, b)?;
+            let exact = std::fs::metadata(b)?.modified()?.duration_since(UNIX_EPOCH).map_err(io::Error::other)?.as_millis() as u64;
+            return if self.time_step == 1 { Ok(()) } else { set_time(b, exact / self.time_step * self.time_step) };
         }
         // Die halfway through the data, leaving a torn file behind.
         let data = std::fs::read(a)?;
@@ -86,6 +91,10 @@ impl Fs for FlakyFs {
     fn append_line(&self, p: &Path, line: &str, durable: bool) -> io::Result<()> {
         self.run(|| RealFs.append_line(p, line, durable))
     }
+}
+
+pub fn set_time(file: &Path, ms: u64) -> io::Result<()> {
+    std::fs::File::options().write(true).open(file)?.set_modified(UNIX_EPOCH + Duration::from_millis(ms))
 }
 
 pub type Snapshot = BTreeMap<String, Option<Vec<u8>>>;

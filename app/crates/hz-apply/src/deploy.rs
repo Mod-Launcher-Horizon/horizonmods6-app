@@ -211,11 +211,18 @@ fn stored_file(state_dir: &Path, src: &Path) -> PathBuf {
     moved.unwrap_or_else(|| src.to_path_buf())
 }
 
+/// Whether the stored file is not newer than the copy that was placed, which got its time from it. A disk with coarse times rounds
+/// the one of the copy, maybe down: to 10 ms (exFAT), a second (many network drives) or two (FAT).
+fn as_old_as_placed(src: &Path, placed_ms: i64) -> bool {
+    let step = [2000, 1000, 10].into_iter().find(|step| placed_ms % step == 0).unwrap_or(1);
+    fs::metadata(src).is_ok_and(|m| meta_mtime_ms(&m) < placed_ms + step)
+}
+
 /// The slot for a changed file, when it is one the next apply may use: a settings file whose stored original is still the one
 /// that was placed.
 fn edit_slot_of(state_dir: &Path, dest: &SafePath, placed: &PlacedAs<'_>) -> Option<PathBuf> {
     let src = stored_file(state_dir, placed.src);
-    let same = fs::metadata(&src).is_ok_and(|m| meta_mtime_ms(&m) <= placed.mtime_ms);
+    let same = as_old_as_placed(&src, placed.mtime_ms);
     (people_edit(dest) && same).then(|| edit_slot(state_dir, &src, dest)).flatten()
 }
 
@@ -581,7 +588,7 @@ impl Deployer {
             let Some(w) = placed.get(&f.dest).filter(|w| w.src == f.src) else { return Ok(None) };
             let target = f.dest.join_to(&self.game_root);
             // the stored file is the one that was placed, or one with the same bytes (the launcher writes some anew each time)
-            let as_placed = fs::metadata(&f.src).is_ok_and(|m| meta_mtime_ms(&m) <= w.mtime_ms);
+            let as_placed = as_old_as_placed(&f.src, w.mtime_ms);
             // A mod that was installed again is placed again, so that a change made to its settings from now on counts for it.
             if !as_placed && people_edit(&f.dest) && f.ident.contains('/') {
                 return Ok(None);

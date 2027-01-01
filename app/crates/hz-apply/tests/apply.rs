@@ -620,6 +620,37 @@ fn an_unchanged_apply_touches_nothing_and_any_change_makes_it_run_again() {
     assert_eq!(std::fs::read(p.dest.join_to(&f.t.root)).unwrap(), b"NEW");
 }
 
+/// The game on a drive that stores the time of a file only roughly and has no links: exFAT, FAT, many network drives.
+#[test]
+fn coarse_file_times_cost_neither_a_changed_setting_nor_a_new_apply_at_each_launch() {
+    for step in [10, 1000, 2000] {
+        let f = fixture();
+        for p in &f.plan.files {
+            set_time(&p.src, 1_790_000_001_234).unwrap();
+        }
+        let mut disk = FlakyFs::new(None, false, true);
+        disk.time_step = step;
+        let ops = disk.ops.clone();
+        let d = deployer(&f, Some(disk));
+        apply(&d, &f).unwrap();
+        let first = ops.load(Ordering::SeqCst);
+        apply(&d, &f).unwrap();
+        assert_eq!(ops.load(Ordering::SeqCst), first, "{step} ms: nothing changed, so nothing is placed again");
+        let rel = "horizon/cfg/same.cfg";
+        std::fs::write(f.t.root.join(rel), b"mine").unwrap();
+        for _ in 0..2 {
+            assert!(apply(&d, &f).unwrap().kept.is_empty(), "{step} ms");
+            assert_eq!(f.t.read(rel).unwrap(), b"mine", "{step} ms");
+            d.reset_to_stock().unwrap();
+        }
+        // the mod is installed again: its own settings come back
+        let src = &f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src;
+        set_time(src, 1_790_000_009_000).unwrap();
+        apply(&d, &f).unwrap();
+        assert_eq!(f.t.read(rel).unwrap(), b"B-CFG", "{step} ms");
+    }
+}
+
 #[test]
 fn a_changed_setting_stays_when_the_mod_folder_is_spelled_with_a_capital() {
     let mut f = fixture();
