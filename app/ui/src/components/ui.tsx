@@ -107,9 +107,10 @@ export function Modal({ title, onClose, children, wide, mid }: { title: string; 
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
   };
+  // The second click of a double click on the button that opened it lands here (detail 2): that one does not close it.
   // Rendered on <body>: a fixed overlay inside an animated page would be sized by that page, not by the window.
   return createPortal(
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && e.detail < 2 && onClose()}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id} className={wide ? "dialog dialog-wide" : mid ? "dialog dialog-mid" : "dialog"} onKeyDown={trap}>
         <div className="dialog-head"><h2 id={id}>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon name="x" size={16} /></button></div>
         <div className="dialog-body">{children}</div>
