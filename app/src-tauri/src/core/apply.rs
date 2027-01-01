@@ -159,6 +159,9 @@ impl Backend {
             if let Some(note) = &m.host_note {
                 warnings.push(format!("{} is {note}, so it may not work well.", m.title));
             }
+            if let Some(pin) = m.pinned_rev.as_ref().filter(|p| **p != m.rev) {
+                warnings.push(format!("{} is pinned to {pin} in this loadout, but that version is not installed, so {} is used.", m.title, m.rev));
+            }
         }
         let entries = self.active_entries()?.1;
         warnings.extend(self.clashes(&entries).into_iter().filter(|c| c.kind == "declared").map(|c| c.explanation));
