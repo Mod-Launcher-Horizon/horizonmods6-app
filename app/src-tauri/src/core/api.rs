@@ -104,6 +104,10 @@ pub(crate) const ADULT_ONLY: &str = "This mod is for people aged 18 and over.";
 
 /// What the app shows, and whether it counts as offline, when the gateway answers an error.
 fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
+    // The gateway says every no in its own form. Another page came from something on the way, and signing in does not help.
+    if matches!(status.as_u16(), 401 | 403 | 407) && server_message(text).is_none() {
+        return offline(format!("Something between this computer and the HorizonMods server blocked the request ({status}), such as a firewall, a proxy or a VPN. Try another network, or ask whoever looks after this one."));
+    }
     let msg = server_message(text).map(|m| sentence(&m)).unwrap_or_else(|| format!("The server answered {status}."));
     match error_code(text).as_deref() {
         Some("adult_only") => return invalid(format!("{ADULT_ONLY} Sign in and turn on \"Show adult content in Discover\" in Settings: it asks for your date of birth once.")),
@@ -131,9 +135,9 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     }
     match status.as_u16() {
         404 => not_found(msg),
-        // "this session was ended, sign in again" needs no second "sign in"
-        401 | 403 if msg.to_lowercase().contains("sign in") || msg.to_lowercase().contains("sign-in") => invalid(msg),
-        401 | 403 => AppError::new(ErrorCode::Invalid, format!("{msg} Sign in and try again.")),
+        // Only a 401 is about the sign-in. A 403 knows who asks and says no (comments are closed, not played long enough): signing in
+        // again changes nothing. "this session was ended, sign in again" needs no second "sign in".
+        401 if !msg.to_lowercase().contains("sign in") && !msg.to_lowercase().contains("sign-in") => invalid(format!("{msg} Sign in and try again.")),
         500..=599 => offline(msg),
         _ => invalid(msg),
     }
@@ -179,6 +183,25 @@ mod tests {
         let ended = server_error(s(401), r#"{"error":{"code":"unauthorized","message":"this session was ended, sign in again"}}"#);
         assert_eq!(crate::error::user_message(&ended), "This session was ended, sign in again.");
         assert!(crate::error::is_offline(&server_error(s(502), "<html>Bad gateway</html>")));
+    }
+
+    #[test]
+    fn a_page_from_a_firewall_is_not_the_server_asking_to_sign_in() {
+        for (status, page) in [(403, "<html>Blocked by policy</html>"), (401, ""), (407, "<html>Proxy sign-in</html>")] {
+            let e = server_error(reqwest::StatusCode::from_u16(status).unwrap(), page);
+            let said = crate::error::user_message(&e);
+            assert!(crate::error::is_offline(&e) && said.contains("firewall") && !said.to_lowercase().contains("sign in"), "{status}: {said}");
+        }
+        let ours = server_error(reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"forbidden","message":"creators only"}}"#);
+        assert!(!crate::error::is_offline(&ours) && ours.message.starts_with("Creators only."));
+    }
+
+    #[test]
+    fn only_someone_the_server_does_not_know_is_told_to_sign_in() {
+        let said = |n: u16, code: &str, m: &str| crate::error::user_message(&server_error(reqwest::StatusCode::from_u16(n).unwrap(), &json!({"error": {"code": code, "message": m}}).to_string()));
+        assert_eq!(said(403, "comments_closed", "the creator closed comments under this mod"), "The creator closed comments under this mod.");
+        assert_eq!(said(403, "not_played", "play with this mod for 15 minutes before rating it"), "Play with this mod for 15 minutes before rating it.");
+        assert_eq!(said(401, "unauthorized", "invalid or expired token"), "Invalid or expired token. Sign in and try again.");
     }
 
     #[test]
