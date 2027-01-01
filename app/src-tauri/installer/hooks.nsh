@@ -1,6 +1,22 @@
 ﻿; Takes the mods out of the game before HorizonMods is removed, so the game does not stay changed with nothing left to
 ; change it back. Not for an update. `hz-app.exe --reset-to-stock` ends with 0 when the game is as it was.
 !macro NSIS_HOOK_PREUNINSTALL
+  !include "${TAURIDIR}\installer\running.nsh"
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; Another program may hold the file so that it can't be removed: asked before anything changes, not found out at the end.
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ClearErrors
+    Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.old"
+    ${If} ${Errors}
+      ${If} $LANGUAGE = 1045
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Inny program używa pliku HorizonMods:$\n$INSTDIR\${MAINBINARYNAME}.exe$\n$\nZamknij go i spróbuj jeszcze raz. Nic nie zostało zmienione." /SD IDOK
+      ${Else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Another program is using a file of HorizonMods:$\n$INSTDIR\${MAINBINARYNAME}.exe$\n$\nClose it and try again. Nothing was changed." /SD IDOK
+      ${EndIf}
+      Abort
+    ${EndIf}
+    Rename "$INSTDIR\${MAINBINARYNAME}.old" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${EndIf}
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     ; The game's own saves are never touched. The copies HorizonMods made go if "Delete app data" was ticked.
@@ -48,6 +64,7 @@
 ; Nothing is registered before the program is known to fit in its folder: a file that can't be written is passed over without a
 ; word in a silent run, and what follows would leave shortcuts and links to a program that is not there.
 !macro NSIS_HOOK_PREINSTALL
+  !include "${TAURIDIR}\installer\running.nsh"
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   ClearErrors
   SetOverwrite try

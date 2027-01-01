@@ -87,6 +87,14 @@ jobs:
           cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
           Start-Process $setup -ArgumentList "/S", "/UPDATE" -Wait
           if ((Get-Content "$game/horizon/a.txt") -ne "mod") { throw "an update took the mods out" }
+          # another program that reads hz-app.exe (a backup, an upload) is not ended with HorizonMods
+          $read = "`$f = [IO.File]::Open('$app/hz-app.exe', 'Open', 'Read', 'ReadWrite, Delete'); Start-Sleep 600"
+          $reader = Start-Process pwsh -ArgumentList "-NoProfile", "-Command", "`"$read`"" -PassThru
+          Start-Sleep 10
+          if ($reader.HasExited) { throw "the reading program did not start" }
+          Start-Process $setup -ArgumentList "/S" -Wait
+          if ($reader.HasExited) { throw "the installer ended another program" }
+          Stop-Process $reader
   rust-linux:
     runs-on: ubuntu-latest
     steps:
