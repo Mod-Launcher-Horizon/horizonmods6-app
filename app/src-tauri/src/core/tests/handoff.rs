@@ -170,3 +170,25 @@ fn what_a_core_says_when_it_gives_up_on_a_running_game_is_told() {
         }
     }
 }
+
+#[test]
+fn a_safe_launch_in_which_the_game_ran_for_a_moment_says_so_and_does_not_count() {
+    let p = Play::new(true);
+    for _ in 0..2 {
+        p.b.launch(LaunchMode::Safe).unwrap();
+        p.game_starts();
+        p.game_ends();
+        p.end(true);
+        let (phase, said) = p.over();
+        assert!(phase == LaunchPhase::Failed && said.contains("only a moment") && !said.contains("did not show up"), "{said}");
+        assert_eq!(p.b.notices_unread().unwrap().last().unwrap().body, said);
+    }
+    // a longer round counts: it is still the first one, without mods
+    p.b.launch(LaunchMode::Safe).unwrap();
+    p.game_starts();
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    p.game_ends();
+    p.end(true);
+    let (_, said) = p.over();
+    assert!(said.starts_with("The game ran and closed normally without mods"), "{said}");
+}

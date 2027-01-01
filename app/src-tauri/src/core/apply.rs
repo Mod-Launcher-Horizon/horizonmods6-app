@@ -432,6 +432,10 @@ impl Backend {
         let gave_up = core.as_ref().and_then(|c| self.core_gave_up(c, &report));
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
         if !followed && quick && if mode == LaunchMode::Safe { ok } else { !played && gave_up.is_none() } {
+            // only in Safe launch: a launcher that closed cleanly does not tell whether the game it started crashed
+            if played {
+                return self.launch_came_to_nothing(mode, "The game ran for only a moment, and the launcher does not tell whether it crashed, so this round of Safe launch does not count. If you closed the game yourself, launch Safe again and play for at least half a minute. If it closed by itself each time, switch mods off in the Garage to find the cause.".to_owned());
+            }
             return self.launcher_did_nothing(mode);
         }
         let state = if mode == LaunchMode::Safe {

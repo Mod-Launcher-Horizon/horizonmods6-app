@@ -38,6 +38,8 @@ trigger the cache fallback. Gateway error bodies (`{"error":{"message"}}`) are s
 design: no `unwrap` outside tests, poisoned locks are recovered.
 What a core says in an `error` event is shown in its own words, whether the game never started or was already running. In the second
 case the launch counts as failed, except in Safe launch, where the way the game ended decides.
+A Safe launch round in which the game was gone within 30 seconds and the launcher closed without an error is not counted, and the
+message says so: nobody can tell whether the game crashed.
 
 ## Security decisions
 - **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the
