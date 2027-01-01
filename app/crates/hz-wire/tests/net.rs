@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 struct Behaviour {
     /// Answer the first N requests with 503.
     fail_first: usize,
+    /// Until then, every request is answered with 429 and a second to wait.
+    busy_until: Option<Instant>,
     /// On the first successful request, drop the connection after this many body bytes.
     cut_after: Option<usize>,
     ignore_range: bool,
@@ -60,6 +62,10 @@ fn handle(mut c: TcpStream, data: &[u8], b: &Behaviour, ranges: &Mutex<Vec<u64>>
     ranges.lock().unwrap().push(from);
     if seen.fetch_add(1, Ordering::SeqCst) < b.fail_first {
         let _ = c.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    if b.busy_until.is_some_and(|t| Instant::now() < t) {
+        let _ = c.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     }
     let (status, start) = if from > 0 && !b.ignore_range { ("206 Partial Content", from as usize) } else { ("200 OK", 0) };
@@ -113,6 +119,16 @@ fn retries_after_server_errors() {
     let dir = tempfile::tempdir().unwrap();
     fetch(&client(), &spec(&srv, dir.path(), &data), &fast(), &Control::default(), &|_| {}).unwrap();
     assert_eq!(srv.ranges.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn a_busy_server_is_asked_again_when_it_says_so() {
+    let data = payload(5_000);
+    let srv = serve(data.clone(), Behaviour { busy_until: Some(Instant::now() + Duration::from_millis(900)), ..Default::default() });
+    let dir = tempfile::tempdir().unwrap();
+    let s = spec(&srv, dir.path(), &data);
+    assert_eq!(fetch(&client(), &s, &fast(), &Control::default(), &|_| {}).unwrap(), Outcome::Done);
+    assert_eq!(srv.ranges.lock().unwrap().len(), 2, "not asked in between");
 }
 
 #[test]
@@ -243,11 +259,77 @@ fn queue_reports_failure() {
     assert!(st.error.unwrap().contains("503"));
 }
 
+/// Answers each request with what the function gives for it: status, stated length, body. None: the line is down.
+struct Plays<F>(F, AtomicUsize);
+
+impl<F: Fn(usize, usize) -> Option<(u16, u64, Vec<u8>)> + Send + Sync> HttpClient for Plays<F> {
+    fn get(&self, _: &str, from: u64) -> Result<HttpResponse> {
+        let (status, length, body) = (self.0)(self.1.fetch_add(1, Ordering::SeqCst), from as usize).ok_or_else(|| WireError::Network("down".into()))?;
+        Ok(HttpResponse { status, length: Some(length), body: Box::new(std::io::Cursor::new(body)) })
+    }
+}
+
+fn plain_spec(dir: &std::path::Path, data: &[u8]) -> Spec {
+    Spec { url: "https://x.example/f".into(), dest: dir.join("f.hzpack"), size: data.len() as u64, sha256: hex::encode(Sha256::digest(data)) }
+}
+
+#[test]
+fn another_page_in_place_of_the_file_costs_nothing_that_is_here_already() {
+    let data = payload(100_000);
+    for have in [0, 90_000] {
+        for page in [b"<html>back soon</html>".to_vec(), vec![b' '; 200_000]] {
+            if have == 0 && page.len() > data.len() {
+                continue; // refused as the wrong size
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let s = plain_spec(dir.path(), &data);
+            if have > 0 {
+                std::fs::write(dir.path().join("f.hzpack.part"), &data[..have]).unwrap();
+            }
+            let client = Plays(|n, from| Some(if n == 0 { (200, page.len() as u64, page.clone()) } else { assert_eq!(from, have); (if from > 0 { 206 } else { 200 }, (data.len() - from) as u64, data[from..].to_vec()) }), AtomicUsize::new(0));
+            fetch(&client, &s, &fast(), &Control::default(), &|_| {}).unwrap();
+            assert_eq!(std::fs::read(&s.dest).unwrap(), data);
+        }
+    }
+}
+
+#[test]
+fn a_line_that_drops_often_but_gets_further_each_time_finishes() {
+    let data = payload(100_000);
+    let dir = tempfile::tempdir().unwrap();
+    let s = plain_spec(dir.path(), &data);
+    let client = Plays(|_, from| Some((if from > 0 { 206 } else { 200 }, (data.len() - from) as u64, data[from..data.len().min(from + 5_000)].to_vec())), AtomicUsize::new(0));
+    fetch(&client, &s, &fast(), &Control::default(), &|_| {}).unwrap();
+    assert_eq!(std::fs::read(&s.dest).unwrap(), data);
+}
+
+#[test]
+fn pausing_while_the_line_is_down_pauses_at_once() {
+    let data = payload(100);
+    let dir = tempfile::tempdir().unwrap();
+    let q = Queue::new(Arc::new(Plays(|_, _| None, AtomicUsize::new(0))), Config { backoff_base: Duration::from_secs(60), backoff_cap: Duration::from_secs(60), ..fast() }, 1, |_| {});
+    let id = q.submit(plain_spec(dir.path(), &data));
+    wait_state(&q, id, TransferState::Running);
+    std::thread::sleep(Duration::from_millis(50));
+    q.pause(id);
+    wait_state(&q, id, TransferState::Paused);
+    q.resume(id);
+    wait_state(&q, id, TransferState::Running);
+    q.cancel(id);
+    wait_state(&q, id, TransferState::Cancelled);
+}
+
+#[test]
+fn a_lost_connection_is_said_without_the_address_of_the_file() {
+    let err = client().get("http://127.0.0.1:9/v1/depot/secret", 0).err().unwrap().to_string();
+    assert!(err.contains("Check your internet connection") && !err.contains("secret"), "{err}");
+}
+
 struct Refuses(u16);
 
 impl hz_wire::HttpClient for Refuses {
     fn get(&self, _: &str, _: u64) -> hz_wire::Result<hz_wire::HttpResponse> {
-        Ok(hz_wire::HttpResponse { status: self.0, body: Box::new(std::io::empty()) })
+        Ok(hz_wire::HttpResponse { status: self.0, length: None, body: Box::new(std::io::empty()) })
     }
 }
 
@@ -261,5 +343,27 @@ fn a_withdrawn_file_leaves_nothing_behind_and_an_expired_link_keeps_the_part() {
         let err = fetch(&Refuses(status), &s, &fast(), &Control::default(), &|_| {}).unwrap_err();
         assert!(err.to_string().contains(words), "{err}");
         assert_eq!(part.exists(), stays, "{status}");
+    }
+}
+
+/// Recorded starts of secure connections, each with one certificate: run out, not valid yet, and made by somebody unknown.
+#[test]
+fn a_certificate_that_is_not_accepted_ends_the_download_at_once_and_says_what_to_do() {
+    for (answer, word) in [(&include_bytes!("tls/past.bin")[..], "date and time"), (include_bytes!("tls/future.bin"), "date and time"), (include_bytes!("tls/stranger.bin"), "security program")] {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/f.hzpack", server.local_addr().unwrap());
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for mut c in server.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                let _ = c.read(&mut [0; 4096]).and_then(|_| c.write_all(answer)).and_then(|()| c.read(&mut [0; 64]));
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let spec = Spec { url, dest: dir.path().join("f.hzpack"), size: 5, sha256: "a".repeat(64) };
+        let e = fetch(&ReqwestClient::new().unwrap(), &spec, &Config::default(), &Control::default(), &|_| ()).unwrap_err();
+        assert!(matches!(e, WireError::NotSecure(_)) && e.to_string().contains(word), "{e}");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
     }
 }

@@ -20,6 +20,11 @@ const NOT_KEPT: &str = "Can't reach the HorizonMods server, and this was not loa
 /// The server can't be reached, and something was typed into the search: only what was browsed earlier is kept.
 const SEARCH_OFFLINE: &str = "Searching needs the HorizonMods server, which can't be reached right now. Clear the search to see what Discover loaded earlier.";
 
+/// `said` in place of an error that only tells there is no connection; one that tells what to do about it stays.
+fn unless_told(e: hz_kernel::AppError, said: &str) -> hz_kernel::AppError {
+    if e.context.contains_key(super::api::NOT_SECURE) { e } else { offline(said) }
+}
+
 const SUSPENDED: &str = "This account is suspended"; // how the message for the server's "suspended" begins (api.rs)
 
 /// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
@@ -157,6 +162,20 @@ impl Backend {
         }
     }
 
+    /// For one of many requests in a row, such as the download of every update there is: a server that has had enough requests
+    /// for the moment is asked again as soon as it allows. Waits a minute or so: never for the background loop, which also takes out revoked mods.
+    fn gateway_get_patiently(&self, path: &str) -> Res<String> {
+        for _ in 0..3 {
+            match self.gateway_get_text(path) {
+                Err(e) if let Some(seconds) = e.context.get(super::api::RETRY_AFTER).and_then(|s| s.parse().ok()).filter(|s| *s <= 90) => {
+                    std::thread::sleep(std::time::Duration::from_secs(seconds));
+                }
+                other => return other,
+            }
+        }
+        self.gateway_get_text(path)
+    }
+
     pub(crate) fn gateway_get_json(&self, path: &str) -> Res<Value> {
         let text = self.gateway_get_text(path)?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
@@ -200,7 +219,7 @@ impl Backend {
                 }
                 Ok(v)
             }
-            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline(NOT_KEPT)),
+            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| unless_told(e, NOT_KEPT)),
             Err(e) => Err(e),
         }
     }
@@ -228,7 +247,7 @@ impl Backend {
         if q.q.as_deref().is_none_or(|t| t.trim().is_empty()) {
             return self.cached_get(&format!("mods?{params}"), &format!("cache.search.{params}"), nsfw);
         }
-        self.gateway_get_json(&format!("mods?{params}")).map_err(|e| if is_offline(&e) { offline(SEARCH_OFFLINE) } else { e })
+        self.gateway_get_json(&format!("mods?{params}")).map_err(|e| if is_offline(&e) { unless_told(e, SEARCH_OFFLINE) } else { e })
     }
 
     pub fn catalog_detail(&self, ident: &str) -> Res<Value> {
@@ -241,6 +260,11 @@ impl Backend {
     /// Queues a download. The ticket must point back at our own gateway, and the file is verified
     /// against the size and hash the gateway promised before anything is unpacked.
     pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {
+        self.install_from_server(ident, rev, true)
+    }
+
+    /// `patient`: wait for a busy server. Without it, its "too many requests" comes back at once.
+    pub(crate) fn install_from_server(&self, ident: &str, rev: Option<&str>, patient: bool) -> Res<Transfer> {
         require_ident(ident)?;
         let rev = match rev {
             Some(r) => r.to_owned(),
@@ -254,7 +278,8 @@ impl Backend {
         // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
         let reviewed = self.index_release(ident, &rev)?;
         let base = self.gateway_base()?;
-        let ticket: Ticket = serde_json::from_str(&self.gateway_get_text(&format!("mods/{ident}/versions/{rev}/download"))?)
+        let path = format!("mods/{ident}/versions/{rev}/download");
+        let ticket: Ticket = serde_json::from_str(&if patient { self.gateway_get_patiently(&path) } else { self.gateway_get_text(&path) }?)
             .map_err(|_| invalid("The server sent an unusable download ticket."))?;
         let url = Url::parse(&ticket.url).map_err(|_| invalid("The server sent an unusable download address."))?;
         if url.origin() != base.origin() {

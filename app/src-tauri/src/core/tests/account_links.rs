@@ -32,6 +32,21 @@ fn switching_accounts_raises_no_new_sign_in_alarm_but_a_new_one_does() {
     assert_eq!(look("bob", &["b1", "b2", "b3"]), 1);
 }
 
+/// Nobody can set a wrong clock right when Discover only says that there is nothing to show.
+#[test]
+fn discover_keeps_the_reason_why_a_connection_was_refused() {
+    let e = Env::new();
+    let said = |r: crate::core::Res<Value>| crate::error::user_message(&r.unwrap_err());
+    let refused = crate::error::offline("The date is wrong.").with(crate::core::api::NOT_SECURE, 1);
+    e.api.on("discover", Err(refused.clone()));
+    e.api.on("mods?", Err(refused));
+    assert_eq!(said(e.b.catalog_discover()), "The date is wrong.");
+    assert_eq!(said(e.b.catalog_search(json!({"q": "sky"}))), "The date is wrong.");
+    lock(&e.api.routes).clear();
+    e.api.on("discover", Err(crate::error::offline(crate::core::api::UNREACHABLE)));
+    assert!(said(e.b.catalog_discover()).contains("nothing to show yet"));
+}
+
 #[test]
 fn an_adult_refusal_gives_no_sign_in_advice_to_someone_who_gave_their_birth_date() {
     let e = Env::new();

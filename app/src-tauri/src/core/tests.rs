@@ -54,7 +54,7 @@ impl HttpClient for FakeHttp {
     fn get(&self, url: &str, range_from: u64) -> hz_wire::Result<HttpResponse> {
         let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
         let from = range_from as usize;
-        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
+        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, length: None, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
     }
 }
 
@@ -1280,6 +1280,24 @@ fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (Strin
     let t = json!({"url": url, "sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "expiresAt": "x"});
     e.api.on(&format!("mods/{ident}/versions/{rev}/download"), Ok(t.to_string()));
     (url, hz_pack::hash::sha256_hex(&bytes))
+}
+
+/// "Update all" with hundreds of mods asks for more tickets than the server hands out in a minute.
+#[test]
+fn a_ticket_is_asked_for_again_when_the_server_says_when() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "busy.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    for (wait, asked) in [("0", 4), ("3600", 1), ("Fri, 01 Jan 2027 00:00:00 GMT", 1)] {
+        e.api.on("/download", Err(crate::error::invalid("Too many requests.").with(super::api::RETRY_AFTER, wait)));
+        lock(&e.api.seen).clear();
+        assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("Too many"));
+        assert_eq!(lock(&e.api.seen).len(), asked, "{wait}");
+    }
+    e.api.on("/download", Err(crate::error::invalid("Too many requests.").with(super::api::RETRY_AFTER, "0")));
+    lock(&e.api.seen).clear();
+    e.b.install_from_server("ann/one", Some("1.0.0"), false).unwrap_err();
+    assert_eq!(lock(&e.api.seen).len(), 1, "the background loop does not wait");
 }
 
 #[test]
