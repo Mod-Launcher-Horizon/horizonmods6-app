@@ -5,7 +5,7 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 **Public API**
 - `stage(pack, staging_root, expect_sha256)`: validates every zip entry (own `SafePath` rules: no `..`, drives, backslashes, `:`/ADS, reserved Windows names, symlinks, duplicates, size/entry caps), extracts to a temp dir and renames to `<author>__<slug>@<rev>`. Idempotent.
 - `plan(&[PlanMod])`: orders by Sequence (kernel `sequence`, `needs` as prerequisites), expands `place` rules, later mod wins; `Plan::conflicts` lists file -> winner + losers (case-insensitive).
-- `Deployer::{apply, recover, reset_to_stock, verify, state}` and the free `reset_to_stock(state_dir, ..)`.
+- `Deployer::{apply, recover, reset_to_stock, verify, state}` and the free `reset_to_stock(state_dir, ..)`. The Ledger stays open during an apply; every record that announces a change is on disk before the change.
 - `Fs` trait (all mutations; `RealFs`) and `RunningProbe` are the seams for tests and the shell.
 
 **Ledger** (`<state_dir>/ledger.jsonl`, JSON lines): `Begin`, then intent records `Mkdir`/`Backup`/`Place` that are fsynced BEFORE the matching change, `Placed` (size/mtime for `verify`), `Commit`. Originals are moved into `<game>/.hz-backup/`.

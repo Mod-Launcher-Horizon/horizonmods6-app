@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Write};
 use std::path::Path;
 
 /// Every filesystem mutation the deployer performs. Tests substitute a faulty implementation to
@@ -11,8 +11,8 @@ pub trait Fs: Send + Sync {
     fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn remove_file(&self, path: &Path) -> io::Result<()>;
-    /// Appends one line to the ledger; with `durable` the data is on disk when this returns.
-    fn append_line(&self, path: &Path, line: &str, durable: bool) -> io::Result<()>;
+    /// Appends one line to the open ledger; with `durable` the data is on disk when this returns.
+    fn append_line(&self, ledger: &mut fs::File, line: &str, durable: bool) -> io::Result<()>;
 }
 
 pub struct RealFs;
@@ -37,28 +37,9 @@ impl Fs for RealFs {
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
     }
-    fn append_line(&self, path: &Path, line: &str, durable: bool) -> io::Result<()> {
-        let mut f = OpenOptions::new().create(true).read(true).append(true).open(path)?;
-        // A crash can leave a torn last line; it never took effect, so cut it off before appending.
-        let len = f.metadata()?.len();
-        if len > 0 {
-            f.seek(SeekFrom::End(-1))?;
-            let mut last = [0u8; 1];
-            f.read_exact(&mut last)?;
-            if last[0] != b'\n' {
-                let mut bytes = Vec::new();
-                f.seek(SeekFrom::Start(0))?;
-                f.read_to_end(&mut bytes)?;
-                let keep = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i as u64 + 1);
-                OpenOptions::new().write(true).open(path)?.set_len(keep)?;
-            }
-        }
-        f.write_all(line.as_bytes())?;
-        f.write_all(b"\n")?;
-        if durable {
-            f.sync_all()?;
-        }
-        Ok(())
+    fn append_line(&self, ledger: &mut fs::File, line: &str, durable: bool) -> io::Result<()> {
+        ledger.write_all(format!("{line}\n").as_bytes())?;
+        if durable { ledger.sync_all() } else { Ok(()) }
     }
 }
 
