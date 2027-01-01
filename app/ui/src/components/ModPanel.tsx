@@ -122,7 +122,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
                 </label>
               ) : (
                 <label key={t.key} className="row-between"><span>{t.label}{t.range && <span className="muted small"> ({t.range[0]} to {t.range[1]})</span>}</span>
-                  <input className="input input-s" type="number" step="any" min={t.range?.[0]} max={t.range?.[1]} key={String(t.value)} defaultValue={Number(t.value)} onBlur={(e) => {
+                  <input className="input input-s" type="number" step="any" min={t.range?.[0]} max={t.range?.[1]} key={String(t.value)} defaultValue={Number(t.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); /* leaving the field is what saves it */ }} onBlur={(e) => {
                     const n = e.target.valueAsNumber;
                     if (Number.isNaN(n)) e.target.value = String(t.value); // left empty: keep the value it had
                     else if (t.range && (n < t.range[0] || n > t.range[1])) { e.target.value = String(t.value); toast("error", `${t.label} takes a number from ${t.range[0]} to ${t.range[1]}.`); }
