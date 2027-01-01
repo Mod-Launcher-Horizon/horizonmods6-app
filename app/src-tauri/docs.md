@@ -3,6 +3,8 @@
 ## State model
 `Backend` (one per app, `Arc`, managed by Tauri) owns everything; commands are `fn(&Backend, args) -> Result<T, AppError>`.
 
+One running app per data folder: `running.lock` in it is held until the app ends (`core/alone.rs`), because Windows hides an app that runs as administrator from the single-instance plugin.
+
 - **Vault** (`Mutex<Vault>`): the only database. Settings and small caches are JSON strings in its `settings` table
   (`settings`, `game.active`, `loadout.active.<game>`, `sequence.locked.<loadout>`, `update.policy.<ident>`,
   `cache.discover`, `cache.detail.<ident>`, `cache.workshop`, `account.*`, `gateway.url`, `game.spec`). 18+ catalog pages are cached
