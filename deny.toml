@@ -9,11 +9,6 @@ all-features = false
 # directly: the GTK 3 ones Tauri needs on Linux are not ours to replace.
 [advisories]
 unmaintained = "workspace"
-ignore = [
-  # zbus: another program of the same person can cut off our D-Bus connection (nothing leaks). Fixed in zbus 6.9, which
-  # tauri-plugin-single-instance has no stable version for yet. Remove this once it does.
-  "RUSTSEC-2026-0724",
-]
 
 [licenses]
 version = 2
