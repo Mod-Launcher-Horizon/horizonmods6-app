@@ -353,6 +353,7 @@ impl Backend {
         require_ident(ident)?;
         self.require_game_stopped()?;
         self.refuse_if_needed(ident, &format!("uninstall {ident}"))?;
+        self.stop_downloads_of(ident)?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let game_id = self.game_row_id()?;
         self.take_out_uninstalled(ident);

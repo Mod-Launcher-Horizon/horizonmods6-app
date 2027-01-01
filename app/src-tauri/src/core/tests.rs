@@ -1342,6 +1342,28 @@ fn a_cancelled_download_is_over_at_once_and_can_be_started_again() {
 }
 
 #[test]
+fn a_mod_uninstalled_while_its_update_downloads_stays_away() {
+    let e = Env::new();
+    let pack = |rev: &str| e.pack(PackFolder::new("ann/one", rev).file("f", rev.as_bytes()).place("f", Some("game:/horizon/f")), &format!("{rev}.hzpack"));
+    let (old, new) = (pack("1.0.0"), pack("2.0.0"));
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &old), release(&e, "2.0.0", &new)]}]), LIVE);
+    ticket_for(&e, "ann/one", "1.0.0", &old);
+    ticket_for(&e, "ann/one", "2.0.0", &new);
+    let states = || e.b.transfers_list().iter().map(|t| t.state).collect::<Vec<_>>();
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the first version", || states() == [TransferState::Done]);
+    let (answer, silent) = std::sync::mpsc::channel();
+    *lock(&e.http.1) = Some(silent);
+    let update = e.b.catalog_install("ann/one", Some("2.0.0")).unwrap();
+    wait_until("the request", || lock(&e.http.1).is_none());
+    e.b.library_uninstall("ann/one").unwrap();
+    assert!(e.b.transfers_list().iter().any(|t| t.id == update.id && t.state == TransferState::Cancelled));
+    answer.send(()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300)); // the cancelled download gets its answer now
+    assert!(e.b.installed_revs().unwrap().is_empty() && !states().contains(&TransferState::Verifying));
+}
+
+#[test]
 fn a_download_cut_off_by_closing_the_app_goes_on_at_the_next_start_and_a_paused_one_waits() {
     use hz_vault::TransferState as Db;
     let e = Env::new();

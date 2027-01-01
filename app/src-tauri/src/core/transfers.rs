@@ -428,6 +428,15 @@ impl Backend {
         }
         Ok(())
     }
+
+    /// For a mod that is being uninstalled: an update still on its way would bring it back.
+    pub(crate) fn stop_downloads_of(&self, ident: &str) -> Res<()> {
+        let running: Vec<(String, Ui)> = lock(&self.book).items.iter().filter(|x| x.ident == ident && matches!(x.state, Ui::Queued | Ui::Active | Ui::Paused | Ui::Verifying)).map(|x| (x.vault_id.to_string(), x.state)).collect();
+        if running.iter().any(|(_, state)| *state == Ui::Verifying) {
+            return Err(invalid(format!("A new version of {ident} is being unpacked right now. Uninstall it again in a moment.")));
+        }
+        running.iter().try_for_each(|(id, _)| self.transfer_cancel(id))
+    }
 }
 
 /// For a pack that was accepted before: installed here, or handed out by the server. The name packs give the game has changed
