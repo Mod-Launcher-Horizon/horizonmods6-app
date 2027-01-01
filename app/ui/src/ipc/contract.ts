@@ -38,6 +38,8 @@ export type LibraryMod = {
   rev: string;
   /** Other installed revisions, newest first, usable for rollback. */
   otherRevs: string[];
+  /** The installed version that runs without a pin: the newest one that is neither revoked nor withdrawn, if there is one. Absent: `rev`. */
+  latestRev?: string;
   /** Installed versions that were revoked: they cannot be chosen. */
   revokedRevs?: string[];
   pinnedRev: string | null;

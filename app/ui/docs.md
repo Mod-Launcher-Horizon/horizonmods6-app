@@ -43,7 +43,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | library | `hz_library_uninstall` | `{ ident }` |
 | library | `hz_library_repair` | `{ ident }` |
 | library | `hz_library_set_enabled` | `{ ident, enabled }` |
-| library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) |
+| library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) (the panel lists the versions newest first; "Latest installed" names `latestRev`, the one that runs without a pin) |
 | library | `hz_library_set_tunable` | `{ ident, key, value }` |
 | catalog | `hz_catalog_discover` | |
 | catalog | `hz_catalog_search` | `{ query }` (`SearchQuery`) |
