@@ -124,6 +124,32 @@ fn in_flight(projects: &[WorkshopProject]) -> bool {
     projects.iter().any(|p| p.deletion.as_ref().is_some_and(|d| d.status == "requested")) || projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
 }
 
+/// The pack.json a creator already has in the folder. One that is there but can't be read is an error, not an empty form: a
+/// build writes pack.json, so theirs would be lost. A text editor's byte-order mark and UTF-16 are read like plain UTF-8.
+fn own_manifest(folder: &Path) -> Res<Option<Value>> {
+    const KEEP: &str = "Fix it in a text editor, or rename it to start with an empty form, then choose the folder again. Nothing was changed.";
+    let bytes = match std::fs::read(folder.join("pack.json")) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(invalid(format!("The pack.json in this folder can't be opened: {}.", hz_kernel::io_message(&e)))),
+    };
+    if bytes.len() >= 1024 * 1024 {
+        return Err(invalid(format!("The pack.json in this folder is over 1 MB, so it can't be a mod's. {KEEP}")));
+    }
+    let utf16 = |unit: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].as_chunks::<2>().0.iter().map(|c| unit(*c)).collect::<Vec<_>>()).into_bytes();
+    let text = match bytes.as_slice() {
+        [0xFF, 0xFE, ..] => utf16(u16::from_le_bytes),
+        [0xFE, 0xFF, ..] => utf16(u16::from_be_bytes),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => rest.to_vec(),
+        all => all.to_vec(),
+    };
+    match serde_json::from_slice::<Value>(&text) {
+        Ok(v) if v.is_object() => Ok(Some(v)),
+        Ok(_) => Err(invalid(format!("The pack.json in this folder does not describe a mod: it has to start with {{ and end with }}. {KEEP}"))),
+        Err(e) => Err(invalid(format!("The pack.json in this folder is not valid JSON ({e}). {KEEP}"))),
+    }
+}
+
 /// Every problem of a pack.json, each with the field it is about ("place[0].dest"), as one message.
 pub(crate) fn describe_issues(issues: &[hz_pack::PackIssue]) -> String {
     let field = |p: &str| {
@@ -632,7 +658,7 @@ impl Backend {
         walk(&folder, "", 0, &mut files, &mut links)?;
         files.sort();
         links.sort();
-        let existing = std::fs::read(folder.join("pack.json")).ok().filter(|b| b.len() < 1024 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        let existing = own_manifest(&folder)?;
         let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("My mod").replace(['-', '_'], " ").trim().chars().take(60).collect::<String>();
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let draft = existing.unwrap_or_else(|| {
