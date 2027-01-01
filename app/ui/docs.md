@@ -11,7 +11,7 @@
 | `/loadouts` | Loadouts | Create, duplicate, delete (not the active one), activate, export, import, share by code (the mods that are on; the dialog names what is left out; the friend installs from the bundle page, with its install questions). Your shared codes are listed (with a retry if they can't be loaded); each can be copied or, after asking, stopped. |
 | `/bundles` | Bundles | Public sets of mods, newest first, with a link from Discover. |
 | `/transfers` | Transfers | Progress, speed, ETA, pause/resume/cancel. |
-| `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
+| `/updates` | Updates | Mod updates (a version for another game build can't be chosen; on a build the launcher does not know, a mod updates only when the person says so), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. A line Folder, Details, Checks, Moderator, Published shows where the newest version is and what comes next (from the server's status and check result; before a first version, from the builder). The project list and the Comments tab carry counts of new comments and open bug reports. A published version's changelog can be changed; a moderator reads it first. A mod that was sent once has an Automation tab: publish tokens for a script or CI (made after a passkey check where the account has one, shown once and kept until dismissed, listed, revoked; a revoked one is no longer offered for copying). Statistics compare full days only and show today so far apart. |
 | `/settings` | Settings | Sections (game, ports, saves, appearance, updates, privacy and content, notifications, help, shortcuts) with a list to jump between them; `?section=<id>` opens one. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
@@ -19,7 +19,9 @@
 Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
 
 ## State
-`src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
+`src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. A button that makes or sends something runs it through `useOnce` (`src/lib/once.ts`), so a double click does it once. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
+
+A comment or bug report typed and not sent is kept per person and mod while the launcher runs, also when the mod page is closed.
 
 ## IPC contract
 `src/ipc/contract.ts` defines `Backend`. `MockBackend` (`ipc/mock.ts`) is used when `__TAURI_INTERNALS__` is absent (dev, tests). `ipc/tauri.ts` calls `invoke(<command>, { ...camelCaseArgs })`; Tauri maps keys to snake_case Rust params. Errors are rejected promises with a user-readable message (shown as a toast). Rules the shell must keep: `hz_apply_reset_to_stock` works without sign-in and with a damaged database; `hz_catalog_install` only queues a transfer; `hz_library_set_enabled` rejects while the game runs.
@@ -114,7 +116,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_security` | (the account's security level, passkeys, recovery codes left and sign-ins, as the server has them) |
 | account | `hz_account_decisions` | → `TeamDecision[]` (what the team decided about the account and its mods, with what the person asked about each) |
 | account | `hz_account_appeal` | `{ kind, reference, text }` (asks the team to look at one of them again, once) |
-| account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
+| account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account; the account page sends this, signing out, the line under the name and the deletion once, however often the button is pressed) |
 | account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
 | account | `hz_account_age` | |
 | account | `hz_account_set_birth` | `{ year, month }` |

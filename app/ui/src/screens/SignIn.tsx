@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
+import { useOnce } from "../lib/once";
 import { ProfileMods, compact } from "../components/ModView";
 import { EditableImage } from "../components/ImageEdit";
 import { DecisionsPanel } from "../components/DecisionsPanel";
@@ -18,10 +19,11 @@ export function SignInPanel({ reason }: { reason?: string }) {
   const { account, act, resetToStock, refresh } = { account: useApp((s) => s.account), act: useApp((s) => s.act), resetToStock: useApp((s) => s.resetToStock), refresh: useApp((s) => s.refresh) };
   const navigate = useNavigate();
   const toast = useApp((s) => s.toast);
+  const [, once] = useOnce();
   return (
     <div className="signin">
       {account.kind === "member" ? (
-        <Profile handle={account.handle} onSignOut={() => void act(() => backend.account.signOut(), "Signed out").then(refresh)} onSignOutEverywhere={() => void refresh()} />
+        <Profile handle={account.handle} onSignOut={() => void once(() => act(() => backend.account.signOut(), "Signed out").then(refresh))} onSignOutEverywhere={() => void refresh()} />
       ) : (
         <div className="signin-card">
           <Cover ident="horizonmods/workshop" size="panel" />
@@ -66,7 +68,9 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const suspended = useApp((s) => s.account.kind === "member" && !!s.account.suspended);
   /** An action that may need the passkey: when the server says so, the confirm banner offers to check it in the browser and try again. */
   const [pending, setPending] = useState<{ fn: () => Promise<unknown>; done: string } | null>(null);
-  const run = async (fn: () => Promise<unknown>, done: string) => {
+  const [, once] = useOnce();
+  // pressed twice, the second answer would be an error about what the first one just ended
+  const run = async (fn: () => Promise<unknown>, done: string, key = done) => (await once(async () => {
     try {
       await fn();
       setPending(null);
@@ -78,17 +82,18 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
       else toast("error", m);
       return false;
     }
-  };
+  }, key)) ?? false;
   /** A lock set while this page was open answers the save; ask again so the page shows it. */
-  const saveBio = async (text: string) => {
+  const [savingBio, onceBio] = useOnce();
+  const saveBio = (text: string) => onceBio(async () => {
     try {
       setBio(await backend.account.setBio(text));
-      setDraft(null);
+      setDraft((now) => (now === text ? null : now)); // what was typed meanwhile stays
     } catch (e) {
       toast("error", e instanceof Error ? e.message : String(e));
       void backend.account.look().then(setLook, () => undefined);
     }
-  };
+  });
   const [badAvatar, setBadAvatar] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -139,7 +144,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           <label htmlFor="bio-line">Your line</label>
           <input id="bio-line" value={draft} maxLength={160} autoFocus onChange={(e) => setDraft(e.target.value)} />
           <span className="muted small">{draft.length}/160</span>
-          <button type="submit" className="btn btn-primary">Save</button>
+          <button type="submit" className="btn btn-primary" disabled={savingBio}>{savingBio ? "Saving" : "Save"}</button>
           <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
         </form>
       )}

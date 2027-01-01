@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Confirm, Empty } from "../components/ui";
 import { UpdateApp } from "../components/UpdateApp";
 import { Icon } from "../components/icons";
+import { useOnce } from "../lib/once";
 import type { HeldUpdate, UpdatePolicy, UpdateReport } from "../ipc/contract";
 import { updatesFound, useApp, useAppStore, useBackend } from "../state/store";
 
@@ -28,9 +29,10 @@ export function Updates() {
   const was = useRef(false);
   useEffect(() => { if (was.current && !working) check(); was.current = working; }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = report?.mods.filter((m) => m.compatible) ?? [];
+  const ready = report?.mods.filter((m) => m.compat === "compatible") ?? [];
   // "Update all" leaves mods set to Never alone; the row's own Update button still works for them.
   const all = ready.filter((m) => m.policy !== "never");
+  const [, once] = useOnce();
   const updateAll = async () => {
     const done = await Promise.all(all.map((m) => act(() => backend.updates.applyMod(m.ident))));
     const ok = done.filter(Boolean).length;
@@ -44,7 +46,7 @@ export function Updates() {
         <h1>Updates</h1>
         <div className="toolbar">
           <button type="button" className="btn" onClick={check}>Check now</button>
-          <button type="button" className="btn btn-primary" disabled={all.length === 0} title={all.length < ready.length ? "Mods set to Never are left out" : undefined} onClick={() => void updateAll()}>Update all compatible</button>
+          <button type="button" className="btn btn-primary" disabled={all.length === 0} title={all.length < ready.length ? "Mods set to Never are left out" : undefined} onClick={() => void once(updateAll, "all")}>Update all compatible</button>
         </div>
       </div>
       {failed && <p className="note note-warn" role="status">Could not check for updates. Look at your connection and choose Check now.</p>}
@@ -63,7 +65,8 @@ export function Updates() {
           <li key={m.ident} className="row-card">
             <div className="grow"><strong>{title(m.ident)}</strong> <span className="mono muted small">{m.from} <Icon name="chevron-right" size={12} /> {m.to}</span><br />
               <WhatsNew ident={m.ident} from={m.from} to={m.to} />
-              {!m.compatible && <span className="status-warn small">Not compatible with your game build, so it will not update on its own.</span>}
+              {m.compat === "unknown" ? <span className="status-warn small">HorizonMods does not know your game build yet, so this will not update on its own. You can still update it yourself.</span>
+                : m.compat !== "compatible" && <span className="status-warn small">Made for another game build than yours, so it can’t be updated yet.</span>}
               {held.filter((h) => h.ident === m.ident).map((h) => (
                 <span key={h.to} className="small">
                   {h.addsCode && <span className="status-warn">This version contains code for the first time. </span>}
@@ -77,7 +80,7 @@ export function Updates() {
                 <option value="auto">Update automatically</option><option value="notify">Tell me</option><option value="never">Never</option>
               </select>
             </label>
-            <button type="button" className="btn btn-s btn-primary" disabled={!m.compatible} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void act(() => backend.updates.applyMod(m.ident), "Added to Transfers"); }}>Update</button>
+            <button type="button" className="btn btn-s btn-primary" disabled={m.compat !== "compatible" && m.compat !== "unknown"} aria-label={`Update ${m.ident.split("/")[1]}`} onClick={() => { const h = held.find((x) => x.ident === m.ident); if (h) setAsking(h); else void once(() => act(() => backend.updates.applyMod(m.ident), "Added to Transfers"), m.ident); }}>Update</button>
           </li>
         ))}
       </ul>

@@ -1,6 +1,7 @@
 import { CopyButton } from "./CopyButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublishToken } from "../ipc/contract";
+import { useOnce } from "../lib/once";
 import { useApp, useAppStore, useBackend } from "../state/store";
 import { Confirm } from "./ui";
 
@@ -31,12 +32,13 @@ export function PublishTokens({ ident, verified = true }: { ident: string; verif
   useEffect(load, [load]);
   const shown = useRef<HTMLInputElement>(null);
   useEffect(() => { shown.current?.select(); }, [made]);
-  const create = () => void act(async () => {
+  const [, once] = useOnce();
+  const create = () => void once(() => act(async () => {
     const t = await backend.workshop.createToken(ident, name.trim(), days);
     setMade(ident, { id: t.id, name: t.name, token: t.token });
     setName("");
     load();
-  });
+  }));
   return (
     <section className="ws-card ws-tokens" aria-label="Publish tokens">
       <h3>Publish tokens</h3>
