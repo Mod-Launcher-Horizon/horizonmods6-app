@@ -19,3 +19,5 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 - Tests inject a sticky failure at every mutation (a simulated crash), then check `recover` and `reset_to_stock` give a byte-exact stock folder, including crashes during recovery.
 
 Known gaps: hash of originals is not recorded (size only); symlink deployment is not implemented.
+
+**Full disk**: an undo needs no room. When its first record does not fit, the finished ledgers are removed first, and a changed settings file of which no copy can be stored is moved to `.hz-kept` in the game folder.
