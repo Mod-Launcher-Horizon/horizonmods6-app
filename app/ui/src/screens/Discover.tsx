@@ -1,3 +1,4 @@
+import { disk } from "../lib/storage";
 import { compareRev } from "../lib/version";
 import { useChanged, useFlip } from "../lib/motion";
 import { InstallText } from "../components/InstallText";
@@ -174,8 +175,8 @@ export function Discover() {
   const [topic, setTopic] = useState<string | null>(null);
   const [fits, setFits] = useState(false);
   const [code, setCode] = useState(false);
-  const [hideInstalled, setHide] = useState(() => localStorage.getItem(HIDE_KEY) === "1");
-  const setHideInstalled = (on: boolean) => { setHide(on); localStorage.setItem(HIDE_KEY, on ? "1" : "0"); };
+  const [hideInstalled, setHide] = useState(() => disk.getItem(HIDE_KEY) === "1");
+  const setHideInstalled = (on: boolean) => { setHide(on); disk.setItem(HIDE_KEY, on ? "1" : "0"); };
   const installed = useApp((s) => s.mods);
   const [sort, setSort] = useState<Sort>("trending");
   const [debounced, setDebounced] = useState("");
