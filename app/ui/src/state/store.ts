@@ -366,6 +366,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
     // one account's secrets do not stay for the next
     if (account.kind !== "member") s.setState({ newTokens: {} });
     if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
+    // the choice to show 18+ mods went with the account before
+    void backend.settings.get().then((settings) => s.setState({ settings }), () => undefined);
   });
   return store;
 }

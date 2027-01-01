@@ -70,6 +70,10 @@ impl Backend {
     }
 
     fn keep_session(&self, s: &Session) -> Res<()> {
+        // someone else's session that ran out without the server shows as signed out but is still here, with what belongs to it
+        if self.handle().is_some_and(|h| h != s.user.handle) {
+            self.forget_session()?;
+        }
         let key = self.key_to_seal();
         self.vault().set_secret(TOKEN_KEY, &s.token, key.as_ref())?;
         self.set_kv("account.handle", &s.user.handle)?;

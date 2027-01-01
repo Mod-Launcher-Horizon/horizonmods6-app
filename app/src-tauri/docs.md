@@ -6,8 +6,8 @@
 - **Vault** (`Mutex<Vault>`): the only database. Settings and small caches are JSON strings in its `settings` table
   (`settings`, `game.active`, `loadout.active.<game>`, `sequence.locked.<loadout>`, `update.policy.<ident>`,
   `cache.discover`, `cache.detail.<ident>`, `cache.workshop`, `account.*`, `gateway.url`, `game.spec`). 18+ catalog pages are cached
-  apart (`cache.discover.18`, `cache.detail.18.<ident>`), and every `cache.*` key goes at sign-out and when the session ends,
-  as does the choice to show 18+ mods.
+  apart (`cache.discover.18`, `cache.detail.18.<ident>`), and every `cache.*` key goes at sign-out, when the session ends and when
+  someone else signs in, as does the choice to show 18+ mods.
 - **GameCache**: installs from the last scan (with exe identity), the active id, the Atlas (disk copy or fetched this session).
   Scanning hashes the exe, so it runs in the background thread at start and on `rescan`, never in `status`.
 - **Active loadout** = vault loadout chosen per game. Its entries are the library state (enabled, pinned rev, options) and the

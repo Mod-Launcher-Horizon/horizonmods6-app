@@ -123,3 +123,22 @@ fn a_session_that_ran_out_offline_is_signed_out_with_a_message() {
     assert_eq!(e.b.notices_unread().unwrap().iter().filter(|n| n.body.starts_with("You've been logged out")).count(), 1);
     assert!(e.b.token().is_none());
 }
+
+/// Two weeks without the server and the app shows nobody signed in, so the next person just signs in.
+#[test]
+fn whoever_signs_in_after_a_session_ran_out_gets_nothing_of_the_one_before() {
+    let e = Env::new();
+    e.api.on("discover", Ok(json!({"sections": [], "nsfw": true}).to_string()));
+    for (next, theirs) in [("bob", false), ("ann", true)] {
+        sign_in(&e, "ann");
+        e.b.settings_update(super::super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+        e.b.catalog_discover().unwrap();
+        e.clock.advance(15 * 24 * 3600);
+        assert!(matches!(e.b.account_get(), super::super::dto::Account::Guest));
+        e.api.on("auth/exchange", Ok(json!({"token": "new", "user": {"handle": next}}).to_string()));
+        e.b.set_kv("auth.state", &format!("st {} v", e.b.now())).unwrap();
+        e.b.account_complete_sign_in("code", "st").unwrap();
+        assert_eq!((e.b.stored_settings().nsfw, e.b.kv("cache.discover.18").is_some_and(|c| !c.is_empty())), (theirs, theirs), "{next}");
+        e.b.account_sign_out().unwrap();
+    }
+}
