@@ -2996,6 +2996,48 @@ fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
 }
 
+/// A virus scanner that has a file open says nothing about what is in it, and one that took it away can give it back.
+#[cfg(windows)]
+#[test]
+fn a_file_that_cannot_be_read_is_not_called_changed_and_one_that_came_back_needs_no_repair() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("plug.dll", b"MZ reviewed").place("plug.dll", Some("game:/horizon/plug.dll"));
+    let pack = e.pack(p, "plug-held.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("plug.dll");
+    let mods = e.b.enabled_plan_mods().unwrap();
+    let check = || e.b.verify_before_launch(&mods).map_err(|e| e.message);
+    let changed = || e.b.library_list().unwrap()[0].code_changed;
+    for look in ["full", "quick"] {
+        let held = std::fs::File::options().read(true).share_mode(0).open(&dll).unwrap();
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            drop(held);
+        });
+        check().expect(look);
+        scanner.join().unwrap();
+        assert!(!changed(), "{look}");
+    }
+    let held = std::fs::File::options().read(true).share_mode(0).open(&dll).unwrap();
+    let said = check().unwrap_err();
+    assert!(said.contains("plug.dll: another program is using it") && !said.contains("Repair"), "{said}");
+    assert!(!changed());
+    drop(held);
+
+    let away = e.scratch.path().join("quarantine");
+    std::fs::rename(&dll, &away).unwrap();
+    assert!(check().unwrap_err().contains("Press Repair"));
+    assert!(changed());
+    std::fs::rename(&away, &dll).unwrap();
+    let told = e.events("library").len();
+    check().unwrap();
+    assert!(!changed() && e.events("library").len() == told + 1, "it is the reviewed file again");
+}
+
 #[test]
 fn a_release_approved_after_the_last_refresh_installs_without_waiting_for_the_hourly_one() {
     let e = Env::new();
