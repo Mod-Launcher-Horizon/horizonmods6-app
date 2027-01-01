@@ -313,12 +313,24 @@ impl Backend {
         self.kv(&self.birth_key()).as_deref() == Some("1")
     }
 
+    /// The team can give an account another handle, one it can publish with, while it is signed in here: then it goes on under that
+    /// one, with the time it has played.
+    fn follow_handle(&self, token: &str, now: &str) {
+        let Some(was) = self.handle().filter(|was| was != now && !now.is_empty() && self.token().as_deref() == Some(token)) else { return };
+        self.move_playtime(&was, now);
+        if self.set_kv("account.handle", now).is_ok() {
+            self.notice("account", &format!("Your handle is now {now}. It was {was}."));
+            self.emit("account", &self.account_get());
+        }
+    }
+
     /// Whether the signed-in account has given a date of birth and is 18 or older, as the server sees it. Guests are not asked.
     pub fn account_age(&self) -> Res<serde_json::Value> {
         let Ok((token, _)) = self.require_member() else { return Ok(json!({ "adult": false, "birthSet": true })) };
-        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token)), "me")?;
-        self.note_birth(&text);
+        let text = self.gateway(ApiRequest::get(String::new()).with_token(Some(token.clone())), "me")?;
         let me: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
+        self.follow_handle(&token, me["handle"].as_str().unwrap_or_default());
+        self.note_birth(&text);
         let (adult, birth_set) = (me["adult"].as_bool().unwrap_or(false), me["birthSet"].as_bool().unwrap_or(false));
         self.note_age(birth_set, adult);
         Ok(json!({ "adult": adult, "birthSet": birth_set }))

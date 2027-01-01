@@ -3161,6 +3161,25 @@ fn sign_in_as(e: &Env, handle: &str) {
 }
 
 #[test]
+fn a_new_handle_given_by_the_team_is_used_without_signing_in_again() {
+    let e = Env::new();
+    sign_in_as(&e, "ann_lee");
+    e.b.set_kv("playtime.ann_lee", r#"{"bob/tide":1200}"#).unwrap();
+    e.api.on("creator/projects", Ok(r#"{"items":[]}"#.into()));
+    e.api.on("me", Ok(json!({"handle": "annlee", "adult": false, "birthSet": true, "role": "creator"}).to_string()));
+    assert!(e.b.workshop_create_project("Tide", "annlee/tide", false).is_err(), "not known here yet");
+
+    e.b.account_age().unwrap();
+    assert!(matches!(e.b.account_get(), super::dto::Account::Member { handle, .. } if handle == "annlee"));
+    assert_eq!(e.b.workshop_create_project("Tide", "annlee/tide", false).unwrap().ident, "annlee/tide");
+    assert_eq!(e.b.played_minutes("bob/tide"), 20);
+    assert!(e.b.birth_is_set());
+    e.b.account_age().unwrap();
+    let told: Vec<_> = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).collect();
+    assert_eq!(told, ["Your handle is now annlee. It was ann_lee."], "said once");
+}
+
+#[test]
 fn a_suspended_account_still_sees_what_everyone_can() {
     let e = Env::new();
     sign_in_as(&e, "ann");

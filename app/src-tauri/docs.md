@@ -52,7 +52,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
 - **Tokens**: the session token is sealed with Windows DPAPI for the signed-in Windows user (`hz_vault` `set_secret`, stored as
   `dpapi:<base64>`), so a copy of vault.db is no use on another account or PC. A plain token left by an older version is sealed the
-  first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. On
+  first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. The handle beside it follows what `me` answers. On
   Linux it is sealed with AES-256-GCM (`keyring:<base64>`) under a random key kept in the desktop's password store through the
   Secret Service (`core/keyring.rs`): KWallet, GNOME Keyring, KeePassXC. The store is asked on a thread of its own, since it may
   show its password window. Without a store, or with one that stays locked, signing in still works: the token is kept as

@@ -103,6 +103,18 @@ impl Backend {
         }
     }
 
+    /// What an account played goes on under its new handle.
+    pub(crate) fn move_playtime(&self, was: &str, now: &str) {
+        let played: BTreeMap<String, u64> = self.kv_json(&key_for(was)).unwrap_or_default();
+        let mut times: BTreeMap<String, u64> = self.kv_json(&key_for(now)).unwrap_or_default();
+        for (ident, secs) in played {
+            *times.entry(ident).or_default() += secs;
+        }
+        if self.set_kv_json(&key_for(now), &times).is_ok() {
+            let _ = self.set_kv(&key_for(was), "{}");
+        }
+    }
+
     pub(crate) fn played_minutes(&self, ident: &str) -> u64 {
         let Some(handle) = self.handle() else { return 0 };
         self.kv_json::<BTreeMap<String, u64>>(&key_for(&handle)).and_then(|t| t.get(ident).copied()).unwrap_or(0) / 60
