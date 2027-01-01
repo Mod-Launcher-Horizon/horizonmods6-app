@@ -15,7 +15,9 @@ export function SavesSetting() {
   const [saves, setSaves] = useState<Saves | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const [sure, setSure] = useState<string | null>(null);
-  useEffect(() => { backend.saves.get().then(setSaves, () => undefined); }, [backend]);
+  const [unread, setUnread] = useState(false);
+  const load = () => { setUnread(false); backend.saves.get().then(setSaves, () => setUnread(true)); };
+  useEffect(load, [backend]); // eslint-disable-line react-hooks/exhaustive-deps -- load is new on every drawing
 
   const run = async (job: () => Promise<Saves>, ok: string) => {
     const s = await act(job, ok);
@@ -33,7 +35,7 @@ export function SavesSetting() {
     const made = await act(() => backend.saves.export(to), "Saves exported");
     if (made) setExported(made);
   };
-  if (!saves) return null;
+  if (!saves) return unread ? <p className="small" role="alert">Could not read how your saves are kept. <button type="button" className="btn btn-s" onClick={load}>Try again</button></p> : null;
   const on = saves.dir !== "";
 
   return (

@@ -17,6 +17,7 @@ export function GamePorts() {
   const act = useApp((s) => s.act);
   const toast = useApp((s) => s.toast);
   const [ports, setPorts] = useState<PortList | null>(null);
+  const [unlisted, setUnlisted] = useState(false);
   const [all, setAll] = useState(false);
   const [followed, setFollowed] = useState<FollowedPort[]>([]);
   const [version, setVersion] = useState(0);
@@ -34,7 +35,8 @@ export function GamePorts() {
     void Promise.all([backend.launcher.get(), backend.ports.installed()]).then(([l, list]) => setOwnLauncher(list.some((p) => p.active) ? "" : l.exe), () => undefined);
   }, [backend, version]);
   useEffect(() => { backend.ports.followed().then(setFollowed, () => undefined); }, [backend]);
-  useEffect(() => { backend.ports.list().then(setPorts, () => setPorts(null)); }, [backend]);
+  const list = () => { setUnlisted(false); backend.ports.list().then(setPorts, () => setUnlisted(true)); };
+  useEffect(list, [backend]); // eslint-disable-line react-hooks/exhaustive-deps -- list is new on every drawing
   useEffect(() => {
     for (const p of ports?.items ?? []) {
       if (p.installable && !installedNames.includes(p.name)) backend.ports.detect(p.url).then((path) => path && setFound((f) => ({ ...f, [p.url]: path })), () => undefined);
@@ -58,6 +60,7 @@ export function GamePorts() {
       <InstalledPorts version={version} onList={(l) => { setInstalledNames(l.map((p) => p.name)); window.dispatchEvent(new Event(LAUNCHER_EVENT)); }} />
       {ownLauncher && <p className="note note-info" role="note"><span>You have set your own launcher (<code>{ownLauncher.split(/[\\/]/).pop()}</code>). A port you add here takes its place, and your own comes back when you remove the port.</span></p>}
       {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => useCopy(p.name, kind)} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
+      {unlisted && <section className="fb" aria-label="Available ports"><h4>Available ports</h4><p className="small" role="alert">Could not read the list of ports. <button type="button" className="btn btn-s" onClick={list}>Try again</button></p></section>}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
           const { port: p, plan } = asking;

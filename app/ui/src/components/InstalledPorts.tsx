@@ -25,18 +25,19 @@ export function InstalledPorts({ version = 0, onList }: { version?: number; onLi
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [list, setList] = useState<InstalledPort[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState<InstalledPort | null>(null);
   const [shaders, setShaders] = useState(false);
   const [ownSaves, setOwnSaves] = useState(false);
   const show = (l: InstalledPort[]) => { setList(l); onList?.(l); };
-  useEffect(() => {
-    backend.ports.installed().then((l) => { setList(l); onList?.(l); }, () => setList([]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backend, version]);
+  const load = () => void backend.ports.installed().then((l) => { setFailed(false); show(l); }, () => setFailed(true));
+  useEffect(load, [backend, version]); // eslint-disable-line react-hooks/exhaustive-deps -- load is new on every drawing
+  // not "none": the game may start just fine
+  if (failed) return <section className="fb" aria-label="Installed ports"><h4>Installed ports</h4><p className="small" role="alert">Could not read which ports are installed. <button type="button" className="btn btn-s" onClick={load}>Try again</button></p></section>;
   if (list === null) return null;
 
   const use = async (p: InstalledPort) => {
-    if (await act(() => backend.ports.activate(p.id), `${p.name} is now the port in use`)) show(await backend.ports.installed());
+    if (await act(() => backend.ports.activate(p.id), `${p.name} is now the port in use`)) load();
   };
   const remove = async (p: InstalledPort, withShaders: boolean, putBack: boolean) => {
     const next = await act(() => backend.ports.uninstall(p.id, withShaders, putBack), `${p.name} removed`);
