@@ -155,6 +155,28 @@ fn resumes_with_range_after_dropped_connection() {
 }
 
 #[test]
+fn a_part_damaged_by_a_power_cut_is_downloaded_again_by_itself() {
+    let data = payload(300_000);
+    let srv = serve(data.clone(), Behaviour::default());
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = spec(&srv, dir.path(), &data);
+    let part = dir.path().join("out/f.hzpack.part");
+    std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+    // the length was written down, the last of the content was not
+    let left = [&data[..150_000], &[0u8; 50_000][..]].concat();
+    std::fs::write(&part, &left).unwrap();
+    assert_eq!(fetch(&client(), &s, &fast(), &Control::default(), &|_| {}).unwrap(), Outcome::Done);
+    assert_eq!(std::fs::read(&s.dest).unwrap(), data);
+    assert_eq!(*srv.ranges.lock().unwrap(), [200_000, 0]);
+
+    // a file that is wrong on the server as well fails after that one time
+    std::fs::write(&part, &left).unwrap();
+    s.sha256 = "0".repeat(64);
+    assert!(matches!(fetch(&client(), &s, &fast(), &Control::default(), &|_| {}), Err(WireError::HashMismatch)));
+    assert_eq!(*srv.ranges.lock().unwrap(), [200_000, 0, 200_000, 0]);
+}
+
+#[test]
 fn restarts_when_server_ignores_range() {
     let data = payload(50_000);
     let srv = serve(data.clone(), Behaviour { cut_after: Some(20_000), ignore_range: true, ..Default::default() });

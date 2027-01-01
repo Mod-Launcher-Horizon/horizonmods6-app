@@ -174,6 +174,16 @@ fn attempt(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, pa
 /// Downloads `spec` into `spec.dest`, resuming from `<dest>.part` and verifying size and SHA-256
 /// before the file appears at `dest`. A verified file is never replaced by a failed attempt.
 pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, on_progress: &dyn Fn(Progress)) -> Result<Outcome> {
+    let earlier = fs::metadata(part_path(&spec.dest)).is_ok_and(|m| m.len() > 0);
+    match fetch_once(client, spec, cfg, ctl, on_progress) {
+        // What an earlier run left can be damaged: without power the disk keeps a file's length but not all that was in it. So
+        // the whole file is asked for once before the download fails.
+        Err(WireError::HashMismatch) if earlier => fetch_once(client, spec, cfg, ctl, on_progress),
+        done => done,
+    }
+}
+
+fn fetch_once(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, on_progress: &dyn Fn(Progress)) -> Result<Outcome> {
     if spec.sha256.len() != 64 || !spec.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(WireError::Invalid("sha256 must be 64 hex characters".into()));
     }
