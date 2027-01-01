@@ -255,7 +255,11 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
         let _ = fs::remove_dir_all(&tmp);
         return Err(ApplyError::Io { what: format!("replace the staged copy in {}", final_dir.display()), source });
     }
-    if let Err(source) = fs::rename(&tmp, &final_dir) {
+    let moved = hz_kernel::when_free(|| match fs::rename(&tmp, &final_dir) {
+        Err(_) if final_dir.is_dir() => Err(std::io::ErrorKind::AlreadyExists.into()),
+        done => done,
+    });
+    if let Err(source) = moved {
         let _ = fs::remove_dir_all(&tmp);
         if replace {
             let _ = fs::rename(&old, &final_dir);
