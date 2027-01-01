@@ -495,6 +495,35 @@ fn any_core_that_speaks_the_api_is_added_checked_and_given_the_plugins_in_a_requ
     assert!(!placed.exists());
 }
 
+/// A line of the system's shell, asked the way a core is.
+fn ask_shell(line: &str, wait: u64) -> (std::io::Result<Vec<u8>>, std::time::Duration) {
+    // word by word on Windows: one argument with spaces in it would reach cmd.exe in quotes
+    let (shell, args) = if cfg!(windows) { (r"C:\Windows\System32\cmd.exe", ["/d", "/c"].into_iter().chain(line.split(' ')).map(str::to_owned).collect()) } else { ("/bin/sh", vec!["-c".to_owned(), line.to_owned()]) };
+    let plan = hz_locate::LaunchPlan::standalone(PathBuf::from(shell), args);
+    let began = std::time::Instant::now();
+    (super::StdSpawner.ask(&plan, std::time::Duration::from_secs(wait)), began.elapsed())
+}
+
+#[test]
+fn the_last_line_a_core_prints_is_its_answer_however_much_came_before() {
+    let long = "x".repeat(200);
+    let line = if cfg!(windows) { format!("(for /L %i in (1,1,600) do @echo {long}) & echo answer") } else { format!("i=0; while [ $i -lt 600 ]; do echo {long}; i=$((i+1)); done; echo answer") };
+    let said = ask_shell(&line, 60).0.unwrap();
+    assert!(said.trim_ascii_end().ends_with(b"\nanswer"), "{} bytes", said.len());
+    assert!(said.len() <= 64 * 1024);
+}
+
+#[test]
+fn a_core_that_leaves_a_program_running_has_still_answered() {
+    let line = if cfg!(windows) { "start /b waitfor hzNeverSent /t 15 & echo answer" } else { "sleep 15 & echo answer" };
+    let (said, took) = ask_shell(line, 8);
+    assert_eq!(said.unwrap().trim_ascii(), b"answer");
+    assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+    // one that says nothing and does not end is given up on
+    let line = if cfg!(windows) { "waitfor hzNeverSentEither /t 15" } else { "sleep 15" };
+    assert!(ask_shell(line, 1).0.is_err());
+}
+
 #[test]
 fn a_core_that_cannot_start_the_game_says_why_and_its_own_launcher_is_used_when_it_has_one() {
     let e = Env::new();
