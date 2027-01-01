@@ -2573,6 +2573,73 @@ fn reviewed(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
 
 const LIVE: &str = "2027-01-29T00:00:00Z";
 
+/// Every file below a folder.
+#[cfg(windows)]
+fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let all = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    all.flat_map(|p| if p.is_dir() { files_below(&p) } else { vec![p] }).collect()
+}
+
+/// A virus scanner opens each new file for a moment, without letting others move it.
+#[cfg(windows)]
+#[test]
+fn a_mod_arrives_although_a_scanner_holds_its_files_for_a_moment() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    // no pattern in it, or it counts as a zip bomb; and long enough to be caught while it is written
+    let noise: Vec<u8> = (0..20_000u32).flat_map(|n| <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(n.to_le_bytes()))).collect();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", &noise).place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    for dir in [e.b.dirs.downloads.clone(), e.b.dirs.staging.clone()] {
+        let watched = dir.clone();
+        let scanner = std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let open = |p: &std::path::PathBuf| std::fs::OpenOptions::new().read(true).share_mode(3).open(p).ok();
+            while std::time::Instant::now() < until {
+                if let Some(held) = files_below(&watched).iter().find_map(open) {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    drop(held);
+                    return true;
+                }
+            }
+            false
+        });
+        // a file is there for a moment only, and a busy PC may look too late: again until one was held
+        loop {
+            let id = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap().id;
+            let row = || e.b.transfers_list().into_iter().find(|t| t.id == id).unwrap();
+            wait_until("the end", || matches!(row().state, TransferState::Done | TransferState::Failed));
+            assert_eq!((row().state, row().error), (TransferState::Done, None));
+            if scanner.is_finished() || !files_below(&dir).is_empty() {
+                break;
+            }
+            e.b.library_uninstall("ann/one").unwrap();
+        }
+        assert!(scanner.join().unwrap());
+        e.b.library_uninstall("ann/one").unwrap();
+    }
+}
+
+#[test]
+fn a_file_taken_away_while_unpacking_is_not_called_a_wrong_pack() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("native/one.dll", b"MZ").place("native/one.dll", Some("game:/horizon/one.dll")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let release = e.b.index_release("ann/one", "1.0.0").unwrap().unwrap();
+    let refusal = |change: &dyn Fn(&std::path::Path)| {
+        let dir = hz_apply::stage(&pack, &e.b.dirs.staging, None).unwrap().dir;
+        change(&dir.join("native/one.dll"));
+        let said = e.b.check_staged_against_index(&dir, &release).unwrap_err();
+        assert!(!dir.exists());
+        said
+    };
+    let gone = refusal(&|f| std::fs::remove_file(f).unwrap());
+    assert!(gone.code == hz_kernel::ErrorCode::Io && gone.message.starts_with("one.dll disappeared") && gone.message.contains("security program"), "{gone}");
+    let changed = refusal(&|f| std::fs::write(f, b"MZ!").unwrap());
+    assert!(changed.message.contains("does not match the release moderators reviewed"), "{changed}");
+}
+
 mod revoked;
 
 /// A build that can verify the reviewed list but has no copy yet blocks no launch, and vouches for nothing: every mod counts
@@ -2927,6 +2994,48 @@ fn repair_downloads_a_reviewed_release_again_when_its_code_changed_on_disk() {
     assert_eq!(std::fs::read(&dll).unwrap(), b"MZ reviewed");
     assert!(!e.b.library_list().unwrap()[0].code_changed, "a fresh reviewed copy clears it");
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+/// A virus scanner that has a file open says nothing about what is in it, and one that took it away can give it back.
+#[cfg(windows)]
+#[test]
+fn a_file_that_cannot_be_read_is_not_called_changed_and_one_that_came_back_needs_no_repair() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    let p = PackFolder::new("ann/plug", "1.0.0").file("plug.dll", b"MZ reviewed").place("plug.dll", Some("game:/horizon/plug.dll"));
+    let pack = e.pack(p, "plug-held.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/plug", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/plug", true).unwrap();
+    let dll = e.b.staged_dir("ann/plug", "1.0.0").join("plug.dll");
+    let mods = e.b.enabled_plan_mods().unwrap();
+    let check = || e.b.verify_before_launch(&mods).map_err(|e| e.message);
+    let changed = || e.b.library_list().unwrap()[0].code_changed;
+    for look in ["full", "quick"] {
+        let held = std::fs::File::options().read(true).share_mode(0).open(&dll).unwrap();
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            drop(held);
+        });
+        check().expect(look);
+        scanner.join().unwrap();
+        assert!(!changed(), "{look}");
+    }
+    let held = std::fs::File::options().read(true).share_mode(0).open(&dll).unwrap();
+    let said = check().unwrap_err();
+    assert!(said.contains("plug.dll: another program is using it") && !said.contains("Repair"), "{said}");
+    assert!(!changed());
+    drop(held);
+
+    let away = e.scratch.path().join("quarantine");
+    std::fs::rename(&dll, &away).unwrap();
+    assert!(check().unwrap_err().contains("Press Repair"));
+    assert!(changed());
+    std::fs::rename(&away, &dll).unwrap();
+    let told = e.events("library").len();
+    check().unwrap();
+    assert!(!changed() && e.events("library").len() == told + 1, "it is the reviewed file again");
 }
 
 #[test]

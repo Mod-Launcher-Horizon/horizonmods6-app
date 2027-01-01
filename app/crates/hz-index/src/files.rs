@@ -33,8 +33,9 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Waits a moment for a file that another program, such as a virus scanner, has open.
 fn sha256_file(path: &Path) -> std::io::Result<(String, u64)> {
-    let mut f = fs::File::open(path)?;
+    let mut f = hz_kernel::when_free(|| fs::File::open(path))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut size = 0u64;
@@ -47,6 +48,10 @@ fn sha256_file(path: &Path) -> std::io::Result<(String, u64)> {
         h.update(&buf[..n]);
     }
     Ok((hex::encode(h.finalize()), size))
+}
+
+fn unreadable(path: &str, e: &std::io::Error) -> AppError {
+    AppError::new(ErrorCode::Io, format!("{path}: {}", hz_kernel::io_message(e)))
 }
 
 /// The hash of a whole file list, as the index gives it for a release with many files.
@@ -71,7 +76,7 @@ pub fn check_release(root: &Path, release: &Release) -> Result<Result<(), Vec<Fi
     found.sort();
     let mut list = Vec::with_capacity(found.len());
     for path in found {
-        let (sha256, size) = sha256_file(&root.join(&path)).map_err(io)?;
+        let (sha256, size) = sha256_file(&root.join(&path)).map_err(|e| unreadable(&path, &e))?;
         if release.files.iter().any(|f| f.path == path && (f.sha256 != sha256 || f.size != size)) {
             return Ok(Err(vec![FileMismatch::Changed(path)]));
         }
@@ -91,7 +96,7 @@ pub fn check_files(root: &Path, expected: &[FileHash]) -> Result<Result<(), Vec<
         match want.get(rel.as_str()) {
             None => out.push(FileMismatch::Extra(rel.clone())),
             Some(f) => {
-                let (sha, size) = sha256_file(&root.join(rel)).map_err(|e| AppError::new(ErrorCode::Io, e.to_string()))?;
+                let (sha, size) = sha256_file(&root.join(rel)).map_err(|e| unreadable(rel, &e))?;
                 if size != f.size || sha != f.sha256 {
                     out.push(FileMismatch::Changed(rel.clone()));
                 }

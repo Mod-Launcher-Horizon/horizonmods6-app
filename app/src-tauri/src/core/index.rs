@@ -102,6 +102,10 @@ pub(crate) fn code_changed_key(ident: &str, rev: &str) -> String {
     format!("repair.code.{ident}@{rev}")
 }
 
+fn unreadable(ident: &str, why: &str) -> AppError {
+    AppError::new(ErrorCode::Io, format!("The files of {ident} could not be checked, so the game was not started ({why}). Try again in a moment. If it happens again, look at what the security program on this PC has blocked."))
+}
+
 fn sha_key(ident: &str, rev: &str) -> String {
     format!("pack.sha.{ident}@{rev}")
 }
@@ -303,6 +307,11 @@ impl Backend {
             Ok(()) => Ok(()),
             Err(diff) => {
                 let _ = std::fs::remove_dir_all(dir);
+                // the archive was checked before it was unpacked, so a file that is not there any more was taken away here
+                if let Some(hz_index::FileMismatch::Missing(gone)) = diff.iter().find(|d| matches!(d, hz_index::FileMismatch::Missing(_))) {
+                    let name = gone.rsplit('/').next().unwrap_or(gone);
+                    return Err(AppError::new(ErrorCode::Io, format!("{name} disappeared while the mod was being unpacked, so the mod was not installed. A security program on this PC has probably removed it: look at what it has blocked, then try again.")));
+                }
                 Err(AppError::new(ErrorCode::Unsafe, "The pack does not match the release moderators reviewed, so it was not installed.").with("files", format!("{diff:?}")))
             }
         }
@@ -418,7 +427,7 @@ impl Backend {
             if let Some(reason) = self.revocation_reason(&m.ident, &m.rev) {
                 return Err(invalid(format!("{} {} {}. Switch it off in the Garage.", m.ident, m.rev, revoked_text(&reason))));
             }
-            if let Some(path) = self.changed_reviewed_files(&m.ident, &m.rev, false) {
+            if let Some(path) = self.check_reviewed_files(&m.ident, &m.rev, false)? {
                 let _ = self.set_kv(&code_changed_key(&m.ident, &m.rev), "1");
                 return Err(AppError::new(ErrorCode::Unsafe, format!("{path} of {} is no longer the reviewed file. Press Repair on {} in the Garage before launching.", m.ident, m.ident)));
             }
@@ -429,13 +438,10 @@ impl Backend {
     /// For a reviewed release: the first file on disk that is not exactly the reviewed one (changed, added or missing),
     /// as the signed index lists them. A full check that passes records each file's size and time, and the hashes of the
     /// files that can run (`code_files`); later checks hash everything again only when a size or time changed, unless
-    /// `deep` (Repair).
-    pub(crate) fn changed_reviewed_files(&self, ident: &str, rev: &str, deep: bool) -> Option<String> {
-        let c = self.index_cached()?;
-        if self.review_state(ident, rev) != "reviewed" {
-            return None;
-        }
-        let release = c.index.find(ident, rev)?;
+    /// `deep` (Repair). An error when a file cannot be read: that says nothing about what is in it.
+    fn check_reviewed_files(&self, ident: &str, rev: &str, deep: bool) -> Res<Option<String>> {
+        let Some(c) = self.index_cached().filter(|_| self.review_state(ident, rev) == "reviewed") else { return Ok(None) };
+        let Some(release) = c.index.find(ident, rev) else { return Ok(None) };
         let dir = self.staged_dir(ident, rev);
         let (key, code_key) = (format!("staged.stat.{ident}@{rev}"), format!("staged.code.{ident}@{rev}"));
         let now = stat_files(&dir);
@@ -446,22 +452,42 @@ impl Backend {
             // Whoever changes a file can set its size and time back: what can run is always hashed again, against the index
             // or, for a file it lists only within one hash, against the full check. So is any file that starts like a
             // program now, whatever it was then.
-            return now.keys().filter(|p| code.contains_key(*p) || is_code_file(&dir.join(p))).find(|path| {
-                let want = release.files.iter().find(|f| &f.path == *path).map(|f| f.sha256.as_str()).or_else(|| code.get(*path).map(String::as_str));
-                !want.is_some_and(|w| hz_pack::hash::sha256_file(&dir.join(path)).is_ok_and(|h| h == w))
-            }).cloned();
+            for path in now.keys().filter(|p| code.contains_key(*p) || is_code_file(&dir.join(p))) {
+                let want = release.files.iter().find(|f| &f.path == path).map(|f| f.sha256.as_str()).or_else(|| code.get(path).map(String::as_str));
+                match hz_kernel::when_free(|| hz_pack::hash::sha256_file(&dir.join(path))) {
+                    Ok(is) if want == Some(is.as_str()) => {}
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(unreadable(ident, &format!("{path}: {}", hz_kernel::io_message(&e)))),
+                    _ => return Ok(Some(path.clone())),
+                }
+            }
+            self.files_are_reviewed(ident, rev);
+            return Ok(None);
         }
         match hz_index::check_release(&dir, release) {
             Ok(Ok(())) => {
                 let _ = self.set_kv_json(&code_key, &code_files(&dir, now.keys()));
                 let _ = self.set_kv_json(&key, &now);
-                None
+                self.files_are_reviewed(ident, rev);
+                Ok(None)
             }
-            Ok(Err(diff)) => diff.first().map(|m| match m {
+            Ok(Err(diff)) => Ok(diff.first().map(|m| match m {
                 hz_index::FileMismatch::Missing(p) | hz_index::FileMismatch::Extra(p) | hz_index::FileMismatch::Changed(p) => p.clone(),
                 hz_index::FileMismatch::Unknown => "a file".to_owned(),
-            }),
-            Err(_) => Some("a file".to_owned()),
+            })),
+            Err(e) => Err(unreadable(ident, &e.message)),
+        }
+    }
+
+    /// The same for Repair, which also brings back what cannot be read.
+    pub(crate) fn changed_reviewed_files(&self, ident: &str, rev: &str, deep: bool) -> Option<String> {
+        self.check_reviewed_files(ident, rev, deep).unwrap_or_else(|_| Some("a file".to_owned()))
+    }
+
+    /// A file that was changed or gone at an earlier launch is the reviewed one again: the Garage no longer offers Repair.
+    fn files_are_reviewed(&self, ident: &str, rev: &str) {
+        let key = code_changed_key(ident, rev);
+        if self.kv(&key).as_deref() == Some("1") && self.set_kv(&key, "0").is_ok() {
+            self.emit("library", &serde_json::Value::Null);
         }
     }
 
