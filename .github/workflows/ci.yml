@@ -70,8 +70,24 @@ jobs:
             Start-Process "$app/uninstall.exe" -ArgumentList "/S", "_?=$($app.Replace('/', '\'))" -Wait
             if (Test-Path "$app/hz-app.exe") { throw "HorizonMods was not removed" }
           }
+          # a folder it can't write to: it says so and leaves no entry, shortcut or link
+          $locked = "$env:RUNNER_TEMP\locked"
+          New-Item -ItemType Directory $locked | Out-Null
+          icacls $locked /deny "${env:USERNAME}:(OI)(CI)(WD,AD)"
+          $run = Start-Process $setup -ArgumentList "/S", "/D=$locked" -Wait -PassThru
+          if ($run.ExitCode -eq 0) { throw "an install that wrote nothing was called a success" }
+          if (Test-Path HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/HorizonMods) { throw "HorizonMods was registered without its program" }
           Start-Process $setup -ArgumentList "/S" -Wait
           if (!(Test-Path "$app/hz-app.exe")) { Get-ChildItem $env:LOCALAPPDATA; throw "HorizonMods was not installed" }
+          # into another folder: the program moves, one copy is left, and it starts with the computer from its new place
+          $run = "HKCU:/Software/Microsoft/Windows/CurrentVersion/Run"
+          $moved = "$env:RUNNER_TEMP\moved here"
+          Set-ItemProperty $run HorizonMods "`"$($app.Replace('/', '\'))\hz-app.exe`" --hidden"
+          Start-Process $setup -ArgumentList "/S", "/D=$moved" -Wait
+          if (!(Test-Path "$moved/hz-app.exe") -or (Test-Path $app)) { throw "installing into another folder left the first copy behind" }
+          if ((Get-ItemProperty $run).HorizonMods -ne "`"$moved\hz-app.exe`" --hidden") { throw "HorizonMods still starts from its old folder" }
+          Start-Process $setup -ArgumentList "/S", "/D=$($app.Replace('/', '\'))" -Wait
+          if (!(Test-Path "$app/hz-app.exe") -or (Test-Path $moved)) { throw "HorizonMods did not move back" }
           cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
           Remove-App
           cargo run -q -p hz-apply --example modded_game -- stock "$data/state" $game
