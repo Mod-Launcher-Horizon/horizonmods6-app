@@ -75,6 +75,27 @@ fn options_reach_the_game_folder_and_leave_it_again() {
 }
 
 #[test]
+fn a_change_to_the_options_file_in_the_game_folder_is_never_promised_back() {
+    let e = Env::new();
+    add(&e, pack("ann/sky", "1.0.0").field("tunables", json!([{"key": "haze", "label": "Haze", "kind": "number", "min": 0, "max": 1, "default": 0.5}])), "sky.hzpack");
+    e.b.library_set_enabled("ann/sky", true).unwrap();
+    let file = e.game.join("horizon/options/ann__sky.json");
+    let launch = |mode| {
+        e.b.launch(mode).unwrap();
+        wait_idle(&e.b);
+    };
+    launch(LaunchMode::Modded);
+    for next in [LaunchMode::Stock, LaunchMode::Modded] {
+        std::fs::write(&file, b"{\"options\":{\"haze\":0.875}}").unwrap();
+        launch(next);
+        launch(LaunchMode::Modded);
+        assert!(std::fs::read_to_string(&file).unwrap().contains("0.5"), "what the Garage says counts");
+        let told = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).collect::<Vec<_>>();
+        assert!(told.iter().any(|t| t.contains("options set in the Garage")) && !told.iter().any(|t| t.contains("go back in")), "{told:?}");
+    }
+}
+
+#[test]
 fn options_from_a_shared_loadout_are_checked_and_what_the_pack_does_not_allow_is_dropped() {
     let e = Env::new();
     let options = json!([
