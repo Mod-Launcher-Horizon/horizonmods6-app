@@ -1600,6 +1600,29 @@ fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_serve
 }
 
 #[test]
+fn a_pack_json_that_cannot_be_read_is_said_and_never_taken_for_none() {
+    let e = Env::new();
+    let folder = e.scratch.path().join("own");
+    std::fs::create_dir_all(&folder).unwrap();
+    let at = folder.join("pack.json");
+    let scan = || e.b.workshop_scan_folder(folder.to_str().unwrap());
+    assert_eq!(scan().unwrap().draft["rev"], "0.1.0", "no pack.json: an empty form");
+    let good = r#"{"ident":"ann/own","rev":"3.2.1"}"#;
+    // what Windows editors write
+    let wide = |mark: [u8; 2], unit: fn(u16) -> [u8; 2]| mark.into_iter().chain(good.encode_utf16().flat_map(unit)).collect::<Vec<u8>>();
+    for bytes in [good.as_bytes().to_vec(), [b"\xEF\xBB\xBF", good.as_bytes()].concat(), wide([0xFF, 0xFE], u16::to_le_bytes), wide([0xFE, 0xFF], u16::to_be_bytes)] {
+        std::fs::write(&at, bytes).unwrap();
+        assert_eq!(scan().unwrap().draft["rev"], "3.2.1");
+    }
+    for (bad, words) in [(r#"{"rev":"3.2.1",}"#, "line 1 column 16"), ("{ // mine\n}", "not valid JSON"), ("", "not valid JSON"), ("null", "does not describe a mod"), ("[]", "does not describe a mod")] {
+        std::fs::write(&at, bad).unwrap();
+        let Err(err) = scan() else { panic!("{bad} was taken for an empty form") };
+        assert!(err.message.contains(words) && err.message.contains("rename it"), "{bad}: {}", err.message);
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), bad);
+    }
+}
+
+#[test]
 fn workshop_builds_validated_packs_and_requires_sign_in() {
     let e = Env::new();
     let folder = e.scratch.path().join("proj");

@@ -437,6 +437,8 @@ function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; 
   );
 }
 
+/** The same JSON in any key order gives the same text. */
+const sorted = (x: unknown): string => JSON.stringify(x, (_, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 type Draft = { text: string; description: string; pairs?: [string, string][]; /** Files left out of the pack; absent until the creator has chosen. */ out?: string[]; /** Every file that was in the folder then. */ files?: string[]; /** What the server had as the page text when this was written: a draft of an older text does not replace a newer one. */ base?: string | null; shots?: string[]; changelog?: string };
 /** Uploading a pack made from a folder is switched off until the server has storage for it: packs are published from your repository. */
 const FOLDER_UPLOAD = false;
@@ -632,6 +634,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
   }, [backend, ident, pageText]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = useMemo(() => validateManifest(text), [text]);
   const handle = useApp((s) => (s.account.kind === "member" ? s.account.handle : ""));
+  const toast = useApp((s) => s.toast);
   // 2.0.1-rc.1: the server refuses it on Release, where every player would get it as an update
   const testVersion = /^\d+\.\d+\.\d+-/.test(String(v.json?.rev ?? ""));
   // text that cannot be read is left alone: a field set now would replace all of it
@@ -708,8 +711,11 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
     pick1(p);
   };
   const pick1 = (p: string) => setShots((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : cur.length < MAX_SHOTS ? [...cur, p] : cur));
+  /** What pack.json in the folder said when it was read or built here; anything else was written by the creator in another program. */
+  const seen = useRef(new Set<string>());
   const load = (scan: { folder: string; files: string[]; draft: unknown; images: ImageFile[]; links?: string[]; moreImages?: number; repo: RepoRef | null }) => {
     asked.current = new Set(); setThumbs({}); setShots([]);
+    seen.current = new Set([sorted(scan.draft)]);
     setAppeared([]); setFolder(scan.folder); setFiles(scan.files); setImages(scan.images); setRepoRef(scan.repo);
     const d = scan.draft as Record<string, unknown>; const c = d.credits as unknown[] | undefined; const noBlurb = String(d.blurb ?? "").trim() === "";
     const suggested = new Set([...defaultLeftOut(scan.files), ...junkFiles(scan.files)]);
@@ -774,6 +780,13 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
   const leftOutNow = async () => {
     const now = await act(() => backend.workshop.scanFolder(folder as string));
     if (!now) return null;
+    // the build writes pack.json: what the creator changed in it since would be gone without a word
+    const theirs = sorted(now.draft);
+    if (now.files.includes("pack.json") && !seen.current.has(theirs)) {
+      seen.current.add(theirs);
+      toast("error", "pack.json in the folder was changed outside HorizonMods, so nothing was built. Choose the folder again to read it, or press Build pack again to replace it with what is here.", true);
+      return null;
+    }
     const known = new Set(files);
     const before = collapse(files, out);
     const auto = new Set([...defaultLeftOut(now.files), ...junkFiles(now.files)]);
@@ -794,6 +807,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
     const exclude = await leftOutNow();
     if (!exclude) return;
     const b = await act(() => backend.workshop.buildPack(folder as string, json, exclude));
+    if (b) seen.current.add(sorted(json));
     if (b && testVersion && channel === "release") setChannel("beta");
     if (b) { setNotPushed(false); setBuilt(b); setRepoPath(b.repoPath ?? ""); }
   };

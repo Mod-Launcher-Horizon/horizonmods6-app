@@ -52,6 +52,26 @@ describe("building a pack", () => {
     expect(await screen.findByText(/Built · /)).toBeInTheDocument();
   });
 
+  it("stops before it would replace a pack.json the creator changed in another program", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const scan = await backend.workshop.scanFolder("C:/mods/t");
+    const read = vi.spyOn(backend.workshop, "scanFolder").mockResolvedValue({ ...scan, files: [...scan.files, "pack.json"] });
+    const user = await toBuild(backend);
+    const build = vi.spyOn(backend.workshop, "buildPack");
+    const press = async () => user.click(await screen.findByRole("button", { name: "Build pack" }));
+    read.mockResolvedValue({ ...scan, files: [...scan.files, "pack.json"], draft: { ...(scan.draft as object), blurb: "Written in my own editor" } });
+    await press();
+    expect(await screen.findByText(/pack\.json in the folder was changed outside HorizonMods/)).toBeInTheDocument();
+    expect(build).not.toHaveBeenCalled();
+    await press();
+    expect(await screen.findByText(/Built · /)).toBeInTheDocument();
+    // what the build wrote, in whatever order the keys come back, is no change
+    const wrote = Object.fromEntries(Object.entries(build.mock.calls[0]![1] as object).reverse());
+    read.mockResolvedValue({ ...scan, files: [...scan.files, "pack.json"], draft: wrote });
+    await press();
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
   it("says that a changelog is too long before anything is sent", async () => {
     const backend = new MockBackend({ simulate: false });
     const user = await toBuild(backend);
