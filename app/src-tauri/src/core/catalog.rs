@@ -128,20 +128,23 @@ impl Backend {
     pub(crate) fn gateway(&self, mut req: ApiRequest, path: &str) -> Res<String> {
         let base = self.gateway_base()?;
         req.url = format!("{}/{}", base.as_str().trim_end_matches('/'), path);
-        let had_token = req.token.is_some();
+        let used = req.token.clone();
+        let had_token = used.is_some();
         let result = self.deps.api.call(req);
+        // Signed out, or in as someone else, while this was on its way: the answer says nothing about the account here now.
+        let still = || had_token && self.token() == used;
         match &result {
             Ok(_) => {
                 self.set_online(true);
-                if had_token {
+                if still() {
                     self.note_session_works();
                     self.note_suspended(false);
                 }
             }
-            Err(e) if had_token && e.message.starts_with(SUSPENDED) => self.note_suspended(true),
+            Err(e) if e.message.starts_with(SUSPENDED) && still() => self.note_suspended(true),
             Err(e) if is_offline(e) => self.set_online(false),
             // The server only keeps a session for a while. When it says so, the account is signed out here too, so the app asks to sign in again instead of failing every call.
-            Err(e) if had_token && session_gone(&crate::error::user_message(e)) => self.expire_session(),
+            Err(e) if session_gone(&crate::error::user_message(e)) && still() => self.expire_session(),
             Err(_) => {}
         }
         result.map_err(|e| if had_token && e.message.starts_with(super::api::ADULT_ONLY) && self.birth_is_set() { invalid(super::api::ADULT_ONLY) } else { e })
@@ -191,11 +194,13 @@ impl Backend {
     }
 
     /// Network answer, or the last good one when the network is down. `adult`: 18+ mods were asked for, and the key says so; an
-    /// 18+ page fetched without that is not kept. Every `cache.` entry goes when the account signs out or its session ends.
+    /// 18+ page fetched without that is not kept. Every `cache.` entry goes when the account signs out or its session ends, and
+    /// a page that arrives after that is not kept either.
     fn cached_get(&self, path: &str, cache_key: &str, adult: bool) -> Res<Value> {
+        let who = self.token();
         match self.gateway_get_json(path) {
             Ok(v) => {
-                if adult || v["nsfw"] != true {
+                if (adult || v["nsfw"] != true) && self.token() == who {
                     self.set_kv(cache_key, &v.to_string())?;
                 }
                 Ok(v)
