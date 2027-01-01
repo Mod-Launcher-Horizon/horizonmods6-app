@@ -158,6 +158,8 @@ export function Home() {
   const stale = mods.filter((m) => m.enabled && (m.compat === "needs-update" || m.compat === "incompatible")).length;
   const broken = mods.filter((m) => m.enabled && (m.damaged || m.codeChanged)).length;
   const toCheck = mode === "stock" ? [] : [waiting.length > 0 ? `${waiting.length} ${waiting.length === 1 ? "mod is" : "mods are"} missing something` : "", broken > 0 ? `${broken} ${broken === 1 ? "mod is" : "mods are"} damaged or ${broken === 1 ? "has" : "have"} changed files` : "", open.length > 0 ? `${open.length} conflict${open.length === 1 ? "" : "s"}` : "", stale > 0 ? `${stale} ${stale === 1 ? "mod needs" : "mods need"} an update` : ""].filter(Boolean);
+  // the strip below counts more than these warnings (a mod for an unknown game build), and the two must not disagree
+  const calm = toCheck.length === 0 && (mode === "stock" || horizonSegments(sequence.order, mods, open).every((s) => s === "ok" || s === "off"));
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
   const title = running ? "Game is running" : !install ? "No game found" : ((waiting.length > 0 || mods.some((m) => m.enabled && (m.codeChanged || m.damaged))) && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : toCheck.length > 0 ? "Ready, with warnings" : "Ready to drive";
 
@@ -179,7 +181,7 @@ export function Home() {
           <div className="hero-text">
             <span className="hero-game">{install && <OrbitRing value={ORBIT[launch.phase] ?? null} size={76}><img className="game-icon" src="/logo.png" width={48} height={48} alt="HorizonMods" /></OrbitRing>}<span className="mono muted small">{install ? "Game" : "Game · NOT DETECTED"}</span></span>
             <h1>{title}</h1>
-            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on{toCheck.length === 0 ? " · nothing to check" : ""}</span>
+            <span className="small">{active ? `Loadout “${active.name}” · ` : ""}{on} {on === 1 ? "mod" : "mods"} on{calm ? " · nothing to check" : ""}</span>
             {install && !running && toCheck.length > 0 && <span className="small status-warn">Check before you play: {toCheck.join(" and ")}.</span>}
             {install && !running && game?.modsPlaced && <span className="small">Mod files are in the game folder and stay there when the game closes. Before you start the game from somewhere else without mods, use Reset to stock.</span>}
             {game?.drift && <span className="small status-warn">Game files changed outside HorizonMods. Launch will put your mods back in; settings you changed in a mod's text files stay.</span>}
