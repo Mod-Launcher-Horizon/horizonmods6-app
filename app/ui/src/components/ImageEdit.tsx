@@ -76,7 +76,7 @@ function ImageDialog({ kind, handle, mayUpload, look, onLook, onClose }: { kind:
   const choose = (change: Parameters<typeof backend.account.setLook>[0]) => void backend.account.setLook(change).then((l) => { onLook(l); onClose(); }, (e: unknown) => setErr(said(e) ?? "Could not save that. Try again."));
   const send = (data: string) => void backend.account.setImage(kind, data).then((l) => { onLook(l); onClose(); }, (e: unknown) => { setErr(said(e) ?? "That image could not be used. Try a PNG, JPEG or WebP."); setFile(null); });
   return (
-    <div className="scrim" onClick={onClose}>
+    <div className="scrim" onClick={(e) => e.detail < 2 && onClose()}>
       <div className="dialog ie-dialog" role="dialog" aria-modal="true" aria-label={file ? "Edit image" : "Choose image"} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="ie-x" aria-label="Close" onClick={onClose}>×</button>
         {file ? (
