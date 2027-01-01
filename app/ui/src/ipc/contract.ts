@@ -504,8 +504,8 @@ export interface Backend {
     image(folder: string, path: string): Promise<{ mime: string; data: string }>;
     /** Subjects of the latest commits of the folder's repository (newest first), for writing a changelog. */
     recentCommits(folder: string): Promise<string[]>;
-    /** Whether `path` in that pushed commit (the latest when null) is the very pack at `built`; null when git cannot tell. */
-    packPushed(folder: string, commit: string | null, path: string, built: string): Promise<boolean | null>;
+    /** The pushed commit (that one, or the latest when null) in which `path` is the very pack at `built`; "" when it is not, null when git cannot tell. */
+    packPushed(folder: string, commit: string | null, path: string, built: string): Promise<string | null>;
     /** Pushed commits of the folder's repository, newest first. */
     pushedCommits(folder: string): Promise<PushedCommit[]>;
     /** The long description on the mod's page. */

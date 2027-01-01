@@ -1,11 +1,14 @@
 //! Deterministic `.hzpack` builder: same folder contents always give identical bytes.
-use crate::archive::MANIFEST_NAME;
+use crate::archive::{Limits, MANIFEST_NAME, RATIO_MIN_SIZE};
 use crate::manifest::validate;
 use crate::safe_path::SafePath;
 use hz_kernel::{AppError, ErrorCode};
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::Path;
+use std::rc::Rc;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -20,7 +23,8 @@ fn collect(dir: &Path, prefix: &str, exclude: &[String], out: &mut Vec<(String, 
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
         // History and earlier packs are not content: without this a repository root would pack its own .git and packs/.
-        if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+        // In a submodule or a second working tree `.git` is a file, which names a folder on the creator's computer.
+        if name == ".git" || (ty.is_dir() && name == "node_modules") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue;
         }
         if ty.is_symlink() {
@@ -89,6 +93,12 @@ fn secret_reason(rel: &str, path: &Path) -> Option<&'static str> {
 /// Like `build_pack`, but the files and folders named in `exclude` (paths inside the folder) stay out of the pack. `pack.json` cannot be left out,
 /// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` and the launch program are in the pack.
 pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
+    Ok(build_pack_up_to(folder, exclude, u64::MAX)?.unwrap_or_default())
+}
+
+/// Like `build_pack_excluding`, but stops as soon as the pack is larger than `max` bytes: then `None`. A folder of some gigabytes is
+/// not read and packed in memory to the end only to be refused.
+pub fn build_pack_up_to(folder: &Path, exclude: &[String], max: u64) -> Result<Option<Vec<u8>>, AppError> {
     for e in exclude {
         SafePath::parse(e.trim_end_matches('/'))?;
         if e == MANIFEST_NAME {
@@ -101,6 +111,8 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         let codes: Vec<&str> = issues.iter().map(|i| i.code).collect();
         AppError::new(ErrorCode::Invalid, "pack.json failed validation").with("issues", codes.join(","))
     })?;
+    // `Value` keeps the last of two fields with one name; the launcher refuses such a file, so nobody could install the pack.
+    serde_json::from_str::<crate::PackManifest>(&manifest).map_err(|e| AppError::new(ErrorCode::Invalid, format!("pack.json: {e}")))?;
 
     let mut all = Vec::new();
     collect(folder, "", exclude, &mut all)?;
@@ -135,23 +147,78 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         return Err(AppError::new(ErrorCode::Invalid, format!("{name} is only a Git LFS pointer, not the real file; run \"git lfs pull\" in the folder and build again")).with("path", name.clone()));
     }
 
-    let opts = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated)
-        .compression_level(Some(6))
-        .last_modified_time(DateTime::default())
-        .unix_permissions(0o644);
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-    for (name, path) in files {
-        zip.start_file(name, opts).map_err(io_err)?;
-        zip.write_all(&fs::read(path)?)?;
+    let Some(pack) = zip_files(&files, &HashSet::new(), max)? else { return Ok(None) };
+    let blank = too_compressed(&pack)?;
+    if blank.is_empty() { Ok(Some(pack)) } else { zip_files(&files, &blank, max) }
+}
+
+/// The zip being written, and how long it is by now: the zip library gives no look at it before the end.
+struct Counted {
+    zip: Cursor<Vec<u8>>,
+    len: Rc<Cell<u64>>,
+}
+
+impl Write for Counted {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.zip.write(buf)?;
+        self.len.set(self.zip.get_ref().len() as u64);
+        Ok(n)
     }
-    Ok(zip.finish().map_err(io_err)?.into_inner())
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Seek for Counted {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.zip.seek(pos)
+    }
+}
+
+/// The files as a zip, those in `stored` without compression. `None` when it gets larger than `max`: no further file is read then.
+fn zip_files(files: &[(String, std::path::PathBuf)], stored: &HashSet<String>, max: u64) -> Result<Option<Vec<u8>>, AppError> {
+    let opts = SimpleFileOptions::default().last_modified_time(DateTime::default()).unix_permissions(0o644);
+    let len = Rc::new(Cell::new(0));
+    let mut zip = ZipWriter::new(Counted { zip: Cursor::new(Vec::new()), len: Rc::clone(&len) });
+    for (name, path) in files {
+        if len.get() > max {
+            return Ok(None);
+        }
+        let opts = if stored.contains(name) {
+            opts.compression_method(CompressionMethod::Stored)
+        } else {
+            opts.compression_method(CompressionMethod::Deflated).compression_level(Some(6))
+        };
+        zip.start_file(name, opts).map_err(io_err)?;
+        // whole, not in pieces: the packed bytes depend on that, and the same folder has to give the same pack with every version
+        let bytes = fs::read(path).map_err(|e| {
+            let e = AppError::from(e);
+            AppError { message: format!("{name}: {}", e.message), ..e } // held by another program, or gone since the folder was listed
+        })?;
+        zip.write_all(&bytes)?;
+    }
+    let pack = zip.finish().map_err(io_err)?.zip.into_inner();
+    Ok((pack.len() as u64 <= max).then_some(pack))
+}
+
+/// The files that make the pack look like a zip bomb to the server and the launcher, such as an all-black texture.
+fn too_compressed(pack: &[u8]) -> Result<HashSet<String>, AppError> {
+    let max = Limits::default().max_ratio;
+    let mut zip = zip::ZipArchive::new(Cursor::new(pack)).map_err(io_err)?;
+    let mut entries = Vec::new();
+    for i in 0..zip.len() {
+        let e = zip.by_index_raw(i).map_err(io_err)?;
+        entries.push((e.name().map_err(io_err)?.into_owned(), e.size(), e.compressed_size().max(1)));
+    }
+    let (size, packed) = entries.iter().fold((0, 0), |(s, p), e| (s + e.1, p + e.2));
+    let whole = size >= RATIO_MIN_SIZE && size / packed.max(1) > max;
+    Ok(entries.into_iter().filter(|(_, size, packed)| (whole || *size >= RATIO_MIN_SIZE) && size / packed > max).map(|e| e.0).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::archive::{Limits, extract, read_manifest};
+    use crate::archive::{extract, read_manifest};
     use hz_kernel::CancelToken;
 
     const MANIFEST: &str = r#"{"ident":"aa/bb","title":"T","rev":"1.0.0","blurb":"By HorizonMods","credits":[{"who":"X","role":"r"}],
@@ -167,6 +234,32 @@ mod tests {
     }
 
     #[test]
+    fn a_field_written_twice_is_refused() {
+        let t = folder();
+        for (old, new) in [(r#""rev":"1.0.0""#, r#""rev":"1.0.0","rev":"1.0.0""#), (r#""src":"d/""#, r#""src":"x/","src":"d/""#)] {
+            fs::write(t.path().join("pack.json"), MANIFEST.replace(old, new)).unwrap();
+            let e = build_pack(t.path()).unwrap_err();
+            assert!(e.message.contains("duplicate field"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_pack_that_gets_too_large_is_given_up_early() {
+        let t = folder();
+        let whole = build_pack(t.path()).unwrap();
+        assert_eq!(build_pack_up_to(t.path(), &[], whole.len() as u64).unwrap().as_ref(), Some(&whole));
+        // wherever the limit falls: inside a file, between two, or in the list at the end
+        for max in 0..whole.len() as u64 {
+            assert_eq!(build_pack_up_to(t.path(), &[], max).unwrap(), None, "{max}");
+        }
+        // numbers in a row do not get small, and the file behind them would take the longest
+        let noise: Vec<u8> = (0..400_000u32).flat_map(|n| n.wrapping_mul(2_654_435_761).to_le_bytes()).collect();
+        fs::write(t.path().join("d/noise"), &noise).unwrap();
+        assert_eq!(build_pack_up_to(t.path(), &[], 100_000).unwrap(), None);
+        assert_eq!(zip_files(&[("a".into(), t.path().join("d/noise")), ("b".into(), t.path().join("not there"))], &HashSet::new(), 100_000).unwrap(), None, "the next file is not even opened");
+    }
+
+    #[test]
     fn build_is_reproducible_and_roundtrips() {
         let t = folder();
         let one = build_pack(t.path()).unwrap();
@@ -179,6 +272,23 @@ mod tests {
         let r = extract(Cursor::new(&one), out.path(), &Limits::default(), &CancelToken::new()).unwrap();
         assert_eq!(r.files, 3);
         assert_eq!(fs::read_to_string(out.path().join("d/b.txt")).unwrap(), "bbb");
+    }
+
+    #[test]
+    fn blank_files_are_stored_so_that_the_pack_can_be_installed() {
+        let opens = |t: &tempfile::TempDir| extract(Cursor::new(&build_pack(t.path()).unwrap()), tempfile::tempdir().unwrap().path(), &Limits::default(), &CancelToken::new());
+        let t = folder();
+        fs::write(t.path().join("d/black.dds"), vec![0; 512 * 1024]).unwrap();
+        assert_eq!(opens(&t).unwrap().files, 4);
+        assert_eq!(build_pack(t.path()).unwrap(), build_pack(t.path()).unwrap());
+
+        // small ones are looked at together
+        let t = folder();
+        for i in 0..40 {
+            fs::write(t.path().join(format!("d/{i}.dds")), vec![0; 60_000]).unwrap();
+        }
+        let pack = build_pack(t.path()).unwrap();
+        assert!(pack.len() * 200 > 40 * 60_000 && too_compressed(&pack).unwrap().is_empty());
     }
 
     #[test]
@@ -206,6 +316,23 @@ mod tests {
         m["place"] = serde_json::json!([{ "src": "nowhere/", "dest": "game:/horizon/x/" }]);
         fs::write(t.path().join("pack.json"), m.to_string()).unwrap();
         assert!(build_pack(t.path()).unwrap_err().to_string().contains("nowhere"));
+    }
+
+    #[test]
+    fn the_git_file_of_a_submodule_stays_out_of_the_pack() {
+        let t = folder();
+        let plain = build_pack(t.path()).unwrap();
+        fs::write(t.path().join(".git"), "gitdir: C:/Users/Some Name/mod/.git/modules/x\n").unwrap();
+        assert!(build_pack(t.path()).unwrap() == plain);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_file_another_program_holds_is_named() {
+        let t = folder();
+        let _held = std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 0).open(t.path().join("d/b.txt")).unwrap();
+        let e = build_pack(t.path()).unwrap_err();
+        assert!(e.code == ErrorCode::Io && e.message.starts_with("d/b.txt: another program is using it"), "{}", e.message);
     }
 
     #[test]

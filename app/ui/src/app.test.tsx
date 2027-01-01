@@ -551,6 +551,39 @@ describe("Workshop publish from a repository", () => {
     await user.click(screen.getByRole("button", { name: "Publish from repository" }));
     expect(fromRepo).toHaveBeenCalledWith(expect.objectContaining({ commit: "9a0c".repeat(10) }));
   });
+
+  it("publishes the commit it looked at, not whatever is the latest by then", async () => {
+    const { backend, user } = setup("/workshop");
+    const fromRepo = vi.spyOn(backend.workshop, "publishFromRepo");
+    const status = await backend.workshop.creatorStatus();
+    vi.spyOn(backend.workshop, "creatorStatus").mockResolvedValue({ ...status, repos: [{ kind: "github", ref: "marlow/tide-lines", as: "marlow" }] });
+    const pushed = vi.spyOn(backend.workshop, "packPushed").mockResolvedValueOnce("").mockResolvedValue("7e57".repeat(10));
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    const rev = await screen.findByLabelText("Version");
+    await user.clear(rev);
+    await user.type(rev, "1.7.0");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Build pack" }));
+    await user.type(await screen.findByLabelText("Changelog"), "First cut");
+    const path = screen.getByLabelText("Path of the pack in your repository");
+    if (!(path as HTMLInputElement).value) await user.type(path, "packs/tide-lines-1.7.0.hzpack");
+    await user.click(screen.getByRole("button", { name: "Publish from repository" }));
+    await user.click(await screen.findByRole("button", { name: "Check again" }));
+    expect(fromRepo).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Publish from repository" }));
+    await waitFor(() => expect(fromRepo).toHaveBeenCalledWith(expect.objectContaining({ commit: "7e57".repeat(10) })));
+    expect(pushed).toHaveBeenCalledTimes(2);
+  });
+
+  it("names a repository on a forge that only a newer server knows", async () => {
+    const { backend, user } = setup("/workshop");
+    const status = await backend.workshop.creatorStatus();
+    vi.spyOn(backend.workshop, "creatorStatus").mockResolvedValue({ ...status, role: "user", request: { status: "pending", message: "", link: "", verified: { kind: "sourcehut" as never, ref: "ann/tide", as: "ann" } } });
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByText(/Verified: you own/)).toHaveTextContent("ann/tide (sourcehut, signed in as ann)");
+  });
 });
 
 describe("Workshop details step", () => {

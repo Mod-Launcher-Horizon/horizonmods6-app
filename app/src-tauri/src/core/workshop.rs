@@ -4,6 +4,7 @@ use super::dto::{BuiltPack, Deletion, FolderScan, ImageFile, PublishRequest, Pus
 use super::paths::{existing_dir, existing_file, write_atomic};
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, not_found};
+use hz_kernel::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -16,9 +17,11 @@ const MAX_SCAN_DEPTH: usize = 16;
 const MAX_UPLOAD: u64 = 75 * 1024 * 1024;
 
 /// A pack for the platform may weigh 75 MiB at most (the server reads it whole to check it). Said when it is built, not at the end.
+const TOO_LARGE: &str = "A mod for the platform may weigh 75 MiB at most: leave out what players do not need, or compress the textures.";
+
 pub(crate) fn check_pack_size(bytes: u64) -> Res<()> {
     if bytes > MAX_UPLOAD {
-        return Err(invalid(format!("This pack is {} MiB. A mod for the platform may weigh 75 MiB at most: leave out what players do not need, or compress the textures.", bytes.div_ceil(1024 * 1024))));
+        return Err(invalid(format!("This pack is {} MiB. {TOO_LARGE}", bytes.div_ceil(1024 * 1024))));
     }
     Ok(())
 }
@@ -124,6 +127,32 @@ fn in_flight(projects: &[WorkshopProject]) -> bool {
     projects.iter().any(|p| p.deletion.as_ref().is_some_and(|d| d.status == "requested")) || projects.iter().flat_map(|p| &p.versions).any(|v| matches!(v.status, WorkshopStatus::Uploading | WorkshopStatus::Processing | WorkshopStatus::InReview))
 }
 
+/// The pack.json a creator already has in the folder. One that is there but can't be read is an error, not an empty form: a
+/// build writes pack.json, so theirs would be lost. A text editor's byte-order mark and UTF-16 are read like plain UTF-8.
+fn own_manifest(folder: &Path) -> Res<Option<Value>> {
+    const KEEP: &str = "Fix it in a text editor, or rename it to start with an empty form, then choose the folder again. Nothing was changed.";
+    let bytes = match std::fs::read(folder.join("pack.json")) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(invalid(format!("The pack.json in this folder can't be opened: {}.", hz_kernel::io_message(&e)))),
+    };
+    if bytes.len() >= 1024 * 1024 {
+        return Err(invalid(format!("The pack.json in this folder is over 1 MB, so it can't be a mod's. {KEEP}")));
+    }
+    let utf16 = |unit: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].as_chunks::<2>().0.iter().map(|c| unit(*c)).collect::<Vec<_>>()).into_bytes();
+    let text = match bytes.as_slice() {
+        [0xFF, 0xFE, ..] => utf16(u16::from_le_bytes),
+        [0xFE, 0xFF, ..] => utf16(u16::from_be_bytes),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => rest.to_vec(),
+        all => all.to_vec(),
+    };
+    match serde_json::from_slice::<Value>(&text) {
+        Ok(v) if v.is_object() => Ok(Some(v)),
+        Ok(_) => Err(invalid(format!("The pack.json in this folder does not describe a mod: it has to start with {{ and end with }}. {KEEP}"))),
+        Err(e) => Err(invalid(format!("The pack.json in this folder is not valid JSON ({e}). {KEEP}"))),
+    }
+}
+
 /// Every problem of a pack.json, each with the field it is about ("place[0].dest"), as one message.
 pub(crate) fn describe_issues(issues: &[hz_pack::PackIssue]) -> String {
     let field = |p: &str| {
@@ -174,7 +203,7 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, links: &m
         let name = e.file_name().into_string().map_err(|_| invalid("A file name is not valid text."))?;
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
-        if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+        if name == ".git" || (ty.is_dir() && name == "node_modules") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue; // not part of a pack, see hz_pack::build
         }
         if ty.is_symlink() {
@@ -200,7 +229,7 @@ const FORGES: [(&str, &str); 3] = [("github", "github.com"), ("gitlab", "gitlab.
 /// GitHub and Codeberg take `owner/repo`; GitLab also takes nested groups (`group/sub/project`). Every part is checked, so nothing
 /// can be read as a git option, and GitLab's own pages (`/-/tree/...`) are refused.
 fn forge_path(raw: &str) -> Option<(&'static str, String)> {
-    let u = raw.trim().trim_end_matches('/');
+    let u = &bare_address(raw.trim().trim_end_matches('/'));
     let (kind, rest) = FORGES.iter().find_map(|&(kind, host)| {
         [format!("https://{host}/"), format!("git@{host}:"), format!("ssh://git@{host}/"), format!("{host}/")]
             .iter()
@@ -209,6 +238,16 @@ fn forge_path(raw: &str) -> Option<(&'static str, String)> {
     })?;
     let path = rest.strip_suffix(".git").unwrap_or(rest);
     forge_path_ok(kind, path).then(|| (kind, path.to_owned()))
+}
+
+/// An address without the name, password or token before its host, and without the port that ssh uses anyway. Git takes both, and some
+/// programs write them into the address of a clone.
+fn bare_address(u: &str) -> String {
+    let Some((scheme, rest)) = u.split_once("://").filter(|(s, _)| matches!(*s, "https" | "ssh")) else { return u.to_owned() };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let (host, login) = if scheme == "ssh" { (host.strip_suffix(":22").unwrap_or(host), "git@") } else { (host.strip_suffix(":443").unwrap_or(host), "") };
+    format!("{scheme}://{login}{host}/{path}")
 }
 
 fn forge_path_ok(kind: &str, path: &str) -> bool {
@@ -445,8 +484,9 @@ fn pushed_commits(folder: &Path) -> Vec<PushedCommit> {
         .collect()
 }
 
-/// Whether `path` in a pushed commit (the upstream branch when none is named) is the very file `built`. What git said when it cannot tell.
-pub(super) fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Result<bool, String> {
+/// The pushed commit (the newest of the upstream branch when none is named) in which `path` is the very file `built`; empty when it is
+/// another file there, or none. What git said when it cannot tell.
+pub(super) fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built: &Path) -> Result<String, String> {
     let run = |args: &[&str], input: Stdio| -> Result<String, String> {
         let mut cmd = git_in(folder).ok_or("not in a repository")?;
         let out = cmd.args(args).stdin(input).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
@@ -455,9 +495,10 @@ pub(super) fn pack_pushed(folder: &Path, commit: Option<&str>, path: &str, built
         }
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
-    let there = run(&["ls-tree", "--full-tree", commit.unwrap_or("@{upstream}"), "--", path], Stdio::null())?;
+    let commit = run(&["rev-parse", "--verify", &format!("{}^{{commit}}", commit.unwrap_or("@{upstream}"))], Stdio::null())?;
+    let there = run(&["ls-tree", "--full-tree", &commit, "--", path], Stdio::null())?;
     let mine = run(&["hash-object", "--stdin"], std::fs::File::open(built).map_err(|e| e.to_string())?.into())?;
-    Ok(there.split_whitespace().nth(2) == Some(mine.as_str()))
+    Ok(if there.split_whitespace().nth(2) == Some(mine.as_str()) { commit } else { String::new() })
 }
 
 fn is_commit_sha(s: &str) -> bool {
@@ -632,7 +673,7 @@ impl Backend {
         walk(&folder, "", 0, &mut files, &mut links)?;
         files.sort();
         links.sort();
-        let existing = std::fs::read(folder.join("pack.json")).ok().filter(|b| b.len() < 1024 * 1024).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        let existing = own_manifest(&folder)?;
         let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("My mod").replace(['-', '_'], " ").trim().chars().take(60).collect::<String>();
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let draft = existing.unwrap_or_else(|| {
@@ -868,8 +909,8 @@ impl Backend {
         Ok(if self.in_imports(&folder) { Vec::new() } else { recent_commits(&folder) })
     }
 
-    /// Whether the pack that would be published is the one that was just built; see `pack_pushed`.
-    pub fn workshop_pack_pushed(&self, raw: &str, commit: Option<&str>, path: &str, built: &str) -> Res<Option<bool>> {
+    /// Where the pack that was just built is in the repository; see `pack_pushed`.
+    pub fn workshop_pack_pushed(&self, raw: &str, commit: Option<&str>, path: &str, built: &str) -> Res<Option<String>> {
         let folder = existing_dir(raw)?;
         let path = repo_pack_path(path)?;
         let built = existing_file(built, "hzpack")?;
@@ -966,12 +1007,14 @@ impl Backend {
             return Err(invalid(format!("{f} looks like a private key, so it can't go into a pack: everyone who installs the mod would get it. Leave it out (untick it in the file list), or move it out of the folder, and build again.")));
         }
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
-        // Written only when it says something else: a file kept by hand keeps its own order and layout.
+        // Written only when it says something else, or has a field twice, which the launcher refuses: a file kept by hand keeps
+        // its own order and layout.
         let at = folder.join("pack.json");
-        if std::fs::read(&at).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).as_ref() != Some(manifest) {
-            write_atomic(&at, &text)?;
+        let same = std::fs::read(&at).is_ok_and(|b| serde_json::from_slice::<Value>(&b).is_ok_and(|v| v == *manifest) && serde_json::from_slice::<hz_pack::PackManifest>(&b).is_ok());
+        if !same {
+            write_atomic(&at, &text).map_err(|e| AppError::new(e.code, format!("the file pack.json in your folder could not be written: {}. Look whether it is marked as read-only, or open in another program.", e.message)))?;
         }
-        let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;
+        let bytes = hz_pack::build_pack_up_to(&folder, exclude, MAX_UPLOAD)?.ok_or_else(|| invalid(format!("This pack is too large. {TOO_LARGE}")))?;
         check_pack_size(bytes.len() as u64)?;
         let slug = m.ident.rsplit('/').next().unwrap_or("pack");
         let out = self.dirs.builds.join(format!("{slug}-{}.hzpack", m.rev));
@@ -1168,6 +1211,14 @@ mod tests {
             ("ssh://git@gitlab.com/lights/glow.git", Some(("gitlab", "lights/glow"))),
             ("https://codeberg.org/cora/glow", Some(("codeberg", "cora/glow"))),
             ("git@codeberg.org:cora/glow.git", Some(("codeberg", "cora/glow"))),
+            // with a login or a token, as some programs clone, and the port ssh has anyway
+            ("https://ann:ghp_0123@github.com/ann/tide.git", Some(("github", "ann/tide"))),
+            ("https://oauth2@gitlab.com/lights/sub/glow.git", Some(("gitlab", "lights/sub/glow"))),
+            ("ssh://git@github.com:22/ann/tide.git", Some(("github", "ann/tide"))),
+            ("ssh://codeberg.org/cora/glow.git", Some(("codeberg", "cora/glow"))),
+            ("https://github.com@example.com/ann/tide", None),
+            ("https://github.com:x@example.com/ann/tide", None),
+            ("ssh://git@github.com:2222/ann/tide.git", None),
             ("https://gitlab.com/lights/glow/-/tree/main", None),
             ("https://bitbucket.org/ann/tide.git", None),
             ("ann/tide", None), // a remote is always a full address
