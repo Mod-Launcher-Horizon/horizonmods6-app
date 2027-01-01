@@ -109,7 +109,19 @@ impl Backend {
     pub fn rescan(&self) -> Res<GameStatus> {
         let mut found = hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec);
         // Folders the player picked by hand live in the vault; keep them while the executable is still there.
-        let manual: Vec<_> = self.vault().games()?.into_iter().filter(|g| g.store == "manual").collect();
+        // One that a store lists too is that store's, and the player's again once the store forgets it.
+        let picked: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
+        let manual: Vec<_> = self.vault().games()?.into_iter().filter(|g| g.store == "manual" || picked.contains_key(&g.root)).collect();
+        for g in &manual {
+            // a store may write the path in other letters: the one listed here stays, its mods are recorded under it
+            let real = std::path::Path::new(&g.root).canonicalize().ok();
+            if let Some(f) = real.and_then(|real| found.iter_mut().find(|f| f.root.canonicalize().is_ok_and(|r| r == real)))
+                && let Some(exe) = f.exe.file_name().map(std::path::PathBuf::from)
+            {
+                f.root = std::path::PathBuf::from(&g.root);
+                f.exe = f.root.join(exe);
+            }
+        }
         for g in manual {
             let root = std::path::PathBuf::from(&g.root);
             let mut exe = root.join(self.manual_exe(&g.root));
@@ -131,6 +143,10 @@ impl Backend {
             let store = format!("{:?}", g.store).to_lowercase();
             let root = g.root.display().to_string();
             let build = identity.as_ref().map(|i| i.version.clone());
+            let listed = self.vault().games()?.into_iter().find(|x| x.root == root);
+            if let Some(row) = listed.filter(|row| row.store != store) {
+                self.move_game_row(&row, &root, &store)?;
+            }
             let vault_id = {
                 let v = self.vault();
                 match v.games()?.into_iter().find(|x| x.root == root) {
@@ -187,6 +203,15 @@ impl Backend {
     fn manual_exe(&self, root: &str) -> String {
         let map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.get(root).cloned().unwrap_or_else(|| self.spec.exe_name.clone())
+    }
+
+    /// Whether the game left this folder for good. On a drive that is not there now it may come back.
+    pub(crate) fn game_is_gone(&self, root: &std::path::Path) -> bool {
+        // elsewhere than on Windows a drive is a folder among others, so the folder around the game has to be there
+        let around = if cfg!(windows) { root.ancestors().last() } else { root.parent() };
+        around.is_some_and(std::path::Path::is_dir)
+            && !self.deps.probe.is_file(&root.join(self.manual_exe(&root.display().to_string())))
+            && hz_locate::detect::find_exe(root, &self.known_exes()).is_none()
     }
 
     fn known_exes(&self) -> [&str; 1] {
