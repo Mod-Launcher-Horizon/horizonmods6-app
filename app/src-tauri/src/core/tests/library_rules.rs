@@ -123,6 +123,30 @@ fn an_installed_pack_with_another_game_name_still_works_but_a_new_file_needs_the
 }
 
 #[test]
+fn a_locked_mod_that_is_uninstalled_leaves_auto_sort_working_and_comes_back_unlocked() {
+    let e = Env::new();
+    for name in ["ann/one", "bob/two", "cat/three"] {
+        add(&e, pack(name, "1.0.0"), "a.hzpack");
+    }
+    let order = e.b.sequence_get().unwrap().order;
+    e.b.sequence_set(&order, &["ann/one".into(), "bob/two".into()]).unwrap();
+    let (first, copy) = (e.b.loadouts_list().unwrap()[0].id.clone(), e.b.loadouts_duplicate("1").unwrap().id);
+    e.b.library_uninstall("bob/two").unwrap();
+    assert_eq!(e.b.sequence_auto_sort().unwrap().locked, ["ann/one"]);
+    add(&e, pack("bob/two", "1.0.0"), "a.hzpack");
+    for loadout in [first, copy] {
+        e.b.loadouts_activate(&loadout).unwrap();
+        assert_eq!(e.b.sequence_get().unwrap().locked, ["ann/one"], "in loadout {loadout}");
+    }
+    // a lock left behind by an older version
+    e.b.sequence_set(&order, &["bob/two".into()]).unwrap();
+    let lock = e.b.kv(&Backend::locked_key(e.b.active_loadout().unwrap().id)).unwrap();
+    e.b.library_uninstall("bob/two").unwrap();
+    e.b.set_kv(&Backend::locked_key(e.b.active_loadout().unwrap().id), &lock).unwrap();
+    assert!(e.b.sequence_auto_sort().unwrap().locked.is_empty());
+}
+
+#[test]
 fn a_new_loadout_does_not_inherit_the_locks_of_a_deleted_one() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");

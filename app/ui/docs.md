@@ -87,7 +87,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | loadouts | `hz_loadouts_from` | `{ name, idents }` → a new loadout with those mods on, not switched to; the ones not installed are its `missing` |
 | sequence | `hz_sequence_get` | |
 | sequence | `hz_sequence_set` | `{ order, locked }` |
-| sequence | `hz_sequence_auto_sort` | |
+| sequence | `hz_sequence_auto_sort` | (locked mods keep their place; the lock of an uninstalled mod is forgotten in every loadout) |
 | apply | `hz_apply_preview` | `{ mode }` |
 | apply | `hz_apply_launch` | `{ mode }` (`modded`, `stock`, `safe`) |
 | apply | `hz_apply_reset_to_stock` | |

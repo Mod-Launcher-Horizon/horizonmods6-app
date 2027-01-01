@@ -95,10 +95,34 @@ impl Backend {
             .collect())
     }
 
+    /// The mods locked in place, without those that are not in the list now.
+    fn locked_in(&self, loadout: i64, entries: &[Entry]) -> Vec<String> {
+        let stored: Vec<String> = self.kv_json(&Self::locked_key(loadout)).unwrap_or_default();
+        stored.into_iter().filter(|l| entries.iter().any(|e| e.ident == *l)).collect()
+    }
+
+    /// An uninstalled mod is locked nowhere: installed again later, it is a new row that can be moved.
+    pub(crate) fn unlock_everywhere(&self, ident: &str) -> Res<()> {
+        let mut loadouts = Vec::new();
+        let v = self.vault();
+        for game in v.games()? {
+            loadouts.extend(v.loadouts(game.id)?);
+        }
+        drop(v);
+        for key in loadouts.iter().map(|l| Self::locked_key(l.id)) {
+            let mut locked: Vec<String> = self.kv_json(&key).unwrap_or_default();
+            if locked.iter().any(|l| l == ident) {
+                locked.retain(|l| l != ident);
+                self.set_kv_json(&key, &locked)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn sequence_get(&self) -> Res<SequenceState> {
         let (lo, entries) = self.active_entries()?;
         let order: Vec<String> = entries.iter().map(|e| e.ident.clone()).collect();
-        let locked = self.kv_json::<Vec<String>>(&Self::locked_key(lo.id)).unwrap_or_default().into_iter().filter(|l| order.contains(l)).collect();
+        let locked = self.locked_in(lo.id, &entries);
         Ok(SequenceState { clashes: self.clashes(&entries), order, locked })
     }
 
@@ -129,7 +153,7 @@ impl Backend {
                 item.after.clear();
             }
         }
-        let locked: BTreeSet<String> = self.kv_json::<Vec<String>>(&Self::locked_key(lo.id)).unwrap_or_default().into_iter().collect();
+        let locked: BTreeSet<String> = self.locked_in(lo.id, &entries).into_iter().collect();
         let order = auto_order(&items, &locked).map_err(|e| match e {
             GraphError::Cycle { path } => cycle_error(&path),
             other => invalid(other.to_string()),
