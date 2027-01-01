@@ -69,7 +69,7 @@ pub trait GameProcess: Send {
 
 pub trait Spawner: Send + Sync {
     fn spawn(&self, plan: &LaunchPlan) -> std::io::Result<Box<dyn GameProcess>>;
-    /// Runs a program without a window and returns what it printed; one that has not ended after `wait` is stopped.
+    /// Runs a program without a window and returns the last it printed, up to 64 KiB; one that has not ended after `wait` is stopped.
     fn ask(&self, plan: &LaunchPlan, wait: std::time::Duration) -> std::io::Result<Vec<u8>>;
     /// Whether this system can run the file by itself, with no launcher; else what to do about it.
     fn can_start(&self, _exe: &std::path::Path) -> Result<(), &'static str> {
@@ -78,6 +78,9 @@ pub trait Spawner: Send + Sync {
 }
 
 const NEEDS_RUNNER: &str = "The game is a Windows program, so Linux needs something to run it. Set a Launcher in Settings, for example wine or a Proton wrapper, and HorizonMods starts the game through it with your mods in place.";
+
+/// How much of what a program printed is kept: the end, where the answer is.
+const ASK_KEEP: usize = 64 * 1024;
 
 struct StdSpawner;
 
@@ -111,19 +114,44 @@ impl Spawner for StdSpawner {
             c.creation_flags(0x0800_0000);
         }
         let mut child = c.spawn()?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        if let Some(out) = child.stdout.take() {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let (tx, closed) = std::sync::mpsc::channel::<()>();
+        if let Some(mut out) = child.stdout.take() {
+            let said = said.clone();
             // on its own thread: a program that prints nothing and never ends must not hold this one
             std::thread::spawn(move || {
-                let mut text = Vec::new();
-                let _ = out.take(64 * 1024).read_to_end(&mut text);
-                let _ = tx.send(text);
+                let _open = tx; // dropped once nothing can print any more
+                let mut part = [0; 8 * 1024];
+                while let Ok(n @ 1..) = out.read(&mut part) {
+                    let mut said = lock(&said);
+                    said.extend_from_slice(&part[..n]);
+                    let over = said.len().saturating_sub(ASK_KEEP);
+                    said.drain(..over);
+                }
             });
         }
-        let out = rx.recv_timeout(wait);
+        let began = std::time::Instant::now();
+        let waited = |t| closed.recv_timeout(t) != Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+        let answered = loop {
+            if waited(std::time::Duration::from_millis(20)) {
+                break true;
+            }
+            // what the program left running may hold its output open for as long as it likes; the answer is there when the program ends
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                waited(std::time::Duration::from_millis(500));
+                break true;
+            }
+            if began.elapsed() > wait {
+                break false;
+            }
+        };
         let _ = child.kill();
         let _ = child.wait();
-        out.map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "it did not answer in time"))
+        if !answered {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "it did not answer in time"));
+        }
+        let said = std::mem::take(&mut *lock(&said));
+        Ok(said)
     }
 }
 
