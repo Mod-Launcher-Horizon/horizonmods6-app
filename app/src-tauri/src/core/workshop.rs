@@ -992,9 +992,11 @@ impl Backend {
             return Err(invalid(format!("{f} looks like a private key, so it can't go into a pack: everyone who installs the mod would get it. Leave it out (untick it in the file list), or move it out of the folder, and build again.")));
         }
         let text = serde_json::to_vec_pretty(manifest).map_err(|e| invalid(e.to_string()))?;
-        // Written only when it says something else: a file kept by hand keeps its own order and layout.
+        // Written only when it says something else, or has a field twice, which the launcher refuses: a file kept by hand keeps
+        // its own order and layout.
         let at = folder.join("pack.json");
-        if std::fs::read(&at).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).as_ref() != Some(manifest) {
+        let same = std::fs::read(&at).is_ok_and(|b| serde_json::from_slice::<Value>(&b).is_ok_and(|v| v == *manifest) && serde_json::from_slice::<hz_pack::PackManifest>(&b).is_ok());
+        if !same {
             write_atomic(&at, &text)?;
         }
         let bytes = hz_pack::build_pack_excluding(&folder, exclude)?;

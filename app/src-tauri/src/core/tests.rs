@@ -1640,6 +1640,10 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     std::fs::write(folder.join("pack.json"), &by_hand).unwrap();
     e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
     assert_eq!(std::fs::read_to_string(folder.join("pack.json")).unwrap(), by_hand);
+    // one with a field twice is written again: the launcher refuses it, so the pack could not be installed
+    std::fs::write(folder.join("pack.json"), by_hand.replace(r#""rev":"0.1.0""#, r#""rev":"0.1.0","rev":"0.1.0""#)).unwrap();
+    let twice = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
+    assert_eq!(e.b.library_install_from_file(&twice.path).unwrap().rev, "0.1.0");
 
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
