@@ -2844,6 +2844,31 @@ fn an_expired_index_pauses_installs_and_updates_but_not_launches() {
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
 }
 
+/// A clock that is wrong is named as the cause, and once it is right again nothing waits for the day it showed.
+#[test]
+fn a_wrong_clock_is_said_and_holds_nothing_up_once_it_is_right() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let install = || e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message;
+    let year = 365 * 86_400;
+    e.clock.advance(-year);
+    assert!(install().contains("date and time of this PC are behind"), "{}", install());
+    e.clock.advance(2 * year);
+    e.b.index_refresh().unwrap();
+    assert!(install().contains("If the date and time of this PC are right"), "{}", install());
+    e.b.auto_update_if_due();
+    e.clock.advance(-year);
+    let asked = || lock(&e.api.seen).iter().filter(|s| s.ends_with("/v1/index")).count();
+    let before = asked();
+    e.b.index_refresh_before_launch();
+    assert_eq!(asked(), before + 1, "a copy fetched in the future is not a fresh one");
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    e.b.auto_update_if_due();
+    assert_eq!(e.b.kv_json::<i64>("update.auto.last"), Some(e.b.now()), "automatic updates go on");
+}
+
 #[test]
 fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
     let e = Env::new();

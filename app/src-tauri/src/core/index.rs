@@ -6,7 +6,7 @@
 //! expired index (no refresh for its lifetime) pauses new installs and updates, never launches.
 use super::dto::IndexStatus;
 use super::revoked::revoked_text;
-use super::time::iso_utc;
+use super::time::{due, iso_utc};
 use super::{Backend, Res};
 use crate::error::invalid;
 use hz_apply::PlanMod;
@@ -169,7 +169,7 @@ impl Backend {
 
     fn trust_refresh_if_due(&self) {
         let at: i64 = self.kv(TRUST_AT).and_then(|s| s.parse().ok()).unwrap_or(0);
-        if self.deps.clock.now_unix() - at >= TRUST_REFRESH_SECS {
+        if due(at, self.deps.clock.now_unix(), TRUST_REFRESH_SECS) {
             let _ = self.trust_refresh();
         }
     }
@@ -212,8 +212,7 @@ impl Backend {
         if !self.deps.index_verifier.enabled() {
             return;
         }
-        let due = self.index_cached().is_none_or(|c| self.deps.clock.now_unix() - c.fetched_at >= REFRESH_EVERY_SECS);
-        if due {
+        if self.index_cached().is_none_or(|c| due(c.fetched_at, self.deps.clock.now_unix(), REFRESH_EVERY_SECS)) {
             let _ = self.index_refresh();
         }
     }
@@ -231,8 +230,7 @@ impl Backend {
         if !self.deps.index_verifier.enabled() {
             return;
         }
-        let fresh = self.index_cached().is_some_and(|c| self.deps.clock.now_unix() - c.fetched_at < LAUNCH_FRESH_SECS);
-        if !fresh {
+        if self.index_cached().is_none_or(|c| due(c.fetched_at, self.deps.clock.now_unix(), LAUNCH_FRESH_SECS)) {
             let _ = self.index_refresh();
         }
     }
@@ -243,16 +241,18 @@ impl Backend {
             // The reviewed list is required once the app can verify it: with no copy yet, nothing is installed.
             None if self.deps.index_verifier.enabled() => {
                 // Never fetched (first start, or every earlier fetch failed): one try now, then refuse.
-                let _ = self.index_refresh();
+                let tried = self.index_refresh();
                 match self.index_cached() {
                     Some(c) if c.state != IndexState::Expired => Ok(Some(c.index)),
+                    // it came, but is dated later than this PC's clock: "connect to the internet" would send them the wrong way
+                    None if let Err(e) = tried && e.code == ErrorCode::Invalid && e.context.contains_key("issuedAt") => Err(invalid("The date and time of this PC are behind, so the list of reviewed mods can't be checked. Set them right, then try again.")),
                     _ => Err(invalid("The list of reviewed mods has not been loaded yet. Connect to the internet and try again.")),
                 }
             }
             None => Ok(None),
-            // Fetched lately and still too old: the list itself was not renewed, which nobody can mend from this side.
-            Some(c) if c.state == IndexState::Expired && self.deps.clock.now_unix() - c.fetched_at < 24 * 60 * 60 => Err(invalid(
-                "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection. Installed mods keep working.",
+            // Fetched lately and still too old: the list itself was not renewed, which nobody can mend from this side, or this PC's clock is ahead.
+            Some(c) if c.state == IndexState::Expired && !due(c.fetched_at, self.deps.clock.now_unix(), 24 * 60 * 60) => Err(invalid(
+                "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. If the date and time of this PC are right, this is on our side, not your connection. Installed mods keep working.",
             )),
             Some(c) if c.state == IndexState::Expired => Err(invalid(
                 "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Connect to the internet and open the app again; installed mods keep working.",
