@@ -174,7 +174,7 @@ export function Settings() {
         <p className="muted small">A short guided tour of Home, Discover, Garage, Sequence and Launch.</p>
         <div><button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>Show the tutorial</button></div>
         <Words />
-        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system, the names of the mods switched on (18+ ones too) and the latest messages, without your home folder name. Read them before you post them.</p>
+        <p className="muted small">Something went wrong? Copy the details and paste them into your report. They hold the version, your system, the names of the mods switched on (18+ ones too) and the latest messages, without the names of user folders. Read them before you post them.</p>
         <div><button type="button" className="btn" onClick={() => void act(async () => { await navigator.clipboard.writeText(await backend.system.report()); return true; }, "Details copied")}>Copy details for a report</button></div>
         <p className="muted small">
           <button type="button" className="linkish" onClick={() => void act(() => backend.system.openUrl(NEW_ISSUE))}>Report a problem with the launcher</button> (needs a GitHub account) · <button type="button" className="linkish" onClick={() => void act(() => backend.system.openUrl(`${SITE}/legal`))}>Terms and privacy</button>
