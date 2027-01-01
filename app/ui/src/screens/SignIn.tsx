@@ -57,6 +57,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const act = useApp((s) => s.act);
   const [status, setStatus] = useState<CreatorStatus | null>(null);
   const [me, setMe] = useState<CreatorProfile | null>(null);
+  const [unread, setUnread] = useState(false);
   const [following, setFollowing] = useState<string[] | "failed" | null>(null);
   const [askAgain, setAskAgain] = useState(0);
   const followList = useRef<HTMLUListElement>(null);
@@ -95,7 +96,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   useEffect(() => {
     let live = true;
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
-    void backend.catalog.creator(handle).then((p) => live && setMe(p), () => undefined);
+    void backend.catalog.creator(handle).then((p) => live && setMe(p), () => live && setUnread(true));
     void backend.account.look().then((l) => live && setLook(l), () => undefined);
     return () => { live = false; };
   }, [backend, handle]);
@@ -105,6 +106,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
     void backend.catalog.following().then((f) => live && setFollowing([...f.creators, ...f.mods]), () => live && setFollowing("failed"));
     return () => { live = false; };
   }, [backend, handle, askAgain]);
+  const readAgain = () => { setUnread(false); void backend.catalog.creator(handle).then(setMe, () => setUnread(true)); };
   const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
   const can = role !== "user";
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
@@ -143,8 +145,8 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
       {locked && <p className="note note-warn" role="note"><strong>A moderator locked your picture, banner and bio</strong>{locked.reason && <span>Reason: {locked.reason}</span>}<span>You can't change them until a moderator unlocks them. Everything else in your account works as before.</span></p>}
       {draft === null || locked ? (
         <p className="profile-bio">
-          {(bio ?? me?.bio) || (!locked && <span className="muted">Add a line about yourself.</span>)}
-          {!locked && <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>}
+          {(bio ?? me?.bio) || (!locked && me && <span className="muted">Add a line about yourself.</span>)}
+          {!locked && (me || bio !== null) && <button type="button" className="linkish" onClick={() => setDraft((bio ?? me?.bio) ?? "")}>{(bio ?? me?.bio) ? "Edit" : "Add"}</button>}
         </p>
       ) : (
         <form className="profile-bio-edit" onSubmit={(e) => { e.preventDefault(); void saveBio(draft); }}>
@@ -177,7 +179,10 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         ))}
       </div>
       <div className="profile-body" id="profile-panel" role="tabpanel" aria-labelledby={`ptab-${tab}`} key={tab}>
-        {tab === "mods" && (!me && !status ? <div className="skel-row" aria-busy="true" /> : mods.length > 0 ? (
+        {(tab === "mods" || tab === "about") && !me && (unread && suspended ? <p className="small">Your profile is not shown while your account is suspended.</p> : unread ? (
+          <div role="alert"><p className="small">Could not load your profile.</p><button type="button" className="btn" onClick={readAgain}>Try again</button></div>
+        ) : <div className="skel-row" aria-busy="true" />)}
+        {tab === "mods" && me && (mods.length > 0 ? (
           <ProfileMods mods={mods} open={(ident) => navigate(`/discover?mod=${ident}`)} />
         ) : (
           <p className="small muted">{can ? "You have not published a mod yet. Build and publish in the Workshop; a second person reviews it first." : "Publishing is open to approved creators. Apply in the Workshop."}</p>
@@ -185,10 +190,10 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         {tab === "decisions" && <DecisionsPanel suspended={suspended} />}
         {tab === "security" && <SecurityPanel run={run} openSite={open} onEverywhere={() => void run(async () => { await backend.account.signOutEverywhere(); onSignOutEverywhere(); }, "Signed out everywhere")}
           handle={handle} onDelete={(typed) => void run(async () => { await backend.account.deleteAccount(typed); onSignOutEverywhere(); }, "Your account was deleted")} />}
-        {tab === "about" && (
+        {tab === "about" && me && (
           <dl className="profile-about">
             <dt>Role</dt><dd>{LABEL[role]}</dd>
-            {me && <><dt>Joined</dt><dd>{joinedOn(me.joined)}</dd><dt>Mods</dt><dd>{me.modCount}</dd><dt>Installs</dt><dd>{me.installs.toLocaleString("en-US")}</dd><dt>Followers</dt><dd>{me.followers.toLocaleString("en-US")}</dd></>}
+            <dt>Joined</dt><dd>{joinedOn(me.joined)}</dd><dt>Mods</dt><dd>{me.modCount}</dd><dt>Installs</dt><dd>{me.installs.toLocaleString("en-US")}</dd><dt>Followers</dt><dd>{me.followers.toLocaleString("en-US")}</dd>
           </dl>
         )}
         {tab === "following" && (following === null ? <p className="small muted">Loading…</p> : following === "failed" ? (
