@@ -33,6 +33,9 @@ impl Default for Config {
     }
 }
 
+/// The longest a busy server is waited for at once, whatever it asks.
+const BUSY_MAX: Duration = Duration::from_secs(120);
+
 const RUN: u8 = 0;
 const PAUSE: u8 = 1;
 const CANCEL: u8 = 2;
@@ -199,7 +202,11 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
                 if size_now() > furthest {
                     (furthest, failures) = (size_now(), 0);
                 }
-                let until = Instant::now() + backoff_delay(failures, cfg.backoff_base, cfg.backoff_cap, rand01());
+                let mut wait = backoff_delay(failures, cfg.backoff_base, cfg.backoff_cap, rand01());
+                if let WireError::Busy(asked) = e {
+                    wait += asked.min(BUSY_MAX); // asking sooner only adds to what it is busy with
+                }
+                let until = Instant::now() + wait;
                 while let Some(left) = until.checked_duration_since(Instant::now()).filter(|_| ctl.get() == RUN) {
                     std::thread::sleep(left.min(Duration::from_millis(100)));
                 }

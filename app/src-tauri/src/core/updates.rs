@@ -35,7 +35,7 @@ impl Backend {
         let _ = self.set_kv_json(AUTO_KEY, &now);
         let Ok(report) = self.updates_check() else { return };
         for (ident, to) in auto_targets(&report) {
-            if let Err(e) = self.catalog_install(&ident, Some(&to)) {
+            if let Err(e) = self.install_from_server(&ident, Some(&to), false) {
                 self.note_no_space(&ident, &to, &e.message);
             }
         }

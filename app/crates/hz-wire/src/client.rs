@@ -113,6 +113,11 @@ impl HttpClient for ReqwestClient {
             let _ = tx.send(req.send());
         });
         let resp = rx.recv_timeout(self.answer).map_err(|_| WireError::Network("the server did not answer".into()))?.map_err(|e| WireError::Network(e.without_url().to_string()))?;
+        // only seconds: the servers a pack comes from do not send the other form, a date
+        let wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse().ok());
+        if let (429 | 503, Some(seconds)) = (resp.status().as_u16(), wait) {
+            return Err(WireError::Busy(Duration::from_secs(seconds)));
+        }
         Ok(HttpResponse { status: resp.status().as_u16(), length: resp.content_length(), body: Box::new(Watched::new(resp)) })
     }
 }

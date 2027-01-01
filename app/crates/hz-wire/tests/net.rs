@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 struct Behaviour {
     /// Answer the first N requests with 503.
     fail_first: usize,
+    /// Until then, every request is answered with 429 and a second to wait.
+    busy_until: Option<Instant>,
     /// On the first successful request, drop the connection after this many body bytes.
     cut_after: Option<usize>,
     ignore_range: bool,
@@ -60,6 +62,10 @@ fn handle(mut c: TcpStream, data: &[u8], b: &Behaviour, ranges: &Mutex<Vec<u64>>
     ranges.lock().unwrap().push(from);
     if seen.fetch_add(1, Ordering::SeqCst) < b.fail_first {
         let _ = c.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    if b.busy_until.is_some_and(|t| Instant::now() < t) {
+        let _ = c.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     }
     let (status, start) = if from > 0 && !b.ignore_range { ("206 Partial Content", from as usize) } else { ("200 OK", 0) };
@@ -113,6 +119,16 @@ fn retries_after_server_errors() {
     let dir = tempfile::tempdir().unwrap();
     fetch(&client(), &spec(&srv, dir.path(), &data), &fast(), &Control::default(), &|_| {}).unwrap();
     assert_eq!(srv.ranges.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn a_busy_server_is_asked_again_when_it_says_so() {
+    let data = payload(5_000);
+    let srv = serve(data.clone(), Behaviour { busy_until: Some(Instant::now() + Duration::from_millis(900)), ..Default::default() });
+    let dir = tempfile::tempdir().unwrap();
+    let s = spec(&srv, dir.path(), &data);
+    assert_eq!(fetch(&client(), &s, &fast(), &Control::default(), &|_| {}).unwrap(), Outcome::Done);
+    assert_eq!(srv.ranges.lock().unwrap().len(), 2, "not asked in between");
 }
 
 #[test]

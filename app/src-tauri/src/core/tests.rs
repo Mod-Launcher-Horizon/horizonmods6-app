@@ -1282,6 +1282,24 @@ fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (Strin
     (url, hz_pack::hash::sha256_hex(&bytes))
 }
 
+/// "Update all" with hundreds of mods asks for more tickets than the server hands out in a minute.
+#[test]
+fn a_ticket_is_asked_for_again_when_the_server_says_when() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "busy.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    for (wait, asked) in [("0", 4), ("3600", 1), ("Fri, 01 Jan 2027 00:00:00 GMT", 1)] {
+        e.api.on("/download", Err(crate::error::invalid("Too many requests.").with(super::api::RETRY_AFTER, wait)));
+        lock(&e.api.seen).clear();
+        assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("Too many"));
+        assert_eq!(lock(&e.api.seen).len(), asked, "{wait}");
+    }
+    e.api.on("/download", Err(crate::error::invalid("Too many requests.").with(super::api::RETRY_AFTER, "0")));
+    lock(&e.api.seen).clear();
+    e.b.install_from_server("ann/one", Some("1.0.0"), false).unwrap_err();
+    assert_eq!(lock(&e.api.seen).len(), 1, "the background loop does not wait");
+}
+
 #[test]
 fn catalog_install_queues_downloads_verifies_and_never_enables() {
     let e = Env::new();
