@@ -103,6 +103,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Dependents: `library_set_enabled(false)` and `library_uninstall` refuse while a switched-on mod `needs` that mod, naming it, instead of failing at the next launch. A damaged mod does not lift that for the others. Nothing is uninstalled while a launch is being prepared.
 - `Backend::entries` is held from reading a loadout's entries until they are stored again; whatever changes entries takes it, before `vault`.
 - Launcher `standalone`: ports ship their own launcher that finds the game by itself and rejects extra arguments, so a standalone launcher is started alone (cwd = its own folder) with only the saved arguments; others get the game exe as the last argument. Ports installed by `hz_ports_install` are standalone; a launcher saved before the option existed inside `<data>/ports` counts as standalone.
+- "Unpin and update" unpins the mod only once the new version is installed; a download that fails or is cancelled leaves the pin.
 - `Settings.deploy`: `hardlink` links files and copies when it cannot; `copy` always copies. Text files people edit (.ini, .cfg, .json and
   the like) are copied either way. A change made to one in the game folder is stored beside the Ledger (`edits/`) when the mods are taken out, and used
   again by the next apply of the same stored file; deleting the file, or installing the mod again, brings back the mod's own.

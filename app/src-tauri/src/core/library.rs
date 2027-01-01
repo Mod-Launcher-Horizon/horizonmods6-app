@@ -449,6 +449,7 @@ impl Backend {
                 return Err(invalid(format!("Version {r} is not installed.")));
             }
             e.pinned_rev = rev.map(str::to_owned);
+            self.keep_pin(ident);
             Ok(())
         })
     }

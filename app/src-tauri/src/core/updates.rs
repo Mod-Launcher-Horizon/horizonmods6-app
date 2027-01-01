@@ -18,6 +18,11 @@ pub(crate) fn auto_targets(report: &UpdateReport) -> Vec<(String, String)> {
     report.mods.iter().filter(|m| m.policy == UpdatePolicy::Auto && m.compatible).map(|m| (m.ident.clone(), m.to.clone())).collect()
 }
 
+/// Holds the version that unpins this mod once it is here, and the loadout that is about.
+fn unpin_key(ident: &str) -> String {
+    format!("update.unpin.{ident}")
+}
+
 pub(crate) fn works_key(ident: &str, rev: &str, build: &str) -> String {
     format!("works:{ident}:{rev}:{build}")
 }
@@ -90,12 +95,37 @@ impl Backend {
             .collect())
     }
 
-    /// `updates_apply_mod` after the person said yes to what `updates_held` told them: a pinned mod is unpinned, so the new
-    /// version is the one in use.
+    /// `updates_apply_mod` after the person said yes to what `updates_held` told them: a pinned mod is unpinned once the new
+    /// version is here, so that is the one in use. A download that fails or is cancelled leaves the pin.
     pub fn updates_apply_held(&self, ident: &str) -> Res<Transfer> {
+        let loadout = self.active_loadout()?.id;
         let t = self.apply_update(ident, true)?;
-        self.library_pin_version(ident, None)?;
+        self.set_kv_json(&unpin_key(ident), &(loadout, &t.rev))?;
+        if self.vault().installed()?.iter().any(|m| m.ident == ident && m.rev == t.rev) {
+            self.unpin_for(ident, &t.rev)?; // it was here before the line above
+        }
         Ok(t)
+    }
+
+    /// `rev` has arrived: if it was asked for with "Unpin and update", the mod is unpinned in the loadout that was in use then.
+    pub(crate) fn unpin_for(&self, ident: &str, rev: &str) -> Res<()> {
+        let Some((loadout, _)) = self.kv_json::<(i64, String)>(&unpin_key(ident)).filter(|(_, r)| r == rev) else { return Ok(()) };
+        self.keep_pin(ident);
+        let _one = super::lock(&self.entries);
+        let v = self.vault();
+        let mut entries = v.entries(loadout)?;
+        if let Some(e) = entries.iter_mut().find(|e| e.ident == ident) {
+            e.pinned_rev = None;
+            v.set_entries(loadout, &entries)?;
+        }
+        Ok(())
+    }
+
+    /// Forgets that an update was to unpin this mod: the person has said since what they want.
+    pub(crate) fn keep_pin(&self, ident: &str) {
+        if self.kv(&unpin_key(ident)).is_some_and(|v| !v.is_empty()) {
+            let _ = self.set_kv(&unpin_key(ident), "");
+        }
     }
 
     pub fn updates_check(&self) -> Res<UpdateReport> {
