@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dayLabel, isLate } from "./time";
+import { ago, dayLabel, isLate, otherYear } from "./time";
 
 const now = Date.parse("2026-12-13T12:00:00Z");
 describe("time", () => {
@@ -18,5 +18,11 @@ describe("time", () => {
   it("labels days for the timeline", () => {
     expect(dayLabel("2026-12-13T09:00:00Z", now)).toBe("Today");
     expect(dayLabel("2026-12-12T12:00:00Z", now)).toBe("Yesterday");
+  });
+  it("names the year of a day that is not in this one", () => {
+    expect(dayLabel("2026-11-02T12:00:00Z", now)).toMatch(/2 November$/);
+    expect(dayLabel("2025-11-02T12:00:00Z", now)).toMatch(/2 November 2025$/);
+    expect(otherYear(Date.parse("2025-12-31T12:00:00Z"), now)).toEqual({ year: "numeric" });
+    expect(otherYear(now, now)).toEqual({});
   });
 });

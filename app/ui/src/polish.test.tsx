@@ -25,7 +25,7 @@ describe("cover art", () => {
 
 describe("counts", () => {
   it("say one install and two installs", () => {
-    expect([0, 1, 2, 1000, 12_345].map((n) => counted(n, "install"))).toEqual(["0 installs", "1 install", "2 installs", "1.0K installs", "12K installs"]);
+    expect([0, 1, 2, 999, 1000, 9_960, 12_345, 999_499, 999_500, 12_000_000].map((n) => counted(n, "install"))).toEqual(["0", "1", "2", "999", "1K", "10K", "12K", "999K", "1M", "12M"].map((n) => `${n} ${n === "1" ? "install" : "installs"}`));
   });
 });
 

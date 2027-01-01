@@ -40,6 +40,7 @@ describe("messages", () => {
   it("does not show a stalled download as 1 kB", () => {
     expect(formatBytes(0)).toBe("0 kB");
     expect(formatBytes(10)).toBe("1 kB");
+    expect([999_499, 999_500, 999_949_999, 999_950_000].map(formatBytes)).toEqual(["999 kB", "1.0 MB", "999.9 MB", "1.0 GB"]);
   });
 });
 
