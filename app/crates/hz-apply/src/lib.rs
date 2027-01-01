@@ -27,7 +27,7 @@ pub enum ApplyError {
     UnsafeContent(String),
     #[error("invalid: {0}")]
     Invalid(String),
-    #[error("{what}: {source}")]
+    #[error("{what}: {}", hz_kernel::io_message(source))]
     Io {
         what: String,
         #[source]
@@ -38,7 +38,7 @@ pub enum ApplyError {
     GameMissing(PathBuf),
     #[error("the game is running")]
     GameRunning,
-    #[error("another apply is in progress")]
+    #[error("HorizonMods is still putting mods in the game folder or taking them out. Wait until that is done, then try again.")]
     Busy,
     #[error("cancelled")]
     Cancelled,
@@ -72,5 +72,20 @@ impl From<ApplyError> for hz_kernel::AppError {
             ApplyError::GameRunning | ApplyError::Busy => C::Internal,
         };
         Self::new(code, e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_cannot_be_changed_is_named_with_what_to_do_about_it() {
+        let raw = if cfg!(windows) { 32 } else { 13 };
+        let e = Err::<(), _>(std::io::Error::from_raw_os_error(raw)).ctx(|| "remove game/a.cfg".into()).unwrap_err();
+        let text = hz_kernel::AppError::from(e).message;
+        let want = if cfg!(windows) { "another program is using it (close it" } else { "access was denied" };
+        assert!(text.starts_with("remove game/a.cfg: ") && text.contains(want) && !text.contains("os error"), "{text}");
+        assert!(ApplyError::Busy.to_string().contains("try again"));
     }
 }
