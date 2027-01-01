@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { Note, Notice } from "../ipc/contract";
 import { noticeTarget } from "../lib/notices";
 import { useBackend } from "../state/store";
@@ -33,11 +33,20 @@ export function NotesBell() {
     window.addEventListener("focus", back);
     return () => { clearTimeout(t); clearInterval(every); window.removeEventListener("focus", back); };
   }, [load]);
+  // whatever leads to another page (Back, Ctrl+, or a link) leaves the list behind
+  const { key } = useLocation();
+  useEffect(() => setOpen(false), [key]);
   useEffect(() => {
     if (!open) return;
     load();
     const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // the focus goes back to the bell, unless the person is somewhere else by now
+      const at = document.activeElement;
+      if (!at || at === document.body || box.current?.contains(at)) box.current?.querySelector("button")?.focus();
+      setOpen(false);
+    };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };

@@ -51,7 +51,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_gallery` | `{ ident, limit? }` |
 | catalog | `hz_catalog_rating` | `{ ident }` |
 | catalog | `hz_catalog_rate` | `{ ident, stars }` |
-| catalog | `hz_catalog_notes` | none |
+| catalog | `hz_catalog_notes` | none (the list under the bell closes when another page opens; Escape closes it and leaves the focus on the bell) |
 | catalog | `hz_catalog_creator` | `{ handle }` |
 | catalog | `hz_catalog_following` | none |
 | catalog | `hz_catalog_follow` | `{ target }` (a creator's handle, or one mod as `owner/name`) |
