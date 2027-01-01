@@ -27,7 +27,7 @@ Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toa
 Events are emitted on `hz://<name>` with the payload type from `Events` in the contract: `hz://transfers` (full `Transfer[]`), `hz://game` (`GameStatus`), `hz://launch` (`LaunchState`), `hz://workshop` (`WorkshopProject[]`), `hz://online` (`boolean`).
 
 ### Commands
-Arguments in braces; all return the contract type of the matching `Backend` method.
+Arguments in braces; all return the contract type of the matching `Backend` method. While `hz_updates_check` takes longer than 0.3 s, the Updates screen keeps what it found before and says that it is checking again.
 
 | Area | Command | Args |
 |---|---|---|

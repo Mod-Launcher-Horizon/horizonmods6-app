@@ -21,11 +21,16 @@ export function Updates() {
   const seen = useAppStore();
   const [failed, setFailed] = useState(false);
   const asked = useRef(0);
+  /** A check takes a while, and what is on screen is from the one before. */
+  const [waiting, setWaiting] = useState(false);
   const check = () => {
     const mine = ++asked.current;
     setFailed(false);
+    setTimeout(() => { if (mine === asked.current) setWaiting(true); }, 300); // a quick answer needs no word about it
     void act(() => backend.updates.check()).then((r) => {
       if (mine !== asked.current) return; // a newer check is on its way
+      asked.current++; // answered
+      setWaiting(false);
       if (!r) { setFailed(true); return; }
       setReport(r);
     });
@@ -62,6 +67,7 @@ export function Updates() {
           <button type="button" className="btn btn-primary" disabled={all.length === 0} title={all.length < ready.length ? "Mods set to Never are left out" : undefined} onClick={() => void updateAll()}>Update all compatible</button>
         </div>
       </div>
+      {waiting && report && <p className="muted small" role="status">Checking again…</p>}
       {failed && <p className="note note-warn" role="status">Could not check for updates. Look at your connection and choose Check now.</p>}
       {report?.app.failed && <p className="note note-warn" role="status">Could not check for a new version of HorizonMods itself. Try again later.</p>}
       {report === null && !failed && <p className="muted small" role="status">Checking for updates…</p>}
