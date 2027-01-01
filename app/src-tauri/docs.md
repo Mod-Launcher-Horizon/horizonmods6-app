@@ -76,6 +76,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that
   installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused; Safe launch never blames the loader;
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
+- **Installing on Windows** first tries whether the program can be written to the chosen folder (`NSIS_HOOK_PREINSTALL`). If not, it ends with an error before anything is registered, and an installed version stays as it was. Installing into another folder than before moves the program: the copy in the old folder is removed as in an update, and starting with the computer follows, also when the old folder is gone.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.
 - `hz_ports_list` returns the short hand-picked list and the names of the graphics adapters, to tell NVIDIA from AMD. Listing

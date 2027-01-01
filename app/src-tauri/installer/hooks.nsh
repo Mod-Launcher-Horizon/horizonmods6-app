@@ -44,3 +44,56 @@
     hz_go_on:
   ${EndIf}
 !macroend
+
+; Nothing is registered before the program is known to fit in its folder: a file that can't be written is passed over without a
+; word in a silent run, and what follows would leave shortcuts and links to a program that is not there.
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ClearErrors
+  SetOverwrite try
+  File "/oname=${MAINBINARYNAME}.new" "${MAINBINARYSRCPATH}"
+  SetOverwrite on
+  StrCpy $1 1 ; 0: it can't be written. Reading the error flag also clears it.
+  ${If} ${Errors}
+    StrCpy $1 0
+  ${ElseIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    SetFileAttributes "$INSTDIR\${MAINBINARYNAME}.exe" NORMAL
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
+    ${If} ${Errors}
+      StrCpy $1 0
+    ${Else}
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
+  Delete "$INSTDIR\${MAINBINARYNAME}.new"
+  ${If} $1 = 0
+    ${If} $LANGUAGE = 1045
+      MessageBox MB_OK|MB_ICONEXCLAMATION "HorizonMods nie może zapisać plików w tym folderze:$\n$INSTDIR$\n$\nWybierz inny folder albo zamknij program, który go używa. Nic nie zostało zainstalowane." /SD IDOK
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "HorizonMods can't write its files to this folder:$\n$INSTDIR$\n$\nChoose another folder, or close the program that uses it. Nothing was installed." /SD IDOK
+    ${EndIf}
+    Abort
+  ${EndIf}
+  ; Installed in another folder until now: that copy goes, as in an update (mods, data and shortcuts stay). Windows lists only one
+  ; HorizonMods, so nothing could remove the first copy afterwards, and it would go on starting with the computer.
+  ReadRegStr $2 SHCTX "${UNINSTKEY}" "UninstallString"
+  StrCpy $2 $2 -1 1
+  ${GetParent} $2 $2
+  ${If} $2 != ""
+  ${AndIf} $2 != $INSTDIR
+  ${AndIf} ${FileExists} "$2\uninstall.exe"
+    ClearErrors
+    ExecWait '"$2\uninstall.exe" /S /UPDATE _?=$2' $0
+    ${IfNot} ${Errors}
+    ${AndIf} $0 = 0
+      Delete "$2\uninstall.exe"
+      RMDir "$2"
+    ${EndIf}
+  ${EndIf}
+  ; Starting with the computer follows, also when the old folder was deleted by hand or its drive is not there.
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  ${If} $0 != ""
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --hidden'
+  ${EndIf}
+!macroend
