@@ -128,6 +128,26 @@ fn options_from_a_shared_loadout_are_checked_and_what_the_pack_does_not_allow_is
 }
 
 #[test]
+fn a_loadout_file_saved_again_as_utf_16_is_imported() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a");
+    let file = e.scratch.path().join("x.hzloadout");
+    e.b.loadouts_rename(&e.b.loadouts_list().unwrap()[0].id, "Wüste 🐎").unwrap();
+    e.b.loadouts_export(&e.b.loadouts_list().unwrap()[0].id, file.to_str().unwrap()).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    for (n, (little, mark)) in [(true, true), (false, true), (true, false), (false, false)].into_iter().enumerate() {
+        let units = mark.then_some(0xfeff).into_iter().chain(text.encode_utf16());
+        let bytes: Vec<u8> = units.flat_map(|u: u16| if little { u.to_le_bytes() } else { u.to_be_bytes() }).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let got = e.b.loadouts_import(file.to_str().unwrap()).unwrap();
+        assert_eq!((got.name, got.enabled_count), (format!("Wüste 🐎 ({})", n + 2), 1));
+        // cut off in the middle of a letter
+        std::fs::write(&file, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(e.b.loadouts_import(file.to_str().unwrap()).is_err());
+    }
+}
+
+#[test]
 fn an_installed_pack_with_another_game_name_still_works_but_a_new_file_needs_the_current_one() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");

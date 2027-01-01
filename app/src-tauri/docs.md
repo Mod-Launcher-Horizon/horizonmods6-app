@@ -103,7 +103,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - `Settings.deploy`: `hardlink` links files and copies when it cannot; `copy` always copies. Text files people edit (.ini, .cfg, .json and
   the like) are copied either way. A change made to one in the game folder is stored beside the Ledger (`edits/`) when the mods are taken out, and used
   again by the next apply of the same stored file; deleting the file, or installing the mod again, brings back the mod's own.
-- A `.hzloadout` comes from anywhere: one that is not a loadout, damaged or from a newer version is refused in plain words and leaves nothing behind; control and text direction characters are taken out of its name.
+- A `.hzloadout` comes from anywhere: one that is not a loadout, damaged or from a newer version is refused in plain words and leaves nothing behind (UTF-16, as PowerShell writes it, is read like UTF-8); control and text direction characters are taken out of its name.
 - Option (tunable) values are validated and stored per loadout; every launch with mods writes them to `horizon/options/<owner>__<name>.json` in the game folder (`core/options.rs`).
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
   with a note because the UI has no yanked state.
