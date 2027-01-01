@@ -15,7 +15,7 @@ src/core/          all logic, no Tauri types, tested without a window
   library.rs loadouts.rs sequence.rs settings.rs
   apply.rs bisect.rs   preview, launch (modded/stock/safe), reset to stock, Safe-launch state machine
   transfers.rs     hz-wire queue -> UI transfers, unpack + register finished downloads
-  catalog.rs api.rs    gateway REST (reqwest) with an offline cache
+  catalog.rs api.rs    gateway REST (reqwest) with an offline cache; a 503 in which the gateway says why it can't do something is a plain no, not being offline
   updates.rs account.rs workshop.rs deeplink.rs paths.rs time.rs dto.rs
 ```
 
