@@ -241,7 +241,9 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
         return Ok(Undone::default());
     };
     // A folder that is not there (an unplugged drive, a moved game) still holds the mods: keep the record of them.
-    if !game_root.is_dir() {
+    // One that changed nothing there (a start without mods) has nothing to wait for.
+    let changed = records.iter().any(|r| matches!(r, Record::Mkdir { .. } | Record::Backup { .. } | Record::Place { .. }));
+    if changed && !game_root.is_dir() {
         return Err(ApplyError::GameMissing(game_root));
     }
     let first_try = !matches!(records.last(), Some(Record::ResetBegin { .. }));

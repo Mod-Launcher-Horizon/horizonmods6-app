@@ -309,6 +309,17 @@ fn each_game_folder_has_its_own_ledger() {
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0);
 }
 
+/// Safe launch starts the game without any mod first: that leaves a Ledger, and nothing in the game folder.
+#[test]
+fn a_missing_game_folder_with_nothing_placed_in_it_does_not_hold_up_a_reset() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    d.apply(&plan(&[]).unwrap(), &Quiet, &CancelToken::new()).unwrap();
+    std::fs::rename(&f.t.root, f.t.root.with_file_name("moved-game")).unwrap();
+    assert_eq!(d.reset_to_stock().unwrap(), Undone::default());
+    assert_eq!(d.state().unwrap(), LedgerState::Stock);
+}
+
 #[test]
 fn a_missing_game_folder_keeps_its_ledger_and_a_moved_game_takes_it_over() {
     let f = fixture();
