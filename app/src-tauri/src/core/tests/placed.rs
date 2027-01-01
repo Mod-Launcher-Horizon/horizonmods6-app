@@ -175,6 +175,62 @@ fn a_moved_game_keeps_its_loadout_and_its_mods_can_be_taken_out() {
     assert_eq!(snapshot(&moved), stock);
 }
 
+/// A store, or the person, moves the game to another drive while no mods are in it; what a store does not know may stay behind.
+#[test]
+fn a_game_moved_without_mods_in_it_keeps_its_loadouts() {
+    for (by_store, left_behind) in [(true, false), (true, true), (false, false)] {
+        let e = Env::new();
+        e.b.select_install(&e.b.game_status().active_id.unwrap()).unwrap();
+        e.mod_on("ann/one", "1.0.0", "a.cfg");
+        let l = e.b.loadouts_create("Weekend").unwrap();
+        e.b.loadouts_activate(&l.id).unwrap();
+        e.b.library_set_enabled("ann/one", true).unwrap();
+        if left_behind {
+            e.b.launch(LaunchMode::Modded).unwrap();
+            wait_idle(&e.b);
+        }
+        let moved = e.scratch.path().join("other/game");
+        std::fs::create_dir_all(&moved).unwrap();
+        for f in ["Game.exe", "original.dat"] {
+            std::fs::rename(e.game.join(f), moved.join(f)).unwrap();
+        }
+        if !left_behind {
+            std::fs::remove_dir_all(&e.game).unwrap();
+        }
+        let s = if by_store {
+            let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": moved.display().to_string()});
+            std::fs::write(e.scratch.path().join("pd/Epic/EpicGamesLauncher/Data/Manifests/a.item"), item.to_string()).unwrap();
+            e.b.rescan().unwrap()
+        } else {
+            e.b.add_game_folder(moved.to_str().unwrap()).unwrap()
+        };
+        assert_eq!(s.installs.len(), 1);
+        let all: Vec<_> = e.b.loadouts_list().unwrap().into_iter().map(|l| (l.name, l.active, l.enabled_count)).collect();
+        assert_eq!(all, [("Default".to_owned(), false, 1), ("Weekend".to_owned(), true, 1)], "by the store: {by_store}");
+        let told = notices(&e, "game");
+        assert!(told.len() == 1 && told[0].contains("Your loadouts go on there"), "{told:?}");
+        e.b.rescan().unwrap();
+        assert_eq!(notices(&e, "game").len(), 1, "said once");
+        e.b.reset_to_stock().unwrap();
+        assert!(!e.game.join("horizon").exists(), "mods that stayed behind can still be taken out");
+    }
+}
+
+/// A second game folder is not a moved one while the first still holds the game, or is on a drive that is not there.
+#[test]
+fn a_second_game_folder_takes_no_loadouts_from_one_that_may_come_back() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let second = e.scratch.path().join("second");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("Game.exe"), b"exe").unwrap();
+    let away = if cfg!(windows) { ('D'..='Z').map(|c| format!("{c}:\\")).find(|d| !Path::new(d).exists()).unwrap() + "game" } else { "/not-mounted/game".to_owned() };
+    e.b.vault().add_game(&away, "manual", None).unwrap();
+    e.b.add_game_folder(second.to_str().unwrap()).unwrap();
+    assert_eq!(e.b.vault().games().unwrap().len(), 3);
+    assert!(!e.b.library_list().unwrap()[0].enabled, "the second folder starts with a loadout of its own");
+}
+
 #[test]
 fn a_missing_game_folder_is_named_when_another_install_takes_its_place() {
     let e = Env::new();
