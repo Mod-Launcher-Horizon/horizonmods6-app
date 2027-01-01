@@ -8,6 +8,21 @@ fn folder(e: &Env, name: &str) -> PathBuf {
     dir
 }
 
+/// The database gives the number of a removed loadout out again.
+#[test]
+fn a_new_loadout_has_nothing_of_those_of_a_removed_game_folder() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let wrong = e.b.add_game_folder(folder(&e, "wrong").to_str().unwrap()).unwrap().active_id.unwrap();
+    e.b.sequence_set(&["ann/one".to_owned()], &["ann/one".to_owned()]).unwrap();
+    let removed = e.b.active_loadout().unwrap().id;
+    e.b.remove_install(&wrong).unwrap();
+    let made = e.b.loadouts_create("New").unwrap();
+    assert_eq!(made.id, removed.to_string(), "the same number");
+    e.b.loadouts_activate(&made.id).unwrap();
+    assert!(e.b.sequence_get().unwrap().locked.is_empty());
+}
+
 #[test]
 fn a_picked_program_that_is_not_the_game_is_refused() {
     let e = Env::new();
