@@ -76,6 +76,39 @@ fn an_expired_index_fetched_just_now_is_not_blamed_on_the_connection() {
 }
 
 #[test]
+fn a_list_renewed_after_it_expired_is_taken_by_the_next_install_or_update() {
+    let asked = |e: &Env| lock(&e.api.seen).iter().filter(|s| s.ends_with("/v1/index")).count();
+    // an update needs the game's build, which is only known on Windows, from any program with a version
+    for update in [false, cfg!(windows)] {
+        let e = Env::new();
+        if update {
+            std::fs::copy(PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32/where.exe"), e.game.join("Game.exe")).unwrap();
+            e.b.rescan().unwrap();
+        }
+        let old = installed(&e, "ann/one", "1.0.0");
+        let pack = e.pack(PackFolder::new("ann/one", "1.1.0").file("f", b"2").place("f", Some("game:/horizon/f")), "new.hzpack");
+        let mut new = release(&e, "1.1.0", &pack);
+        new["builds"] = json!([e.b.game_status().installs[0].build.clone().unwrap_or_default()]);
+        let mods = json!([{"ident": "ann/one", "releases": [new, old]}]);
+        ticket_for(&e, "ann/one", "1.1.0", &pack);
+        serve_index(&e, 1, mods.clone(), "2027-01-10T00:00:00Z");
+        e.b.index_refresh().unwrap();
+        let press = || if update { e.b.updates_apply_mod("ann/one") } else { e.b.catalog_install("ann/one", Some("1.1.0")) };
+
+        // not renewed yet: asked once, and not again within the minute
+        e.clock.advance(120);
+        let before = asked(&e);
+        assert!(press().unwrap_err().message.contains("paused"));
+        assert!(press().unwrap_err().message.contains("paused"));
+        assert_eq!(asked(&e), before + 1);
+
+        serve_index(&e, 2, mods, LIVE);
+        e.clock.advance(120);
+        press().unwrap();
+    }
+}
+
+#[test]
 fn a_mod_marked_18_plus_later_goes_off_for_a_player_under_18() {
     let e = Env::new();
     let rel = installed(&e, "ann/one", "1.0.0");

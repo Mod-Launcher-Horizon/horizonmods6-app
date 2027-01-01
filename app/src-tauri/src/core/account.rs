@@ -338,7 +338,7 @@ impl Backend {
     pub(crate) fn note_session_works(&self) {
         let verified: i64 = self.kv("account.verified").and_then(|s| s.parse().ok()).unwrap_or(0);
         // Not after signing out while the answer was on its way, and at most one write an hour.
-        if self.token().is_none() || self.now() - verified < 3600 {
+        if self.token().is_none() || !super::time::due(verified, self.now(), 3600) {
             return;
         }
         let was_out = matches!(self.account_get(), Account::Guest);

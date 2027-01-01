@@ -183,6 +183,8 @@ pub struct Backend {
     pub(crate) deps: Deps,
     pub(crate) spec: GameSpec,
     pub(crate) index: hz_index::IndexCache,
+    /// The last index that came and could not be taken, until one is.
+    pub(crate) index_refused: Mutex<Option<index::Refused>>,
     pub(crate) seal_key: keyring::KeyCell,
     pub(crate) game: Mutex<game::GameCache>,
     /// The first look for the game, which the first answer about it waits for.
@@ -263,6 +265,7 @@ impl Backend {
             deps,
             spec,
             index: hz_index::IndexCache::default(),
+            index_refused: Mutex::default(),
             seal_key: keyring::KeyCell::default(),
             game: Mutex::default(),
             first_scan: std::sync::Once::new(),

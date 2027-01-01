@@ -29,7 +29,7 @@ impl Backend {
     pub(crate) fn auto_update_if_due(&self) {
         let now = self.deps.clock.now_unix();
         let last: i64 = self.kv_json(AUTO_KEY).unwrap_or(0);
-        if now - last < AUTO_EVERY_SECS || !self.is_online() || self.is_game_running() {
+        if !super::time::due(last, now, AUTO_EVERY_SECS) || !self.is_online() || self.is_game_running() {
             return;
         }
         let _ = self.set_kv_json(AUTO_KEY, &now);
@@ -173,6 +173,7 @@ impl Backend {
         require_ident(ident)?;
         let have = self.vault().installed()?.into_iter().filter(|i| i.ident == ident).filter_map(|i| Version::parse(&i.rev).ok()).max().ok_or_else(|| invalid("That mod is not installed."))?;
         let build = self.active_install().ok().and_then(|i| i.dto.build);
+        self.index_renew_if_expired();
         let found = match self.index_for_install()? {
             Some(index) => Self::newer_in_index(&index, ident, &have, build.as_deref()),
             None => Self::newer_version(&self.gateway_get_json(&format!("mods/{ident}"))?, &have, build.as_deref()),

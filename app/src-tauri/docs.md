@@ -48,6 +48,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - **Gateway URL**: https, or http only for localhost, no credentials. Search/detail inputs are validated before they reach the URL.
 - **Atlas** is verified (ed25519) before it is stored or used; a bad one leaves the previous copy in place. The embedded key is
   the DEV key (see hz-atlas); a release build must replace it.
+- The list of reviewed releases (`core/index.rs`) is fetched hourly. One that came and can't be taken (this PC's clock is behind, a key or form this version does not know) is asked for again after ten minutes in the background and at once by a launch, an install or a look for updates; the install then gives that reason (`index_refused_why`), not "try again in a few minutes". One that expired is asked for again the same way by an install or an update (`index_renew_if_expired`), so they work from the moment it is renewed.
 - **Tauri**: CSP is `default-src 'self'` with no remote scripts; the capability grants the window only event listening and its
   own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
 - **Tokens**: the session token is sealed with Windows DPAPI for the signed-in Windows user (`hz_vault` `set_secret`, stored as
