@@ -4,6 +4,7 @@ Shared primitives for the HorizonMods core crates.
 
 ## Public API
 - `AppError { code: ErrorCode, message, context }` - the error that crosses crate/IPC boundaries; `ErrorCode` is a stable snake_case enum.
+- `io_message` (a file-system error in English) and `when_free` (tries again for five seconds while another program holds a new file).
 - `Progress`, `CancelToken` (shared atomic flag), `EventSink` (progress + log sink implemented by the shell), `Clock`/`SystemClock`.
 - `graph`:
   - `parse_range` - npm-style ranges (`>=1 <2`, `*`, empty) to `semver::VersionReq`; `||` is unsupported.
