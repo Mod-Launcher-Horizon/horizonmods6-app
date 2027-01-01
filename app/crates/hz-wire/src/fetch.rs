@@ -29,7 +29,8 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { max_retries: 5, backoff_base: Duration::from_millis(500), backoff_cap: Duration::from_secs(30), bytes_per_sec: None }
+        // about a minute in all: after waking, a PC needs a while until its network is back
+        Self { max_retries: 8, backoff_base: Duration::from_millis(500), backoff_cap: Duration::from_secs(30), bytes_per_sec: None }
     }
 }
 
@@ -240,6 +241,13 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_is_back_within_half_a_minute_fails_no_download() {
+        let c = Config::default();
+        let shortest: Duration = (0..c.max_retries).map(|n| backoff_delay(n, c.backoff_base, c.backoff_cap, 0.0)).sum();
+        assert!(shortest > Duration::from_secs(30), "{shortest:?}");
+    }
 
     #[test]
     fn backoff_grows_is_capped_and_jittered() {

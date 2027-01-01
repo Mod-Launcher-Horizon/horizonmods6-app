@@ -57,6 +57,9 @@ impl HttpClient for FakeHttp {
             let _ = until.recv();
         }
         let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
+        if bytes.is_empty() {
+            return Err(hz_wire::WireError::Status(403)); // a link that ran out
+        }
         let from = range_from as usize;
         Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, length: None, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
     }
@@ -1401,6 +1404,63 @@ fn a_download_cancelled_while_it_finishes_does_not_come_in_after_all() {
     answer.send(()).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(e.b.library_list().unwrap().is_empty() && std::fs::read_dir(&e.b.dirs.downloads).unwrap().next().is_none());
+}
+
+/// A paused download, one behind a few large ones, and one on a PC that slept: the link is older than the ten minutes it lasts.
+#[test]
+fn a_download_whose_link_ran_out_gets_a_new_one_by_itself() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let (url, sha) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let bytes = lock(&e.http.0).insert(url, Vec::new()).unwrap();
+    let (answer, silent) = std::sync::mpsc::channel();
+    *lock(&e.http.1) = Some(silent);
+    let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    // the next link the server makes is good
+    let fresh = "http://localhost:8787/v1/depot/fresh";
+    lock(&e.http.0).insert(fresh.into(), bytes.clone());
+    e.api.on("mods/ann/one/versions/1.0.0/download", Ok(json!({"url": fresh, "sha256": sha, "size": bytes.len(), "expiresAt": "x"}).to_string()));
+    answer.send(()).unwrap();
+    wait_until("the download", || e.b.transfers_list().iter().any(|t| matches!(t.state, TransferState::Done | TransferState::Failed)));
+    let rows = e.b.transfers_list();
+    assert!(rows.len() == 1 && rows[0].id == t.id && rows[0].state == TransferState::Done, "{rows:?}");
+}
+
+#[test]
+fn a_download_cancelled_while_a_new_link_is_asked_for_stays_cancelled() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let (url, _) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    lock(&e.http.0).insert(url, Vec::new());
+    let busy = AppError::new(ErrorCode::Io, "busy").with(super::api::RETRY_AFTER, 1);
+    let (answer, silent) = std::sync::mpsc::channel();
+    *lock(&e.http.1) = Some(silent);
+    let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    e.api.on("mods/ann/one/versions/1.0.0/download", Err(busy)); // so that asking takes a second
+    answer.send(()).unwrap();
+    wait_until("the question", || lock(&e.api.seen).iter().filter(|c| c.contains("/download")).count() == 2);
+    assert_eq!(e.b.transfers_list()[0].state, TransferState::Queued);
+    assert!(e.b.transfer_pause(&t.id).is_err());
+    e.b.transfer_cancel(&t.id).unwrap();
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    std::thread::sleep(std::time::Duration::from_millis(1800));
+    assert_eq!(e.b.transfers_list()[0].state, TransferState::Cancelled);
+    assert!(e.b.library_list().unwrap().is_empty());
+}
+
+#[test]
+fn a_link_that_is_refused_at_once_is_not_asked_for_again_and_again() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let (url, _) = ticket_for(&e, "ann/one", "1.0.0", &pack);
+    lock(&e.http.0).insert(url, Vec::new());
+    let asked = || lock(&e.api.seen).iter().filter(|c| c.contains("/download")).count();
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the end", || e.b.transfers_list()[0].state == TransferState::Failed);
+    assert_eq!((asked(), e.b.transfers_list()[0].error.as_deref()), (2, Some(hz_wire::LINK_RAN_OUT)));
 }
 
 /// "Try again" that worked left the failed row beside the new one, with its own "Try again", for ever.

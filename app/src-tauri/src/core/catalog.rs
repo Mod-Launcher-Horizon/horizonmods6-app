@@ -105,10 +105,10 @@ fn search_params(q: &SearchIn, nsfw: bool) -> Res<String> {
 }
 
 #[derive(Deserialize)]
-struct Ticket {
-    url: String,
-    sha256: String,
-    size: u64,
+pub(crate) struct Ticket {
+    pub(crate) url: String,
+    pub(crate) sha256: String,
+    pub(crate) size: u64,
 }
 
 impl Backend {
@@ -270,8 +270,14 @@ impl Backend {
         };
         // a version from the server is checked too: it becomes part of a file name and of a request path
         let rev = super::require_rev(&rev)?.to_string();
+        let file = self.download_link(ident, &rev, patient)?;
+        self.queue_download(ident, &rev, &file.url, file.size, &file.sha256)
+    }
+
+    /// A link to the file of a version, and what the file has to be. The server makes it for ten minutes.
+    pub(crate) fn download_link(&self, ident: &str, rev: &str, patient: bool) -> Res<Ticket> {
         // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
-        let reviewed = self.index_release(ident, &rev)?;
+        let reviewed = self.index_release(ident, rev)?;
         let base = self.gateway_base()?;
         let path = format!("mods/{ident}/versions/{rev}/download");
         let ticket: Ticket = serde_json::from_str(&if patient { self.gateway_get_patiently(&path) } else { self.gateway_get_text(&path) }?)
@@ -288,7 +294,7 @@ impl Backend {
         {
             return Err(AppError::new(ErrorCode::Unsafe, "The server offered a different file than the one moderators reviewed, so nothing was downloaded."));
         }
-        self.queue_download(ident, &rev, url.as_str(), ticket.size, &ticket.sha256.to_ascii_lowercase())
+        Ok(Ticket { url: url.into(), sha256: ticket.sha256.to_ascii_lowercase(), ..ticket })
     }
 
     pub(crate) fn latest_rev(&self, ident: &str) -> Res<String> {

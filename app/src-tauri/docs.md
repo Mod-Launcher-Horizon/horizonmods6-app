@@ -20,6 +20,7 @@
   pump thread, which updates the book, persists state changes, emits `hz://transfers` (throttled to 150 ms for progress) and
   hands finished downloads to an unpack thread. A cancelled download shows as cancelled at once, while its worker may still be
   waiting for the server; installing it again in that time starts it once the worker has let go of the file. Uninstalling a mod cancels its downloads.
+  A link the server calls too old (they last ten minutes) is replaced by a new one without a word, every five minutes at most.
 - Events emitted (`hz://<name>`): `transfers`, `game`, `launch`, `workshop`, `online` as in `contract.ts`, plus `deeplink`
   (validated `horizon://` request; the UI may show a confirmation, nothing installs from it).
 - Background thread: Atlas refresh + game scan at start, then every 30 s: retry the Atlas when offline (this is how the online

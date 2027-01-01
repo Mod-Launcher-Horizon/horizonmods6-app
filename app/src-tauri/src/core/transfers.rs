@@ -16,6 +16,8 @@ const REPLACED: &str = ".old-";
 
 /// Marks the row of an interrupted download that a new one took over.
 const CONTINUED: &str = "continued";
+/// A download gets another new link only after this time.
+const RENEW_AFTER: Duration = Duration::from_secs(5 * 60);
 
 /// Takes what an earlier try at the same version left in the list out of it: one row says what happened to it last.
 fn drop_earlier(book: &mut Book, ident: &str, rev: &str) -> Vec<i64> {
@@ -55,6 +57,10 @@ pub struct Xfer {
 #[derive(Default)]
 pub struct Book {
     items: Vec<Xfer>,
+    /// Downloads whose link ran out, while the server is asked for another.
+    asking: std::collections::HashSet<i64>,
+    /// When a download got its last new link.
+    renewed: std::collections::HashMap<i64, Instant>,
     last_emit: Option<Instant>,
 }
 
@@ -287,9 +293,10 @@ impl Backend {
 
     /// Runs on the pump thread for every queue event; unpacking happens on its own thread.
     pub(crate) fn on_wire_event(self: &Arc<Self>, ev: Event) {
-        let mut finish = None;
+        let (mut finish, mut renew) = (None, None);
         {
-            let mut book = lock(&self.book);
+            let mut guard = lock(&self.book);
+            let book = &mut *guard;
             let Some(x) = book.items.iter_mut().find(|x| x.wire == Some(ev.id)) else { return };
             let before = x.state;
             let st = &ev.status;
@@ -304,6 +311,16 @@ impl Backend {
                 Wire::Cancelled => Ui::Cancelled,
             };
             x.error = st.error.clone();
+            // A link lasts ten minutes; a pause, a PC asleep or a long list of downloads before this one takes longer. One that is
+            // refused soon after it was made is a real no.
+            if x.state == Ui::Failed && !x.cancelled && x.error.as_deref() == Some(hz_wire::LINK_RAN_OUT) && book.renewed.get(&x.vault_id).is_none_or(|t| t.elapsed() > RENEW_AFTER) {
+                (x.state, x.error) = (Ui::Queued, None);
+                book.asking.insert(x.vault_id);
+                renew = Some((x.vault_id, x.ident.clone(), x.rev.clone()));
+            }
+            if x.cancelled && x.again.is_none() && x.state == Ui::Failed {
+                (x.state, x.error) = (Ui::Cancelled, None);
+            }
             if x.cancelled && x.again.is_none() && x.state == Ui::Verifying {
                 // finished before it could stop: the person does not want it all the same
                 let _ = std::fs::remove_file(self.pack_file(&x.ident, &x.rev));
@@ -335,12 +352,36 @@ impl Backend {
             if changed && x.state == Ui::Verifying {
                 finish = Some(x.vault_id);
             }
-            self.emit_transfers(&mut book, changed);
+            self.emit_transfers(book, changed);
         }
+        let me = Arc::clone(self);
         if let Some(id) = finish {
-            let me = Arc::clone(self);
             std::thread::spawn(move || me.finish_download(id));
+        } else if let Some((id, ident, rev)) = renew {
+            std::thread::spawn(move || me.renew_link(id, &ident, &rev));
         }
+    }
+
+    /// Goes on with a download whose link ran out: the same row, and the part that is here already.
+    fn renew_link(&self, vault_id: i64, ident: &str, rev: &str) {
+        let link = self.download_link(ident, rev, true);
+        let mut book = lock(&self.book);
+        if !book.asking.remove(&vault_id) {
+            return; // cancelled meanwhile
+        }
+        book.renewed.insert(vault_id, Instant::now());
+        let Some(x) = book.items.iter_mut().find(|x| x.vault_id == vault_id) else { return };
+        match link {
+            Ok(l) => {
+                x.sha256.clone_from(&l.sha256);
+                x.wire = Some(self.queue.submit(Spec { url: l.url, dest: self.pack_file(ident, rev), size: l.size, sha256: l.sha256 }));
+            }
+            Err(e) => {
+                (x.state, x.error) = (Ui::Failed, Some(crate::error::user_message(&e)));
+                let _ = self.vault().update_transfer(vault_id, Db::Failed, x.done, Some(x.total), x.error.as_deref());
+            }
+        }
+        self.emit_transfers(&mut book, true);
     }
 
     fn finish_download(&self, vault_id: i64) {
@@ -445,7 +486,8 @@ impl Backend {
     }
 
     pub fn transfer_pause(&self, id: &str) -> Res<()> {
-        if lock(&self.book).items.iter().any(|x| x.vault_id.to_string() == id && x.again.is_some()) {
+        let starts_again = |b: &Book| b.items.iter().any(|x| x.vault_id.to_string() == id && (x.again.is_some() || b.asking.contains(&x.vault_id)));
+        if starts_again(&lock(&self.book)) {
             return Err(invalid("This download starts again in a moment. Pause it once it runs."));
         }
         self.with_transfer(id, |q, w| q.pause(w))
@@ -461,11 +503,17 @@ impl Backend {
         }
         self.with_transfer(id, |q, w| q.cancel(w))?;
         // Said at once, and written down: closed before the worker notices, the app must not go on with it at the next start.
-        let mut book = lock(&self.book);
+        let mut guard = lock(&self.book);
+        let book = &mut *guard;
         if let Some(x) = book.items.iter_mut().find(|x| x.vault_id.to_string() == id && matches!(x.state, Ui::Queued | Ui::Active | Ui::Paused)) {
             (x.cancelled, x.again) = (true, None);
+            if book.asking.remove(&x.vault_id) {
+                // no worker has it, so none will say that it let go
+                (x.cancelled, x.state) = (false, Ui::Cancelled);
+                let _ = std::fs::remove_file(format!("{}.part", self.pack_file(&x.ident, &x.rev).display()));
+            }
             let _ = self.vault().update_transfer(x.vault_id, Db::Cancelled, x.done, Some(x.total), None);
-            self.emit_transfers(&mut book, true);
+            self.emit_transfers(book, true);
         }
         Ok(())
     }

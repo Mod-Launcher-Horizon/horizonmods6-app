@@ -7,10 +7,13 @@ pub use client::{HttpClient, HttpResponse, ReqwestClient};
 pub use fetch::{Config, Control, Outcome, Spec, backoff_delay, fetch};
 pub use queue::{Event, Queue, TransferId, TransferState, TransferStatus};
 
+/// How a download ends whose link is too old. Whoever made the link can make another: the download goes on where it stopped.
+pub const LINK_RAN_OUT: &str = "The download link has run out. Install it again: it goes on where it stopped.";
+
 /// What a refused download means to the person waiting for it.
 fn status_text(status: u16) -> String {
     match status {
-        403 => "The download link has run out. Install it again: it goes on where it stopped.".into(),
+        403 => LINK_RAN_OUT.into(),
         404 | 410 => "This version is no longer offered: its creator or HorizonMods withdrew it.".into(),
         s => format!("server answered {s}"),
     }
