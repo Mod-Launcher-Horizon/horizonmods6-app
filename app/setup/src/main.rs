@@ -60,7 +60,7 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
         return Err("Setup is already running.".into());
     }
     std::thread::spawn(move || {
-        let tmp = std::env::temp_dir().join(format!("HorizonMods-payload-{}.exe", std::process::id()));
+        let tmp = unpacked();
         let result = (|| -> Result<(), String> {
             std::fs::write(&tmp, PAYLOAD).map_err(|_| "Could not prepare the installer in your temporary folder.".to_owned())?;
             let mut child = silent_install(&tmp, &dir).spawn().map_err(|_| "Could not start the installer.".to_owned())?;
@@ -114,10 +114,74 @@ fn silent_install(installer: &std::path::Path, dir: &std::path::Path) -> Command
     command
 }
 
+/// The setup file is run from the Downloads folder, where anything may lie beside it. Windows looks in a program's own folder
+/// before its own, so without this a DLL that a web page left there would run inside setup.
+#[cfg(windows)]
+fn only_system_dlls() {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+    // SAFETY: takes a flag, no pointers. It cannot fail with this flag on the Windows versions the launcher supports.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
+/// The file name of the installer while it runs from the temporary folder.
+fn unpacked() -> PathBuf {
+    std::env::temp_dir().join(format!("HorizonMods-payload-{}.exe", std::process::id()))
+}
+
+/// Without WebView2 there is no window to show. The installer inside has one of its own, and it brings WebView2 along.
+fn install_without_window() -> Result<(), String> {
+    if PAYLOAD.is_empty() {
+        return Err("This setup file was built without the installer inside it.".into());
+    }
+    let tmp = unpacked();
+    let run = std::fs::write(&tmp, PAYLOAD).and_then(|()| Command::new(&tmp).status());
+    let _ = std::fs::remove_file(&tmp);
+    run.map(|_| ()).map_err(|e| format!("The installer could not be started from your temporary folder: {e}"))
+}
+
+/// Says why setup ends. A Windows release build has no console, so without this it would vanish.
+fn give_up(why: &str) -> ! {
+    eprintln!("{why}");
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+        use windows::core::{HSTRING, w};
+        // SAFETY: both strings end with a zero and live until the call returns.
+        unsafe { MessageBoxW(None, &HSTRING::from(why), w!("HorizonMods Setup"), MB_ICONERROR) };
+    }
+    std::process::exit(1)
+}
+
 fn main() {
+    #[cfg(windows)]
+    only_system_dlls();
+    if tauri::webview_version().is_err() {
+        if let Err(e) = install_without_window() {
+            give_up(&e);
+        }
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![default_location, has_payload, choose_location, start_install, launch])
         .run(tauri::generate_context!())
-        .expect("setup window failed");
+        .unwrap_or_else(|e| give_up(&format!("The setup window could not be opened: {e}")));
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows::core::w;
+
+    #[test]
+    fn a_dll_beside_the_program_is_not_loaded() {
+        let beside = std::env::current_exe().unwrap().with_file_name("hz-beside.dll");
+        std::fs::copy(r"C:\Windows\System32\version.dll", &beside).unwrap();
+        super::only_system_dlls();
+        // SAFETY: a copy of a Windows DLL under another name, which nothing calls into.
+        let (planted, system) = unsafe { (LoadLibraryW(w!("hz-beside.dll")), LoadLibraryW(w!("version.dll"))) };
+        let _ = std::fs::remove_file(&beside);
+        assert!(planted.is_err());
+        assert!(system.is_ok());
+    }
 }
