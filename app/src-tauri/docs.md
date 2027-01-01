@@ -32,7 +32,7 @@ that only crash together is blamed on the later one (stated in the message when 
 
 ## Error mapping
 Core returns `hz_kernel::AppError`. `error::user_message` turns it into the single string the UI toasts
-(prefix per code, e.g. "Blocked for your safety: ..."). Crate errors convert with the existing `From` impls (`ApplyError`,
+(prefix per code, e.g. "Blocked for your safety: ..."). What Windows or Linux says about a file goes through `hz_kernel::io_message`, which says it in English and what to do. Crate errors convert with the existing `From` impls (`ApplyError`,
 `VaultError`, `WireError`). Network failures carry `context.kind = "network"`; those flip the `online` flag (and event) and
 trigger the cache fallback. Gateway error bodies (`{"error":{"message"}}`) are shown as sent. Panics are not part of the
 design: no `unwrap` outside tests, poisoned locks are recovered.
