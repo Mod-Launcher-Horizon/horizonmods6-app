@@ -107,6 +107,9 @@ function Screenshots({ ident, onEdit }: { ident: string; onEdit(): void }) {
   );
 }
 
+/** Page texts typed and not sent yet, per mod (own and shared): they survive a look at another mod or screen. */
+const unsent = new Map<string, string>();
+
 /** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
 function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
@@ -115,7 +118,7 @@ function PageText({ project }: { project: WorkshopProject }) {
   /** The text players read now; null while it is not known, and then a change cannot be withdrawn: that would send an empty text, which clears the page. */
   const [known, setApproved] = useState<string | null>(project.description ?? null);
   const approved = known ?? "";
-  const [text, setText] = useState(pending ?? "");
+  const [text, setText] = useState(() => unsent.get(ident) ?? pending ?? "");
   // the last text saved from here: a project not sent yet keeps it locally, with nothing waiting on the server
   const [last, setLast] = useState<string | null>(null);
   useEffect(() => { backend.catalog.detail(ident).then((d) => { setApproved(d.description); setText((t) => t || pending || d.description); }, () => undefined); }, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -123,6 +126,7 @@ function PageText({ project }: { project: WorkshopProject }) {
   useEffect(() => { setLast(null); }, [pending, project.description]);
   // what the server holds for this project: the waiting text, or else the approved one
   const current = (pending ?? last ?? approved).trim();
+  useEffect(() => { if (text.trim() && text.trim() !== current) unsent.set(ident, text); else unsent.delete(ident); }, [ident, text, current]);
   // a text sent by a co-author while this is open: an untouched box follows it, so "Send" can't put the old one back by accident
   const seen = useRef(current);
   useEffect(() => {
@@ -196,9 +200,6 @@ function TeamCard({ ident }: { ident: string }) {
     </section>
   );
 }
-
-/** Page texts typed for other people's mods and not sent yet. */
-const unsent = new Map<string, string>();
 
 /** Other people's mods this account was invited to. */
 /** Whether this account may publish a mod marked 18+. */

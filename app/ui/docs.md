@@ -16,6 +16,8 @@
 | `/settings` | Settings | Sections (game, ports, saves, appearance, updates, privacy and content, notifications, help, shortcuts) with a list to jump between them; `?section=<id>` opens one. |
 | `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
 
+A mod page text typed in the Workshop and not sent stays while you look at another mod or screen, until the launcher closes.
+
 Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
 
 ## State
