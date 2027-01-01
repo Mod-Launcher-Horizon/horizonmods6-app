@@ -59,6 +59,29 @@ fn a_revocation_while_the_game_runs_is_said_once_and_done_when_it_closes() {
     assert_eq!(e.snapshot(), stock);
 }
 
+/// The launcher can be closed and opened again while the game goes on with its mods in place.
+#[test]
+fn starting_while_the_game_runs_with_mods_is_no_cause_for_alarm() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    e.b.recover_ledgers();
+    assert!(notices(&e, "recovery").is_empty(), "{:?}", notices(&e, "recovery"));
+
+    // a launch that was cut off is still said
+    let ledger = e.root.join("state/ledger.jsonl");
+    let whole = std::fs::read_to_string(&ledger).unwrap();
+    let cut: Vec<&str> = whole.lines().take(whole.lines().count() - 1).collect();
+    std::fs::write(&ledger, cut.join("\n") + "\n").unwrap();
+    e.b.recover_ledgers();
+    assert!(notices(&e, "recovery")[0].contains("the game is running"));
+    lock(&e.procs.0).clear();
+    e.b.recover_ledgers();
+    assert!(notices(&e, "recovery").iter().any(|n| n.contains("returned to stock")));
+}
+
 #[test]
 fn an_uninstalled_mod_leaves_the_game_folder_with_it() {
     let e = Env::new();
