@@ -3665,6 +3665,10 @@ fn shared_codes_are_listed_and_a_set_can_be_kept_as_a_loadout() {
     assert_eq!((made.name.as_str(), made.active, made.enabled_count, made.missing.clone()), ("Night", false, 1, vec!["bob/gone".to_owned()]));
     assert_eq!(e.b.loadouts_from("Night", &idents).unwrap().name, "Night (2)");
     assert!(e.b.loadouts_from("Night", &["../x".to_owned()]).is_err());
+    // the library cannot store this one, as it can store none on a full disk: no empty loadout stays behind
+    let before = e.b.loadouts_list().unwrap().len();
+    assert!(e.b.loadouts_from("Dusk", &["ann/one".to_owned(), "ann_lee/two".to_owned()]).is_err());
+    assert_eq!(e.b.loadouts_list().unwrap().len(), before);
 }
 
 #[test]

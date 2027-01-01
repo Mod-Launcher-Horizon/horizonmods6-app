@@ -150,6 +150,13 @@ impl Vault {
 
     /// Replaces the whole ordered entry list atomically.
     pub fn set_entries(&self, loadout_id: i64, entries: &[Entry]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.put_entries(loadout_id, entries)?;
+        Ok(tx.commit()?)
+    }
+
+    /// Call it inside a transaction.
+    fn put_entries(&self, loadout_id: i64, entries: &[Entry]) -> Result<()> {
         let mut seen = std::collections::HashSet::new();
         for e in entries {
             if bad_ident(&e.ident) {
@@ -163,15 +170,13 @@ impl Vault {
             }
         }
         self.loadout(loadout_id)?;
-        let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM loadout_entries WHERE loadout_id=?", [loadout_id])?;
+        self.conn.execute("DELETE FROM loadout_entries WHERE loadout_id=?", [loadout_id])?;
         for (pos, e) in entries.iter().enumerate() {
-            tx.execute(
+            self.conn.execute(
                 "INSERT INTO loadout_entries(loadout_id,ident,position,enabled,pinned_rev,tunables) VALUES (?,?,?,?,?,?)",
                 params![loadout_id, e.ident, pos as i64, e.enabled, e.pinned_rev, serde_json::to_string(&e.tunables)?],
             )?;
         }
-        tx.commit()?;
         Ok(())
     }
 
@@ -191,12 +196,17 @@ impl Vault {
     pub fn duplicate_loadout(&self, id: i64, new_name: &str) -> Result<Loadout> {
         let src = self.loadout(id)?;
         let entries = self.entries(id)?;
-        let copy = self.create_loadout(src.game_id, new_name)?;
-        if let Err(e) = self.set_entries(copy.id, &entries) {
-            self.delete_loadout(copy.id)?;
-            return Err(e);
-        }
-        Ok(copy)
+        self.create_loadout_with(src.game_id, new_name, &entries)
+    }
+
+    /// A loadout with these entries, or none at all when they cannot be stored (a full disk, a name that is not a mod's) or the
+    /// app ends in between.
+    pub fn create_loadout_with(&self, game_id: i64, name: &str, entries: &[Entry]) -> Result<Loadout> {
+        let tx = self.conn.unchecked_transaction()?;
+        let l = self.create_loadout(game_id, name)?;
+        self.put_entries(l.id, entries)?;
+        tx.commit()?;
+        Ok(l)
     }
 
     pub fn export_loadout(&self, id: i64) -> Result<String> {
@@ -211,12 +221,7 @@ impl Vault {
         if file.format != LOADOUT_FORMAT || file.version != LOADOUT_VERSION {
             return Err(VaultError::Invalid(format!("unsupported loadout file {} v{}", file.format, file.version)));
         }
-        let l = self.create_loadout(game_id, &file.name)?;
-        if let Err(e) = self.set_entries(l.id, &file.entries) {
-            self.delete_loadout(l.id)?;
-            return Err(e);
-        }
-        Ok(l)
+        self.create_loadout_with(game_id, &file.name, &file.entries)
     }
 
     // ---- transfers
@@ -349,6 +354,17 @@ mod tests {
         let v = Vault::open(&p).unwrap();
         assert_eq!(v.schema_version().unwrap(), ver);
         assert_eq!(v.games().unwrap().len(), 1);
+    }
+
+    /// Once the loadout is there nothing more gets done for it, as when the app or the PC ends at that moment.
+    #[test]
+    fn a_loadout_is_made_with_its_mods_or_not_at_all() {
+        let (v, g) = vault();
+        v.conn.execute_batch("CREATE TEMP TRIGGER ended BEFORE DELETE ON main.loadouts BEGIN SELECT RAISE(ABORT, 'ended'); END;").unwrap();
+        assert!(v.create_loadout_with(g.id, "Shared", &[entry("a/one", true), entry("not a mod", true)]).is_err());
+        assert!(v.loadouts(g.id).unwrap().is_empty(), "no empty loadout of that name stays");
+        let l = v.create_loadout_with(g.id, "Shared", &[entry("a/one", true)]).unwrap();
+        assert_eq!(v.entries(l.id).unwrap(), [entry("a/one", true)]);
     }
 
     #[test]
