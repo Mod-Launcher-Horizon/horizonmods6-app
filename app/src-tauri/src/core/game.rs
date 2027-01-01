@@ -189,6 +189,15 @@ impl Backend {
         map.get(root).cloned().unwrap_or_else(|| self.spec.exe_name.clone())
     }
 
+    /// Whether the game left this folder for good. On a drive that is not there now it may come back.
+    pub(crate) fn game_is_gone(&self, root: &std::path::Path) -> bool {
+        // elsewhere than on Windows a drive is a folder among others, so the folder around the game has to be there
+        let around = if cfg!(windows) { root.ancestors().last() } else { root.parent() };
+        around.is_some_and(std::path::Path::is_dir)
+            && !self.deps.probe.is_file(&root.join(self.manual_exe(&root.display().to_string())))
+            && hz_locate::detect::find_exe(root, &self.known_exes()).is_none()
+    }
+
     fn known_exes(&self) -> [&str; 1] {
         [self.spec.exe_name.as_str()]
     }
