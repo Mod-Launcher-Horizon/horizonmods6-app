@@ -32,7 +32,9 @@ fn collect(dir: &Path, prefix: &str, exclude: &[String], out: &mut Vec<(String, 
         if ty.is_dir() {
             collect(&e.path(), &format!("{rel}/"), exclude, out)?;
         } else {
-            SafePath::parse(&rel)?;
+            if SafePath::parse(&rel).is_err() && !is_excluded(&rel, exclude) {
+                return Err(AppError::new(ErrorCode::Invalid, format!("{rel} has a name Windows can't store, so players could not install the mod. Rename it, or leave it out, and build again")).with("path", rel));
+            }
             out.push((rel, e.path()));
         }
     }
@@ -55,6 +57,12 @@ pub fn is_excluded(path: &str, exclude: &[String]) -> bool {
         let e = e.trim_end_matches('/');
         path == e || path.strip_prefix(e).is_some_and(|rest| rest.starts_with('/'))
     })
+}
+
+/// Two names that are one file on Windows. Linux keeps both, and the launcher refuses a pack that holds them.
+fn same_but_for_capitals<'a>(names: impl Iterator<Item = &'a str>) -> Option<(&'a str, &'a str)> {
+    let mut seen = std::collections::HashMap::new();
+    names.into_iter().find_map(|n| seen.insert(n.to_lowercase(), n).map(|first| (first, n)))
 }
 
 /// Why a kept file looks like a private key or secret that must not be published, or `None`.
@@ -90,7 +98,10 @@ fn secret_reason(rel: &str, path: &Path) -> Option<&'static str> {
 /// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` and the launch program are in the pack.
 pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
     for e in exclude {
-        SafePath::parse(e.trim_end_matches('/'))?;
+        // only compared with what is in the folder, so a name a pack can't hold may be left out
+        if e.split('/').any(|part| part == "..") {
+            return Err(AppError::new(ErrorCode::Unsafe, format!("{e} is not in the folder")));
+        }
         if e == MANIFEST_NAME {
             return Err(AppError::new(ErrorCode::Invalid, "pack.json is the manifest and cannot be left out"));
         }
@@ -106,6 +117,9 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
     collect(folder, "", exclude, &mut all)?;
     let (left_out, mut files): (Vec<_>, Vec<_>) = all.into_iter().partition(|(name, _)| is_excluded(name, exclude));
     files.sort();
+    if let Some((a, b)) = same_but_for_capitals(files.iter().map(|(name, _)| name.as_str())) {
+        return Err(AppError::new(ErrorCode::Invalid, format!("The names {a} and {b} differ only in capital letters. Windows can't keep both, so players could not install the mod. Rename one, or leave it out, and build again")).with("path", b));
+    }
     let under = |set: &[(String, std::path::PathBuf)], src: &str| set.iter().any(|(n, _)| n == src || n.strip_prefix(src.trim_end_matches('/')).is_some_and(|r| r.starts_with('/')));
     for p in &parsed.place {
         if !under(&left_out, &p.src) && !under(&files, &p.src) {
@@ -194,6 +208,20 @@ mod tests {
         assert!(is_excluded("notes/todo.txt", &["notes".to_owned()]) && !is_excluded("notes2/x", &["notes".to_owned()]), "a folder name is not a prefix of its neighbours");
         assert!(build_pack_excluding(t.path(), &["pack.json".to_owned()]).is_err());
         assert!(build_pack_excluding(t.path(), &["../x".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn names_windows_cannot_keep_are_said_and_may_be_left_out() {
+        assert_eq!(same_but_for_capitals(["d/A.dds", "d/b.dds", "d/a.dds"].into_iter()), Some(("d/A.dds", "d/a.dds")));
+        assert_eq!(same_but_for_capitals(["d/a.dds", "e/a.dds"].into_iter()), None);
+
+        let t = folder();
+        // the long form of a path lets Windows make names it otherwise refuses, as Linux and archives can
+        let dir = fs::canonicalize(t.path()).unwrap();
+        fs::write(dir.join("d").join("aux.dds"), "x").unwrap();
+        let err = build_pack(&dir).unwrap_err();
+        assert!(err.code == ErrorCode::Invalid && err.message.starts_with("d/aux.dds has a name Windows can't store"), "{}", err.message);
+        assert!(build_pack_excluding(&dir, &["d/aux.dds".to_owned()]).is_ok());
     }
 
     #[test]

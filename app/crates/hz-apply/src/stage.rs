@@ -205,7 +205,7 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
             return Err(ApplyError::UnsafeContent(format!("{name} is a link, which a pack may not contain")));
         }
         if !seen.insert(path.fold_case()) {
-            return Err(ApplyError::Invalid(format!("duplicate entry {}", name)));
+            return Err(ApplyError::Invalid(format!("This pack holds {name} twice, or next to a file whose name differs only in capital letters. Windows can't keep both, so the pack can't be unpacked. Ask its creator for a fixed file.")));
         }
         if f.size() >= RATIO_MIN_SIZE && f.size() / f.compressed_size().max(1) > MAX_RATIO {
             return Err(ApplyError::UnsafeContent(format!("{name} expands to {} times its packed size, the pattern of a zip bomb", f.size() / f.compressed_size().max(1))));
@@ -360,7 +360,7 @@ mod tests {
         w.finish().unwrap();
         let staging = t.path().join("staging");
         let err = stage(&pack, &staging, None).unwrap_err().to_string();
-        assert!(err.contains("zip bomb") && !err.contains("unsafe path"), "{err}");
+        assert!(err.contains("zip bomb") && !err.contains("leads out of"), "{err}");
         assert!(!staging.join("ann__bomb@1.0.0").exists());
     }
 

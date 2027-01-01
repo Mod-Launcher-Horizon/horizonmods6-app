@@ -20,12 +20,12 @@ pub use stage::{Launch, Manifest, PlaceRule, StagedPack, stage, stage_exact};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApplyError {
-    #[error("unsafe path {0:?}")]
+    #[error("{0:?} leads out of the mod's own folder, or is a name Windows can't store")]
     Unsafe(String),
     /// Refused for safety for a reason that is not a bad path (a link, a zip bomb): the text is a whole sentence.
     #[error("{0}")]
     UnsafeContent(String),
-    #[error("invalid: {0}")]
+    #[error("{0}")]
     Invalid(String),
     #[error("{what}: {source}")]
     Io {
