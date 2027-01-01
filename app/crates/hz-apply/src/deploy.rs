@@ -226,6 +226,24 @@ fn keep_aside(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Resu
     Ok(held)
 }
 
+/// Makes `dest` free for its original: the folders it was in are there again, and a folder that took its name is moved aside.
+/// Returns where that one went.
+fn make_room(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Result<Option<PathBuf>> {
+    let orig = dest.join_to(game_root);
+    match fs::symlink_metadata(&orig) {
+        Ok(m) if m.is_dir() => return keep_aside(fs_, game_root, id, dest).map(Some),
+        // The ledger owns this path: whatever sits there now is not the user's original.
+        Ok(_) => fs_.remove_file(&orig).ctx(|| format!("remove {}", orig.display()))?,
+        Err(_) => {
+            let missing: Vec<PathBuf> = orig.ancestors().skip(1).take_while(|d| *d != game_root && !d.is_dir()).map(Path::to_path_buf).collect();
+            for d in missing.iter().rev() {
+                fs_.create_dir(d).ctx(|| format!("create {}", d.display()))?;
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Undoes everything the ledger records, newest first, then archives the ledger. Every step is
 /// decided from what is on disk, so running it again after a crash is safe. A file that is no longer the one that was
 /// placed is not deleted: in the mods' own folder, or where an original has to go back, it is moved aside, and anywhere
@@ -256,6 +274,8 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
         .iter()
         .filter_map(|r| if let Record::Placed { dest, src, size, mtime_ms, .. } = r { Some((dest, PlacedAs { src, size: *size, mtime_ms: *mtime_ms })) } else { None })
         .collect();
+    // The game was deleted and installed again in the same folder: its files are its own, and no backup of it is missed.
+    let installed_again = first_try && held_by_dest.values().any(|h| fs::symlink_metadata(h).is_err()) && !placed_as.iter().any(|(dest, w)| still_ours(&dest.join_to(&game_root), w));
     let mut undone = Undone::default();
     for rec in records.iter().rev() {
         match rec {
@@ -265,7 +285,9 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                 // `symlink_metadata`, not `exists`: an original that is itself a link may lead nowhere from the backup folder
                 // On the first try nothing was moved back yet: an original that is not in the backup folder is gone.
                 if first_try && held.is_some_and(|h| fs::symlink_metadata(h).is_err()) {
-                    undone.lost.push(dest.clone());
+                    if !installed_again {
+                        undone.lost.push(dest.clone());
+                    }
                     continue;
                 }
                 let original_back = held.is_some_and(|h| fs::symlink_metadata(h).is_err());
@@ -300,9 +322,8 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                     // A junction swapped in on either side would bring back a file from elsewhere, or put the original there.
                     plain_parents(&game_root, backup)?;
                     plain_parents(&game_root, dest)?;
-                    // The ledger owns this path: whatever sits there now is not the user's original.
-                    if fs::symlink_metadata(&orig).is_ok_and(|m| !m.is_dir()) {
-                        fs_.remove_file(&orig).ctx(|| format!("remove {}", orig.display()))?;
+                    if let Some(moved) = make_room(fs_, &game_root, &id, dest)? {
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved), again: false });
                     }
                     fs_.rename(&held, &orig).ctx(|| format!("restore {}", orig.display()))?;
                     undone.files += 1;

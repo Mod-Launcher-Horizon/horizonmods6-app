@@ -514,6 +514,53 @@ fn an_original_that_is_gone_from_the_backup_folder_is_reported() {
     assert!(d.reset_to_stock().unwrap().lost.is_empty());
 }
 
+/// The folder an original was in may be deleted while mods are placed, or its name be taken by a folder: the undo makes room
+/// and finishes, instead of failing at every reset and launch from then on.
+#[test]
+fn an_original_goes_back_when_its_folder_is_gone_or_its_name_is_taken_by_a_folder() {
+    for taken in [false, true] {
+        let f = fixture();
+        let d = deployer(&f, None);
+        apply(&d, &f).unwrap();
+        if taken {
+            std::fs::remove_file(f.t.root.join("horizon/lib/a.dll")).unwrap();
+            f.t.write("horizon/lib/a.dll/mine.txt", b"MINE");
+        } else {
+            std::fs::remove_dir_all(f.t.root.join("horizon")).unwrap();
+        }
+        let undone = d.reset_to_stock().unwrap();
+        assert_eq!(std::fs::read(f.t.root.join("horizon/lib/a.dll")).unwrap(), b"ORIGINAL-A");
+        assert!(undone.lost.is_empty(), "{undone:?}");
+        if taken {
+            let kept = undone.kept.iter().find(|k| k.dest.as_str() == "horizon/lib/a.dll").and_then(|k| k.moved_to.clone()).unwrap();
+            assert_eq!(std::fs::read(kept.join("mine.txt")).unwrap(), b"MINE", "the folder is moved aside, never deleted");
+        } else {
+            assert!(undone.kept.is_empty(), "{undone:?}");
+        }
+        assert_eq!(d.state().unwrap(), LedgerState::Stock);
+        apply(&d, &f).unwrap();
+    }
+}
+
+/// A game deleted and installed again in the same folder has its own files and no backup folder: nothing of it is a mod's.
+#[test]
+fn a_game_installed_again_over_placed_mods_has_lost_nothing() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    apply(&d, &f).unwrap();
+    for e in std::fs::read_dir(&f.t.root).unwrap().flatten() {
+        if e.path().is_dir() { std::fs::remove_dir_all(e.path()).unwrap() } else { std::fs::remove_file(e.path()).unwrap() }
+    }
+    for (path, bytes) in &f.stock {
+        if let Some(bytes) = bytes {
+            f.t.write(path, bytes);
+        }
+    }
+    let undone = d.reset_to_stock().unwrap();
+    assert!(undone.lost.is_empty() && undone.kept.is_empty(), "{undone:?}");
+    assert_eq!(f.t.snapshot(), f.stock);
+}
+
 #[test]
 fn an_unchanged_apply_touches_nothing_and_any_change_makes_it_run_again() {
     let f = fixture();
