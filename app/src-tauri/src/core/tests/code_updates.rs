@@ -1,5 +1,5 @@
 //! Updates that wait for the player's word, and code under another file name.
-use super::super::dto::UpdatePolicy;
+use super::super::dto::{Compat, UpdatePolicy};
 use super::*;
 
 fn put(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
@@ -42,10 +42,8 @@ fn an_update_with_the_first_code_and_a_pinned_mod_wait_for_a_yes() {
     assert_eq!((held.len(), held[0].to.as_str(), held[0].adds_code, held[0].pinned_rev.clone()), (1, "2.0.0", true, None));
     let report = e.b.updates_check().unwrap();
     assert_eq!(report.mods[0].policy, UpdatePolicy::Notify, "not done automatically");
-    assert_eq!(report.mods[0].compatible, cfg!(windows));
-    if cfg!(windows) {
-        assert!(e.b.updates_apply_mod("ann/one").unwrap_err().message.contains("for the first time"));
-    }
+    assert_eq!(report.mods[0].compat, if cfg!(windows) { Compat::Compatible } else { Compat::Unknown });
+    assert!(e.b.updates_apply_mod("ann/one").unwrap_err().message.contains("for the first time"), "asked about on a known and an unknown build");
 
     // with code already there, the next one is an ordinary update again, until the mod is pinned
     put(&e, "ann/one", "2.0.0", &two);

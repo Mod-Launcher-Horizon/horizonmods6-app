@@ -1,9 +1,9 @@
 //! Update checks. Mods are never updated to a version that does not support the player's game build.
-use super::dto::{AppUpdate, HeldUpdate, ModUpdate, Transfer, UpdatePolicy, UpdateReport};
+use super::dto::{AppUpdate, Compat, HeldUpdate, ModUpdate, Transfer, UpdatePolicy, UpdateReport};
+use super::library::compat_dto;
 use super::time::iso_utc;
 use super::{Backend, Res, require_ident};
 use crate::error::{invalid, offline};
-use hz_atlas::Compat;
 use hz_vault::Source;
 use semver::Version;
 use serde_json::Value;
@@ -15,7 +15,7 @@ const AUTO_KEY: &str = "update.auto.last";
 
 /// The updates "Update automatically" installs: only mods set to it, and only to a version the game build supports.
 pub(crate) fn auto_targets(report: &UpdateReport) -> Vec<(String, String)> {
-    report.mods.iter().filter(|m| m.policy == UpdatePolicy::Auto && m.compatible).map(|m| (m.ident.clone(), m.to.clone())).collect()
+    report.mods.iter().filter(|m| m.policy == UpdatePolicy::Auto && m.compat == Compat::Compatible).map(|m| (m.ident.clone(), m.to.clone())).collect()
 }
 
 pub(crate) fn works_key(ident: &str, rev: &str, build: &str) -> String {
@@ -45,8 +45,8 @@ impl Backend {
         self.kv_json(&format!("update.policy.{ident}")).unwrap_or(self.stored_settings().update_policy)
     }
 
-    /// Newest published version that is newer than `have`, and whether it supports `build`.
-    fn newer_version(detail: &Value, have: &Version, build: Option<&str>) -> Option<(String, bool)> {
+    /// Newest published version that is newer than `have`, and how it fits `build`.
+    fn newer_version(detail: &Value, have: &Version, build: Option<&str>) -> Option<(String, Compat)> {
         let versions = detail.get("versions")?.as_array()?;
         let v = versions.iter().find(|v| v.get("status").and_then(Value::as_str) == Some("published"))?;
         let rev = v.get("rev")?.as_str()?;
@@ -54,16 +54,16 @@ impl Backend {
             return None;
         }
         let targets: Vec<String> = v.get("builds")?.as_array()?.iter().filter_map(|b| b.as_str().map(str::to_owned)).collect();
-        Some((rev.to_owned(), hz_atlas::compare_builds(build, &targets) == Compat::Compatible))
+        Some((rev.to_owned(), compat_dto(hz_atlas::compare_builds(build, &targets))))
     }
 
-    /// Newest reviewed release in the signed index that is newer than `have`, and whether it supports `build`.
-    fn newer_in_index(index: &hz_index::Index, ident: &str, have: &Version, build: Option<&str>) -> Option<(String, bool)> {
+    /// Newest reviewed release in the signed index that is newer than `have`, and how it fits `build`.
+    fn newer_in_index(index: &hz_index::Index, ident: &str, have: &Version, build: Option<&str>) -> Option<(String, Compat)> {
         let r = index.latest(ident, "release")?;
         if Version::parse(&r.rev).ok()? <= *have {
             return None;
         }
-        Some((r.rev.clone(), hz_atlas::compare_builds(build, &r.builds) == Compat::Compatible))
+        Some((r.rev.clone(), compat_dto(hz_atlas::compare_builds(build, &r.builds))))
     }
 
     /// Why an update to `to` should not happen without the person's word, if there is a reason.
@@ -131,13 +131,13 @@ impl Backend {
                     Self::newer_version(&detail, have, build.as_deref())
                 }
             };
-            if let Some((to, compatible)) = found {
+            if let Some((to, compat)) = found {
                 let held = matches!(&index, Ok(Some(index)) if self.held_update(index, ident, &to).is_some());
                 let policy = match self.policy_for(ident) {
                     UpdatePolicy::Auto if held => UpdatePolicy::Notify, // this one is not done without asking
                     p => p,
                 };
-                mods.push(ModUpdate { ident: ident.clone(), from: have.to_string(), to, policy, compatible });
+                mods.push(ModUpdate { ident: ident.clone(), from: have.to_string(), to, policy, compat });
             }
         }
         if !reached {
@@ -153,7 +153,7 @@ impl Backend {
     fn note_confirmed(&self, installed: &std::collections::BTreeMap<String, Version>, build: Option<&str>) {
         let Some(build) = build else { return };
         let Ok(mods) = self.library_list() else { return };
-        for m in mods.into_iter().filter(|m| (m.compat == super::dto::Compat::NeedsUpdate || self.kv(&works_key(&m.ident, &m.rev, build)).is_some()) && installed.contains_key(&m.ident)) {
+        for m in mods.into_iter().filter(|m| (m.compat == Compat::NeedsUpdate || self.kv(&works_key(&m.ident, &m.rev, build)).is_some()) && installed.contains_key(&m.ident)) {
             let Ok(detail) = self.gateway_get_json(&format!("mods/{}", m.ident)) else { continue };
             let works = detail["versions"].as_array().is_some_and(|all| {
                 all.iter().any(|v| v["rev"].as_str() == Some(m.rev.as_str()) && v["builds"].as_array().is_some_and(|b| b.iter().any(|x| x.as_str() == Some(build))))
@@ -178,12 +178,13 @@ impl Backend {
             None => Self::newer_version(&self.gateway_get_json(&format!("mods/{ident}"))?, &have, build.as_deref()),
         };
         match found {
-            Some((to, true)) if !confirmed && let Ok(Some(index)) = self.index_for_install() && let Some(held) = self.held_update(&index, ident, &to) => Err(invalid(match held.pinned_rev {
+            // a build nobody can tell is no reason to refuse: a first install of the same mod isn't refused either
+            Some((_, Compat::NeedsUpdate | Compat::Incompatible)) => Err(invalid("The newest version does not support your game build yet, so it was not installed.")),
+            Some((to, _)) if !confirmed && let Ok(Some(index)) = self.index_for_install() && let Some(held) = self.held_update(&index, ident, &to) => Err(invalid(match held.pinned_rev {
                 Some(pin) => format!("{ident} was left out: you pinned it to {pin}. Its own Update button can unpin it."),
                 None => format!("{ident} was left out: {to} contains a DLL or program for the first time. Its own Update button tells you more."),
             })),
-            Some((to, true)) => self.catalog_install(ident, Some(&to)),
-            Some((_, false)) => Err(invalid("The newest version does not support your game build yet, so it was not installed.")),
+            Some((to, _)) => self.catalog_install(ident, Some(&to)),
             None => Err(invalid("This mod is already up to date.")),
         }
     }
@@ -199,17 +200,17 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn report(mods: &[(&str, UpdatePolicy, bool)]) -> UpdateReport {
+    fn report(mods: &[(&str, UpdatePolicy, Compat)]) -> UpdateReport {
         UpdateReport {
             checked_at: String::new(),
-            mods: mods.iter().map(|(i, p, c)| ModUpdate { ident: (*i).into(), from: "1.0.0".into(), to: "2.0.0".into(), policy: *p, compatible: *c }).collect(),
+            mods: mods.iter().map(|(i, p, c)| ModUpdate { ident: (*i).into(), from: "1.0.0".into(), to: "2.0.0".into(), policy: *p, compat: *c }).collect(),
             app: AppUpdate { current: "0".into(), available: None, forced: false, failed: false },
         }
     }
 
     #[test]
     fn automatic_updates_take_only_mods_set_to_it_and_compatible() {
-        let r = report(&[("a/auto", UpdatePolicy::Auto, true), ("b/auto-old-build", UpdatePolicy::Auto, false), ("c/tell", UpdatePolicy::Notify, true), ("d/never", UpdatePolicy::Never, true)]);
+        let r = report(&[("a/auto", UpdatePolicy::Auto, Compat::Compatible), ("b/auto-old-build", UpdatePolicy::Auto, Compat::NeedsUpdate), ("b/auto-build-unknown", UpdatePolicy::Auto, Compat::Unknown), ("c/tell", UpdatePolicy::Notify, Compat::Compatible), ("d/never", UpdatePolicy::Never, Compat::Compatible)]);
         assert_eq!(auto_targets(&r), vec![("a/auto".into(), "2.0.0".into())]);
     }
 
@@ -219,8 +220,9 @@ mod tests {
             {"rev":"2.0.0","status":"published","builds":["1.0.3"]},
             {"rev":"1.0.0","status":"published","builds":["1.0.2"]}]});
         let have = Version::new(1, 0, 0);
-        assert_eq!(Backend::newer_version(&detail, &have, Some("1.0.3")), Some(("2.0.0".into(), true)));
-        assert_eq!(Backend::newer_version(&detail, &have, Some("1.0.2")), Some(("2.0.0".into(), false)));
+        assert_eq!(Backend::newer_version(&detail, &have, Some("1.0.3")), Some(("2.0.0".into(), Compat::Compatible)));
+        assert_eq!(Backend::newer_version(&detail, &have, Some("1.0.2")), Some(("2.0.0".into(), Compat::Incompatible)));
+        assert_eq!(Backend::newer_version(&detail, &have, None), Some(("2.0.0".into(), Compat::Unknown)));
         assert_eq!(Backend::newer_version(&detail, &Version::new(2, 0, 0), Some("1.0.3")), None);
         assert_eq!(Backend::newer_version(&json!({"versions":[{"rev":"3.0.0","status":"yanked","builds":["1.0"]}]}), &have, None), None);
     }
