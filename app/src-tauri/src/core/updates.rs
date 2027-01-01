@@ -105,7 +105,11 @@ impl Backend {
         let build = self.active_install().ok().and_then(|i| i.dto.build);
         let newest: std::collections::BTreeMap<String, Version> = {
             let mut m = std::collections::BTreeMap::new();
-            for i in self.vault().installed()?.into_iter().filter(|i| i.source == Source::Platform) {
+            let installed = self.vault().installed()?;
+            // a mod is looked up when a version of it came from the catalogue; what it has is the newest one here, which is the
+            // one that runs, also when that came from a file
+            let known: std::collections::BTreeSet<String> = installed.iter().filter(|i| i.source == Source::Platform).map(|i| i.ident.clone()).collect();
+            for i in installed.into_iter().filter(|i| known.contains(&i.ident)) {
                 if let Ok(v) = Version::parse(&i.rev) {
                     let e = m.entry(i.ident).or_insert_with(|| v.clone());
                     *e = (*e).clone().max(v);
