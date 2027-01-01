@@ -158,7 +158,7 @@ commands! {
     hz_workshop_clear_gallery(ident: String) -> () = |b| b.workshop_clear_gallery(&ident);
     hz_workshop_scan_folder(folder: String) -> FolderScan = |b| b.workshop_scan_folder(&folder);
     hz_workshop_recent_commits(folder: String) -> Vec<String> = |b| b.workshop_recent_commits(&folder);
-    hz_workshop_pack_pushed(folder: String, commit: Option<String>, path: String, built: String) -> Option<bool> = |b| b.workshop_pack_pushed(&folder, commit.as_deref(), &path, &built);
+    hz_workshop_pack_pushed(folder: String, commit: Option<String>, path: String, built: String) -> Option<String> = |b| b.workshop_pack_pushed(&folder, commit.as_deref(), &path, &built);
     hz_workshop_pushed_commits(folder: String) -> Vec<crate::core::dto::PushedCommit> = |b| b.workshop_pushed_commits(&folder);
     hz_workshop_image(folder: String, rel: String) -> Value = |b| b.workshop_image(&folder, &rel);
     hz_workshop_set_description(ident: String, text: String) -> () = |b| b.workshop_set_description(&ident, &text);

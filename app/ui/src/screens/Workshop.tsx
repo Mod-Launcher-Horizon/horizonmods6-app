@@ -1098,9 +1098,12 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
                       <input className="input mono" placeholder={"packs/" + built.path.split(/[\\/]/).pop()} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} /></label>
                     <button type="button" className="btn btn-primary" disabled={!changelog.trim() || tooLong || !repoPath.trim() || taken || !repo}
                       onClick={() => void (async () => {
-                        if (!notPushed && folder && (await backend.workshop.packPushed(folder, commit || null, repoPath.trim(), built.path).catch(() => null)) === false) { setNotPushed(true); return; }
+                        const at = !notPushed && folder ? await backend.workshop.packPushed(folder, commit || null, repoPath.trim(), built.path).catch(() => null) : null;
+                        if (at === "") { setNotPushed(true); return; }
+                        // what was compared is what is sent: somebody may have pushed another pack since
+                        const sent = commit || (from && at);
                         setNotPushed(false);
-                        await send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(commit ? { commit } : {}) }), "Sent for review");
+                        await send(() => backend.workshop.publishFromRepo({ projectId, packPath: repoPath.trim(), channel, changelog, repo: from, ...(sent ? { commit: sent } : {}) }), "Sent for review");
                       })()}>{notPushed ? "Publish it anyway" : "Publish from repository"}</button>
                   </div>
                   {notPushed && <div className="note note-warn" role="alert"><strong>The pack in your repository is not the one you just built.</strong><span>Commit and push it, then publish. If you pushed it from somewhere else, you can publish anyway.</span><button type="button" className="btn btn-s" onClick={() => setNotPushed(false)}>Check again</button></div>}
@@ -1179,7 +1182,8 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
   }, [choose, backend, onChange]);
-  const how = (p: OwnershipProof) => (p.kind === "radicle" ? "Radicle" : `${KIND_LABEL[p.kind]}, signed in as ${p.as}`);
+  // a newer server may know a forge this version does not
+  const how = (p: OwnershipProof) => [KIND_LABEL[p.kind] ?? p.kind, p.kind !== "radicle" && p.as ? `signed in as ${p.as}` : ""].filter(Boolean).join(", ") || "proven";
   if (!choose && proof) return <p className="ws-note ws-ok">Verified: you own <span className="mono">{proof.ref}</span> ({how(proof)}).</p>;
   // An approved creator types the address; a waiting application is proven for the link it was sent with.
   const target = forgeOf(choose ? link : status.request?.link ?? "");

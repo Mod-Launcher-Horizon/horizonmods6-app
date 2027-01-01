@@ -1645,6 +1645,24 @@ fn workshop_builds_validated_packs_and_requires_sign_in() {
     let twice = e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap();
     assert_eq!(e.b.library_install_from_file(&twice.path).unwrap().rev, "0.1.0");
 
+    // the message names the file that can't be written
+    #[cfg(windows)]
+    {
+        let at = folder.join("pack.json");
+        let before = std::fs::read(&at).unwrap();
+        let lock = |on: bool| {
+            let mut p = at.metadata().unwrap().permissions();
+            p.set_readonly(on);
+            std::fs::set_permissions(&at, p).unwrap();
+        };
+        lock(true);
+        manifest["blurb"] = json!("By Ann, and newer");
+        let said = crate::error::user_message(&e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).unwrap_err());
+        lock(false);
+        assert!(said.contains("pack.json") && said.contains("read-only"), "{said}");
+        assert_eq!(std::fs::read(&at).unwrap(), before);
+    }
+
     manifest["ident"] = json!("NOT VALID");
     assert!(e.b.workshop_build_pack(folder.to_str().unwrap(), &manifest, &[]).is_err());
 
@@ -3638,11 +3656,13 @@ fn the_pushed_pack_is_compared_with_the_built_one() {
     git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["branch", "-q", "--set-upstream-to=origin/main"]);
     let ask = |path: &str| e.b.workshop_pack_pushed(repo.to_str().unwrap(), None, path, pack.to_str().unwrap()).unwrap();
-    assert_eq!(super::workshop::pack_pushed(&repo.canonicalize().unwrap(), None, "packs/a-1.0.0.hzpack", &pack), Ok(true));
-    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(true));
-    assert_eq!(ask("packs/other.hzpack"), Some(false));
+    let tip = std::process::Command::new("git").arg("-C").arg(&repo).args(["rev-parse", "HEAD"]).output().unwrap();
+    let tip = String::from_utf8(tip.stdout).unwrap().trim().to_owned();
+    assert_eq!(super::workshop::pack_pushed(&repo.canonicalize().unwrap(), None, "packs/a-1.0.0.hzpack", &pack), Ok(tip.clone()));
+    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(tip), "the commit that was looked at is the one to publish from");
+    assert_eq!(ask("packs/other.hzpack"), Some(String::new()));
     std::fs::write(&pack, b"two").unwrap();
-    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(false), "built again, not pushed");
+    assert_eq!(ask("packs/a-1.0.0.hzpack"), Some(String::new()), "built again, not pushed");
 }
 
 #[test]

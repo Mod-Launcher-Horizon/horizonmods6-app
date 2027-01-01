@@ -3,10 +3,12 @@ use crate::archive::{Limits, MANIFEST_NAME, RATIO_MIN_SIZE};
 use crate::manifest::validate;
 use crate::safe_path::SafePath;
 use hz_kernel::{AppError, ErrorCode};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::Path;
+use std::rc::Rc;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -90,6 +92,12 @@ fn secret_reason(rel: &str, path: &Path) -> Option<&'static str> {
 /// Like `build_pack`, but the files and folders named in `exclude` (paths inside the folder) stay out of the pack. `pack.json` cannot be left out,
 /// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` and the launch program are in the pack.
 pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
+    Ok(build_pack_up_to(folder, exclude, u64::MAX)?.unwrap_or_default())
+}
+
+/// Like `build_pack_excluding`, but stops as soon as the pack is larger than `max` bytes: then `None`. A folder of some gigabytes is
+/// not read and packed in memory to the end only to be refused.
+pub fn build_pack_up_to(folder: &Path, exclude: &[String], max: u64) -> Result<Option<Vec<u8>>, AppError> {
     for e in exclude {
         SafePath::parse(e.trim_end_matches('/'))?;
         if e == MANIFEST_NAME {
@@ -138,25 +146,54 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         return Err(AppError::new(ErrorCode::Invalid, format!("{name} is only a Git LFS pointer, not the real file; run \"git lfs pull\" in the folder and build again")).with("path", name.clone()));
     }
 
-    let pack = zip_files(&files, &HashSet::new())?;
+    let Some(pack) = zip_files(&files, &HashSet::new(), max)? else { return Ok(None) };
     let blank = too_compressed(&pack)?;
-    if blank.is_empty() { Ok(pack) } else { zip_files(&files, &blank) }
+    if blank.is_empty() { Ok(Some(pack)) } else { zip_files(&files, &blank, max) }
 }
 
-/// The files as a zip, those in `stored` without compression.
-fn zip_files(files: &[(String, std::path::PathBuf)], stored: &HashSet<String>) -> Result<Vec<u8>, AppError> {
+/// The zip being written, and how long it is by now: the zip library gives no look at it before the end.
+struct Counted {
+    zip: Cursor<Vec<u8>>,
+    len: Rc<Cell<u64>>,
+}
+
+impl Write for Counted {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.zip.write(buf)?;
+        self.len.set(self.zip.get_ref().len() as u64);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Seek for Counted {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.zip.seek(pos)
+    }
+}
+
+/// The files as a zip, those in `stored` without compression. `None` when it gets larger than `max`: no further file is read then.
+fn zip_files(files: &[(String, std::path::PathBuf)], stored: &HashSet<String>, max: u64) -> Result<Option<Vec<u8>>, AppError> {
     let opts = SimpleFileOptions::default().last_modified_time(DateTime::default()).unix_permissions(0o644);
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let len = Rc::new(Cell::new(0));
+    let mut zip = ZipWriter::new(Counted { zip: Cursor::new(Vec::new()), len: Rc::clone(&len) });
     for (name, path) in files {
+        if len.get() > max {
+            return Ok(None);
+        }
         let opts = if stored.contains(name) {
             opts.compression_method(CompressionMethod::Stored)
         } else {
             opts.compression_method(CompressionMethod::Deflated).compression_level(Some(6))
         };
         zip.start_file(name, opts).map_err(io_err)?;
+        // whole, not in pieces: the packed bytes depend on that, and the same folder has to give the same pack with every version
         zip.write_all(&fs::read(path)?)?;
     }
-    Ok(zip.finish().map_err(io_err)?.into_inner())
+    let pack = zip.finish().map_err(io_err)?.zip.into_inner();
+    Ok((pack.len() as u64 <= max).then_some(pack))
 }
 
 /// The files that make the pack look like a zip bomb to the server and the launcher, such as an all-black texture.
@@ -199,6 +236,22 @@ mod tests {
             let e = build_pack(t.path()).unwrap_err();
             assert!(e.message.contains("duplicate field"), "{e}");
         }
+    }
+
+    #[test]
+    fn a_pack_that_gets_too_large_is_given_up_early() {
+        let t = folder();
+        let whole = build_pack(t.path()).unwrap();
+        assert_eq!(build_pack_up_to(t.path(), &[], whole.len() as u64).unwrap().as_ref(), Some(&whole));
+        // wherever the limit falls: inside a file, between two, or in the list at the end
+        for max in 0..whole.len() as u64 {
+            assert_eq!(build_pack_up_to(t.path(), &[], max).unwrap(), None, "{max}");
+        }
+        // numbers in a row do not get small, and the file behind them would take the longest
+        let noise: Vec<u8> = (0..400_000u32).flat_map(|n| n.wrapping_mul(2_654_435_761).to_le_bytes()).collect();
+        fs::write(t.path().join("d/noise"), &noise).unwrap();
+        assert_eq!(build_pack_up_to(t.path(), &[], 100_000).unwrap(), None);
+        assert_eq!(zip_files(&[("a".into(), t.path().join("d/noise")), ("b".into(), t.path().join("not there"))], &HashSet::new(), 100_000).unwrap(), None, "the next file is not even opened");
     }
 
     #[test]
