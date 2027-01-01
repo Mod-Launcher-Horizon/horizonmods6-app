@@ -342,6 +342,8 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 /* Discover: spotlight, rails, richer cards; Home: list header */
 .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .sec-head h2 { margin: 0; font-size: 1.05rem; }
+/* the results of the question before, while the next answer is on its way */
+.d-before { opacity: .5; }
 .rail { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x proximity; padding: 10px 2px 14px; margin-inline: -2px; }
 .rail > .card { flex: 0 0 248px; scroll-snap-align: start; }
 .card { transition: transform .18s ease, border-color .15s, box-shadow .18s; display: flex; flex-direction: column; }

@@ -46,7 +46,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) |
 | library | `hz_library_set_tunable` | `{ ident, key, value }` |
 | catalog | `hz_catalog_discover` | |
-| catalog | `hz_catalog_search` | `{ query }` (`SearchQuery`) |
+| catalog | `hz_catalog_search` | `{ query }` (`SearchQuery`); while an answer takes longer than 0.3 s, Discover says Searching instead of a number and dims the results of the question before |
 | catalog | `hz_catalog_detail` | `{ ident }` |
 | catalog | `hz_catalog_gallery` | `{ ident, limit? }` |
 | catalog | `hz_catalog_rating` | `{ ident }` |
