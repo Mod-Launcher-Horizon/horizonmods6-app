@@ -2747,6 +2747,12 @@ fn a_launch_with_only_a_revoked_mod_names_it() {
     e.b.index_refresh().unwrap();
     let err = e.b.launch(LaunchMode::Modded).unwrap_err();
     assert!(err.message.contains("No mods are switched on") && err.message.contains("revoked ann/one"), "{err}");
+    // a creator's own withdrawal is not put on the moderators
+    rel["revoked"]["reason"] = json!("withdrawn");
+    serve_index(&e, 2, json!([{"ident": "ann/one", "releases": [rel]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    let said = e.b.launch(LaunchMode::Modded).unwrap_err().message;
+    assert!(said.contains("The creator withdrew ann/one, so it stays off.") && !said.contains("moderators"), "{said}");
 }
 
 #[test]

@@ -35,6 +35,16 @@ fn listed(names: &[String]) -> String {
     names.join(", ")
 }
 
+/// The mods among these that cannot be switched on, with who took them back. Empty when there are none.
+pub(crate) fn stay_off_text(mods: &[super::dto::LibraryMod]) -> String {
+    let (creator, staff): (Vec<_>, Vec<_>) = mods.iter().filter(|m| m.revoked.is_some()).partition(|m| m.revoked.as_deref() == Some("withdrawn"));
+    let say = |who: &str, mods: Vec<&super::dto::LibraryMod>| {
+        let stay = if mods.len() == 1 { "it stays" } else { "they stay" };
+        (!mods.is_empty()).then(|| format!("{who} {}, so {stay} off.", listed(&mods.iter().map(|m| m.ident.clone()).collect::<Vec<_>>())))
+    };
+    [say("HorizonMods moderators revoked", staff), say("The creator withdrew", creator)].into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
 /// Why 18+ mods are off for the person at this PC.
 enum Block {
     Guest,
