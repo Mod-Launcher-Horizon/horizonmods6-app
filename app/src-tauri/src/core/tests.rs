@@ -3517,6 +3517,18 @@ fn a_needed_mod_in_a_version_outside_the_range_is_named_and_stops_the_launch() {
 }
 
 #[test]
+fn a_log_with_an_odd_byte_is_still_in_the_report() {
+    let e = Env::new();
+    e.b.notice("files", "before");
+    let mut log = std::fs::read(e.b.log_file()).unwrap();
+    log.extend_from_slice(b"\xff\xfe cut off\n");
+    std::fs::write(e.b.log_file(), log).unwrap();
+    e.b.notice("files", "after");
+    let text = e.b.report_text();
+    assert!(text.contains("files: before") && text.contains("cut off") && text.contains("files: after"), "{text}");
+}
+
+#[test]
 fn a_reset_names_the_game_folder_that_is_not_there() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");
