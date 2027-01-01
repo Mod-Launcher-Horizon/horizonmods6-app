@@ -50,7 +50,7 @@ use paths::Dirs;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
@@ -181,6 +181,8 @@ pub struct Backend {
     pub(crate) dirs: Dirs,
     pub(crate) vault: Mutex<Vault>,
     pub(crate) deps: Deps,
+    /// Counts launches and resets: what watches a game stops when the number is no longer the one of its own launch.
+    pub(crate) launches: AtomicU64,
     pub(crate) spec: GameSpec,
     pub(crate) index: hz_index::IndexCache,
     pub(crate) seal_key: keyring::KeyCell,
@@ -261,6 +263,7 @@ impl Backend {
             dirs,
             vault: Mutex::new(vault),
             deps,
+            launches: AtomicU64::new(0),
             spec,
             index: hz_index::IndexCache::default(),
             seal_key: keyring::KeyCell::default(),

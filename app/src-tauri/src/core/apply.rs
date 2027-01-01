@@ -8,6 +8,7 @@ use hz_apply::{Deployer, Launch, LedgerState, Plan, PlanMod, StagedPack};
 use hz_kernel::{AppError, CancelToken, EventSink, Progress};
 use hz_locate::LaunchPlan;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The started process, the Safe round, and whether a launcher or loader started it (it may end while the game goes on).
 type Started = (Box<dyn GameProcess>, Option<(u32, usize)>, bool);
@@ -194,6 +195,7 @@ impl Backend {
             self.notice("files", &text);
             left.push(text);
         }
+        self.launches.fetch_add(1, Ordering::SeqCst); // whoever still waits for the last game to come back stops here
         self.remove_loader_logs(0); // before the next line, which forgets where the port is
         self.runner_proxy_remove();
         lock(&self.launch).bisect = None;
@@ -213,6 +215,7 @@ impl Backend {
             }
             lc.state = LaunchState { phase: LaunchPhase::Applying, mode: Some(mode), message: "Getting ready".into(), suspect: None };
         }
+        let nr = self.launches.fetch_add(1, Ordering::SeqCst) + 1;
         self.emit("launch", &self.launch_state());
         let result = self.prepare_and_spawn(mode);
         match result {
@@ -224,7 +227,7 @@ impl Backend {
                 };
                 self.set_launch(LaunchState { phase: LaunchPhase::Running, mode: Some(mode), message: msg, suspect: None });
                 let me = Arc::clone(self);
-                std::thread::spawn(move || me.watch_game(proc, mode, handoff));
+                std::thread::spawn(move || me.watch_game(nr, proc, mode, handoff));
                 Ok(())
             }
             Err(e) => {
@@ -391,18 +394,22 @@ impl Backend {
         Ok((keep, (b.round(), n)))
     }
 
-    /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict).
-    fn watch_game(&self, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
+    /// Waits for the game to exit, then settles the launch state (and, for Safe launch, the verdict), unless the game was reset
+    /// meanwhile: that launch is over, and the next one has a watcher of its own.
+    fn watch_game(&self, nr: u64, mut proc: Box<dyn GameProcess>, mode: LaunchMode, handoff: bool) {
         let began = std::time::Instant::now();
         let before = self.launch_state();
         let core = super::core_api::of(&self.launcher_get()).filter(|_| handoff);
-        let (ended, played) = if handoff { self.wait_for_launcher(proc, core.as_ref().map(|c| c.name.as_str())) } else { (Some(proc.wait_success()), false) };
+        let (ended, played) = if handoff { self.wait_for_launcher(nr, proc, core.as_ref().map(|c| c.name.as_str())) } else { (Some(proc.wait_success()), false) };
         // a launcher that is still open (Steam in the tray) says nothing about how the game went
         let mut ok = ended.unwrap_or(true);
         let quick = began.elapsed() < LAUNCHER_QUICK;
         // the same goes for a game that its store has started again: what ended first was only the request for it
-        let again = !handoff && began.elapsed() < GAME_QUICK && self.follow_handoff(None, before.clone(), "The game has closed. Waiting a moment, in case its store starts it again.");
+        let again = !handoff && began.elapsed() < GAME_QUICK && self.follow_handoff(nr, None, before.clone(), "The game has closed. Waiting a moment, in case its store starts it again.");
         ok |= again;
+        if self.launch_replaced(nr) {
+            return;
+        }
         // a core that said why it cannot start the game: there is none to wait for, and no mod is the cause
         let mut report = core.as_ref().map(|_| self.core_report()).unwrap_or_default();
         if let Some(why) = core.as_ref().and_then(|c| self.core_tell(c, &report, &Default::default())) {
@@ -417,7 +424,10 @@ impl Backend {
         // read again after the wait: a core's own launcher can close long before the engine loads the plugins
         let crashed_loading = || self.core_report().loading.filter(|_| core.is_some() && !self.is_game_running());
         let mut culprit = crashed_loading();
-        let followed = culprit.is_some() || !handoff || over || self.follow_handoff(core.as_ref().map(|c| c.name.as_str()), before, "The launcher has closed. Waiting for the game to show up.");
+        let followed = culprit.is_some() || !handoff || over || self.follow_handoff(nr, core.as_ref().map(|c| c.name.as_str()), before, "The launcher has closed. Waiting for the game to show up.");
+        if self.launch_replaced(nr) {
+            return;
+        }
         // for the same reason what the engine reported since is told now
         if let Some(c) = &core {
             let told = std::mem::replace(&mut report, self.core_report());
@@ -461,6 +471,11 @@ impl Backend {
         self.emit("game", &status);
     }
 
+    /// Whether the game was reset, or started anew, since the launch with this number.
+    fn launch_replaced(&self, nr: u64) -> bool {
+        self.launches.load(Ordering::SeqCst) != nr
+    }
+
     /// After a session: send the play time of the mods it ran with, so the last minutes count without waiting.
     fn send_session_playtime(&self) {
         let Ok(i) = self.active_install() else { return };
@@ -473,7 +488,7 @@ impl Backend {
     /// whether the launcher ended cleanly (None: it is still open), and whether the game was seen running meanwhile. What a core
     /// reports is shown as it comes: what it is doing until the game starts (preparing shaders can take many minutes), then how
     /// the mods loaded.
-    fn wait_for_launcher(&self, mut proc: Box<dyn GameProcess>, core: Option<&str>) -> (Option<bool>, bool) {
+    fn wait_for_launcher(&self, nr: u64, mut proc: Box<dyn GameProcess>, core: Option<&str>) -> (Option<bool>, bool) {
         let (tell, ended) = std::sync::mpsc::channel();
         std::thread::spawn(move || tell.send(proc.wait_success()));
         let before = self.launch_state();
@@ -483,6 +498,9 @@ impl Backend {
                 seen = Some(std::time::Instant::now());
             } else if seen.is_some_and(|s| s.elapsed() > GAME_GONE) {
                 return (None, true);
+            }
+            if self.launch_replaced(nr) {
+                return (None, false);
             }
             if let Some(core) = core {
                 let now = self.core_report().now(core, &before.message);
@@ -503,7 +521,7 @@ impl Backend {
     /// and count no play time. Tells whether the game showed up. `before` is what was shown when the launcher was started,
     /// `waiting` what is shown until the game is there. What a core reports is still shown as it comes; once it says that the game
     /// cannot run, nothing is waited for.
-    fn follow_handoff(&self, core: Option<&str>, before: LaunchState, waiting: &str) -> bool {
+    fn follow_handoff(&self, nr: u64, core: Option<&str>, before: LaunchState, waiting: &str) -> bool {
         let mut shown = self.launch_state().message;
         let mut show = |message: &str| {
             let report = core.map(|_| self.core_report()).unwrap_or_default();
@@ -516,12 +534,15 @@ impl Backend {
         };
         let started = std::time::Instant::now();
         while !self.is_game_running() {
-            if show(waiting) || started.elapsed() > HANDOFF_WAIT {
+            if self.launch_replaced(nr) || show(waiting) || started.elapsed() > HANDOFF_WAIT {
                 return false;
             }
             std::thread::sleep(HANDOFF_POLL);
         }
         while self.is_game_running() {
+            if self.launch_replaced(nr) {
+                return false; // that is the game of the next launch
+            }
             show(&before.message);
             std::thread::sleep(HANDOFF_POLL);
         }

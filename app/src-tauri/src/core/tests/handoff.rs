@@ -192,3 +192,34 @@ fn a_safe_launch_in_which_the_game_ran_for_a_moment_says_so_and_does_not_count()
     let (_, said) = p.over();
     assert!(said.starts_with("The game ran and closed normally without mods"), "{said}");
 }
+
+/// A game that crashed at once is waited for, because its store may start it again. Whoever resets and starts anew in that time
+/// has one launch, which ends as its own game does.
+#[test]
+fn after_a_reset_the_next_launch_is_the_only_one_that_is_watched() {
+    for (through_launcher, mode) in [(false, LaunchMode::Modded), (false, LaunchMode::Safe), (true, LaunchMode::Modded)] {
+        let p = Play::new(through_launcher);
+        p.b.launch(mode).unwrap();
+        if !through_launcher {
+            p.end(false);
+            wait_until("the wait for the store", || p.b.launch_state().message.contains("in case its store starts it again"));
+        }
+        p.b.reset_to_stock().unwrap();
+        p.b.launch(mode).unwrap();
+        let before = p._env.events("launch").len();
+        lock(&p.shown.0).0 = vec!["Game.exe".into()];
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        p.game_ends();
+        std::thread::sleep(std::time::Duration::from_millis(300)); // the first watcher, if there still is one, is done now
+        p.end(false);
+        p.over();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let told: Vec<String> = p._env.events("launch").split_off(before).iter().map(|v| v["message"].as_str().unwrap().to_owned()).filter(|m| !m.contains("store starts it again")).collect();
+        let end = match (through_launcher, mode) {
+            (true, _) => "The game was closed.",
+            (_, LaunchMode::Safe) => "The game crashes without any mods too",
+            _ => "The game stopped with an error",
+        };
+        assert!(told.len() == 1 && told[0].starts_with(end), "{through_launcher} {mode:?} {told:?}");
+    }
+}
