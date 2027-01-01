@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckFile } from "../components/CheckFile";
 import { ModPanel } from "../components/ModPanel";
 import { Confirm, Cover, Empty, Status, Switch } from "../components/ui";
@@ -58,6 +58,17 @@ export function Garage() {
     return () => clearTimeout(t);
   }, [fresh]);
 
+  // The button pressed goes away with the uninstalled mod: the keyboard goes on from the heading, not from the top of the window.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const count = useRef(mods.length);
+  useEffect(() => {
+    const gone = mods.length < count.current;
+    count.current = mods.length;
+    if (!gone) return;
+    const t = setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) heading.current?.focus(); });
+    return () => clearTimeout(t);
+  }, [mods]);
+
   const rows = mods
     .filter((m) => (compat === "all" || m.compat === compat) && (!onlyUpdates || waiting(m)) && `${m.title} ${m.owner}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => (sort === "added" ? (b.addedAt ?? 0) - (a.addedAt ?? 0) : sort === "size" ? b.size - a.size : a[sort].localeCompare(b[sort])) || a.title.localeCompare(b.title));
@@ -71,7 +82,7 @@ export function Garage() {
   return (
     <div className="home">
       <div className="home-main">
-        <div className="row-between"><h1>Garage</h1><span className="head-actions"><span className="muted small drop-hint">or drop a .hzpack file on the window</span><button type="button" className="btn btn-ghost" onClick={() => setCheck(true)}>Check a file</button><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></span></div>
+        <div className="row-between"><h1 ref={heading} tabIndex={-1}>Garage</h1><span className="head-actions"><span className="muted small drop-hint">or drop a .hzpack file on the window</span><button type="button" className="btn btn-ghost" onClick={() => setCheck(true)}>Check a file</button><button type="button" className="btn btn-primary" onClick={() => void installFile()}>Install from file</button></span></div>
         <div className="toolbar">
           <label className="search"><span className="sr-only">Search the Garage</span><input className="input" type="search" placeholder="Search installed mods" value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <label className="small muted">Compatibility{" "}

@@ -14,7 +14,7 @@
 | `/updates` | Updates | Mod updates (never offered for incompatible builds), per-mod policy, app update. |
 | `/workshop` | Workshop | Guests see the sign-in gate. Projects, versions with live status, pack builder (live `checkPack` validation), publish. A line Folder, Details, Checks, Moderator, Published shows where the newest version is and what comes next (from the server's status and check result; before a first version, from the builder). The project list and the Comments tab carry counts of new comments and open bug reports. A published version's changelog can be changed; a moderator reads it first. A mod that was sent once has an Automation tab: publish tokens for a script or CI (made after a passkey check where the account has one, shown once and kept until dismissed, listed, revoked; a revoked one is no longer offered for copying). Statistics compare full days only and show today so far apart. |
 | `/settings` | Settings | Sections (game, ports, saves, appearance, updates, privacy and content, notifications, help, shortcuts) with a list to jump between them; `?section=<id>` opens one. |
-| `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. |
+| `/sign-in` | Sign in | Account is optional; "Reset to stock" is always on this page. Signed in, it is the person's own profile; until the server has given it, the page says nothing about their mods and offers no line to add. |
 
 Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
 
