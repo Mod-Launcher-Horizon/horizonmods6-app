@@ -11,8 +11,11 @@ use std::sync::Arc;
 pub(crate) const PLAY_STEP: u64 = 30;
 /// When the last tick that saw the game running ran (unix seconds; 0 when the game was not running).
 const LAST_TICK: &str = "playtime.tick";
-/// When play time was last sent to the server (unix seconds).
+/// When the play time of each mod was last sent to the server (unix seconds).
 const LAST_SENT: &str = "playtime.sent";
+/// How many mods are sent at once, those waiting longest first. With a tick every 30 seconds that is at most 20 a minute: the
+/// server takes 40 changes a minute from one person, and ratings and comments have to fit too.
+const SEND_AT_ONCE: usize = 10;
 /// How often play time is sent while the game runs. The server credits at most the minutes since its last credit, so a
 /// player who plays 15 minutes can rate after about 15 minutes, not only after opening the rating panel later.
 const SEND_EVERY: i64 = 300;
@@ -88,19 +91,29 @@ impl Backend {
         let mut times: BTreeMap<String, u64> = self.kv_json(&key_for(&handle)).unwrap_or_default();
         add_step(&mut times, &mods, step_seconds(last, now));
         let _ = self.set_kv_json(&key_for(&handle), &times);
-        // The wait starts once something was sent, so the first minute goes out at once.
-        let sent: i64 = self.kv_json(LAST_SENT).unwrap_or(0);
-        if now - sent >= SEND_EVERY && mods.iter().any(|(ident, _)| times.get(ident).is_some_and(|s| *s >= 60)) {
-            let _ = self.set_kv_json(LAST_SENT, &now);
-            self.send_playtime_for(&mods);
-        }
+        self.send_playtime_of(&mods, SEND_EVERY, SEND_AT_ONCE);
     }
 
-    /// Sends the play time of these mods (after a session ends, or every few minutes while it runs).
+    /// After a session ends. What does not fit goes with the next one: this PC keeps the count.
     pub(crate) fn send_playtime_for(&self, mods: &[(String, String)]) {
-        for (ident, _) in mods.iter().filter(|(i, _)| i != super::plugin_loader::LOADER_IDENT) {
+        self.send_playtime_of(mods, 0, 2 * SEND_AT_ONCE);
+    }
+
+    /// Sends the play time of at most `most` of these mods that were not sent in the last `every` seconds.
+    fn send_playtime_of(&self, mods: &[(String, String)], every: i64, most: usize) {
+        let now = self.deps.clock.now_unix();
+        let mut sent: BTreeMap<String, i64> = self.kv_json(LAST_SENT).unwrap_or_default();
+        sent.retain(|ident, _| mods.iter().any(|(i, _)| i == ident));
+        let last = |ident: &str| sent.get(ident).copied().unwrap_or(0);
+        // The wait starts once something was sent, so the first minute goes out at once.
+        let mut due: Vec<&String> = mods.iter().map(|(i, _)| i).filter(|i| *i != super::plugin_loader::LOADER_IDENT && self.played_minutes(i) > 0 && super::time::due(last(i), now, every)).collect();
+        due.sort_by_key(|i| last(i));
+        due.truncate(most);
+        for ident in due {
             self.send_playtime(ident);
+            sent.insert(ident.clone(), now);
         }
+        let _ = self.set_kv_json(LAST_SENT, &sent);
     }
 
     pub(crate) fn played_minutes(&self, ident: &str) -> u64 {

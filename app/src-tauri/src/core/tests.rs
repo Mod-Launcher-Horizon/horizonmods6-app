@@ -1599,6 +1599,41 @@ fn time_with_an_applied_mod_is_counted_while_the_game_runs_and_goes_to_the_serve
     assert!(put < post, "{seen:?}");
 }
 
+/// The server takes 40 changes a minute from one person: sent all at once, the play time of many mods would use them up, and
+/// the last mods of the list would never get any.
+#[test]
+fn the_play_time_of_many_mods_is_sent_in_turn() {
+    let e = Env::new();
+    let pack = |n: usize| PackFolder::new(&format!("ann/m{n:02}"), "1.0.0").file("f", b"1").place("f", Some(&format!("game:/horizon/f{n}")));
+    for n in 0..45 {
+        let p = e.pack(pack(n), &format!("m{n}.hzpack"));
+        let m = e.b.library_install_from_file(p.to_str().unwrap()).unwrap();
+        e.b.library_set_enabled(&m.ident, true).unwrap();
+    }
+    lock(&e.rec.0).clear();
+    e.b.launch(LaunchMode::Modded).unwrap();
+    // the last thing after a game: until then the end of this launch could send play time of its own
+    wait_until("the launch to be over", || !e.events("game").is_empty());
+    sign_in_as(&e, "bob");
+    e.api.on("playtime", Ok("{}".into()));
+    *lock(&e.procs.0) = vec!["Game.exe".into()];
+    let sent = || lock(&e.api.seen).iter().filter(|s| s.ends_with("/playtime")).cloned().collect::<Vec<_>>();
+    let mut per_minute = Vec::new();
+    for _ in 0..10 {
+        let before = sent().len();
+        for _ in 0..2 {
+            e.clock.advance(30);
+            e.b.count_playtime();
+        }
+        per_minute.push(sent().len() - before);
+    }
+    assert!(per_minute.iter().all(|n| *n <= 20), "{per_minute:?}");
+    for n in 0..45 {
+        let times = sent().iter().filter(|s| s.contains(&format!("/ann/m{n:02}/"))).count();
+        assert!((1..=3).contains(&times), "m{n:02} was sent {times} times in ten minutes");
+    }
+}
+
 #[test]
 fn workshop_builds_validated_packs_and_requires_sign_in() {
     let e = Env::new();
@@ -2842,6 +2877,31 @@ fn an_expired_index_pauses_installs_and_updates_but_not_launches() {
     assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("paused"));
     e.mod_on("bob/other", "1.0.0", "b.cfg");
     e.b.verify_before_launch(&e.b.enabled_plan_mods().unwrap()).unwrap();
+}
+
+/// A clock that is wrong is named as the cause, and once it is right again nothing waits for the day it showed.
+#[test]
+fn a_wrong_clock_is_said_and_holds_nothing_up_once_it_is_right() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack)]}]), LIVE);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let install = || e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message;
+    let year = 365 * 86_400;
+    e.clock.advance(-year);
+    assert!(install().contains("date and time of this PC are behind"), "{}", install());
+    e.clock.advance(2 * year);
+    e.b.index_refresh().unwrap();
+    assert!(install().contains("If the date and time of this PC are right"), "{}", install());
+    e.b.auto_update_if_due();
+    e.clock.advance(-year);
+    let asked = || lock(&e.api.seen).iter().filter(|s| s.ends_with("/v1/index")).count();
+    let before = asked();
+    e.b.index_refresh_before_launch();
+    assert_eq!(asked(), before + 1, "a copy fetched in the future is not a fresh one");
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    e.b.auto_update_if_due();
+    assert_eq!(e.b.kv_json::<i64>("update.auto.last"), Some(e.b.now()), "automatic updates go on");
 }
 
 #[test]

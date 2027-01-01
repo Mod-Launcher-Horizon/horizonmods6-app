@@ -19,6 +19,12 @@ pub fn iso_utc(unix: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
 }
 
+/// Whether something last done `at` is due again. A time that lies ahead was written while the computer's clock was wrong: due
+/// now, or it would wait until that day comes.
+pub fn due(at: i64, now: i64, every: i64) -> bool {
+    !(0..every).contains(&now.saturating_sub(at))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -28,5 +34,11 @@ mod tests {
         assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso_utc(1_709_210_096), "2024-02-29T12:34:56Z");
         assert_eq!(iso_utc(-1), "1969-12-31T23:59:59Z");
+    }
+
+    #[test]
+    fn a_time_that_lies_ahead_is_due() {
+        assert!(!due(100, 100, 60) && !due(100, 159, 60));
+        assert!(due(100, 160, 60) && due(101, 100, 60) && due(0, i64::MAX, 60));
     }
 }
