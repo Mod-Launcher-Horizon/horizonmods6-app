@@ -2101,7 +2101,7 @@ fn security_ends_other_sign_ins_and_asks_for_a_confirm_code() {
 mod code_updates;
 
 #[test]
-fn updates_only_offer_compatible_newer_versions() {
+fn an_update_for_an_unknown_build_waits_for_a_click() {
     let e = Env::new();
     let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "u1.hzpack");
 serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0", &pack), release(&e, "2.0.0", &pack)]}]), LIVE);
@@ -2112,10 +2112,12 @@ serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0",
     let detail = json!({"versions": [{"rev": "2.0.0", "status": "published", "builds": ["9.9"]}]});
     e.api.on("mods/ann/one", Ok(detail.to_string()));
     let r = e.b.updates_check().unwrap();
-    assert_eq!((r.mods.len(), r.mods[0].to.as_str(), r.mods[0].compatible), (1, "2.0.0", false));
-    assert!(e.b.updates_apply_mod("ann/one").is_err(), "never to an incompatible build");
+    assert_eq!((r.mods.len(), r.mods[0].to.as_str(), r.mods[0].compat), (1, "2.0.0", super::dto::Compat::Unknown), "this game has no version to read");
     e.b.updates_set_policy("ann/one", super::dto::UpdatePolicy::Auto).unwrap();
     assert_eq!(e.b.updates_check().unwrap().mods[0].policy, super::dto::UpdatePolicy::Auto);
+    ticket_for(&e, "ann/one", "2.0.0", &pack);
+    let asked = e.b.updates_apply_mod("ann/one");
+    assert!(asked.is_ok(), "chosen by hand it is fetched, like a first install: {asked:?}");
 }
 
 #[test]

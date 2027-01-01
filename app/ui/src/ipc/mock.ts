@@ -379,7 +379,7 @@ export class MockBackend implements Backend {
       this.lo.forEach((x) => (x.active = x.id === id));
       this.mods.forEach((m) => (m.enabled = l.on.has(m.ident)));
     },
-    exportTo: async (id, path) => { this.exported.push({ id, path }); },
+    exportTo: async (id, path) => { this.exported.push({ id, path }); return path.split("/").pop()!; },
     importFrom: async (path) => {
       if (!path.endsWith(".hzloadout")) throw new Error("That is not a loadout file.");
       const l = this.mkLoadout("Imported loadout", false, []);
@@ -437,8 +437,8 @@ export class MockBackend implements Backend {
     check: async (): Promise<UpdateReport> => ({
       checkedAt: DAY,
       mods: [
-        { ident: "kestrel/neon-pavement", from: "1.2.0", to: "1.3.0", policy: this.policies.get("kestrel/neon-pavement") ?? "notify", compatible: true },
-        { ident: "tern/everglade-ambience", from: "0.9.0", to: "1.0.0", policy: this.policies.get("tern/everglade-ambience") ?? "notify", compatible: false },
+        { ident: "kestrel/neon-pavement", from: "1.2.0", to: "1.3.0", policy: this.policies.get("kestrel/neon-pavement") ?? "notify", compat: "compatible" },
+        { ident: "tern/everglade-ambience", from: "0.9.0", to: "1.0.0", policy: this.policies.get("tern/everglade-ambience") ?? "notify", compat: "needs-update" },
       ],
       app: { current: "0.1.0", available: "0.2.0", forced: false },
     }),

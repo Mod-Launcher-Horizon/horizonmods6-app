@@ -305,11 +305,21 @@ impl Backend {
         Err(invalid("A loadout with that name already exists."))
     }
 
-    pub fn loadouts_export(&self, id: &str, path: &str) -> Res<()> {
+    /// Writes the loadout to a file and says its name. A file that is there already stays: the new one gets a number.
+    pub fn loadouts_export(&self, id: &str, path: &str) -> Res<String> {
         let l = self.loadout_by_id(id)?;
-        let out = new_file(path, "hzloadout")?;
+        let asked = new_file(path, "hzloadout")?;
         let json = self.vault().export_loadout(l.id)?;
-        write_atomic(&out, json.as_bytes())
+        let stem = asked.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let mut out = asked.clone();
+        for n in 2.. {
+            if !out.exists() {
+                break;
+            }
+            out = asked.with_file_name(format!("{stem} ({n}).hzloadout"));
+        }
+        write_atomic(&out, json.as_bytes())?;
+        Ok(out.file_name().unwrap_or_default().to_string_lossy().into_owned())
     }
 
     pub fn loadouts_import(&self, path: &str) -> Res<Loadout> {

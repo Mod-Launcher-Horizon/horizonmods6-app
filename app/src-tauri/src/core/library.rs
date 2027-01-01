@@ -26,7 +26,7 @@ fn capitalised(s: &str) -> String {
     cs.next().map_or_else(String::new, |f| f.to_uppercase().chain(cs).collect())
 }
 
-fn compat_dto(c: AtlasCompat) -> Compat {
+pub(super) fn compat_dto(c: AtlasCompat) -> Compat {
     match c {
         AtlasCompat::Compatible => Compat::Compatible,
         AtlasCompat::NeedsUpdate => Compat::NeedsUpdate,

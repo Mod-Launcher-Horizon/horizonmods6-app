@@ -139,7 +139,7 @@ export type Transfer = {
 
 // ---- updates ----
 export type UpdatePolicy = "auto" | "notify" | "never";
-export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
+export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; /** How the new version fits the game build here. Only "compatible" updates by itself; "unknown" can be chosen by hand. */ compat: Compat };
 /** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
 export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
 export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean; /** The update server could not be asked. */ failed?: boolean } };
@@ -396,7 +396,8 @@ export interface Backend {
     duplicate(id: string): Promise<Loadout>;
     remove(id: string): Promise<void>;
     activate(id: string): Promise<void>;
-    exportTo(id: string, path: string): Promise<void>;
+    /** The name of the file written: with a number when a file of that name was there already. */
+    exportTo(id: string, path: string): Promise<string>;
     importFrom(path: string): Promise<Loadout>;
     /** Shares the mods that are on as a code; needs a sign-in. */
     share(id: string): Promise<SharedLoadout>;

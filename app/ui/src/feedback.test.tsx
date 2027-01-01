@@ -135,8 +135,12 @@ describe("replies, likes, mentions and recommendations", () => {
   });
 
   it("keeps comments to 500 characters", async () => {
-    await shown(PLAYED, true);
-    expect(await screen.findByLabelText("Write a comment")).toHaveAttribute("maxlength", "500");
+    const { user } = await shown(PLAYED, true);
+    await user.click(await screen.findByLabelText("Write a comment"));
+    await user.paste("x".repeat(501));
+    expect(screen.getByRole("button", { name: "Post" })).toBeDisabled();
+    await user.keyboard("{Backspace}");
+    expect(screen.getByRole("button", { name: "Post" })).toBeEnabled();
   });
 
   it("recommends a mod", async () => {
