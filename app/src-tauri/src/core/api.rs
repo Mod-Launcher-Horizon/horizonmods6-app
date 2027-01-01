@@ -104,6 +104,10 @@ pub(crate) const ADULT_ONLY: &str = "This mod is for people aged 18 and over.";
 
 /// What the app shows, and whether it counts as offline, when the gateway answers an error.
 fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
+    // The gateway says every no in its own form. Another page came from something on the way, and signing in does not help.
+    if matches!(status.as_u16(), 401 | 403 | 407) && server_message(text).is_none() {
+        return offline(format!("Something between this computer and the HorizonMods server blocked the request ({status}), such as a firewall, a proxy or a VPN. Try another network, or ask whoever looks after this one."));
+    }
     let msg = server_message(text).map(|m| sentence(&m)).unwrap_or_else(|| format!("The server answered {status}."));
     match error_code(text).as_deref() {
         Some("adult_only") => return invalid(format!("{ADULT_ONLY} Sign in and turn on \"Show adult content in Discover\" in Settings: it asks for your date of birth once.")),
@@ -179,6 +183,17 @@ mod tests {
         let ended = server_error(s(401), r#"{"error":{"code":"unauthorized","message":"this session was ended, sign in again"}}"#);
         assert_eq!(crate::error::user_message(&ended), "This session was ended, sign in again.");
         assert!(crate::error::is_offline(&server_error(s(502), "<html>Bad gateway</html>")));
+    }
+
+    #[test]
+    fn a_page_from_a_firewall_is_not_the_server_asking_to_sign_in() {
+        for (status, page) in [(403, "<html>Blocked by policy</html>"), (401, ""), (407, "<html>Proxy sign-in</html>")] {
+            let e = server_error(reqwest::StatusCode::from_u16(status).unwrap(), page);
+            let said = crate::error::user_message(&e);
+            assert!(crate::error::is_offline(&e) && said.contains("firewall") && !said.to_lowercase().contains("sign in"), "{status}: {said}");
+        }
+        let ours = server_error(reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"forbidden","message":"creators only"}}"#);
+        assert!(!crate::error::is_offline(&ours) && ours.message.starts_with("Creators only."));
     }
 
     #[test]
