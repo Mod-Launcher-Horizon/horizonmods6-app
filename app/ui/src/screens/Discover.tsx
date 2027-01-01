@@ -85,14 +85,16 @@ function FollowMod({ ident, owner }: { ident: string; owner: string }) {
   const act = useApp((s) => s.act);
   const account = useApp((s) => s.account);
   const me = account.kind === "member" ? account.handle : null;
-  const [on, setOn] = useState<boolean | null>(null);
+  const [on, setOn] = useState<boolean | "unknown" | null>(null);
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     let live = true;
     setOn(null);
-    if (me) backend.catalog.following().then((f) => { if (live) setOn(f.mods.includes(ident)); }, () => undefined);
+    if (me) backend.catalog.following().then((f) => { if (live) setOn(f.mods.includes(ident)); }, () => { if (live) setOn("unknown"); });
     return () => { live = false; };
-  }, [backend, ident, me]);
+  }, [backend, ident, me, asked]);
   if (!me || me === owner) return null;
+  if (on === "unknown") return <button type="button" className="btn btn-ghost" title="We could not load whether you follow this mod" onClick={() => setAsked((n) => n + 1)}>Check Follow again</button>;
   const toggle = async () => {
     const next = !on;
     if (await act(async () => { await (next ? backend.catalog.follow(ident) : backend.catalog.unfollow(ident)); return true; }, next ? "Following: new versions show up under the bell" : "No longer following this mod")) setOn(next);
@@ -118,13 +120,20 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
   const code = d?.class === "plugin" || d?.class === "hook" || (d?.permissions?.length ?? 0) > 0;
   const [err, setErr] = useState<string | null>(null);
   const [shots, setShots] = useState<string[]>([]);
-  useEffect(() => { backend.catalog.gallery(ident).then(setShots, () => setShots([])); }, [backend, ident]);
-  useEffect(() => { setD(null); setErr(null); backend.catalog.detail(ident).then(setD, (e: Error) => setErr(e.message)); }, [backend, ident]);
+  const [tries, setTries] = useState(0);
+  // an answer about the mod that was open before is dropped
+  useEffect(() => {
+    let live = true;
+    setD(null); setErr(null); setShots([]);
+    backend.catalog.gallery(ident).then((s) => live && setShots(s), () => undefined);
+    backend.catalog.detail(ident).then((m) => live && setD(m), (e: Error) => live && setErr(e.message));
+    return () => { live = false; };
+  }, [backend, ident, tries]);
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   const size = d?.versions.find((v) => v.rev === d.latestRev)?.size;
   return (
     <Modal title="Mod details" onClose={onClose} wide>
-      {err && <p role="alert" className="status-bad">{err}</p>}
+      {err && <div role="alert" className="stack"><p className="status-bad">{err}</p><p><button type="button" className="btn" onClick={() => setTries((n) => n + 1)}>Try again</button></p></div>}
       {!d && !err && <div className="gallery-stage mv-skel" role="status" aria-label="Loading" />}
       {d && (
         <div className="stack">

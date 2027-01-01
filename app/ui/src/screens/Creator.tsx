@@ -21,7 +21,8 @@ export function Creator() {
   const [failed, setFailed] = useState("");
   const [retry, setRetry] = useState(0);
   const act = useApp((s) => s.act);
-  const [following, setFollowing] = useState<boolean | null>(null);
+  const [following, setFollowing] = useState<boolean | "unknown" | null>(null);
+  const [asked, setAsked] = useState(0);
   const [tab, setTab] = useState<"mods" | "about">("mods");
   const [reporting, setReporting] = useState(false);
   const [badAvatar, setBadAvatar] = useState(false);
@@ -33,15 +34,19 @@ export function Creator() {
     setP(null);
     setFailed("");
     setBadAvatar(false);
-    setFollowing(null); // do not show the last person's Follow state on the next profile
     void backend.catalog.creator(handle).then((x) => live && setP(x), (e: Error) => {
       if (!live) return;
       if (/no such|not found/i.test(e.message)) setP("missing");
       else setFailed(e.message);
     });
-    if (me) void backend.catalog.following().then((f) => live && setFollowing(f.creators.includes(handle)), () => live && setFollowing(false));
     return () => { live = false; };
   }, [backend, handle, me, navigate, retry]);
+  useEffect(() => {
+    let live = true;
+    setFollowing(null); // do not show the last person's Follow state on the next profile
+    if (me) void backend.catalog.following().then((f) => live && setFollowing(f.creators.includes(handle)), () => live && setFollowing("unknown"));
+    return () => { live = false; };
+  }, [backend, handle, me, retry, asked]);
 
   if (failed) return <div className="signin"><div className="note signin-note" role="alert"><h2>Could not load this profile</h2><p className="small">{failed}</p><button type="button" className="btn" onClick={() => setRetry((n) => n + 1)}>Try again</button></div></div>;
   if (p === null) return <div className="signin"><div className="signin-card profile" aria-busy="true"><div className="skel-row" /></div></div>;
@@ -63,7 +68,7 @@ export function Creator() {
             <p className="muted small">@{handle} <span className={`pill${can ? " ok" : ""}`}>{LABEL[p.role]}</span></p>
           </div>
           <div className="profile-actions">
-            {can && (me ? <button type="button" className={`btn ${following ? "" : "btn-primary"}`} disabled={following === null} aria-pressed={following ?? false} onClick={toggle}>{following ? "Following" : "Follow"}</button> : <button type="button" className="btn btn-primary" onClick={() => navigate("/sign-in")}>Sign in to follow</button>)}
+            {can && (me ? following === "unknown" ? <button type="button" className="btn" title="We could not load whether you follow them" onClick={() => setAsked((n) => n + 1)}>Check Follow again</button> : <button type="button" className={`btn ${following ? "" : "btn-primary"}`} disabled={following === null} aria-pressed={following ?? false} onClick={toggle}>{following ? "Following" : "Follow"}</button> : <button type="button" className="btn btn-primary" onClick={() => navigate("/sign-in")}>Sign in to follow</button>)}
             <button type="button" className="btn" onClick={() => void backend.system.openUrl(`${SITE}/creators/${handle}`).catch(() => undefined)}>View on website</button>
             {me && <button type="button" className="btn btn-ghost" onClick={() => setReporting(true)}>Report</button>}
           </div>
