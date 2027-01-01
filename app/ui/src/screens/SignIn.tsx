@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { Cover } from "../components/ui";
 import type { CreatorProfile, CreatorStatus, MyLook } from "../ipc/contract";
@@ -57,7 +57,9 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   const act = useApp((s) => s.act);
   const [status, setStatus] = useState<CreatorStatus | null>(null);
   const [me, setMe] = useState<CreatorProfile | null>(null);
-  const [following, setFollowing] = useState<string[] | null>(null);
+  const [following, setFollowing] = useState<string[] | "failed" | null>(null);
+  const [askAgain, setAskAgain] = useState(0);
+  const followList = useRef<HTMLUListElement>(null);
   const [tab, setTab] = useState<Tab>("mods");
   const [bio, setBio] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -95,13 +97,23 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
     void backend.workshop.creatorStatus().then((s) => live && setStatus(s), () => undefined);
     void backend.catalog.creator(handle).then((p) => live && setMe(p), () => undefined);
     void backend.account.look().then((l) => live && setLook(l), () => undefined);
-    void backend.catalog.following().then((f) => live && setFollowing([...f.creators, ...f.mods]), () => live && setFollowing([]));
     return () => { live = false; };
   }, [backend, handle]);
+  useEffect(() => {
+    let live = true;
+    setFollowing(null);
+    void backend.catalog.following().then((f) => live && setFollowing([...f.creators, ...f.mods]), () => live && setFollowing("failed"));
+    return () => { live = false; };
+  }, [backend, handle, askAgain]);
   const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
   const can = role !== "user";
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
-  const unfollow = (h: string) => void act(async () => { await backend.catalog.unfollow(h); return true; }).then((ok) => { if (ok) setFollowing((l) => (l ?? []).filter((x) => x !== h)); });
+  const unfollow = (h: string, n: number) => void act(async () => { await backend.catalog.unfollow(h); return true; }).then((ok) => {
+    if (!ok) return;
+    setFollowing((l) => (Array.isArray(l) ? l.filter((x) => x !== h) : l));
+    // the row goes away with its button: on to the next one, or to the tab after the last
+    setTimeout(() => { const left = followList.current?.querySelectorAll<HTMLElement>(".btn"); (left?.[Math.min(n, left.length - 1)] ?? document.getElementById("ptab-following"))?.focus(); });
+  });
   const mods = me?.mods ?? [];
   const locked = look?.locked;
   return (
@@ -160,7 +172,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
           <button key={k} id={`ptab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls="profile-panel" tabIndex={tab === k ? 0 : -1} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
             {label}
             {k === "mods" && mods.length > 0 && <span className="count">{mods.length}</span>}
-            {k === "following" && following && <span className="count">{following.length}</span>}
+            {k === "following" && Array.isArray(following) && <span className="count">{following.length}</span>}
           </button>
         ))}
       </div>
@@ -179,14 +191,16 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
             {me && <><dt>Joined</dt><dd>{joinedOn(me.joined)}</dd><dt>Mods</dt><dd>{me.modCount}</dd><dt>Installs</dt><dd>{me.installs.toLocaleString("en-US")}</dd><dt>Followers</dt><dd>{me.followers.toLocaleString("en-US")}</dd></>}
           </dl>
         )}
-        {tab === "following" && (following === null ? <p className="small muted">Loading…</p> : following.length === 0 ? (
+        {tab === "following" && (following === null ? <p className="small muted">Loading…</p> : following === "failed" ? (
+          <div role="alert"><p className="small">Could not load who you follow.</p><button type="button" className="btn" onClick={() => setAskAgain((n) => n + 1)}>Try again</button></div>
+        ) : following.length === 0 ? (
           <p className="small muted">You follow no one yet. Press Follow on a creator's page or on a mod.</p>
         ) : (
-          <ul className="profile-follow">
-            {following.map((h) => (
+          <ul className="profile-follow" ref={followList}>
+            {following.map((h, n) => (
               <li key={h}>
                 {h.includes("/") ? <button type="button" className="linkish mono" onClick={() => navigate(`/discover?mod=${h}`)}>{h}</button> : <button type="button" className="linkish" onClick={() => navigate(`/creator/${h}`)}>@{h}</button>}
-                <button type="button" className="btn btn-ghost" onClick={() => unfollow(h)}>Unfollow</button>
+                <button type="button" className="btn btn-ghost" onClick={() => unfollow(h, n)}>Unfollow</button>
               </li>
             ))}
           </ul>

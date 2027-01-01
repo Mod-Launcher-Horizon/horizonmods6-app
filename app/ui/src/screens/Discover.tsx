@@ -85,14 +85,16 @@ function FollowMod({ ident, owner }: { ident: string; owner: string }) {
   const act = useApp((s) => s.act);
   const account = useApp((s) => s.account);
   const me = account.kind === "member" ? account.handle : null;
-  const [on, setOn] = useState<boolean | null>(null);
+  const [on, setOn] = useState<boolean | "unknown" | null>(null);
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     let live = true;
     setOn(null);
-    if (me) backend.catalog.following().then((f) => { if (live) setOn(f.mods.includes(ident)); }, () => undefined);
+    if (me) backend.catalog.following().then((f) => { if (live) setOn(f.mods.includes(ident)); }, () => { if (live) setOn("unknown"); });
     return () => { live = false; };
-  }, [backend, ident, me]);
+  }, [backend, ident, me, asked]);
   if (!me || me === owner) return null;
+  if (on === "unknown") return <button type="button" className="btn btn-ghost" title="We could not load whether you follow this mod" onClick={() => setAsked((n) => n + 1)}>Check Follow again</button>;
   const toggle = async () => {
     const next = !on;
     if (await act(async () => { await (next ? backend.catalog.follow(ident) : backend.catalog.unfollow(ident)); return true; }, next ? "Following: new versions show up under the bell" : "No longer following this mod")) setOn(next);
