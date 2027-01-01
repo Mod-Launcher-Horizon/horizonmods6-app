@@ -6,6 +6,7 @@ import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
 import { FindSaves } from "../components/FindSaves";
 import { SavesDrop, SavesFound } from "../components/SaveFound";
 import type { Saves } from "../ipc/contract";
+import { disk } from "../lib/storage";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -28,7 +29,7 @@ export function Onboarding() {
     if (s) setSaves(s);
   };
   // the tour is offered here instead of starting by itself on top of the first screen
-  const finish = async (tour: boolean) => { if (!tour) globalThis.localStorage?.setItem(TOUR_KEY, "1"); await update({ onboarded: true }); navigate("/"); };
+  const finish = async (tour: boolean) => { if (!tour) disk.setItem(TOUR_KEY, "1"); await update({ onboarded: true }); navigate("/"); };
 
   return (
     <div className="onboard-shell">
