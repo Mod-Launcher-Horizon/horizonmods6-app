@@ -1,5 +1,6 @@
 // Builds a signed installer and publishes it with the updater manifest. The Linux packages come from the tag's "Release build"
-// run on GitHub (they cannot be built on Windows), are signed here, and go to the tag's GitHub release.
+// run on GitHub (they cannot be built on Windows), are signed here, and go to the tag's GitHub release, which is a draft until
+// all of them are there. After a stop anywhere, run this again.
 //   node release/publish.mjs              build + deploy
 //   node release/publish.mjs --no-deploy  build and stage release/out and target/linux-release only
 // Runs only from a clean checkout of the annotated tag v<version> (the version in tauri.conf.json), and only when that tag is
@@ -14,6 +15,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { githubRelease } from "./github.mjs";
 import { latest } from "./latest.mjs";
 import { refuseSignedRpm } from "./rpm.mjs";
 
@@ -127,12 +129,7 @@ writeFileSync(join(out, "latest.json"), JSON.stringify(list, null, 2));
 console.log(`Staged ${version} in ${out} and ${linux}`);
 if (!process.argv.includes("--no-deploy")) {
   // The Linux files first: the list must never name a file that is not there yet. A second try replaces them.
-  try {
-    gh("release", "view", tag, "-R", REPO);
-  } catch {
-    gh("release", "create", tag, "-R", REPO, "--verify-tag", "--title", `HorizonMods ${version}`, "--notes", list.notes);
-  }
-  gh("release", "upload", tag, appimage, deb, rpm, rpmKey, "-R", REPO, "--clobber");
+  githubRelease(gh, { repo: REPO, tag, title: `HorizonMods ${version}`, notes: list.notes, files: [appimage, deb, rpm, rpmKey] });
   execSync(`pnpm dlx ${WRANGLER} deploy --config release/wrangler.jsonc`, { cwd: root, stdio: "inherit", env });
   console.log(`Published: ${base}/latest.json`);
 }
