@@ -34,6 +34,50 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
 }
 
 #[test]
+fn a_loadout_name_nobody_can_see_is_no_name() {
+    let e = Env::new();
+    let first = e.b.loadouts_list().unwrap()[0].id.clone();
+    for name in ["\u{200b}", " \u{2800} ", "\u{3164}", "\u{ad}\u{2060}", "\u{fe0f}", "\u{202e}\n"] {
+        assert!(e.b.loadouts_create(name).is_err(), "{name:?}");
+        assert!(e.b.loadouts_rename(&first, name).is_err(), "{name:?}");
+    }
+    assert_eq!(e.b.loadouts_list().unwrap().len(), 1);
+    e.b.loadouts_create("Weekend").unwrap();
+    assert!(e.b.loadouts_create("Weekend\u{200b}").is_err(), "it would look the same as the other one");
+    assert_eq!(e.b.loadouts_rename(&first, "a\u{202e}b\nc").unwrap().name, "abc");
+    // one from a shared set gets a name instead
+    assert_eq!(e.b.loadouts_from("\u{200b}", &["ann/one".into()]).unwrap().name, "Shared loadout");
+    // and what belongs to emoji and letters stays
+    for name in ["👨\u{200d}👩\u{200d}👧", "❤\u{fe0f}", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "می\u{200c}خواهم"] {
+        assert_eq!(e.b.loadouts_create(name).unwrap().name, name);
+    }
+}
+
+/// A loadout file comes from anywhere: cut off, changed by hand, or saved by another editor.
+#[test]
+fn a_loadout_file_that_is_damaged_or_odd_is_answered_in_plain_words() {
+    let e = Env::new();
+    let f = e.scratch.path().join("x.hzloadout");
+    let import = |text: &str| {
+        std::fs::write(&f, text).unwrap();
+        e.b.loadouts_import(f.to_str().unwrap()).map(|l| l.name).map_err(|e| e.message)
+    };
+    let of = |version: u32, name: &str, entries: Value| json!({"format": "hz-loadout", "version": version, "name": name, "entries": entries}).to_string();
+    let one = json!({"ident": "ann/one", "enabled": true, "pinned_rev": null, "tunables": {}});
+    for text in ["[1]", "\"x\"", "7", "{}", "{\"format\":\"other\",\"version\":1}"] {
+        assert_eq!(import(text).unwrap_err(), "That is not a loadout file.", "{text}");
+    }
+    assert!(import(&of(2, "A", json!([]))).unwrap_err().contains("newer HorizonMods"));
+    for text in [of(1, "A", json!([one, one])), of(1, "A", json!([{"ident": "ann/one"}])), json!({"format": "hz-loadout", "version": 1, "name": "A"}).to_string()] {
+        assert_eq!(import(&text).unwrap_err(), "That loadout file is damaged, so nothing was imported.", "{text}");
+    }
+    assert_eq!(e.b.loadouts_list().unwrap().len(), 1, "nothing is left of them");
+    assert_eq!(import(&format!("\u{feff}{}", of(1, "Saved by an editor", json!([one])))).unwrap(), "Saved by an editor");
+    assert_eq!(import(&of(1, "a\u{202e}b\n\u{0}c", json!([]))).unwrap(), "abc");
+    assert_eq!(import(&of(1, "\u{202e}\n", json!([]))).unwrap(), "Imported loadout");
+}
+
+#[test]
 fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
     let e = Env::new();
     add(&e, pack("ann/one", "1.0.0").field("clashes", json!(["bob/two"])).field("title", json!("One")), "one.hzpack");
