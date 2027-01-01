@@ -14,6 +14,7 @@ import { useOpenClashes } from "../lib/settled";
 import { modStatus } from "../lib/status";
 import { FindSaves } from "../components/FindSaves";
 import { useApp, useBackend } from "../state/store";
+import { useHidden } from "../lib/paths";
 
 /** "bisecting" is not one of them: a Safe launch round is over then, and the next one starts with this same button. */
 const BUSY = ["applying", "verifying", "starting"];
@@ -28,6 +29,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [found, setFound] = useState<{ name: string; url: string; path: string } | null>(null);
+  const [hide] = useHidden();
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -44,7 +46,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   return (
     <section className="notice" aria-label="Port found">
       <strong>Found {found.name} on this PC</strong>
-      <p className="muted small">It is at <code>{found.path}</code>. Use it to start the game, where it is: its settings and saves stay untouched.</p>
+      <p className="muted small">{!hide && <>It is at <code>{found.path}</code>. </>}Use it to start the game, where it is: its settings and saves stay untouched.</p>
       <div className="row">
         <button type="button" className="btn btn-primary" onClick={() => void act(() => backend.ports.useExisting(found.name, found.url, found.path), `${found.name} is set as your launcher`).then((r) => { if (r) { setFound(null); onShown(false); onUsed(); } })}>Use {found.name}</button>
         <button type="button" className="btn" onClick={later}>Not now</button>

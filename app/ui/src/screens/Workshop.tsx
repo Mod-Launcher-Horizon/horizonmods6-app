@@ -28,6 +28,7 @@ import type { BuiltPack, CreatorStatus, Forge, OwnershipProof, GalleryState, Ima
 import { formatBytes } from "../lib/status";
 import { SITE } from "../lib/share";
 import { useApp, useBackend, useAppStore } from "../state/store";
+import { useHidden } from "../lib/paths";
 import { SignInPanel } from "./SignIn";
 import { junkFiles } from "../lib/files";
 
@@ -578,6 +579,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
   /** Before and after pictures the creator paired, as paths. */
   const [pairs, setPairs] = useState<[string, string][]>([]);
   const [pickBefore, setPickBefore] = useState("");
+  const [, shownPath] = useHidden();
   const [pickAfter, setPickAfter] = useState("");
   const paired = pairs.filter(([b, a]) => shots.includes(b) && shots.includes(a));
   const unpicked = shots.filter((p) => !paired.some((x) => x.includes(p)));
@@ -870,9 +872,9 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
             <p className="ws-help">Pick the folder that holds your finished files, laid out the way the game expects them. If it is a clone of your GitHub, GitLab, Codeberg or Radicle repository, HorizonMods finds the repository and the screenshot paths on its own.</p>
             <div className="toolbar">
               <button type="button" className={folder ? "btn" : "btn btn-primary"} onClick={() => void pick()}>Choose folder</button>
-              <span className="mono muted small ws-path">{folder ?? "No folder chosen"}</span>
+              <span className="mono muted small ws-path">{folder ? shownPath(folder) : "No folder chosen"}</span>
             </div>
-            {!folder && last && <div className="toolbar"><span className="small muted">Last time:</span><span className="mono small ws-path">{last}</span><button type="button" className="btn btn-s" onClick={() => void open(last)}>Use again</button></div>}
+            {!folder && last && <div className="toolbar"><span className="small muted">Last time:</span><span className="mono small ws-path">{shownPath(last)}</span><button type="button" className="btn btn-s" onClick={() => void open(last)}>Use again</button></div>}
             <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void importRepo(); }}>
               <label className="grow"><span className="sr-only">Repository address</span><input className="input" placeholder="Or import: github.com/you/your-mod, gitlab.com/..., codeberg.org/..., or rad:z..." value={repoAddress} onChange={(e) => setRepoAddress(e.target.value)} /></label>
               <button type="submit" className="btn" disabled={!repoAddress.trim() || importing}>{importing ? "Importing..." : "Import"}</button>
@@ -1054,7 +1056,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
               {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
             </div>
             {appeared.length > 0 && <div className="note note-warn" role="alert"><strong>New files in the folder, so nothing was built</strong> {appeared.slice(0, 8).join(", ")}{appeared.length > 8 ? ` and ${appeared.length - 8} more` : ""}. Untick in step 1 what players should not get, then press Build pack again.</div>}
-            {built && <p className="mono muted small ws-path">{built.path}</p>}
+            {built && <p className="mono muted small ws-path">{shownPath(built.path)}</p>}
             {built && <div className="ws-row"><button type="button" className="btn btn-s" onClick={() => void act(async () => { const m = await backend.library.installFromFile(built.path); await backend.library.pinVersion(m.ident, String(v.json?.rev)); await refresh(); return m; }, "Added to your Garage and pinned to this version. Turn it on there, then launch the game.")}>Try it in my game</button><span className="ws-hint">Installs this pack on your PC only, before anyone else sees it. To test privately with others, send them the pack file: they use Install from file in the Garage.</span></div>}
           </div>
 
