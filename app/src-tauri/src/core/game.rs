@@ -281,7 +281,11 @@ impl Backend {
         if i.raw.root.is_dir() {
             Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock)).reset_to_stock()?;
         }
+        let loadouts = self.vault().loadouts(i.vault_id)?;
         self.vault().remove_game(i.vault_id)?;
+        for l in loadouts {
+            self.forget_loadout(l.id)?;
+        }
         let mut map: std::collections::HashMap<String, String> = self.kv_json("game.manual_exes").unwrap_or_default();
         map.remove(&i.dto.path);
         self.set_kv_json("game.manual_exes", &map)?;

@@ -194,9 +194,13 @@ impl Backend {
             return Err(invalid("Switch to another loadout before deleting the active one."));
         }
         self.vault().delete_loadout(l.id)?;
-        // the next new loadout may get the same number: it starts with nothing of this one
-        self.set_kv_json(&Self::locked_key(l.id), &Vec::<String>::new())?;
-        self.forget_held(l.id)
+        self.forget_loadout(l.id)
+    }
+
+    /// The next new loadout may get the same number: it starts with nothing of the deleted one.
+    pub(crate) fn forget_loadout(&self, id: i64) -> Res<()> {
+        self.set_kv_json(&Self::locked_key(id), &Vec::<String>::new())?;
+        self.forget_held(id)
     }
 
     pub fn loadouts_activate(&self, id: &str) -> Res<()> {
