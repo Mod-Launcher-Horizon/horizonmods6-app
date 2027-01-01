@@ -18,4 +18,6 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 - Install lock is `File::try_lock` on `apply.lock` (OS releases it on crash). Mutations refuse while the `RunningProbe` says the game runs.
 - Tests inject a sticky failure at every mutation (a simulated crash), then check `recover` and `reset_to_stock` give a byte-exact stock folder, including crashes during recovery.
 
+An entry's path has at most 1024 bytes and 64 folders, as on the server (`hz_kernel::entry_path`); `stage` refuses more.
+
 Known gaps: hash of originals is not recorded (size only); symlink deployment is not implemented.

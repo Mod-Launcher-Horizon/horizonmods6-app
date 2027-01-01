@@ -88,6 +88,9 @@ pub fn extract<R: Read + Seek>(
     for i in 0..zip.len() {
         let e = zip.by_index_raw(i).map_err(bad)?;
         let name = e.name().map_err(bad)?.into_owned();
+        if let Some(why) = hz_kernel::entry_path::path_too_long(&name) {
+            return Err(AppError::new(ErrorCode::Invalid, why));
+        }
         SafePath::parse(&name)?;
         if !seen.insert(name.clone()) {
             return Err(AppError::new(ErrorCode::Invalid, "duplicate entry").with("name", name));

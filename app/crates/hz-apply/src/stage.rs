@@ -200,6 +200,9 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
     for i in 0..zip.len() {
         let f = zip.by_index_raw(i).map_err(zip_err)?;
         let name = f.name().map_err(zip_err)?.into_owned();
+        if let Some(why) = hz_kernel::entry_path::path_too_long(&name) {
+            return Err(ApplyError::Invalid(why));
+        }
         let path = SafePath::parse(&name)?;
         if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err(ApplyError::UnsafeContent(format!("{name} is a link, which a pack may not contain")));
