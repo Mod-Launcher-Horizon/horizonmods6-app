@@ -1,6 +1,22 @@
 ﻿; Takes the mods out of the game before HorizonMods is removed, so the game does not stay changed with nothing left to
 ; change it back. Not for an update. `hz-app.exe --reset-to-stock` ends with 0 when the game is as it was.
 !macro NSIS_HOOK_PREUNINSTALL
+  !include "${TAURIDIR}\installer\running.nsh"
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; Another program may hold the file so that it can't be removed: asked before anything changes, not found out at the end.
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ClearErrors
+    Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.old"
+    ${If} ${Errors}
+      ${If} $LANGUAGE = 1045
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Inny program używa pliku HorizonMods:$\n$INSTDIR\${MAINBINARYNAME}.exe$\n$\nZamknij go i spróbuj jeszcze raz. Nic nie zostało zmienione." /SD IDOK
+      ${Else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Another program is using a file of HorizonMods:$\n$INSTDIR\${MAINBINARYNAME}.exe$\n$\nClose it and try again. Nothing was changed." /SD IDOK
+      ${EndIf}
+      Abort
+    ${EndIf}
+    Rename "$INSTDIR\${MAINBINARYNAME}.old" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${EndIf}
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     ; The game's own saves are never touched. The copies HorizonMods made go if "Delete app data" was ticked.
@@ -42,5 +58,38 @@
       Abort
     ${EndIf}
     hz_go_on:
+  ${EndIf}
+!macroend
+
+; Nothing is registered before the program is known to fit in its folder: a file that can't be written is passed over without a
+; word in a silent run, and what follows would leave shortcuts and links to a program that is not there.
+!macro NSIS_HOOK_PREINSTALL
+  !include "${TAURIDIR}\installer\running.nsh"
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ClearErrors
+  SetOverwrite try
+  File "/oname=${MAINBINARYNAME}.new" "${MAINBINARYSRCPATH}"
+  SetOverwrite on
+  StrCpy $1 1 ; 0: it can't be written. Reading the error flag also clears it.
+  ${If} ${Errors}
+    StrCpy $1 0
+  ${ElseIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    SetFileAttributes "$INSTDIR\${MAINBINARYNAME}.exe" NORMAL
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
+    ${If} ${Errors}
+      StrCpy $1 0
+    ${Else}
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
+  Delete "$INSTDIR\${MAINBINARYNAME}.new"
+  ${If} $1 = 0
+    ${If} $LANGUAGE = 1045
+      MessageBox MB_OK|MB_ICONEXCLAMATION "HorizonMods nie może zapisać plików w tym folderze:$\n$INSTDIR$\n$\nWybierz inny folder albo zamknij program, który go używa. Nic nie zostało zainstalowane." /SD IDOK
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "HorizonMods can't write its files to this folder:$\n$INSTDIR$\n$\nChoose another folder, or close the program that uses it. Nothing was installed." /SD IDOK
+    ${EndIf}
+    Abort
   ${EndIf}
 !macroend

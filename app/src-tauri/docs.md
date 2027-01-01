@@ -76,8 +76,9 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that
   installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused; Safe launch never blames the loader;
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
+- **Installing on Windows** first tries whether the program can be written to the chosen folder (`NSIS_HOOK_PREINSTALL`). If not, it ends with an error before anything is registered, and an installed version stays as it was.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
-  (catalog packs of class hook). No loader is bundled or hardcoded.
+  (catalog packs of class hook). No loader is bundled or hardcoded. The installer and the uninstaller end only HorizonMods itself (`installer/running.nsh`, in place of Tauri's check), not another program that has hz-app.exe open; if that one keeps the file from being changed they say so and change nothing.
 - `hz_ports_list` returns the short hand-picked list and the names of the graphics adapters, to tell NVIDIA from AMD. Listing
   downloads nothing; `hz_ports_install` does, after the person agreed.
 - Cores (`core_api.rs`) are separate programs, some under the GPL, and are only reached through the core API of the public repository
