@@ -30,6 +30,8 @@ pub struct Snapshot {
 /// The label of a copy the person asked for. Only they delete those.
 /// The chosen folder that had nothing in it yet, so its first copy is still to be made.
 const AWAITS_FIRST: &str = "saves_await_first";
+/// The copy last put back: what the person plays on with, so it stays however old it is.
+const PUT_BACK: &str = "saves_put_back";
 const BY_HAND: &str = "Copy you made";
 /// The copy taken the moment the folder is chosen: the progress as it was before any mod.
 const FIRST: &str = "Your progress before mods";
@@ -86,7 +88,7 @@ fn scan(root: &Path) -> Res<Scan> {
                 stack.push(path);
             } else if kind.is_file() {
                 let meta = entry.metadata().map_err(|e| io("Could not read the saves folder", e))?;
-                let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+                let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64);
                 out.bytes += meta.len();
                 out.files.push((path, meta.len(), mtime));
             }
@@ -114,7 +116,7 @@ fn fingerprint(s: &Scan) -> u64 {
     for (path, len, mtime) in &s.files {
         eat(path.to_string_lossy().as_bytes());
         eat(&len.to_le_bytes());
-        eat(&mtime.to_le_bytes());
+        eat(&(mtime / 1_000_000_000).to_le_bytes()); // whole seconds, as in the copies there are
     }
     h
 }
@@ -260,18 +262,31 @@ impl Backend {
         self.saves_get()
     }
 
-    /// Copies the save folder. `automatic` copies skip a folder that has not changed since the newest copy.
+    /// Copies the save folder. `automatic` copies skip a folder that is as one of the copies holds it;
+    /// one made before putting a copy back does not count, because the next few of those push it out.
     fn take_snapshot(&self, label: &str, automatic: bool) -> Res<Option<Snapshot>> {
         let dir = self.saves_dir().ok_or_else(|| invalid("Choose the save folder first."))?;
         if !dir.is_dir() {
             return Err(invalid("The save folder is gone. Choose it again."));
         }
-        let s = scan(&dir)?;
-        let print = fingerprint(&s);
-        if automatic && self.snapshot_list().first().is_some_and(|n| n.fingerprint == print) {
+        let mut s = scan(&dir)?;
+        if automatic && self.snapshot_list().iter().any(|c| c.label != BEFORE_RESTORE && c.fingerprint == fingerprint(&s)) {
             return Ok(None);
         }
-        self.store(&s, &dir, label, print).map(Some)
+        // The game, or the store's cloud, may be writing just now: a copy with half of it old and half new is made again.
+        for _ in 0..4 {
+            let made = self.store(&s, &dir, label, fingerprint(&s));
+            let now = scan(&dir)?;
+            if now.files == s.files {
+                return made.map(Some);
+            }
+            if let Ok(made) = made {
+                let _ = self.discard(&made.id);
+            }
+            s = now;
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        self.store(&s, &dir, label, fingerprint(&s)).map(Some)
     }
 
     /// Writes the files of `s`, found under `from`, as one more copy.
@@ -299,15 +314,18 @@ impl Backend {
     }
 
     /// Removes the oldest automatic copies beyond `keep`, never `spare` and never one the person made: backing up before
-    /// trying a risky mod is exactly when that copy must still be there after a few launches.
+    /// trying a risky mod is exactly when that copy must still be there after a few launches. Those from before a copy was put
+    /// back are counted on their own: looking for the good one, copy after copy, must not push out the ones still to be tried.
     fn prune(&self, spare: Option<&str>) {
         let keep = self.saves_keep() as usize;
-        let all = self.snapshot_list();
-        // what was there before the last "put back" is the way out of putting back the wrong one
-        let undo = all.iter().find(|s| s.label == BEFORE_RESTORE).map(|s| s.id.clone());
-        for old in all.into_iter().filter(|s| !s.by_hand()).skip(keep) {
-            if Some(old.id.as_str()) != spare && Some(&old.id) != undo.as_ref() {
-                let _ = fs::remove_dir_all(self.snapshots_root().join(&old.id));
+        if let Some(id) = spare {
+            let _ = self.set_kv(PUT_BACK, id);
+        }
+        let spare = self.kv(PUT_BACK);
+        let (undo, launches): (Vec<_>, Vec<_>) = self.snapshot_list().into_iter().filter(|s| !s.by_hand()).partition(|s| s.label == BEFORE_RESTORE);
+        for old in undo.into_iter().skip(keep).chain(launches.into_iter().skip(keep)) {
+            if Some(&old.id) != spare.as_ref() {
+                let _ = self.discard(&old.id);
             }
         }
         // copies that were never finished
@@ -316,6 +334,16 @@ impl Backend {
                 let _ = fs::remove_dir_all(e.path());
             }
         }
+    }
+
+    /// Deletes a copy whole or not at all: it leaves the list first, in one step, which fails while something has one of its files
+    /// open. What is left of it after that, or after a crash, goes with the copies that were never finished.
+    fn discard(&self, id: &str) -> std::io::Result<()> {
+        let tmp = self.snapshots_root().join(format!("{id}.tmp"));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::rename(self.snapshots_root().join(id), &tmp)?;
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
     }
 
     /// Chooses the folder and copies it at once, so there is a copy before the first mod is ever on.
@@ -527,7 +555,7 @@ impl Backend {
         if !path.join("meta.json").is_file() {
             return Err(invalid("No such copy."));
         }
-        fs::remove_dir_all(&path).map_err(|e| io("Could not delete the copy", e))?;
+        self.discard(id).map_err(|e| io("Could not delete the copy", e))?;
         self.saves_get()
     }
 
@@ -541,6 +569,10 @@ impl Backend {
             return Err(invalid("No such copy."));
         }
         let dir = self.saves_dir().ok_or_else(|| invalid("Choose the save folder first."))?;
+        let (there, listed) = (scan(&data)?.files.len(), self.snapshot_list().into_iter().find(|s| s.id == id).map_or(0, |s| s.files as usize));
+        if there < listed {
+            return Err(invalid(format!("Nothing was changed: this copy is damaged, {} of its {listed} files are gone. Put another copy back.", listed - there)));
+        }
         self.require_game_stopped()?;
         if dir.is_dir() {
             self.take_snapshot(BEFORE_RESTORE, false).map_err(|e| invalid(format!("Nothing was changed: the current saves could not be copied first. {}", e.message)))?;
