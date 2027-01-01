@@ -22,6 +22,7 @@ pub struct RealFs;
 fn unmark(path: &Path) -> io::Result<Option<fs::Permissions>> {
     let Some(marked) = fs::symlink_metadata(path).ok().filter(|m| m.is_file() && m.permissions().readonly()).map(|m| m.permissions()) else { return Ok(None) };
     let mut writable = marked.clone();
+    #[allow(clippy::permissions_set_readonly_false)] // Windows only: there it is nothing but the mark
     writable.set_readonly(false);
     fs::set_permissions(path, writable)?;
     Ok(Some(marked))
