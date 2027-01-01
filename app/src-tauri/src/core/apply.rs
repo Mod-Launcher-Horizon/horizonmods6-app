@@ -270,9 +270,9 @@ impl Backend {
                 self.take_out_revoked(); // also when this launch then stops, for example with no mods left
                 let mut mods = self.enabled_plan_mods()?;
                 if mods.is_empty() {
-                    let revoked: Vec<String> = self.library_list()?.into_iter().filter(|m| m.revoked.is_some()).map(|m| m.ident).collect();
-                    if !revoked.is_empty() {
-                        return Err(invalid(format!("No mods are switched on. HorizonMods moderators revoked {}, so it stays off. Turn on other mods in the Garage, or launch stock.", revoked.join(", "))));
+                    let off = super::revoked::stay_off_text(&self.library_list()?);
+                    if !off.is_empty() {
+                        return Err(invalid(format!("No mods are switched on. {off} Turn on other mods in the Garage, or launch stock.")));
                     }
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
