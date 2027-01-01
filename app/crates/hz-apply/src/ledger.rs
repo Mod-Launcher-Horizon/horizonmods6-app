@@ -25,7 +25,15 @@ pub enum Method {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Record {
-    Begin { id: String, ts: i64, game_root: PathBuf, mods: Vec<ModRef> },
+    /// `real`: where `game_root` led to then. Different when it is, or is in, a link, a junction or a drive letter of its own.
+    Begin {
+        id: String,
+        ts: i64,
+        game_root: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        real: Option<PathBuf>,
+        mods: Vec<ModRef>,
+    },
     Mkdir { path: SafePath },
     Backup { dest: SafePath, backup: SafePath, size: u64 },
     Place { dest: SafePath },

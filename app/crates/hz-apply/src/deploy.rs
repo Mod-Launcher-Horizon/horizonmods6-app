@@ -146,6 +146,22 @@ fn still_ours(p: &Path, placed: &PlacedAs<'_>) -> bool {
     same_stat(p, placed) || (placed.src.is_file() && matches!((sha256_of(p), sha256_of(placed.src)), (Ok(a), Ok(b)) if a == b))
 }
 
+/// The folder the mods were really put in. A game folder that is a link, a junction or a drive letter can lead to another copy of
+/// the game by now, or nowhere: then that is the folder it led to, unless the mods came along.
+fn where_placed(records: &[Record], game_root: PathBuf, real: Option<PathBuf>) -> PathBuf {
+    let holds = |root: &Path| {
+        records.iter().any(|r| match r {
+            Record::Backup { backup, .. } => fs::symlink_metadata(backup.join_to(root)).is_ok(),
+            Record::Placed { dest, src, size, mtime_ms, .. } => still_ours(&dest.join_to(root), &PlacedAs { src, size: *size, mtime_ms: *mtime_ms }),
+            _ => false,
+        })
+    };
+    match real {
+        Some(real) if real.is_dir() && fs::canonicalize(&game_root).ok().as_ref() != Some(&real) && !holds(&game_root) => real,
+        _ => game_root,
+    }
+}
+
 fn not_plain(dir: &SafePath) -> ApplyError {
     ApplyError::UnsafeContent(format!("{} in the game folder is a link, a junction or a file, not a plain folder, so HorizonMods does not move or remove files through it.", dir.as_str()))
 }
@@ -233,13 +249,14 @@ fn keep_aside(fs_: &dyn Fs, game_root: &Path, id: &str, dest: &SafePath) -> Resu
 fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     let path = ledger::path_in(state_dir);
     let records = ledger::read(&path)?;
-    let Some(Record::Begin { id, game_root, .. }) = records.iter().find(|r| matches!(r, Record::Begin { .. })).cloned() else {
+    let Some(Record::Begin { id, game_root, real, .. }) = records.iter().find(|r| matches!(r, Record::Begin { .. })).cloned() else {
         // Nothing durable was ever recorded, so nothing was changed.
         if path.exists() {
             fs_.remove_file(&path).ctx(|| format!("remove {}", path.display()))?;
         }
         return Ok(Undone::default());
     };
+    let game_root = where_placed(&records, game_root, real);
     // A folder that is not there (an unplugged drive, a moved game) still holds the mods: keep the record of them.
     // One that changed nothing there (a start without mods) has nothing to wait for.
     let changed = records.iter().any(|r| matches!(r, Record::Mkdir { .. } | Record::Backup { .. } | Record::Place { .. }));
@@ -414,8 +431,9 @@ pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>
             continue;
         }
         for r in &mut records {
-            if let Record::Begin { game_root: g, .. } = r {
+            if let Record::Begin { game_root: g, real, .. } = r {
                 *g = game_root.to_path_buf();
+                *real = fs::canonicalize(game_root).ok();
             }
         }
         // The Ledger of a second game folder is kept under that folder's name. Moved before it is rewritten: if this stops
@@ -561,7 +579,7 @@ impl Deployer {
         let mut ledger = ledger::Writer::new(fs_, &lpath);
         let id = format!("a{now}");
         let mods = plan.mods.iter().map(|(ident, rev)| ModRef { ident: ident.clone(), rev: rev.clone() }).collect();
-        ledger.append(&Record::Begin { id: id.clone(), ts: now, game_root: self.game_root.clone(), mods }, true)?;
+        ledger.append(&Record::Begin { id: id.clone(), ts: now, game_root: self.game_root.clone(), real: fs::canonicalize(&self.game_root).ok(), mods }, true)?;
 
         let mut dirs = BTreeSet::new();
         for f in &plan.files {
