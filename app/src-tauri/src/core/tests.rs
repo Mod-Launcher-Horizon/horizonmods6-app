@@ -1356,6 +1356,33 @@ reviewed(&e, "ann/one", "1.0.0", &pack);
     assert!(e.b.library_repair("ann/mine").is_err(), "a mod from a file has no server copy");
 }
 
+/// As an antivirus does it: the rest of the mod stays.
+#[test]
+fn a_mod_that_lost_one_file_is_named_and_can_be_repaired() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let p = PackFolder::new("ann/two", "1.0.0").file("bin/two.dll", b"MZ").file("bin/two.cfg", b"1").place("bin/", Some("game:/horizon/plugins/ann/"));
+    let pack = e.pack(p.field("entry", json!([{"kind": "pulse", "file": "bin/two.dll"}])), "two.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/two", true).unwrap();
+    assert!(e.b.library_list().unwrap().iter().all(|m| !m.damaged));
+    let stock = e.snapshot();
+
+    for (ident, file) in [("ann/two", "bin/two.dll"), ("ann/one", "f.bin")] {
+        let file = e.b.staged_dir(ident, "1.0.0").join(file);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let list = e.b.library_list().unwrap();
+        assert!(list.iter().all(|m| m.damaged == (m.ident == ident) && m.blurb.contains("missing or damaged") == m.damaged));
+        let said = format!("The files of {ident} 1.0.0 are missing or damaged. Open the Garage and press Repair on it.");
+        assert_eq!(e.b.launch(LaunchMode::Modded).unwrap_err().message, said);
+        assert_eq!(e.b.apply_preview(LaunchMode::Modded).unwrap_err().message, said);
+        assert!(e.b.library_repair(ident).unwrap_err().message.contains("install the file again"), "not that its files look fine");
+        assert!(e.snapshot() == stock);
+        std::fs::write(&file, bytes).unwrap();
+    }
+}
+
 #[test]
 fn a_download_that_is_not_what_was_promised_fails() {
     let e = Env::new();

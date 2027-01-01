@@ -46,6 +46,9 @@ fn copy_facts(dir: &std::path::Path) -> Arc<CopyFacts> {
     facts
 }
 
+/// What the Garage says in place of a damaged mod's own text.
+const DAMAGED: &str = "This mod's files are missing or damaged. Press Repair to download them again.";
+
 pub(crate) fn newest_first(revs: &mut [String]) {
     revs.sort_by_cached_key(|r| std::cmp::Reverse(Version::parse(r).ok()));
 }
@@ -96,6 +99,13 @@ impl Backend {
     pub(crate) fn manifest_of(&self, ident: &str, rev: &str) -> Option<PackManifest> {
         let bytes = std::fs::read(self.staged_dir(ident, rev).join("pack.json")).ok()?;
         super::transfers::validate_accepted(serde_json::from_slice(&bytes).ok()?).ok()
+    }
+
+    /// Whether something the pack installs or runs is no longer in the kept copy, as after an antivirus took a file away.
+    pub(crate) fn file_gone(&self, m: &PackManifest, ident: &str, rev: &str) -> bool {
+        let dir = self.staged_dir(ident, rev);
+        let placed = m.place.iter().filter(|p| p.dest.is_some()).map(|p| &p.src);
+        placed.chain(m.entry.iter().map(|e| &e.file)).chain(m.launch.iter().map(|l| &l.exe)).any(|f| dir.join(f).try_exists().is_ok_and(|there| !there))
     }
 
     /// Turning on a mod next to one it says it cannot work with (or that says so about it) is refused, with both names.
@@ -259,7 +269,7 @@ impl Backend {
         // Every release is scanned before moderators can publish it, so only an exact copy of one may be called clean.
         let review = self.review_state(&e.ident, &rev);
         let base = LibraryMod { review, scan: if review == "reviewed" { "clean" } else { "unscanned" }, ..base };
-        let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
+        let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: DAMAGED.into(), ..base } };
         let files = copy_facts(&self.staged_dir(&e.ident, &rev)).files.clone();
         let tunables = m
             .tunables
@@ -278,7 +288,9 @@ impl Backend {
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();
+        let damaged = self.file_gone(&m, &e.ident, &rev);
         LibraryMod {
+            damaged,
             title: m.title,
             topic: m.topics.first().map(|t| capitalised(t)).unwrap_or_default(),
             class: class_name(&m.class),
@@ -287,7 +299,7 @@ impl Backend {
                 Some(b) if self.kv(&super::updates::works_key(&e.ident, &rev, b)).as_deref() == Some("1") => Compat::Compatible,
                 _ => compat_dto(hz_atlas::compare_builds(build, &m.target.builds)),
             },
-            blurb: m.blurb,
+            blurb: if damaged { DAMAGED.into() } else { m.blurb },
             load_after: needs.clone(),
             needs,
             clashes: m.clashes,
@@ -379,7 +391,7 @@ impl Backend {
         let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
         // Missing files, or a reviewed release's files that changed on disk (the launch refuses it): both download again.
-        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_files(ident, &rev, true).is_none() {
+        if self.manifest_of(ident, &rev).is_some_and(|m| !self.file_gone(&m, ident, &rev)) && self.changed_reviewed_files(ident, &rev, true).is_none() {
             return Err(invalid(format!("The files of {ident} look fine.")));
         }
         let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);

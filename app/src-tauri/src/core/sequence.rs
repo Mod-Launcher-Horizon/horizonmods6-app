@@ -38,7 +38,9 @@ impl Backend {
         let mut out = Vec::new();
         for e in entries.iter().filter(|e| e.enabled) {
             let rev = installed.get(&e.ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| invalid(format!("{} is not installed.", e.ident)))?;
-            let staged = StagedPack::open(&self.staged_dir(&e.ident, &rev)).map_err(|_| invalid(format!("The files of {} {rev} are missing or damaged. Open the Garage and press Repair on it.", e.ident)))?;
+            let whole = self.manifest_of(&e.ident, &rev).is_none_or(|m| !self.file_gone(&m, &e.ident, &rev));
+            let staged = StagedPack::open(&self.staged_dir(&e.ident, &rev)).ok().filter(|_| whole);
+            let staged = staged.ok_or_else(|| invalid(format!("The files of {} {rev} are missing or damaged. Open the Garage and press Repair on it.", e.ident)))?;
             out.push(staged.to_plan_mod());
         }
         Ok(out)
