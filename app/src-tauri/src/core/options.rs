@@ -1,12 +1,19 @@
 //! Hands the options a player set in the Garage to the mods: at every launch with mods, `horizon/options/<owner>__<name>.json`
 //! in the game folder holds the current value of each option the pack declares. The files are placed and removed like the
-//! plugin loader's own (the Ledger knows them), so stock launch and reset take them out again.
+//! plugin loader's own (the Ledger knows them), so stock launch and reset take them out again. A change made to
+//! one of them there is kept aside, never used: the person is told to set it in the Garage.
 use super::plugin_loader::LOADER_IDENT;
 use super::{Backend, Res};
 use hz_apply::{PlaceRule, PlanMod, SafePath};
 use serde_json::{Map, json};
 
 const DIR: &str = "options";
+
+/// Whether this is a file `with_options` places.
+pub(crate) fn is_options_file(dest: &SafePath) -> bool {
+    let name = dest.as_str().to_ascii_lowercase();
+    name.strip_prefix("horizon/options/").is_some_and(|f| f.contains("__") && f.ends_with(".json"))
+}
 
 impl Backend {
     /// `own` is what the launcher places for this launch already (the plugin loader), if anything.

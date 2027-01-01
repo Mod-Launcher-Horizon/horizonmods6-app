@@ -26,6 +26,8 @@ fn listed(names: &[String]) -> String {
 
 /// What to say about files that were not deleted, if any.
 fn kept_text(kept: &[Kept]) -> Option<String> {
+    // never used again, unlike a mod's own settings file: the launcher writes them anew at every launch
+    let (options, kept): (Vec<&Kept>, Vec<&Kept>) = kept.iter().partition(|k| k.moved_to.is_some() && super::options::is_options_file(&k.dest));
     let left: Vec<String> = kept.iter().filter(|k| k.moved_to.is_none()).map(|k| k.dest.as_str().to_owned()).collect();
     let moved: Vec<String> = kept.iter().filter(|k| !k.again).filter_map(|k| k.moved_to.as_ref()).map(|p| p.display().to_string()).collect();
     let mut out = Vec::new();
@@ -38,6 +40,10 @@ fn kept_text(kept: &[Kept]) -> Option<String> {
     let edits: Vec<String> = kept.iter().filter(|k| k.again).filter_map(|k| Some(format!("{} (saved as {})", k.dest.as_str(), k.moved_to.as_ref()?.display()))).collect();
     if !edits.is_empty() {
         out.push(format!("Your changes to mod settings were saved: {}. They go back in when the same version of the mod is placed again.", listed(&edits)));
+    }
+    let options: Vec<String> = options.iter().filter_map(|k| Some(format!("{} (now {})", k.dest.as_str(), k.moved_to.as_ref()?.display()))).collect();
+    if !options.is_empty() {
+        out.push(format!("Something other than HorizonMods changed the options of your mods in the game folder: {}. Such a change lasts only until the next launch, when the options set in the Garage are written again. Change them there.", listed(&options)));
     }
     (!out.is_empty()).then(|| out.join(" "))
 }
@@ -229,5 +235,10 @@ mod tests {
         assert!(kept_text(&many).unwrap().contains("kept/2 and 2 more"));
         let edit = kept_text(&[Kept { again: true, ..k("horizon/a.ini", Some("edits/a.ini")) }]).unwrap();
         assert_eq!(edit, "Your changes to mod settings were saved: horizon/a.ini (saved as edits/a.ini). They go back in when the same version of the mod is placed again.");
+        // the options file of a mod is written anew each time, so nothing of it is promised back
+        for again in [true, false] {
+            let text = kept_text(&[Kept { again, ..k("horizon/options/ann__sky.json", Some("edits/ann__sky.json")) }]).unwrap();
+            assert!(text.contains("horizon/options/ann__sky.json (now edits/ann__sky.json)") && text.contains("in the Garage") && !text.contains("go back in"), "{text}");
+        }
     }
 }
