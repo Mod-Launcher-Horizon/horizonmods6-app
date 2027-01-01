@@ -66,6 +66,10 @@ pub fn io_message(e: &std::io::Error) -> String {
         (_, InvalidFilename) => "the name is too long or not allowed there",
         (_, TimedOut) => "it timed out",
         (_, InvalidInput | InvalidData) => "the data was not valid",
+        // the cloud's own numbers: its program is not running (362, 404), no network (388), or it failed or took too long (389, 426)
+        (Some(362 | 388 | 389 | 404 | 426), _) => "its content is still in the cloud (OneDrive or the like) and could not be downloaded: start that program, check the connection, and try again",
+        (Some(395), _) => "the cloud program (OneDrive or the like) does not give access to it",
+        (_, FileTooLarge) => "the file is too large for that disk (one formatted as FAT32 takes files of up to 4 GB)",
         _ => "an operating system error",
     };
     match e.raw_os_error() {
@@ -113,11 +117,15 @@ mod tests {
             let busy = std::io::Error::from_raw_os_error(32);
             assert_eq!(io_message(&busy), "another program is using it (close it, or a window open in that folder, and try again) (error 32)");
             assert!(AppError::from(busy).message.starts_with("another program is using it"));
+            for (n, text) in [(362, "its content is still in the cloud"), (388, "its content is still in the cloud"), (404, "its content is still in the cloud"), (395, "the cloud program"), (223, "the file is too large for that disk")] {
+                let said = io_message(&std::io::Error::from_raw_os_error(n));
+                assert!(said.starts_with(text) && said.ends_with(&format!("(error {n})")), "{said}");
+            }
             assert_eq!(io_message(&std::io::Error::from_raw_os_error(225)), "a security program on this PC blocked it (error 225)");
         }
         // 39 is a full disk on Windows
         #[cfg(target_os = "linux")]
-        for (n, text) in [(39, "the folder is not empty (error 39)"), (28, "the disk is full (error 28)"), (30, "the disk or folder is read-only (error 30)"), (5, "an operating system error (error 5)")] {
+        for (n, text) in [(39, "the folder is not empty (error 39)"), (28, "the disk is full (error 28)"), (30, "the disk or folder is read-only (error 30)"), (27, "the file is too large for that disk (one formatted as FAT32 takes files of up to 4 GB) (error 27)"), (5, "an operating system error (error 5)")] {
             assert_eq!(io_message(&std::io::Error::from_raw_os_error(n)), text);
         }
         assert_eq!(io_message(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)), "access was denied");
