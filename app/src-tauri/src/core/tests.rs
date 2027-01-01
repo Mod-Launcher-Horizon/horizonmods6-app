@@ -843,6 +843,22 @@ fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
 }
 
 #[test]
+fn a_port_without_a_checksum_that_arrives_cut_off_or_empty_is_not_installed() {
+    let e = Env::new();
+    let url = fake_release(&e, &[("port.exe", b"the whole program".to_vec(), None)]);
+    let file = "https://github.com/ann/port/releases/download/v1.2/port.exe";
+    for arrives in [&b"the whole"[..], b"the whole program and more"] {
+        lock(&e.http.0).insert(file.into(), arrives.to_vec());
+        let err = crate::error::user_message(&e.b.ports_install("Ann Port", &url, true).unwrap_err());
+        assert!(err.contains(&format!("{} bytes instead of 17", arrives.len())), "{err}");
+        assert!(e.b.launcher_get().exe.is_empty() && e.b.ports_followed().is_empty());
+        assert!(!e.root.join("ports/ann__port/download.part").exists() && !e.root.join("ports/ann__port/v1.2").exists());
+    }
+    lock(&e.http.0).insert(file.into(), b"the whole program".to_vec());
+    assert!(e.b.ports_install("Ann Port", &url, true).unwrap().launcher.exe.ends_with("port.exe"));
+}
+
+#[test]
 fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
     let e = Env::new();
     let exe = b"program".to_vec();

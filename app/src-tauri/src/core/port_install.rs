@@ -272,7 +272,7 @@ impl Backend {
                 if self.port_cancel.load(Ordering::SeqCst) {
                     return Err(invalid("The download was stopped. Nothing was installed."));
                 }
-                let k = resp.body.read(&mut buf)?;
+                let k = resp.body.read(&mut buf).map_err(|_| invalid("The connection broke off during the download, so nothing was installed. Try again."))?;
                 if k == 0 {
                     break;
                 }
@@ -286,6 +286,10 @@ impl Backend {
                     told = Some(std::time::Instant::now());
                     self.emit("portInstall", &serde_json::json!({ "done": n, "total": f.asset.size }));
                 }
+            }
+            // a connection can end early and still look finished; without a checksum only the size says so
+            if n != f.asset.size {
+                return Err(invalid(format!("The download is not the whole file the release lists ({n} bytes instead of {}), so it was thrown away. Try again.", f.asset.size)));
             }
             Ok(hex::encode(h.finalize()))
         })();
