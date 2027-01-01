@@ -96,13 +96,17 @@ function useShortcuts() {
 
 export function Shell() {
   useShortcuts();
-  const [tour, setTour] = useState(false);
+  /** "due": about to open by itself. Until it is closed the page's own windows wait, as they would open unseen beneath it. */
+  const [tour, setTour] = useState<false | "due" | "open">(() => (disk.getItem(TOUR_KEY) ? false : "due"));
+  const touring = useRef(tour !== false);
+  /** The page a link opened while the tour was due or open: the tour goes through the pages itself, so this one is opened again after it. */
+  const afterTour = useRef<string | null>(null);
   // first start: offer the tour once; Settings can replay it
   useEffect(() => {
-    if (!disk.getItem(TOUR_KEY)) { const t = setTimeout(() => setTour(true), 700); return () => clearTimeout(t); }
+    if (!disk.getItem(TOUR_KEY)) { const t = setTimeout(() => setTour("open"), 700); return () => clearTimeout(t); }
   }, []);
   useEffect(() => {
-    const open = () => setTour(true);
+    const open = () => { touring.current = true; setTour("open"); };
     window.addEventListener(TOUR_EVENT, open);
     return () => window.removeEventListener(TOUR_EVENT, open);
   }, []);
@@ -207,11 +211,12 @@ export function Shell() {
   const navigate = useNavigate();
   // A horizon:// link opened the app (for example the end of a repository proof in the browser).
   useEffect(() => {
+    const open = (page: string) => { if (touring.current) afterTour.current = page; navigate(page); };
     const go = (l: { kind: string; ident?: string; code?: string }) => {
-      if (l.kind === "workshop") navigate("/workshop");
+      if (l.kind === "workshop") open("/workshop");
       // an install link only opens the mod page: installing is the person's own click there
-      else if ((l.kind === "mod" || l.kind === "install") && l.ident) navigate(`/discover?mod=${l.ident}`);
-      else if (l.kind === "bundle" && l.code) navigate(`/bundle/${l.code}`); // the same: it only opens the page
+      else if ((l.kind === "mod" || l.kind === "install") && l.ident) open(`/discover?mod=${l.ident}`);
+      else if (l.kind === "bundle" && l.code) open(`/bundle/${l.code}`); // the same: it only opens the page
     };
     const off = backend.on("deeplink", go);
     // the link that started the app arrived before this page was listening
@@ -288,14 +293,22 @@ export function Shell() {
     return () => window.removeEventListener("resize", place);
   }, [pathname, items.length]);
 
+  const closeTour = () => {
+    disk.setItem(TOUR_KEY, "1");
+    touring.current = false;
+    setTour(false);
+    if (afterTour.current) navigate(afterTour.current);
+    afterTour.current = null;
+  };
+
   return (
     <div className="shell">
-      {portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
+      {!tour && portUpdates.length > 0 && <PortUpdates updates={portUpdates} onClose={() => setPortUpdates([])} />}
       <PasskeyAsk />
       <CodeAsk />
       <InstallAsk />
-      {loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
-      {tour && <Tour onClose={() => { disk.setItem(TOUR_KEY, "1"); setTour(false); }} />}
+      {!tour && loaders && <GamePortsModal onClose={() => setLoaders(false)} />}
+      {tour === "open" && <Tour onClose={closeTour} />}
       <a className="skip" href="#main">Skip to content</a>
       <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>

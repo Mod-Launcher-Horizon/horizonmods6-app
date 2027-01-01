@@ -21,6 +21,9 @@ Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toa
 ## State
 `src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
 
+## First start
+The tour opens once (`hz.tour`). A page that a `horizon://` link opened before or during it is opened again when the tour is closed; the Game ports and port update windows wait until then, and Ctrl+K or Ctrl+, close it.
+
 ## IPC contract
 `src/ipc/contract.ts` defines `Backend`. `MockBackend` (`ipc/mock.ts`) is used when `__TAURI_INTERNALS__` is absent (dev, tests). `ipc/tauri.ts` calls `invoke(<command>, { ...camelCaseArgs })`; Tauri maps keys to snake_case Rust params. Errors are rejected promises with a user-readable message (shown as a toast). Rules the shell must keep: `hz_apply_reset_to_stock` works without sign-in and with a damaged database; `hz_catalog_install` only queues a transfer; `hz_library_set_enabled` rejects while the game runs.
 
