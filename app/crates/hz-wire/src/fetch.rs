@@ -29,9 +29,13 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { max_retries: 5, backoff_base: Duration::from_millis(500), backoff_cap: Duration::from_secs(30), bytes_per_sec: None }
+        // about a minute in all: after waking, a PC needs a while until its network is back
+        Self { max_retries: 8, backoff_base: Duration::from_millis(500), backoff_cap: Duration::from_secs(30), bytes_per_sec: None }
     }
 }
+
+/// The longest a busy server is waited for at once, whatever it asks.
+const BUSY_MAX: Duration = Duration::from_secs(120);
 
 const RUN: u8 = 0;
 const PAUSE: u8 = 1;
@@ -117,6 +121,11 @@ fn attempt(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, pa
         return Ok(Step::Complete);
     }
     let resp = client.get(&spec.url, have)?;
+    // Another page in place of the file (a maintenance notice, say) must not overwrite what is here already, or become the start of it.
+    let want = if resp.status == 206 { spec.size - have } else { spec.size };
+    if matches!(resp.status, 200 | 206) && resp.length.is_some_and(|l| l < want || have > 0 && l != want) {
+        return Err(WireError::Network("the server sent something other than the file".into()));
+    }
     let mut file = match resp.status {
         206 => OpenOptions::new().append(true).open(part)?,
         // The server ignored Range (or we asked for nothing): start over.
@@ -172,7 +181,9 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
         fs::create_dir_all(dir)?;
     }
     let part = part_path(&spec.dest);
+    let size_now = || fs::metadata(&part).map_or(0, |m| m.len());
     let mut failures = 0;
+    let mut furthest = size_now();
     loop {
         match attempt(client, spec, cfg, ctl, &part, on_progress) {
             Ok(Step::Paused) => return Ok(Outcome::Paused),
@@ -181,12 +192,33 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
                 let _ = fs::remove_file(&part);
                 return Err(WireError::Cancelled);
             }
-            Err(e) if e.retryable() && failures < cfg.max_retries => {
-                std::thread::sleep(backoff_delay(failures, cfg.backoff_base, cfg.backoff_cap, rand01()));
+            // the person stopped it while the line was down: that is what happened to it, not a failure
+            Err(e) if e.retryable() && ctl.get() == PAUSE => return Ok(Outcome::Paused),
+            Err(e) if e.retryable() && ctl.get() == CANCEL => {
+                let _ = fs::remove_file(&part);
+                return Err(WireError::Cancelled);
+            }
+            Err(e) if e.retryable() && (failures < cfg.max_retries || size_now() > furthest) => {
+                // a line that drops often but gets further each time is not one that fails
+                if size_now() > furthest {
+                    (furthest, failures) = (size_now(), 0);
+                }
+                let mut wait = backoff_delay(failures, cfg.backoff_base, cfg.backoff_cap, rand01());
+                if let WireError::Busy(asked) = e {
+                    wait += asked.min(BUSY_MAX); // asking sooner only adds to what it is busy with
+                }
+                let until = Instant::now() + wait;
+                while let Some(left) = until.checked_duration_since(Instant::now()).filter(|_| ctl.get() == RUN) {
+                    std::thread::sleep(left.min(Duration::from_millis(100)));
+                }
                 failures += 1;
-                if ctl.get() == CANCEL {
-                    let _ = fs::remove_file(&part);
-                    return Err(WireError::Cancelled);
+                match ctl.get() {
+                    PAUSE => return Ok(Outcome::Paused),
+                    CANCEL => {
+                        let _ = fs::remove_file(&part);
+                        return Err(WireError::Cancelled);
+                    }
+                    _ => {}
                 }
             }
             Err(e) => {
@@ -209,6 +241,13 @@ pub fn fetch(client: &dyn HttpClient, spec: &Spec, cfg: &Config, ctl: &Control, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_is_back_within_half_a_minute_fails_no_download() {
+        let c = Config::default();
+        let shortest: Duration = (0..c.max_retries).map(|n| backoff_delay(n, c.backoff_base, c.backoff_cap, 0.0)).sum();
+        assert!(shortest > Duration::from_secs(30), "{shortest:?}");
+    }
 
     #[test]
     fn backoff_grows_is_capped_and_jittered() {

@@ -105,10 +105,10 @@ fn search_params(q: &SearchIn, nsfw: bool) -> Res<String> {
 }
 
 #[derive(Deserialize)]
-struct Ticket {
-    url: String,
-    sha256: String,
-    size: u64,
+pub(crate) struct Ticket {
+    pub(crate) url: String,
+    pub(crate) sha256: String,
+    pub(crate) size: u64,
 }
 
 impl Backend {
@@ -155,6 +155,20 @@ impl Backend {
             Err(e) if session_gone(&crate::error::user_message(&e)) || e.message.starts_with(SUSPENDED) => self.gateway(ApiRequest::get(String::new()), path),
             other => other,
         }
+    }
+
+    /// For one of many requests in a row, such as the download of every update there is: a server that has had enough requests
+    /// for the moment is asked again as soon as it allows. Waits a minute or so: never for the background loop, which also takes out revoked mods.
+    fn gateway_get_patiently(&self, path: &str) -> Res<String> {
+        for _ in 0..3 {
+            match self.gateway_get_text(path) {
+                Err(e) if let Some(seconds) = e.context.get(super::api::RETRY_AFTER).and_then(|s| s.parse().ok()).filter(|s| *s <= 90) => {
+                    std::thread::sleep(std::time::Duration::from_secs(seconds));
+                }
+                other => return other,
+            }
+        }
+        self.gateway_get_text(path)
     }
 
     pub(crate) fn gateway_get_json(&self, path: &str) -> Res<Value> {
@@ -241,6 +255,11 @@ impl Backend {
     /// Queues a download. The ticket must point back at our own gateway, and the file is verified
     /// against the size and hash the gateway promised before anything is unpacked.
     pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {
+        self.install_from_server(ident, rev, true)
+    }
+
+    /// `patient`: wait for a busy server. Without it, its "too many requests" comes back at once.
+    pub(crate) fn install_from_server(&self, ident: &str, rev: Option<&str>, patient: bool) -> Res<Transfer> {
         require_ident(ident)?;
         let rev = match rev {
             Some(r) => r.to_owned(),
@@ -251,10 +270,17 @@ impl Backend {
         };
         // a version from the server is checked too: it becomes part of a file name and of a request path
         let rev = super::require_rev(&rev)?.to_string();
+        let file = self.download_link(ident, &rev, patient)?;
+        self.queue_download(ident, &rev, &file.url, file.size, &file.sha256)
+    }
+
+    /// A link to the file of a version, and what the file has to be. The server makes it for ten minutes.
+    pub(crate) fn download_link(&self, ident: &str, rev: &str, patient: bool) -> Res<Ticket> {
         // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
-        let reviewed = self.index_release(ident, &rev)?;
+        let reviewed = self.index_release(ident, rev)?;
         let base = self.gateway_base()?;
-        let ticket: Ticket = serde_json::from_str(&self.gateway_get_text(&format!("mods/{ident}/versions/{rev}/download"))?)
+        let path = format!("mods/{ident}/versions/{rev}/download");
+        let ticket: Ticket = serde_json::from_str(&if patient { self.gateway_get_patiently(&path) } else { self.gateway_get_text(&path) }?)
             .map_err(|_| invalid("The server sent an unusable download ticket."))?;
         let url = Url::parse(&ticket.url).map_err(|_| invalid("The server sent an unusable download address."))?;
         if url.origin() != base.origin() {
@@ -268,7 +294,7 @@ impl Backend {
         {
             return Err(AppError::new(ErrorCode::Unsafe, "The server offered a different file than the one moderators reviewed, so nothing was downloaded."));
         }
-        self.queue_download(ident, &rev, url.as_str(), ticket.size, &ticket.sha256.to_ascii_lowercase())
+        Ok(Ticket { url: url.into(), sha256: ticket.sha256.to_ascii_lowercase(), ..ticket })
     }
 
     pub(crate) fn latest_rev(&self, ident: &str) -> Res<String> {
