@@ -3446,6 +3446,33 @@ fn the_app_does_not_restart_for_an_update_while_the_game_runs_or_a_port_is_insta
     assert!(e.b.ready_to_restart().unwrap_err().message.contains("Close the game"));
 }
 
+/// The very file of the catalogue, dragged in once more or saved from the website: it stays a mod of the catalogue.
+#[test]
+fn a_reviewed_release_added_from_a_file_gets_updates_and_repair_like_a_download() {
+    let e = Env::new();
+    let pack = |rev: &str, text: &[u8]| e.pack(PackFolder::new("ann/one", rev).file("f", text).place("f", Some("game:/horizon/f")), &format!("again-{}.hzpack", text.len()));
+    let (old, new, other) = (pack("1.0.0", b"1"), pack("1.0.5", b"22"), pack("1.0.0", b"333"));
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.5", &new), release(&e, "1.0.0", &old)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    ticket_for(&e, "ann/one", "1.0.0", &old);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    let file = e.b.staged_dir("ann/one", "1.0.0").join("f");
+
+    e.b.library_install_from_file(old.to_str().unwrap()).unwrap();
+    assert_eq!(e.b.updates_check().unwrap().mods.len(), 1, "the update is still offered");
+    std::fs::write(&file, b"?").unwrap();
+    e.b.library_repair("ann/one").unwrap();
+    wait_until("the repair", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert_eq!(std::fs::read(&file).unwrap(), b"1");
+
+    // the same number with other content is the person's own: nothing of the catalogue replaces it
+    e.b.library_install_from_file(other.to_str().unwrap()).unwrap();
+    assert!(e.b.updates_check().unwrap().mods.is_empty());
+    std::fs::remove_dir_all(e.b.staged_dir("ann/one", "1.0.0")).unwrap();
+    assert!(e.b.library_repair("ann/one").unwrap_err().message.contains("installed from a file"));
+}
+
 #[test]
 fn only_an_exact_copy_of_a_reviewed_release_is_called_clean() {
     let e = Env::new();

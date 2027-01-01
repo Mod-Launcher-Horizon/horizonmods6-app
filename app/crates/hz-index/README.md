@@ -50,7 +50,8 @@ On Windows, `aws-lc-sys` (the crypto behind `sigstore-verify`) is built with its
   archive (sha256 and size), and after staging every file must match (`check_files`). The newest install is the index's.
 - Updates come from the index only.
 - Revoked releases that are installed are switched off and cannot be switched on again; a revoked file is not installed.
-- A file installed from disk counts as reviewed when its archive hash is the reviewed one.
+- A file installed from disk counts as reviewed when its archive hash is the reviewed one. It then gets updates and can be repaired
+  like a download.
 - Before a launch, the DLLs, ASI plugins and programs of reviewed releases are hashed again; the launch preview warns about
   switched-on mods with native code that is not a reviewed release.
 - An expired index pauses installs and updates (a banner says so), never launches.
