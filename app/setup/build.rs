@@ -13,5 +13,9 @@ fn main() {
     println!("cargo:rerun-if-env-changed=HZ_PAYLOAD_PATH");
     println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed=icons");
+    // The DLLs the program names itself come from System32 only (LOAD_LIBRARY_SEARCH_SYSTEM32); `only_system_dlls` covers the ones loaded later.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
     tauri_build::build();
 }
