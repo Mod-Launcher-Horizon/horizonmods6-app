@@ -116,7 +116,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_appeal` | `{ kind, reference, text }` (asks the team to look at one of them again, once) |
 | account | `hz_account_end_session` | `{ id }` (ends one other sign-in of the account) |
 | account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
-| account | `hz_account_age` | |
+| account | `hz_account_age` | (asked at the start; Settings asks again while there is no answer, also when the connection is back) |
 | account | `hz_account_set_birth` | `{ year, month }` |
 | workshop | `hz_workshop_projects` | |
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |

@@ -28,7 +28,17 @@ export function Settings() {
   const setAge = useApp((s) => s.setAge);
   const toast = useApp((s) => s.toast);
   const member = useApp((s) => s.account.kind === "member");
+  const online = useApp((s) => s.online);
   const [askBirth, setAskBirth] = useState(false);
+  // The account was asked about at the start, maybe before there was a connection: asked again here, and when it is back.
+  const [ageFailed, setAgeFailed] = useState(false);
+  const ageUnknown = member && age === null;
+  useEffect(() => {
+    if (!ageUnknown) return setAgeFailed(false);
+    let live = true;
+    backend.account.age().then((a) => { if (live) setAge(a); }, () => { if (live) setAgeFailed(true); });
+    return () => { live = false; };
+  }, [backend, ageUnknown, online, setAge]);
   const [theme, setTheme] = useState<Theme>(getTheme);
   const [size, setSize] = useState(getTextSize);
   const [startsWithPc, setStartsWithPc] = useState(false);
@@ -37,9 +47,9 @@ export function Settings() {
   // Kept on the account, not on this PC. Null while signed out, and on a server that has no such setting yet.
   const [level, setLevel] = useState<NoticeLevel | null>(null);
   useEffect(() => {
-    if (member) backend.catalog.noticeLevel().then((r) => setLevel(r.level), () => setLevel(null));
+    if (member) backend.catalog.noticeLevel().then((r) => setLevel(r.level), () => undefined);
     else setLevel(null);
-  }, [backend, member]);
+  }, [backend, member, online]);
   const choose = async (to: NoticeLevel) => {
     const r = await act(() => backend.catalog.noticeLevel(to));
     if (r) setLevel(r.level);
@@ -89,7 +99,7 @@ export function Settings() {
   );
   // 18+ content: the date of birth is asked the first time someone turns it on, not at sign-in.
   const adultHelp = !member ? "Sign in to see mods marked 18+."
-    : !age ? "Checking your account."
+    : !age ? (ageFailed ? "Your account could not be checked, so this can't be changed right now." : "Checking your account.")
     : age.adult ? "Mods marked 18+. Hidden unless you opt in."
     : age.birthSet ? "Only for accounts aged 18 or older."
     : "Mods marked 18+. Turning this on asks for your month and year of birth, once.";
@@ -161,6 +171,7 @@ export function Settings() {
         <p className="muted small">No usage statistics or crash reports are sent. While you are signed in, the server gets how many minutes you played with each mod, which decides whether you can rate it. As a guest nothing is counted.</p>
         {/* The setting belongs to this PC, not to an account: it only shows as on for an account allowed to see 18+ mods. */}
         {flag("nsfw", "Show adult content in Discover", adultHelp, adultLocked, setAdult, settings.nsfw && !!age?.adult)}
+        {ageFailed && <div><button type="button" className="btn btn-s" onClick={() => void act(() => backend.account.age()).then((a) => a && setAge(a))}>Check my account again</button></div>}
         {askBirth && <BirthGate onDone={born} onCancel={() => setAskBirth(false)} />}
         {flag("streamerMode", "Streamer mode", "Hides paths and file names in the interface.")}
       </section>

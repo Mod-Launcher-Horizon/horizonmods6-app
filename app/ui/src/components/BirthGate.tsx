@@ -11,6 +11,7 @@ import { Modal } from "./ui";
 export function BirthGate({ onDone, onCancel }: { onDone(age: AgeStatus): void; onCancel(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
+  const [busy, setBusy] = useState(false);
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
   const now = new Date();
@@ -18,7 +19,9 @@ export function BirthGate({ onDone, onCancel }: { onDone(age: AgeStatus): void; 
   const ok = month !== "" && /^\d{4}$/.test(year) && y >= 1920 && y <= now.getFullYear() - 5 && y * 12 + Number(month) <= now.getFullYear() * 12 + now.getMonth() + 1;
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.account.setBirth(y, Number(month))).then((a) => a && onDone(a));
+    if (busy) return; // it can be set only once: a second press would be told that it is set already
+    setBusy(true);
+    void act(() => backend.account.setBirth(y, Number(month))).then((a) => { setBusy(false); if (a) onDone(a); });
   };
   return (
     <Modal title="When were you born?" onClose={onCancel}>
@@ -41,7 +44,7 @@ export function BirthGate({ onDone, onCancel }: { onDone(age: AgeStatus): void; 
         </div>
         <div className="row-end">
           <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={!ok}>Save</button>
+          <button type="submit" className="btn btn-primary" disabled={!ok || busy}>Save</button>
         </div>
       </form>
     </Modal>
