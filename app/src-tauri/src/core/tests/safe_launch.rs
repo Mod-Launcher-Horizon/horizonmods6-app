@@ -38,6 +38,19 @@ fn the_last_suspect_is_launched_without_the_other_mods_before_it_is_named() {
 }
 
 #[test]
+fn a_mod_updated_between_two_safe_launches_is_a_suspect_again() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/two", "1.0.0", "b.cfg");
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/bad.cfg".into());
+    assert!(round(&e).message.contains("normally without mods"));
+    assert!(round(&e).message.contains("1 suspect left"), "ann/one ran fine");
+    e.mod_on("ann/one", "1.1.0", "bad.cfg");
+    let named = (0..6).find_map(|_| round(&e).suspect);
+    assert_eq!(named.as_deref(), Some("ann/one"));
+}
+
+#[test]
 fn a_launcher_that_never_starts_the_game_is_named_and_counts_for_nothing() {
     let e = Env::new();
     let tool = e.scratch.path().join("own-launcher.exe");
