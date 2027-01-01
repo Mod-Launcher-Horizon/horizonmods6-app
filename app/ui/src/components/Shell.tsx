@@ -265,8 +265,11 @@ export function Shell() {
   const member = account.kind === "member" ? account.handle : null;
   const setAge = useApp((s) => s.setAge);
   useEffect(() => {
-    if (!member) { setAge(null); return; }
-    backend.account.age().then(setAge, () => {}); // offline: asked again the next time
+    setAge(null); // what was known is another account's
+    if (!member) return;
+    let live = true;
+    backend.account.age().then((a) => { if (live) setAge(a); }, () => undefined); // no answer: Settings, where it is needed, asks again
+    return () => { live = false; };
   }, [member, backend, setAge]);
   const items: { to: string; label: string }[] = [...TABS];
 
