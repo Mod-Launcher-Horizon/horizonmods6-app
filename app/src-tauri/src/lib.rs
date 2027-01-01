@@ -91,6 +91,16 @@ fn could_not_start(app: &AppHandle, root: &std::path::Path, why: &str) {
     app.dialog().message(text).title("HorizonMods could not start").kind(tauri_plugin_dialog::MessageDialogKind::Error).show(move |_| handle.exit(1));
 }
 
+/// Says that another HorizonMods has the data folder, then ends this one. Its window was never shown.
+fn already_open(app: &AppHandle, why: &str) {
+    eprintln!("{why}");
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    let handle = app.clone();
+    app.dialog().message(why).title("HorizonMods is already open").kind(tauri_plugin_dialog::MessageDialogKind::Info).show(move |_| handle.exit(0));
+}
+
 /// The app's data folder, for a start without a window. The same one Tauri gives (`app_data_dir`).
 fn data_root() -> Option<std::path::PathBuf> {
     let set = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from).filter(|p| p.is_absolute());
@@ -162,6 +172,13 @@ pub fn run() {
         .plugin(navigation_guard())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
+            match core::alone::alone(&root, core::alone::WAIT) {
+                Ok(alone) => app.manage(alone),
+                Err(e) => {
+                    already_open(app.handle(), &error::user_message(&e));
+                    return Ok(());
+                }
+            };
             let opened = Deps::system(Arc::new(TauriNotifier(app.handle().clone()))).map_err(|e| e.to_string()).and_then(|deps| Backend::open(&root, deps).map_err(|e| e.to_string()));
             let backend = match opened {
                 Ok(b) => b,

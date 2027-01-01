@@ -2,6 +2,7 @@
 //! system seams in `Deps`, so every command can be exercised in tests without a window.
 mod news;
 pub mod account;
+pub(crate) mod alone;
 mod browser;
 pub mod api;
 pub mod apply;
