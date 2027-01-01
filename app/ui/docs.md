@@ -27,7 +27,7 @@ Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toa
 Events are emitted on `hz://<name>` with the payload type from `Events` in the contract: `hz://transfers` (full `Transfer[]`), `hz://game` (`GameStatus`), `hz://launch` (`LaunchState`), `hz://workshop` (`WorkshopProject[]`), `hz://online` (`boolean`).
 
 ### Commands
-Arguments in braces; all return the contract type of the matching `Backend` method.
+Arguments in braces; all return the contract type of the matching `Backend` method. While `hz_updates_check` takes longer than 0.3 s, the Updates screen keeps what it found before and says that it is checking again.
 
 | Area | Command | Args |
 |---|---|---|
@@ -96,7 +96,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_pause` | `{ id }` |
 | transfers | `hz_transfers_resume` | `{ id }` |
 | transfers | `hz_transfers_cancel` | `{ id }` |
-| updates | `hz_updates_check` | |
+| updates | `hz_updates_check` | The launcher asks a few seconds after start, every 6 hours while it stays open, and every 10 minutes until the server has answered once |
 | updates | `hz_updates_apply_mod` | `{ ident }` (refused for an update `hz_updates_held` lists) |
 | updates | `hz_updates_held` | → `HeldUpdate[]` (updates that wait for the person's word: the first one with code, or a pinned mod) |
 | updates | `hz_updates_apply_held` | `{ ident }` (after they said yes; unpins the mod) |

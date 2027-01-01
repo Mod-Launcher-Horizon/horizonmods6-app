@@ -93,6 +93,9 @@ function useShortcuts() {
   }, [navigate, setPalette, refresh]);
 }
 
+/** How long an answer about updates holds while the window stays open. */
+const CHECK_EVERY = 6 * 3600_000;
+
 export function Shell() {
   useShortcuts();
   const [tour, setTour] = useState(false);
@@ -109,13 +112,23 @@ export function Shell() {
   const store = useAppStore();
   const [loaders, setLoaders] = useState(false);
   const [appUpdate, setAppUpdate] = useState<{ available: string; current: string } | null>(null);
-  // at start: is a newer signed build of the app ready? Nothing is downloaded until the person says so
+  // Shortly after start: are there newer mods, and a newer signed build of the app? Nothing is downloaded until the person says so.
+  // Asked again every few hours, as the window can stay open for days, and once the server answers when it did not at first.
   useEffect(() => {
-    const t = setTimeout(() => void backend.updates.check().then((r) => {
-      store.setState(updatesFound(r));
-      if (r.app.available) setAppUpdate({ available: r.app.available, current: r.app.current });
-    }, () => undefined), 6000);
-    return () => clearTimeout(t);
+    let last = 0, asking = false;
+    let told: string | null = null; // the build already offered: putting it off holds until there is another one
+    const look = () => {
+      if (asking) return;
+      asking = true;
+      backend.updates.check().then((r) => {
+        last = Date.now();
+        store.setState(updatesFound(r));
+        if (r.app.available && r.app.available !== told) { told = r.app.available; setAppUpdate({ available: r.app.available, current: r.app.current }); }
+      }, () => undefined).finally(() => { asking = false; });
+    };
+    const t = setTimeout(look, 6000);
+    const every = window.setInterval(() => { if (Date.now() - last > CHECK_EVERY) look(); }, 10 * 60_000);
+    return () => { clearTimeout(t); window.clearInterval(every); };
   }, [backend, store]);
   // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
   // When the list was fetched lately and is still too old, HorizonMods did not renew it: that is not the player's connection.

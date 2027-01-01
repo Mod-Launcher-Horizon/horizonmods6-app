@@ -64,6 +64,8 @@ export type AppState = {
   toast(kind: Toast["kind"], text: string, sticky?: boolean, action?: Toast["action"]): void;
   dismissToast(id: number): void;
   refresh(): Promise<void>;
+  /** The Workshop's projects, from the server. False when they could not be read. */
+  loadProjects(): Promise<boolean>;
   /** Runs a backend call; failures become a toast instead of an unhandled rejection. */
   act<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined>;
   /** Switching on also switches on what the mod needs. */
@@ -85,7 +87,8 @@ export type AppState = {
   resetToStock(): Promise<void>;
   activateLoadout(id: string): Promise<void>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
-  setUpdatePolicy(ident: string, policy: UpdatePolicy): Promise<void>;
+  /** False when it was not saved. */
+  setUpdatePolicy(ident: string, policy: UpdatePolicy): Promise<boolean>;
 };
 
 const emptySeq: SequenceState = { order: [], locked: [], clashes: [] };
@@ -106,8 +109,25 @@ export const updatesFound = (r: UpdateReport) => {
 };
 
 export function createAppStore(backend: Backend): StoreApi<AppState> {
-  let gameEvents = 0;
-  backend.on("game", () => { gameEvents++; });
+  // Several screens and events ask for the same lists, and an answer may take its time. One that was asked for before the
+  // part it is about was last set is older than what is shown, so it is dropped.
+  let clock = 0;
+  const setAt: Partial<Record<keyof AppState, number>> = {};
+  const ask = () => ++clock;
+  let ordering: Promise<unknown> = Promise.resolve();
+  /** Shows `part`. `asked` is when it was asked for; an event or the answer to a change is news of this moment. */
+  const put = (part: Partial<AppState>, asked = ask()) => {
+    const newer = (Object.entries(part) as [keyof AppState, unknown][]).filter(([k]) => (setAt[k] ?? 0) <= asked);
+    for (const [k] of newer) setAt[k] = asked;
+    store.setState(Object.fromEntries(newer));
+  };
+  /** What is installed, its order and, when asked for, the loadouts. */
+  const readMods = async (withLoadouts = false) => {
+    const asked = ask();
+    const [mods, sequence, loadouts] = await Promise.all([backend.library.list(), backend.sequence.get(), withLoadouts ? backend.loadouts.list() : undefined]);
+    put({ mods, sequence, ...(loadouts && { loadouts }) }, asked);
+    return mods;
+  };
   backend.on("appUpdate", (updating) => { if (store.getState().updating) store.setState({ updating }); });
   const store = createStore<AppState>((set, get) => {
     const act: AppState["act"] = async (fn, okText) => {
@@ -123,12 +143,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       }
     };
     const reload = async () => {
-      // The game's status does not wait for the library, and an answer asked for before the last "game" event is older than
-      // that event (at start: "no game", from before the scan that found it), so it is dropped.
-      const asked = gameEvents;
-      const status = backend.game.status().then((game) => { if (asked === gameEvents) set({ game }); });
-      const [mods, sequence, loadouts] = await Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list(), status]);
-      set({ mods, sequence, loadouts });
+      // The game's status does not wait for the library.
+      const asked = ask();
+      const status = backend.game.status().then((game) => put({ game }, asked));
+      const [mods] = await Promise.all([readMods(true), status]);
       tellExternal(get(), mods);
     };
     const busy = (id: string) => get().mods.some((m) => m.ident === id) || get().transfers.some((t) => t.ident === id && ["queued", "active", "paused", "verifying"].includes(t.state));
@@ -222,17 +240,24 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
       act,
       refresh: async () => {
         // The projects come from the server, which may be slow or away: nothing waits for them.
-        void backend.workshop.projects().then((projects) => set({ projects }), () => undefined);
+        void get().loadProjects();
+        const asked = ask();
         const [settings, transfers, launch, online] = await Promise.all([
           backend.settings.get(), backend.transfers.list(), backend.apply.launchState(), backend.system.isOnline(),
         ]);
         // Asked last: the server may have ended the session while it answered the calls above.
+        const askedAccount = ask();
         const account = await backend.account.get();
-        set({ settings, account, transfers, launch, online });
+        put({ settings, transfers, launch, online }, asked);
+        put({ account }, askedAccount);
         // Looking at the sign-ins is what raises the "new sign-in" notice; failing to reach the server is not worth a message.
         if (account.kind === "member") void backend.account.security().catch(() => undefined);
         await reload();
         set({ ready: true });
+      },
+      loadProjects: async () => {
+        const asked = ask();
+        try { put({ projects: await backend.workshop.projects() }, asked); return true; } catch { return false; }
       },
       setEnabled: async (ident, on) => {
         const mods = get().mods;
@@ -293,8 +318,17 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (yes) markTold(ask.external);
         if (yes) void installAll(ask.items, ask.needs.map((n) => n.ident), ask.done);
       },
-      setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) set({ sequence }); },
-      autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) set({ sequence }); },
+      // Shown at once, so that a second move starts from the first one, and saved one after the other in the order they were made.
+      setSequence: async (order, locked) => {
+        const asked = ask();
+        put({ sequence: { ...get().sequence, order, locked } }, asked);
+        const saved = ordering.then(() => act(() => backend.sequence.set(order, locked)));
+        ordering = saved;
+        const sequence = await saved;
+        if (sequence) put({ sequence }, asked);
+        else await readMods(); // not saved: show what is
+      },
+      autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) put({ sequence }); },
       launchGame: async (mode) => { await act(() => backend.apply.launch(mode)); await reload(); },
       resetToStock: async () => { const left = await act(() => backend.apply.resetToStock());
         if (left?.length) get().toast("error", `Not everything is back to stock. ${left.join(" ")}`, true);
@@ -305,18 +339,17 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         const on = unagreedCode(get().mods.filter((m) => m.enabled));
         set({ codeAsk: on.map((m) => ({ ident: m.ident, title: m.title, code: [m.title], isOn: true })) });
       },
-      updateSettings: async (patch) => { const settings = await act(() => backend.settings.update(patch)); if (settings) set({ settings }); },
-      setUpdatePolicy: async (ident, policy) => { await act(() => backend.updates.setPolicy(ident, policy)); },
+      updateSettings: async (patch) => { const settings = await act(() => backend.settings.update(patch)); if (settings) put({ settings }); },
+      setUpdatePolicy: async (ident, policy) => (await act(() => backend.updates.setPolicy(ident, policy).then(() => true))) === true,
     };
   });
 
   const s = store;
   backend.on("transfers", (transfers) => {
     const finished = transfers.filter((t) => t.state === "done" && s.getState().transfers.find((o) => o.id === t.id)?.state !== "done");
-    s.setState({ transfers });
+    put({ transfers });
     if (finished.length > 0) {
-      void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => {
-        s.setState({ mods, sequence });
+      void readMods().then((mods) => {
         const got = finished.map((t) => mods.find((m) => m.ident === t.ident)).filter((m) => m !== undefined);
         // a new mod arrives switched off: say so where the person is looking, and let them switch it on there
         const off = got.filter((m) => !m.enabled && !m.revoked);
@@ -329,16 +362,18 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   });
   backend.on("game", (game) => {
     const before = s.getState().game?.activeId;
-    s.setState({ game });
+    put({ game });
     // Mods that are on and the loadouts belong to the active game: when it changes (or is found only after the first
     // load, at start), what the app showed was another game's.
     if (game.activeId !== before) {
-      void Promise.all([backend.library.list(), backend.sequence.get(), backend.loadouts.list()])
-        .then(([mods, sequence, loadouts]) => s.setState({ mods, sequence, loadouts }), () => undefined);
+      void readMods(true).catch(() => undefined);
     }
   });
   // The idle that follows a game no longer says how it was started: the running state before it did.
-  backend.on("launch", (launch) => s.setState((now) => ({ launch, modsPlayed: launch.phase === "idle" ? now.modsPlayed || (now.launch.phase === "running" && now.launch.mode === "modded") : false })));
+  backend.on("launch", (launch) => {
+    const now = s.getState();
+    put({ launch, modsPlayed: launch.phase === "idle" ? now.modsPlayed || (now.launch.phase === "running" && now.launch.mode === "modded") : false });
+  });
   // A review that finishes while the app is open is worth a word, whatever screen is showing.
   const DECIDED: Partial<Record<WorkshopStatus, string>> = { published: "is live in Discover", changes_requested: "needs changes", rejected: "was not accepted" };
   backend.on("workshop", (projects) => {
@@ -350,11 +385,10 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (was && text && (was === "uploading" || was === "processing" || was === "in_review")) s.getState().toast(v.status === "published" ? "ok" : "error", `${p.title} ${v.rev} ${text}`);
       }
     }
-    s.setState({ projects });
+    put({ projects });
   });
-  backend.on("online", (online) => s.setState({ online }));
-  backend.on("library", () => void Promise.all([backend.library.list(), backend.sequence.get()]).then(([mods, sequence]) => {
-    s.setState({ mods, sequence });
+  backend.on("online", (online) => put({ online }));
+  backend.on("library", () => void readMods().then((mods) => {
     const { updatable } = s.getState();
     const left = updatable.filter((u) => !mods.some((m) => m.ident === u.ident && m.rev === u.to));
     if (left.length !== updatable.length) s.setState({ updatable: left, updatesReady: left.length });
@@ -362,7 +396,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   }, () => undefined));
   // Being logged out is said by the message the launcher leaves for it (Shell), which also covers the start of the app.
   backend.on("account", (account) => {
-    s.setState({ account });
+    put({ account });
     // one account's secrets do not stay for the next
     if (account.kind !== "member") s.setState({ newTokens: {} });
     if (account.kind === "member") s.getState().toast("ok", `Signed in as ${account.handle}`);
