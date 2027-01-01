@@ -37,6 +37,9 @@ Core returns `hz_kernel::AppError`. `error::user_message` turns it into the sing
 trigger the cache fallback. Gateway error bodies (`{"error":{"message"}}`) are shown as sent. Panics are not part of the
 design: no `unwrap` outside tests, poisoned locks are recovered.
 
+## Windows installer
+- **An update on Windows that can't be installed** starts the version that is there again (`.onInstFailed` in `installer/hooks.nsh`): the launcher closed itself for it. A program file that a virus scanner or a backup holds is waited for, up to five seconds.
+
 ## Security decisions
 - **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the
   right type and extension, and write via temp file + rename. Pack contents go through `hz_apply::stage` / `hz_pack` (zip-slip,

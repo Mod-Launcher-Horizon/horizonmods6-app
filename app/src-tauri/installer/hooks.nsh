@@ -58,13 +58,22 @@
     StrCpy $1 0
   ${ElseIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     SetFileAttributes "$INSTDIR\${MAINBINARYNAME}.exe" NORMAL
-    ClearErrors
-    FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
-    ${If} ${Errors}
-      StrCpy $1 0
-    ${Else}
-      FileClose $0
-    ${EndIf}
+    ; A virus scanner or a backup may hold it for a moment, above all right after HorizonMods closed for an update.
+    StrCpy $2 0
+    ${Do}
+      ClearErrors
+      FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
+      ${IfNot} ${Errors}
+        FileClose $0
+        ${ExitDo}
+      ${EndIf}
+      ${If} $2 = 10 ; five seconds
+        StrCpy $1 0
+        ${ExitDo}
+      ${EndIf}
+      IntOp $2 $2 + 1
+      Sleep 500
+    ${Loop}
   ${EndIf}
   Delete "$INSTDIR\${MAINBINARYNAME}.new"
   ${If} $1 = 0
@@ -75,4 +84,20 @@
     ${EndIf}
     Abort
   ${EndIf}
+!macroend
+
+; Tauri puts this macro outside of its sections, where functions can stand.
+!macro NSIS_HOOK_PREFINISHPAGE
+  ; HorizonMods closed itself for this update. One that could not be installed must not leave the person without it: the version
+  ; they had is still there, and starts again.
+  Function .onInstFailed
+    ${If} $UpdateMode = 1
+    ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      ClearErrors
+      ${GetOptions} $InstallerArgs "/R" $0
+      ${IfNot} ${Errors}
+        nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
 !macroend
