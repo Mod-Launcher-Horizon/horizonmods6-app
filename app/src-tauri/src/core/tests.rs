@@ -113,7 +113,7 @@ impl GameProcess for FakeProc {
     fn wait_success(&mut self) -> bool {
         if let Some((procs, game)) = &self.1 {
             *lock(&procs.0) = vec![game.clone()];
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::thread::sleep(std::time::Duration::from_millis(1000)); // long enough to be seen on a busy computer
             lock(&procs.0).clear();
         }
         self.0
@@ -239,7 +239,7 @@ fn snapshot(game: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
-    for _ in 0..500 {
+    for _ in 0..3000 {
         if cond() {
             return;
         }

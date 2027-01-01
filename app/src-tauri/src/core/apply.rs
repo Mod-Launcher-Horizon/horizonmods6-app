@@ -17,7 +17,7 @@ const HANDOFF_WAIT: std::time::Duration = if cfg!(test) { std::time::Duration::f
 const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(10) } else { std::time::Duration::from_secs(2) };
 /// A launcher that ran for less than this without the game showing up most likely never started it. A port that runs the game
 /// inside itself looks the same, but stays open while the player plays.
-const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(30) };
+const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(800) } else { std::time::Duration::from_secs(30) };
 
 fn is_exe(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".exe")

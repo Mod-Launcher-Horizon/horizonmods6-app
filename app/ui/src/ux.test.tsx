@@ -1,4 +1,3 @@
-import { WORKSHOP_TOUR_KEY } from "./components/Tour";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -51,8 +50,6 @@ describe("bug reports", () => {
 
 describe("Workshop", () => {
   it("sends the before and after pair the creator made", async () => {
-    localStorage.clear();
-    localStorage.setItem(WORKSHOP_TOUR_KEY, "1"); // the tour opens on a first visit and would cover the page half way through
     const backend = new MockBackend({ simulate: false });
     const send = vi.spyOn(backend.workshop, "setGallery");
     const user = userEvent.setup();
@@ -105,7 +102,6 @@ describe("what the reviews found", () => {
   });
 
   it("switches the Workshop to the tab the tutorial is talking about", async () => {
-    localStorage.clear();
     const backend = new MockBackend({ simulate: false });
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/workshop"]}><App backend={backend} /></MemoryRouter>);

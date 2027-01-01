@@ -9,5 +9,6 @@ export default defineConfig({
   plugins: [woff2Only, react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], css: false, globals: false },
+  // Some tests wait up to 10 seconds for something the app does on a timer, so a test may take longer than the usual 5.
+  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], css: false, globals: false, testTimeout: 15_000 },
 });
