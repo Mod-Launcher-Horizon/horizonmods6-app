@@ -67,7 +67,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.
 
 ## Known gaps / stubbed
-- **Window chrome**: frameless (`decorations: false`). The top bar in `app/ui` (Shell.tsx) is the title bar: `data-tauri-drag-region` plus its own minimize/maximize/close buttons, allowed in `capabilities/default.json`. The browser preview shows no window buttons.
+- **Window chrome**: frameless (`decorations: false`). The top bar in `app/ui` (Shell.tsx) is the title bar: `data-tauri-drag-region` plus its own minimize/maximize/close buttons, allowed in `capabilities/default.json`. When the window can't be made, above all without WebView2, a plain Windows message says why before the app ends (`no_window`). The browser preview shows no window buttons.
 - Account sign-in: the browser flow with PKCE (S256). `auth.state` holds `<state> <started> <verifier>`; the start page gets
   `challenge` = base64url(SHA-256(verifier)), the `/auth/exchange` body the verifier. Debug builds can use the gateway's dev session
   instead (env vars in README).
