@@ -1,4 +1,5 @@
 //! HorizonMods desktop shell. `core` holds all logic; this file only wires Tauri (window, plugins, events).
+mod app_update;
 mod background;
 mod commands;
 pub mod core;
