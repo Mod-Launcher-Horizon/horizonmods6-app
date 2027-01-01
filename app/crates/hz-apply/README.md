@@ -3,7 +3,7 @@
 Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 
 **Public API**
-- `stage(pack, staging_root, expect_sha256)`: validates every zip entry (own `SafePath` rules: no `..`, drives, backslashes, `:`/ADS, reserved Windows names, symlinks, duplicates, size/entry caps), extracts to a temp dir and renames to `<author>__<slug>@<rev>`. Idempotent.
+- `stage(pack, staging_root, expect_sha256)`: validates every zip entry (own `SafePath` rules: no `..`, drives, backslashes, `:`/ADS, reserved Windows names, symlinks, duplicates, size/entry caps), extracts to a temp dir and renames to `<author>__<slug>@<rev>`. Idempotent. A temp dir (`UNPACKING`) left by a crash is the caller's to clean up at start.
 - `plan(&[PlanMod])`: orders by Sequence (kernel `sequence`, `needs` as prerequisites), expands `place` rules, later mod wins; `Plan::conflicts` lists file -> winner + losers (case-insensitive).
 - `Deployer::{apply, recover, reset_to_stock, verify, state}` and the free `reset_to_stock(state_dir, ..)`.
 - `Fs` trait (all mutations; `RealFs`) and `RunningProbe` are the seams for tests and the shell.

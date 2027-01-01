@@ -17,6 +17,9 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// archive is held to the same ratio, so many small entries that each stay under 64 KiB can't add up to a bomb.
 const RATIO_MIN_SIZE: u64 = 64 * 1024;
 const MAX_RATIO: u64 = 200;
+/// How the folder of a pack that is still being unpacked begins, and the one of the copy it takes the place of (that one ends in
+/// `-old`). One left from before the program started belongs to an unpack that was cut off.
+pub const UNPACKING: &str = ".tmp-";
 const DEST_ROOT: &str = "game:/horizon/";
 const GAME_SUBDIR: &str = "horizon";
 
@@ -242,7 +245,7 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
         return StagedPack::open(&final_dir);
     }
     fs::create_dir_all(staging_root).ctx(|| format!("create {}", staging_root.display()))?;
-    let tmp_name = format!(".tmp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    let tmp_name = format!("{UNPACKING}{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
     let tmp = staging_root.join(&tmp_name);
     fs::create_dir(&tmp).ctx(|| format!("create {}", tmp.display()))?;
     if let Err(e) = extract(&mut zip, &names, &tmp) {

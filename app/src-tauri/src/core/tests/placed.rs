@@ -111,6 +111,14 @@ fn a_copy_set_aside_when_the_app_stopped_comes_back() {
     let dir = e.b.staged_dir("ann/one", "1.0.0");
     std::fs::rename(&dir, dir.with_file_name(".old-ann__one@1.0.0")).unwrap();
     e.b.recover_replaced();
+    assert!(dir.join("pack.json").is_file());
+    // cut off while the pack was unpacked: what was written goes, the copy it was to replace comes back
+    let (part, old) = (dir.with_file_name(".tmp-7-1"), dir.with_file_name(".tmp-7-1-old"));
+    std::fs::create_dir(&part).unwrap();
+    std::fs::copy(dir.join("pack.json"), part.join("pack.json")).unwrap();
+    std::fs::rename(&dir, &old).unwrap();
+    e.b.recover_replaced();
+    assert!(dir.is_dir() && !part.exists() && !old.exists());
     assert!(!e.b.library_list().unwrap()[0].damaged);
 }
 
