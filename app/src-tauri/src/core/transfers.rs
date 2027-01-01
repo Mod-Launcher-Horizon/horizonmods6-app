@@ -361,6 +361,7 @@ impl Backend {
             self.remember_pack_sha(&ident, &rev, &sha);
             let _ = self.set_kv(&super::index::code_changed_key(&ident, &rev), "0"); // a fresh reviewed copy
             self.register_installed(&staged, Source::Platform, std::fs::metadata(&path)?.len())?;
+            self.unpin_for(&ident, &rev)?;
             // the new version is in: a failed clean-up of old ones only costs disk space
             let _ = self.prune_old_revs(&ident, &rev);
             Ok(())

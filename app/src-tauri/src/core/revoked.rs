@@ -209,6 +209,7 @@ impl Backend {
             }
             ids
         };
+        let _one = super::lock(&self.entries);
         for id in loadouts {
             let mut entries = self.vault().entries(id)?;
             let mut changed = false;
