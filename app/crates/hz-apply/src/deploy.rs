@@ -188,9 +188,13 @@ fn store_edit(fs_: &dyn Fs, p: &Path, slot: &Path) -> Result<()> {
     let dir = slot.parent().unwrap_or(slot);
     fs::create_dir_all(dir).ctx(|| format!("create {}", dir.display()))?;
     let part = dir.join(".part");
-    fs_.copy(p, &part).ctx(|| format!("copy {}", p.display()))?;
+    fs_.copy(p, &part).inspect_err(|_| _ = fs::remove_file(&part)).ctx(|| format!("copy {}", p.display()))?;
     fs_.rename(&part, slot).ctx(|| format!("store {}", slot.display()))?;
     fs_.remove_file(p).ctx(|| format!("remove {}", p.display()))
+}
+
+fn disk_full(e: &ApplyError) -> bool {
+    matches!(e, ApplyError::Io { source, .. } if source.kind() == std::io::ErrorKind::StorageFull)
 }
 
 /// Moves a file that is not ours out of the way, into the game folder's own `.hz-kept`.
@@ -246,7 +250,15 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     }
     let first_try = !matches!(records.last(), Some(Record::ResetBegin { .. }));
     if first_try {
-        ledger::append(fs_, &path, &Record::ResetBegin { ts: now }, true)?;
+        let begin = || ledger::Writer::new(fs_, &path).append(&Record::ResetBegin { ts: now }, true);
+        // taking mods out is what people do to get room: the finished ledgers, which nobody needs for it, make some
+        begin().or_else(|e| {
+            if !disk_full(&e) {
+                return Err(e);
+            }
+            prune_archives(fs_, state_dir, 0);
+            begin()
+        })?;
     }
     // Once a backup has been moved back, the file at its dest is the user's original and must survive
     // a repeated undo, even though the `Place` record that preceded it is still in the ledger.
@@ -284,8 +296,12 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
                         fs_.remove_file(&p).ctx(|| format!("remove {}", p.display()))?;
                         undone.files += 1;
                     } else if let Some(slot) = slot.filter(|_| in_mod_dir(dest)) {
-                        store_edit(fs_, &p, &slot)?;
-                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(slot), again: true });
+                        // without room for a copy it stays in the game folder, out of the way: a move needs none
+                        let (moved, again) = match store_edit(fs_, &p, &slot) {
+                            Err(e) if disk_full(&e) => (keep_aside(fs_, &game_root, &id, dest)?, false),
+                            stored => stored.map(|()| (slot, true))?,
+                        };
+                        undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved), again });
                     } else if held.is_some() || in_mod_dir(dest) {
                         let moved = keep_aside(fs_, &game_root, &id, dest)?;
                         undone.kept.push(Kept { dest: dest.clone(), moved_to: Some(moved), again: false });
@@ -321,15 +337,15 @@ fn undo(fs_: &dyn Fs, state_dir: &Path, now: i64) -> Result<Undone> {
     }
     let archived = state_dir.join(format!("ledger-{id}.archived.jsonl"));
     fs_.rename(&path, &archived).ctx(|| format!("archive ledger to {}", archived.display()))?;
-    prune_archives(fs_, state_dir);
+    prune_archives(fs_, state_dir, ARCHIVES);
     Ok(undone)
 }
 
 /// How many finished ledgers stay, for looking into a problem afterwards. Nothing reads them back.
 const ARCHIVES: usize = 20;
 
-/// Removes all but the newest finished ledgers. One that cannot be removed simply stays; the undo is already done.
-fn prune_archives(fs_: &dyn Fs, state_dir: &Path) {
+/// Removes all but the newest `keep` finished ledgers. One that cannot be removed simply stays; the undo is already done.
+fn prune_archives(fs_: &dyn Fs, state_dir: &Path, keep: usize) {
     let mut old: Vec<(u64, PathBuf)> = fs::read_dir(state_dir)
         .into_iter()
         .flatten()
@@ -341,7 +357,7 @@ fn prune_archives(fs_: &dyn Fs, state_dir: &Path) {
         })
         .collect();
     old.sort_unstable();
-    old.truncate(old.len().saturating_sub(ARCHIVES));
+    old.truncate(old.len().saturating_sub(keep));
     for (_, p) in old {
         let _ = fs_.remove_file(&p);
     }
@@ -556,9 +572,10 @@ impl Deployer {
     fn apply_locked(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken, now: i64) -> Result<ApplyReport> {
         let fs_ = self.fs.as_ref();
         let lpath = ledger::path_in(&self.state_dir);
+        let mut ledger = ledger::Writer::new(fs_, &lpath);
         let id = format!("a{now}");
         let mods = plan.mods.iter().map(|(ident, rev)| ModRef { ident: ident.clone(), rev: rev.clone() }).collect();
-        ledger::append(fs_, &lpath, &Record::Begin { id: id.clone(), ts: now, game_root: self.game_root.clone(), mods }, true)?;
+        ledger.append(&Record::Begin { id: id.clone(), ts: now, game_root: self.game_root.clone(), mods }, true)?;
 
         let mut dirs = BTreeSet::new();
         for f in &plan.files {
@@ -581,7 +598,7 @@ impl Deployer {
 
         for d in &dirs {
             tick("apply")?;
-            self.ensure_dir(&lpath, d)?;
+            self.ensure_dir(&mut ledger, d)?;
         }
 
         let (mut linked, mut backed_up) = (0, 0);
@@ -592,17 +609,17 @@ impl Deployer {
                 Ok(m) if m.is_dir() => return Err(ApplyError::Invalid(format!("{} is a directory in the game folder", f.dest.as_str()))),
                 Ok(m) => {
                     let bdir = SafePath::parse(BACKUP_DIR)?;
-                    self.ensure_dir(&lpath, &bdir)?;
+                    self.ensure_dir(&mut ledger, &bdir)?;
                     backed_up += 1;
                     let backup = bdir.join(&SafePath::parse(&format!("{id}-{backed_up}"))?);
-                    ledger::append(fs_, &lpath, &Record::Backup { dest: f.dest.clone(), backup: backup.clone(), size: m.len() }, true)?;
+                    ledger.append(&Record::Backup { dest: f.dest.clone(), backup: backup.clone(), size: m.len() }, true)?;
                     let held = backup.join_to(&self.game_root);
                     fs_.rename(&target, &held).ctx(|| format!("back up {}", target.display()))?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(source) => return Err(ApplyError::Io { what: format!("stat {}", target.display()), source }),
             }
-            ledger::append(fs_, &lpath, &Record::Place { dest: f.dest.clone() }, true)?;
+            ledger.append(&Record::Place { dest: f.dest.clone() }, true)?;
             // Links are free and instant; copying is the fallback for other volumes and FAT. A file people edit in the game
             // folder is always a copy: through a link the edit would change the stored file, and Reset to stock would not see it.
             let method = if !self.copy_only && !people_edit(&f.dest) && fs_.hard_link(&f.src, &target).is_ok() {
@@ -615,19 +632,19 @@ impl Deployer {
                 Method::Copy
             };
             let m = fs::metadata(&target).ctx(|| format!("stat {}", target.display()))?;
-            ledger::append(fs_, &lpath, &Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
+            ledger.append(&Record::Placed { dest: f.dest.clone(), src: f.src.clone(), method, size: m.len(), mtime_ms: meta_mtime_ms(&m) }, false)?;
         }
-        ledger::append(fs_, &lpath, &Record::Commit { ts: now, files: plan.files.len() }, true)?;
+        ledger.append(&Record::Commit { ts: now, files: plan.files.len() }, true)?;
         Ok(ApplyReport { id, placed: plan.files.len(), linked, backed_up, kept: Vec::new(), lost: Vec::new() })
     }
 
-    fn ensure_dir(&self, lpath: &Path, dir: &SafePath) -> Result<()> {
+    fn ensure_dir(&self, ledger: &mut ledger::Writer<'_>, dir: &SafePath) -> Result<()> {
         let p = dir.join_to(&self.game_root);
         match fs::symlink_metadata(&p) {
             Ok(m) if m.is_dir() => Ok(()),
             Ok(_) => Err(ApplyError::Invalid(format!("{} exists and is not a directory", dir.as_str()))),
             Err(_) => {
-                ledger::append(self.fs.as_ref(), lpath, &Record::Mkdir { path: dir.clone() }, true)?;
+                ledger.append(&Record::Mkdir { path: dir.clone() }, true)?;
                 self.fs.create_dir(&p).ctx(|| format!("create {}", p.display()))
             }
         }
@@ -673,7 +690,7 @@ mod prune_tests {
         for other in ["ledger.jsonl", "ledger-aX.archived.jsonl", "notes.txt"] {
             fs::write(dir.path().join(other), "x").unwrap();
         }
-        prune_archives(&RealFs, dir.path());
+        prune_archives(&RealFs, dir.path(), ARCHIVES);
         let left = |n: u32| dir.path().join(format!("ledger-a{n}.archived.jsonl")).exists();
         assert!((81..=85).all(|n| !left(n)) && (86..=105).all(left));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 23);

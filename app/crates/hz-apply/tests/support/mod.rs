@@ -83,8 +83,13 @@ impl Fs for FlakyFs {
     fn remove_file(&self, p: &Path) -> io::Result<()> {
         self.run(|| RealFs.remove_file(p))
     }
-    fn append_line(&self, p: &Path, line: &str, durable: bool) -> io::Result<()> {
-        self.run(|| RealFs.append_line(p, line, durable))
+    fn append_line(&self, ledger: &mut std::fs::File, line: &str, durable: bool) -> io::Result<()> {
+        if self.gate()? {
+            return RealFs.append_line(ledger, line, durable);
+        }
+        // Die halfway through the line.
+        io::Write::write_all(ledger, &line.as_bytes()[..line.len() / 2])?;
+        Err(io::Error::other("injected failure"))
     }
 }
 
