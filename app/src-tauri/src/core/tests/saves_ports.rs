@@ -90,6 +90,27 @@ fn saves_inside_a_port_that_is_deleted_are_moved_out_first() {
     assert_eq!(std::fs::read(kept.path().join("slot1.sav")).unwrap(), b"came with it");
 }
 
+/// A port that a script starts, in a folder the person chose: on a drive that is not connected now, or moved.
+#[test]
+fn a_port_whose_folder_is_gone_is_named_when_it_is_chosen() {
+    let e = Env::new();
+    let home = e.scratch.path().join("usb").join("larp");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("launch.cmd"), b"rem go").unwrap();
+    let shell = e.scratch.path().join("cmd.exe");
+    std::fs::write(&shell, b"x").unwrap();
+    let larp = InstalledPort { exe: shell.display().to_string(), args: format!("/c \"{}\"", home.join("launch.cmd").display()), ..port(&home, "larp", true, String::new()) };
+    e.b.register_port(larp).unwrap();
+    let other = e.scratch.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    e.b.register_port(port(&other, "other", true, String::new())).unwrap();
+    std::fs::rename(e.scratch.path().join("usb"), e.scratch.path().join("away")).unwrap();
+    let why = e.b.ports_activate("larp").unwrap_err().message;
+    assert!(why.contains("launch.cmd was not found") && why.contains("connect it"), "{why}");
+    std::fs::rename(e.scratch.path().join("away"), e.scratch.path().join("usb")).unwrap();
+    e.b.ports_activate("larp").unwrap();
+}
+
 #[test]
 fn the_players_own_launcher_comes_back_when_the_port_goes() {
     let e = Env::new();

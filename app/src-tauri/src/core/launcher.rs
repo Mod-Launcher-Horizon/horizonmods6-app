@@ -51,6 +51,11 @@ impl Launcher {
         Some(self.script().filter(|s| s.parent().is_some_and(std::path::Path::is_dir)).unwrap_or_else(|| exe.to_path_buf()))
     }
 
+    /// The script of a shell launcher, when it is not where the launcher says.
+    pub(super) fn missing_script(&self) -> Option<std::path::PathBuf> {
+        self.script().filter(|s| s.is_absolute() && !s.is_file())
+    }
+
     /// The script a shell launcher is given.
     fn script(&self) -> Option<std::path::PathBuf> {
         let name = std::path::Path::new(&self.exe).file_name()?.to_string_lossy().to_ascii_lowercase();
@@ -110,7 +115,7 @@ impl Backend {
             return Err(invalid(format!("The launcher {} was not found. Choose it again in Settings, or remove it.", l.exe)));
         }
         // the shell itself is always there; without its script it would only close again, after the mods were put in
-        if let Some(script) = l.script().filter(|s| s.is_absolute() && !s.is_file()) {
+        if let Some(script) = l.missing_script() {
             return Err(invalid(format!("{}, which starts the game, was not found. If its folder is on another drive, connect it. If it was moved, add the port again in Settings, or remove the launcher there.", script.display())));
         }
         Ok(Some((exe, split_args(&l.args), l.standalone)))
