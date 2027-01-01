@@ -2456,6 +2456,43 @@ fn putting_a_copy_back_restores_it_exactly_keeps_the_current_saves_as_a_copy_and
     assert!(leftovers.is_empty(), "no staging or old folder is left behind");
 }
 
+/// A clock that was ahead and is put right (or a computer that starts in 1970) must not make new copies look like the oldest.
+#[test]
+fn copies_are_kept_and_listed_in_the_order_they_were_made_when_the_clock_goes_back() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 2).unwrap();
+    let play = |text: &str| {
+        std::fs::write(dir.join("slot1/save.dat"), text).unwrap();
+        e.b.snapshot_before_launch();
+    };
+    let newest = || {
+        let list = e.b.saves_get().unwrap().snapshots;
+        let text = std::fs::read_to_string(e.root.join("snapshots").join(&list[0].id).join("data/slot1/save.dat")).unwrap();
+        (text, list.len())
+    };
+    play("day one");
+    e.clock.advance(60);
+    play("day two, longer");
+    // copies from before the order was written down
+    for s in e.b.saves_get().unwrap().snapshots {
+        let meta = e.root.join("snapshots").join(&s.id).join("meta.json");
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("nth");
+        std::fs::write(&meta, v.to_string()).unwrap();
+    }
+    assert_eq!(newest(), ("day two, longer".into(), 2));
+
+    e.clock.advance(-365 * 86_400);
+    for text in ["day three, longer still", "day four"] {
+        play(text);
+        assert_eq!(newest(), (text.into(), 2), "the copy just made is the newest, and the oldest went");
+        e.clock.advance(60);
+    }
+    e.b.snapshot_before_launch();
+    assert_eq!(newest(), ("day four".into(), 2), "nothing new was saved: not copied again");
+}
+
 #[test]
 fn the_save_folder_and_copy_names_are_checked_and_old_copies_are_pruned_but_never_the_one_being_restored() {
     let e = Env::new();
