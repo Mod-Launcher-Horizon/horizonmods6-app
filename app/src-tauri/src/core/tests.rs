@@ -1548,6 +1548,45 @@ fn sequence_validation_auto_sort_and_clashes() {
 }
 
 #[test]
+fn a_switch_does_not_list_the_whole_library_and_a_copy_is_walked_once() {
+    let e = Env::new();
+    let pack = |ident: &str| PackFolder::new(ident, "1.0.0").file("f", b"x").place("f", Some(&format!("game:/horizon/{ident}")));
+    let add = |p: PackFolder| e.b.library_install_from_file(e.pack(p, "a.hzpack").to_str().unwrap()).unwrap();
+    add(pack("ann/one").field("clashes", json!(["cat/three"])));
+    for name in ["bob/two", "cat/three"] {
+        add(pack(name));
+    }
+    let listed = || crate::core::library::LISTED.with(|n| n.replace(0));
+    listed();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.b.library_set_enabled("bob/two", true).unwrap();
+    assert!(e.b.library_set_enabled("cat/three", true).unwrap_err().message.contains("do not work together"));
+    e.b.library_set_enabled("bob/two", false).unwrap();
+    assert_eq!(listed(), 0, "switching asks about the mods it concerns only");
+    e.b.apply_preview(LaunchMode::Modded).unwrap();
+    assert_eq!(listed(), 1);
+
+    let size = |ident: &str| e.b.library_list().unwrap().into_iter().find(|m| m.ident == ident).unwrap().size;
+    let before = size("bob/two");
+    std::fs::write(e.b.staged_dir("bob/two", "1.0.0").join("more"), b"123").unwrap();
+    assert_eq!(size("bob/two"), before, "the folder is not walked again for every look");
+    add(pack("bob/two").file("bigger", &[0; 5000]));
+    assert!(size("bob/two") > before + 4000, "a copy unpacked again is");
+
+    // a folder that can't be read for a moment does not leave the mod without files for good
+    add(PackFolder::new("bob/two", "1.0.0").file("d/f", b"x").place("d/", Some("game:/horizon/d/")));
+    let (f, away) = (e.b.staged_dir("bob/two", "1.0.0").join("d"), e.scratch.path().join("away"));
+    let files = || e.b.library_list().unwrap().into_iter().find(|m| m.ident == "bob/two").unwrap().files;
+    std::fs::rename(&f, &away).unwrap();
+    // installing looked already: make it a copy nobody looked at
+    let json = std::fs::File::options().write(true).open(e.b.staged_dir("bob/two", "1.0.0").join("pack.json")).unwrap();
+    json.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+    assert!(files().is_empty());
+    std::fs::rename(&away, &f).unwrap();
+    assert_eq!(files().len(), 1);
+}
+
+#[test]
 fn settings_persist_and_ignore_unknown_fields() {
     let e = Env::new();
     e.b.set_kv("settings", r#"{"crashReports":true,"telemetry":false,"channel":"beta","streamerMode":true}"#).unwrap();

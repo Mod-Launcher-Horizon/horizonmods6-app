@@ -152,10 +152,11 @@ impl Backend {
         if existing > 0 {
             warnings.push(format!("{} already in the game's horizon folder will be backed up and put back when you reset or launch stock.", count(existing, "file")));
         }
-        for m in self.library_list()?.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
+        let mods = self.library_list()?;
+        for m in mods.iter().filter(|m| m.enabled && matches!(m.compat, Compat::Incompatible | Compat::NeedsUpdate)) {
             warnings.push(format!("{} was made for a different game build and may not work.", m.title));
         }
-        for m in self.library_list()?.iter().filter(|m| m.enabled) {
+        for m in mods.iter().filter(|m| m.enabled) {
             if let Some(note) = &m.host_note {
                 warnings.push(format!("{} is {note}, so it may not work well.", m.title));
             }
