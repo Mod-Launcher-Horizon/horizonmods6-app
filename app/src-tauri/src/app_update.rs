@@ -1,4 +1,5 @@
 //! Talking to the update server of the app itself.
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri_plugin_updater::{Result, Updater, UpdaterBuilder};
 
@@ -14,6 +15,48 @@ pub fn updater(ours: UpdaterBuilder) -> Result<Updater> {
 /// a network) is no answer: it does not mean that this version is the newest.
 pub async fn newer(updater: &Updater) -> std::result::Result<Option<String>, ()> {
     updater.check().await.map(|found| found.map(|u| u.version)).map_err(|_| ())
+}
+
+/// The installers of earlier updates. On Windows the updater puts each one in a folder of its own in the temporary folder, starts
+/// it and ends the app, so nobody takes it away: every update would leave another one there.
+/// A folder: `<name>-<version>-updater-<six random letters>`, and in it `<name>-<version>-installer.exe`.
+fn old_installers(temp: &Path, name: &str) -> Vec<(PathBuf, PathBuf)> {
+    let Ok(there) = std::fs::read_dir(temp) else { return Vec::new() };
+    let ours = |e: std::fs::DirEntry| {
+        let (dir, folder) = (e.path(), e.file_name().into_string().ok()?);
+        let (version, random) = folder.strip_prefix(name)?.strip_prefix('-')?.rsplit_once("-updater-")?;
+        // a link is not a folder here
+        let fits = semver::Version::parse(version).is_ok() && random.len() == 6 && random.bytes().all(|b| b.is_ascii_alphanumeric()) && e.file_type().ok()?.is_dir();
+        fits.then(|| (dir.join(format!("{name}-{version}-installer.exe")), dir))
+    };
+    there.flatten().filter_map(ours).collect()
+}
+
+/// Takes them away and gives back those that are still there. Only the installer itself goes, and its folder once that is empty.
+fn remove_installers(old: Vec<(PathBuf, PathBuf)>) -> Vec<(PathBuf, PathBuf)> {
+    let gone = |(file, dir): &(PathBuf, PathBuf)| {
+        let _ = std::fs::remove_file(file);
+        std::fs::remove_dir(dir).is_ok()
+    };
+    old.into_iter().filter(|one| !gone(one)).collect()
+}
+
+/// At the start, which may be the one the installer itself asked for: it still runs then, so there is more than one try. What
+/// was not there at the start is left alone, since it belongs to an update that is being installed now.
+pub fn tidy(name: String) {
+    if !cfg!(windows) {
+        return;
+    }
+    let mut old = old_installers(&std::env::temp_dir(), &name);
+    std::thread::spawn(move || {
+        for _ in 0..4 {
+            if old.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(15));
+            old = remove_installers(old);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -82,6 +125,43 @@ mod tests {
             let port = server(move |_, s| says(s, status, body));
             assert_eq!(asked(port), Some(Err(())), "{status} {body}");
         }
+    }
+
+    #[test]
+    fn an_update_leaves_no_installer_behind() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = |name: &str, file: &str| {
+            let dir = temp.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join(file), "MZ").unwrap();
+            dir
+        };
+        let old = folder("HorizonMods-0.2.0-updater-a1B2c3", "HorizonMods-0.2.0-installer.exe");
+        let beta = folder("HorizonMods-0.3.0-beta.1-updater-Zz09aa", "HorizonMods-0.3.0-beta.1-installer.exe");
+        let others = [
+            folder("HorizonMods-0.2.0-updater-mine", "HorizonMods-0.2.0-installer.exe"),
+            folder("HorizonMods-copy-updater-a1B2c3", "notes.txt"),
+            folder("Other-0.2.0-updater-a1B2c3", "Other-0.2.0-installer.exe"),
+            folder("HorizonMods-0.4.0-updater-a1B2c3", "something else.txt"),
+        ];
+        let found = old_installers(temp.path(), "HorizonMods");
+        assert_eq!(found.len(), 3, "{found:?}");
+        let now = folder("HorizonMods-0.5.0-updater-a1B2c3", "HorizonMods-0.5.0-installer.exe"); // an update that starts after that
+
+        // the installer that started the launcher again is still running
+        #[cfg(windows)]
+        let found = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(old.join("HorizonMods-0.2.0-installer.exe")).unwrap();
+            let left = remove_installers(found);
+            assert!(old.join("HorizonMods-0.2.0-installer.exe").is_file() && !beta.exists());
+            drop(held);
+            left
+        };
+        let left = remove_installers(found);
+        assert!(!old.exists() && !beta.exists());
+        assert_eq!(left.len(), 1, "a folder with something else in it stays");
+        assert!(others.iter().chain([&now]).all(|d| std::fs::read_dir(d).unwrap().count() == 1));
     }
 
     #[test]
