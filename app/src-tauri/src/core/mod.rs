@@ -238,10 +238,9 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
 }
 
 fn without_home(line: &str) -> String {
-    match std::env::home_dir().map(|h| h.display().to_string()).filter(|h| h.len() > 3) {
-        Some(h) => hide_home(line, &h, cfg!(windows)),
-        None => line.to_owned(),
-    }
+    let Some(home) = std::env::home_dir() else { return line.to_owned() };
+    let names = [Some(home.display().to_string()), hz_locate::short_name(&home)];
+    names.into_iter().flatten().filter(|h| h.len() > 3).fold(line.to_owned(), |line, h| hide_home(&line, &h, cfg!(windows)))
 }
 
 /// `line` with every spelling of the home folder as ~. On Windows git and cores write the same folder with other slashes,

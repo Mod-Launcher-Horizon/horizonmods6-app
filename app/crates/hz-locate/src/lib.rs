@@ -7,6 +7,7 @@ pub mod launch;
 pub mod probe;
 pub mod process;
 pub mod publisher;
+pub mod short;
 pub mod spec;
 pub mod steam;
 pub mod vdf;
@@ -16,6 +17,7 @@ pub use icon::exe_icon_png;
 pub use launch::LaunchPlan;
 pub use probe::{Probe, SystemProbe};
 pub use process::{ProcessList, is_game_running};
+pub use short::short_name;
 pub use spec::{GameInstall, GameSpec, Store};
 
 /// Runs every store finder and returns installs de-duplicated by root folder.
