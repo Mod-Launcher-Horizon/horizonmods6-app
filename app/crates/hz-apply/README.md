@@ -12,6 +12,7 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 
 **Decisions**
 - Undo is idempotent and decided from disk state, replayed newest-first from the Ledger alone (game root, paths and backups are all in it; paths are re-validated). A repeated undo never deletes a restored original.
+- A file another program has open (a virus scanner, a backup, a sync program) is waited for up to five seconds at each step that moves, removes or copies one; only then the apply or the undo fails, naming it.
 - One ledger = one deployment. `apply` first undoes the current one; after a crash, `recover` always lands on stock (or leaves a committed apply alone) - it rolls back rather than rolling forward. A finished undo archives the ledger as `ledger-<id>.archived.jsonl` (the newest 20 are kept).
 - A torn last line is dropped; garbage elsewhere is an error (dropping a `Backup` record could lose a user file).
 - Hardlink first, copy on any link failure (other volume, FAT). Backups use `rename`, which is why they live inside the game folder (same volume). Hardlinked files share bytes with staging, so a mod that edits its own files in place also edits staging; `verify(deep)` compares content to staging.

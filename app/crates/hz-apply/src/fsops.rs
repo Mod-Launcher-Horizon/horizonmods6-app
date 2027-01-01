@@ -1,3 +1,4 @@
+use hz_kernel::when_free;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -45,6 +46,8 @@ fn flush(path: &Path) -> io::Result<()> {
     fs::File::open(path)?.sync_all()
 }
 
+/// Files of the game and of mods are looked at by virus scanners, backup and sync programs, which let go again by themselves: what
+/// moves, removes or copies a file waits for that.
 impl Fs for RealFs {
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         fs::create_dir(path)
@@ -56,7 +59,7 @@ impl Fs for RealFs {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         // Windows does not replace a read-only file
         let marked = unmark(to)?;
-        fs::rename(from, to).inspect_err(|_| {
+        when_free(|| fs::rename(from, to)).inspect_err(|_| {
             if let Some(marked) = marked {
                 let _ = fs::set_permissions(to, marked);
             }
@@ -74,11 +77,11 @@ impl Fs for RealFs {
         if fs::symlink_metadata(to).is_ok_and(|m| m.is_file() && m.permissions().readonly()) {
             fs::remove_file(to)?;
         }
-        fs::copy(from, to)?;
-        flush(to)
+        when_free(|| fs::copy(from, to))?;
+        when_free(|| flush(to))
     }
     fn remove_file(&self, path: &Path) -> io::Result<()> {
-        fs::remove_file(path)
+        when_free(|| fs::remove_file(path))
     }
     fn append_line(&self, path: &Path, line: &str, durable: bool) -> io::Result<()> {
         let mut f = OpenOptions::new().create(true).read(true).append(true).open(path)?;
