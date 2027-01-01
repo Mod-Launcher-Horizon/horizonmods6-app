@@ -90,7 +90,7 @@ impl Backend {
         let _ = self.set_kv_json(&key_for(&handle), &times);
         // The wait starts once something was sent, so the first minute goes out at once.
         let sent: i64 = self.kv_json(LAST_SENT).unwrap_or(0);
-        if now - sent >= SEND_EVERY && mods.iter().any(|(ident, _)| times.get(ident).is_some_and(|s| *s >= 60)) {
+        if super::time::due(sent, now, SEND_EVERY) && mods.iter().any(|(ident, _)| times.get(ident).is_some_and(|s| *s >= 60)) {
             let _ = self.set_kv_json(LAST_SENT, &now);
             self.send_playtime_for(&mods);
         }

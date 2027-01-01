@@ -6,7 +6,7 @@
 //! expired index (no refresh for its lifetime) pauses new installs and updates, never launches.
 use super::dto::IndexStatus;
 use super::revoked::revoked_text;
-use super::time::iso_utc;
+use super::time::{due, iso_utc};
 use super::{Backend, Res};
 use crate::error::invalid;
 use hz_apply::PlanMod;
@@ -22,12 +22,37 @@ pub const REFRESH_EVERY_SECS: i64 = 60 * 60;
 /// with max-age 60). This is what makes an emergency revocation reach players at once: the next launch, minutes after the
 /// moderator pressed the button, runs without the revoked mod.
 pub const LAUNCH_FRESH_SECS: i64 = 60;
+/// How long the background loop waits after an index that could not be taken. It is the whole list each time, and the next one
+/// is most likely refused for the same reason. A launch, an install and a look for updates still ask at once.
+const REFUSED_WAIT_SECS: i64 = 10 * 60;
 
 /// How often Sigstore's trusted root is refreshed through TUF (it also is when a signature fails to verify).
 pub const TRUST_REFRESH_SECS: i64 = 60 * 60;
 const TRUST_AT: &str = "sigstore.root.at";
 /// The mods a revocation switched off, with the release it covered (ident to rev), so the player hears when it is lifted.
 const REVOKED_OFF: &str = "index.revoked_off";
+
+/// An index that came and could not be taken: when, and what the person can do about it.
+pub(crate) struct Refused {
+    at: i64,
+    why: Option<&'static str>,
+}
+
+const CLOCK_BEHIND: &str = "The date and time of this PC are behind, so the list of reviewed mods can't be checked. Set them right, then try again.";
+const NOT_FOR_US: &str = "This version of HorizonMods can't check the newest list of reviewed mods. Install a newer HorizonMods if Updates offers one; if not, this is on our side, not your connection. Installed mods keep working.";
+
+/// None for what is no index at all (the sign-in page of a network, an error page), for a full disk here, and for an index older
+/// than the one here: a server that is a moment behind hands those out.
+fn why_refused(raw: &str, e: &AppError) -> Option<&'static str> {
+    if serde_json::from_str::<serde::de::IgnoredAny>(raw).is_err() {
+        return None;
+    }
+    match e.code {
+        ErrorCode::Invalid if e.context.contains_key("issuedAt") && !e.context.contains_key("expiresAt") => Some(CLOCK_BEHIND),
+        ErrorCode::Invalid | ErrorCode::Signature | ErrorCode::Unsupported if !e.context.contains_key("seen") => Some(NOT_FOR_US),
+        _ => None,
+    }
+}
 
 /// The endings of what Windows or Linux runs, installs or loads: the same list as in the index's checks and the gateway.
 const CODE: [&str; 33] = [
@@ -169,7 +194,7 @@ impl Backend {
 
     fn trust_refresh_if_due(&self) {
         let at: i64 = self.kv(TRUST_AT).and_then(|s| s.parse().ok()).unwrap_or(0);
-        if self.deps.clock.now_unix() - at >= TRUST_REFRESH_SECS {
+        if due(at, self.deps.clock.now_unix(), TRUST_REFRESH_SECS) {
             let _ = self.trust_refresh();
         }
     }
@@ -183,15 +208,20 @@ impl Backend {
         self.trust_refresh_if_due();
         let raw = self.gateway_get_text("index")?;
         let store = || hz_index::store(&self.dirs.index, &raw, &self.deps.index_verifier, self.deps.clock.as_ref());
-        match store() {
+        let stored = match store() {
             // A signature that does not verify may be signed under a newer Sigstore root (a key rotation): refresh the
             // root once and try again, so an emergency revocation is not held up by a rotation.
-            Err(e) if e.code == ErrorCode::Signature && self.deps.index_verifier.keyless().is_some() && self.trust_refresh().is_ok() => {
-                store()?;
+            Err(e) if e.code == ErrorCode::Signature && self.deps.index_verifier.keyless().is_some() && self.trust_refresh().is_ok() => store(),
+            other => other,
+        };
+        let refused = stored.as_ref().err().map(|e| Refused { at: self.deps.clock.now_unix(), why: why_refused(&raw, e) });
+        let before = std::mem::replace(&mut *super::lock(&self.index_refused), refused);
+        if let Err(e) = stored {
+            // Said once: new mods are missing and revocations do not come, while everything else looks as always.
+            if why_refused(&raw, &e) == Some(CLOCK_BEHIND) && before.and_then(|b| b.why) != Some(CLOCK_BEHIND) {
+                self.notice("index", CLOCK_BEHIND);
             }
-            other => {
-                other?;
-            }
+            return Err(e);
         }
         self.index.forget();
         let off = self.apply_revocations()?;
@@ -207,13 +237,19 @@ impl Backend {
         Ok(self.index_status())
     }
 
-    /// From the background loop: refresh when the cached copy is older than REFRESH_EVERY_SECS (or missing).
+    /// From the background loop: refresh when the cached copy is older than REFRESH_EVERY_SECS (or missing), or
+    /// REFUSED_WAIT_SECS after an index that could not be taken.
     pub(crate) fn index_refresh_if_due(&self) {
         if !self.deps.index_verifier.enabled() {
             return;
         }
-        let due = self.index_cached().is_none_or(|c| self.deps.clock.now_unix() - c.fetched_at >= REFRESH_EVERY_SECS);
-        if due {
+        let now = self.deps.clock.now_unix();
+        let refused = super::lock(&self.index_refused).as_ref().map(|r| r.at);
+        let ask = match refused {
+            Some(at) => due(at, now, REFUSED_WAIT_SECS),
+            None => self.index_cached().is_none_or(|c| due(c.fetched_at, now, REFRESH_EVERY_SECS)),
+        };
+        if ask {
             let _ = self.index_refresh();
         }
     }
@@ -231,10 +267,14 @@ impl Backend {
         if !self.deps.index_verifier.enabled() {
             return;
         }
-        let fresh = self.index_cached().is_some_and(|c| self.deps.clock.now_unix() - c.fetched_at < LAUNCH_FRESH_SECS);
-        if !fresh {
+        if self.index_cached().is_none_or(|c| due(c.fetched_at, self.deps.clock.now_unix(), LAUNCH_FRESH_SECS)) {
             let _ = self.index_refresh();
         }
+    }
+
+    /// Why the newest index could not be taken, when the person can be told something better than "try again".
+    fn index_refused_why(&self) -> Option<&'static str> {
+        super::lock(&self.index_refused).as_ref().and_then(|r| r.why)
     }
 
     /// The index for installs and updates: None when it is not in use yet, an error when it expired.
@@ -246,13 +286,15 @@ impl Backend {
                 let _ = self.index_refresh();
                 match self.index_cached() {
                     Some(c) if c.state != IndexState::Expired => Ok(Some(c.index)),
-                    _ => Err(invalid("The list of reviewed mods has not been loaded yet. Connect to the internet and try again.")),
+                    // it came, so "connect to the internet" would send them the wrong way
+                    _ => Err(invalid(self.index_refused_why().unwrap_or("The list of reviewed mods has not been loaded yet. Connect to the internet and try again."))),
                 }
             }
             None => Ok(None),
-            // Fetched lately and still too old: the list itself was not renewed, which nobody can mend from this side.
-            Some(c) if c.state == IndexState::Expired && self.deps.clock.now_unix() - c.fetched_at < 24 * 60 * 60 => Err(invalid(
-                "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. This is on our side, not your connection. Installed mods keep working.",
+            Some(c) if c.state == IndexState::Expired && let Some(why) = self.index_refused_why() => Err(invalid(why)),
+            // Fetched lately and still too old: the list itself was not renewed, which nobody can mend from this side, or this PC's clock is ahead.
+            Some(c) if c.state == IndexState::Expired && !due(c.fetched_at, self.deps.clock.now_unix(), 24 * 60 * 60) => Err(invalid(
+                "HorizonMods has not renewed its list of reviewed mods, so new installs and updates are paused. If the date and time of this PC are right, this is on our side, not your connection. Installed mods keep working.",
             )),
             Some(c) if c.state == IndexState::Expired => Err(invalid(
                 "The list of reviewed mods could not be refreshed for two weeks, so new installs and updates are paused. Connect to the internet and open the app again; installed mods keep working.",
@@ -274,7 +316,10 @@ impl Backend {
         if index.is_revoked(ident, rev) {
             return Err(invalid(format!("{ident} {rev} {} and cannot be installed.", revoked_text(&self.revocation_reason(ident, rev).unwrap_or_default()))));
         }
-        let r = index.find(ident, rev).ok_or_else(|| invalid(format!("{ident} {rev} is not in the list of reviewed releases yet. Try again in a few minutes.")))?;
+        let r = index.find(ident, rev).ok_or_else(|| match self.index_refused_why() {
+            Some(why) => invalid(format!("{ident} {rev} is not in the list of reviewed releases on this PC, which is an old one. {why}")),
+            None => invalid(format!("{ident} {rev} is not in the list of reviewed releases yet. Try again in a few minutes.")),
+        })?;
         if r.withdrawn {
             return Err(invalid(format!("{ident} {rev} was withdrawn and is no longer offered.")));
         }
