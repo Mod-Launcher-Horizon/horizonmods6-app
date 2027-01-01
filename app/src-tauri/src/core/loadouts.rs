@@ -15,6 +15,21 @@ const NAME_MAX: usize = 60;
 const SHARE_MAX: usize = 200;
 const OVER_WHY: &str = "a shared loadout holds 30 mods";
 
+/// A name without what would break the line or turn the text around.
+fn plain_name(name: &str) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
+    let name: String = name.chars().filter(|c| !odd(*c)).collect();
+    // what a font shows nothing for stays between letters, where emoji and some scripts need it, but is no name by itself
+    let unseen = |c: char| c.is_whitespace() || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180e}' | '\u{200b}'..='\u{200d}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}');
+    let picks = |c: char| matches!(c, '\u{fe00}'..='\u{fe0f}'); // how the letter before it looks
+    name.trim_start_matches(|c| unseen(c) || picks(c)).trim_end_matches(|c| unseen(c) && !('\u{e0020}'..='\u{e007f}').contains(&c)).to_owned()
+}
+
+/// The name a person typed for a loadout.
+fn typed_name(name: &str) -> Res<String> {
+    Some(plain_name(name)).filter(|n| !n.is_empty() && n.chars().count() <= NAME_MAX).ok_or_else(|| invalid("Give the loadout a name you can read (up to 60 characters)."))
+}
+
 /// `base` followed by `suffix`, shortened so the whole name fits in NAME_MAX characters.
 fn fit_name(base: &str, suffix: &str) -> String {
     let room = NAME_MAX.saturating_sub(suffix.chars().count());
@@ -147,23 +162,16 @@ impl Backend {
     }
 
     pub fn loadouts_create(&self, name: &str) -> Res<Loadout> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > NAME_MAX {
-            return Err(invalid("Give the loadout a name (up to 60 characters)."));
-        }
+        let name = typed_name(name)?;
         let gid = self.game_row_id()?;
-        let l = self.vault().create_loadout(gid, name).map_err(name_taken)?;
+        let l = self.vault().create_loadout(gid, &name).map_err(name_taken)?;
         self.touch_loadout(l.id)?;
         self.loadout_dto(&l, self.active_loadout()?.id)
     }
 
     pub fn loadouts_rename(&self, id: &str, name: &str) -> Res<Loadout> {
         let l = self.loadout_by_id(id)?;
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > NAME_MAX {
-            return Err(invalid("Give the loadout a name (up to 60 characters)."));
-        }
-        self.vault().rename_loadout(l.id, name).map_err(name_taken)?;
+        self.vault().rename_loadout(l.id, &typed_name(name)?).map_err(name_taken)?;
         self.touch_loadout(l.id)?;
         let renamed = self.loadout_by_id(id)?;
         self.loadout_dto(&renamed, self.active_loadout()?.id)
@@ -280,10 +288,10 @@ impl Backend {
         if idents.is_empty() || idents.len() > SHARE_MAX || !idents.iter().all(|i| i.split_once('/').is_some_and(|(o, s)| part(o) && part(s))) {
             return Err(invalid("These are not mods a loadout can hold."));
         }
-        let base = Some(name.trim()).filter(|n| !n.is_empty()).unwrap_or("Shared loadout");
+        let base = Some(plain_name(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Shared loadout".to_owned());
         let gid = self.game_row_id()?;
         for n in 1..20 {
-            let name = if n == 1 { fit_name(base, "") } else { fit_name(base, &format!(" ({n})")) };
+            let name = if n == 1 { fit_name(&base, "") } else { fit_name(&base, &format!(" ({n})")) };
             let made = self.vault().create_loadout(gid, &name);
             match made {
                 Ok(l) => {
@@ -318,9 +326,14 @@ impl Backend {
             return Err(invalid("That loadout file is too large."));
         }
         let text = std::fs::read_to_string(&file).map_err(|_| invalid("That loadout file is not readable text."))?;
-        let mut doc: Value = serde_json::from_str(&text).map_err(|_| invalid("That is not a loadout file."))?;
+        // some editors put a mark before the text
+        let text = text.trim_start_matches('\u{feff}');
+        let mut doc: Value = serde_json::from_str(text).ok().filter(|d: &Value| d["format"] == hz_vault::LOADOUT_FORMAT).ok_or_else(|| invalid("That is not a loadout file."))?;
+        if doc["version"].as_u64().is_some_and(|v| v > u64::from(hz_vault::LOADOUT_VERSION)) {
+            return Err(invalid("That loadout file was made by a newer HorizonMods. Update this one first."));
+        }
         // The same name rules as creating one: trimmed, not empty, at most NAME_MAX characters.
-        let base = doc.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Imported loadout").to_owned();
+        let base = doc.get("name").and_then(Value::as_str).map(plain_name).filter(|n| !n.is_empty()).unwrap_or_else(|| "Imported loadout".to_owned());
         let gid = self.game_row_id()?;
         // The file's own name wins unless it is taken; then number it instead of failing.
         for n in 1..20 {
@@ -339,6 +352,7 @@ impl Backend {
                     return Ok(dto);
                 }
                 Err(VaultError::Conflict(_)) => {}
+                Err(VaultError::Invalid(_) | VaultError::Json(_)) => return Err(invalid("That loadout file is damaged, so nothing was imported.")),
                 Err(e) => return Err(e.into()),
             }
         }
