@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Saves, SaveFolder } from "../ipc/contract";
+import { sortDropped } from "../lib/files";
 import { formatBytes } from "../lib/status";
 import { ago } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
@@ -56,15 +57,13 @@ export function SavesDrop({ onSaves, onUseFolder }: { onSaves(s: Saves): void; o
     let dead = false;
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
-      if (p.type === "over") setOver(true);
-      else {
-        setOver(false);
-        // packs are mods; the window takes those itself
-        if (p.type !== "drop") return;
-        const other = p.paths.filter((x) => !x.toLowerCase().endsWith(".hzpack"));
-        if (p.paths.length === 1 && other.length === 1) void latest.current(other[0]!);
-        else if (other.length > 1) warn.current("error", "Drop one folder or one .zip at a time.");
-      }
+      if (p.type === "over") return;
+      // mods and loadouts, and whatever comes with them, are the window's own business
+      const mine = p.type !== "leave" && p.paths.length > 0 && sortDropped(p.paths).other.length === p.paths.length;
+      setOver(p.type === "enter" && mine);
+      if (p.type !== "drop" || !mine) return;
+      if (p.paths.length === 1) void latest.current(p.paths[0]!);
+      else warn.current("error", "Drop one folder or one .zip at a time.");
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
   }, []);

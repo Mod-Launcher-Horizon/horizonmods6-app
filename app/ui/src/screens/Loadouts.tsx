@@ -6,6 +6,21 @@ import type { Loadout, SharedCode, SharedLoadout } from "../ipc/contract";
 import { webLink } from "../lib/share";
 import { useApp, useBackend } from "../state/store";
 
+/** Takes a `.hzloadout` in, chosen here or dropped on the window, and says what it could not bring along. */
+export function useImportLoadout() {
+  const backend = useBackend();
+  const act = useApp((s) => s.act);
+  const refresh = useApp((s) => s.refresh);
+  const toast = useApp((s) => s.toast);
+  return async (path: string, show?: () => void) => {
+    const l = await act(() => backend.loadouts.importFrom(path));
+    if (l === undefined) return;
+    await refresh();
+    const notes = importNotes(l);
+    toast(notes.length ? "error" : "ok", notes.length ? `Loadout imported. ${notes.join(" ")}` : "Loadout imported", notes.length > 0, show && { label: "Show", run: show });
+  };
+}
+
 export function Loadouts() {
   const backend = useBackend();
   const get = useApp((s) => s.installFromCatalog);
@@ -59,14 +74,10 @@ export function Loadouts() {
     setStopped(true);
     setAfter(left[Math.min(Math.max(at, 0), left.length - 1)]?.code ?? "");
   };
+  const importFrom = useImportLoadout();
   const importOne = async () => {
     const path = await backend.system.pickFile(["hzloadout"]);
-    if (!path) return;
-    const l = await act(() => backend.loadouts.importFrom(path));
-    if (l === undefined) return;
-    await refresh();
-    const notes = importNotes(l);
-    toast(notes.length ? "error" : "ok", notes.length ? `Loadout imported. ${notes.join(" ")}` : "Loadout imported", notes.length > 0);
+    if (path) await importFrom(path);
   };
 
   return (

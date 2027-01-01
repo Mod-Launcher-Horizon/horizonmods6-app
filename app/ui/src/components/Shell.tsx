@@ -6,8 +6,9 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useAppStore, useBackend, updatesFound } from "../state/store";
 import { NotesBell } from "./NotesBell";
 import { GameIcon } from "./ui";
+import { useImportLoadout } from "../screens/Loadouts";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { hzpackPaths } from "../lib/files";
+import { dropWords, sortDropped, type Dropped } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Icon } from "./icons";
@@ -118,8 +119,12 @@ export function Shell() {
   const installFile = useApp((s) => s.installFile);
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refresh);
-  const [dragging, setDragging] = useState(false);
-  // Dropping .hzpack files on the window installs them (desktop only; the browser preview has no file paths).
+  /** What is held over the window right now, if dropping it there would do something or has to be refused. */
+  const [dragging, setDragging] = useState<Dropped | null>(null);
+  const importLoadout = useImportLoadout();
+  const importDropped = useRef(importLoadout);
+  importDropped.current = importLoadout;
+  // Dropping .hzpack files on the window installs them, .hzloadout files are imported (desktop only; the browser preview has no file paths).
   useEffect(() => {
     if (!IS_DESKTOP) return;
     let off: (() => void) | undefined;
@@ -127,20 +132,24 @@ export function Shell() {
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
       // "Check a file" is open: what is dropped is checked there, and never installed
-      if (document.querySelector("[data-check-drop]")) return setDragging(false);
-      // a saves drop zone on the screen shows its own highlight
-      if (p.type === "over") setDragging(!document.querySelector("[data-save-drop]"));
-      else if (p.type === "drop") {
-        setDragging(false);
+      if (document.querySelector("[data-check-drop]")) return setDragging(null);
+      if (p.type === "over") return; // the files were named when they came in
+      if (p.type === "leave") return setDragging(null);
+      const files = sortDropped(p.paths);
+      const { packs, loadouts, other } = files;
+      // a saves drop zone on the screen takes what is neither a mod nor a loadout, and shows its own highlight
+      const elsewhere = p.paths.length === 0 || (packs.length + loadouts.length === 0 && !!document.querySelector("[data-save-drop]"));
+      if (p.type === "enter") setDragging(elsewhere ? null : files);
+      else {
+        setDragging(null);
+        if (elsewhere) return;
         void (async () => {
-          const packs = hzpackPaths(p.paths);
-          // a saves drop zone on the screen takes anything that is not a mod
-          if (!packs.length && document.querySelector("[data-save-drop]")) return;
-          if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
+          if (other.length > 0) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
           for (const f of packs) await installFile(f);
-          await refresh();
+          if (packs.length > 0) await refresh();
+          for (const f of loadouts) await importDropped.current(f, () => void navigate("/loadouts"));
         })();
-      } else setDragging(false);
+      }
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
   }, [backend, installFile, refresh, toast]);
@@ -336,7 +345,7 @@ export function Shell() {
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
       <Toasts />
-      {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
+      {dragging && <div className="drop-overlay" role="status">{dropWords(dragging)}</div>}
       {paletteOpen && <Palette />}
     </div>
   );

@@ -196,7 +196,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | saves | `hz_saves_find` | (folders that look like saves and changed in the last half hour) |
 | saves | `hz_saves_detect` | (the same with no time limit, for first run) |
 | saves | `hz_saves_protect` | `{ dir }` (choose it and copy it at once) |
-| saves | `hz_saves_import` | `{ path }` (a folder or .zip kept as a copy) |
+| saves | `hz_saves_import` | `{ path }` (a folder or .zip kept as a copy; what is dropped while the saves box is on screen, unless it is a mod or a loadout) |
 | saves | `hz_saves_export` | `{ to }` |
 | saves | `hz_saves_snapshot` | |
 | saves | `hz_saves_restore` | `{ id }` |
