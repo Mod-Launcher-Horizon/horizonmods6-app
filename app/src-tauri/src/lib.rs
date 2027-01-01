@@ -9,6 +9,7 @@ mod menu;
 use core::{Backend, Deps, Notifier, deeplink};
 use serde_json::Value;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::DialogExt;
@@ -98,6 +99,25 @@ fn data_root() -> Option<std::path::PathBuf> {
     Some(base?.join("app.horizonmods.launcher"))
 }
 
+/// Without WebView2 there is no window, and no dialog of the app either.
+const NO_WEBVIEW: &str = "Its window needs Microsoft Edge WebView2, a part of Windows that is missing or damaged on this PC.\n\nRun HorizonMods Setup again, which installs it, or get the \"Evergreen\" runtime from https://developer.microsoft.com/microsoft-edge/webview2 and start HorizonMods again. Your game and your mods were not changed.";
+
+/// Says why there is no window, then ends the app.
+fn no_window(why: &str) -> ! {
+    eprintln!("HorizonMods could not start: {why}");
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+        use windows::core::{HSTRING, w};
+        // SAFETY: both strings end with a zero and live until the call returns.
+        unsafe { MessageBoxW(None, &HSTRING::from(why), w!("HorizonMods could not start"), MB_ICONERROR) };
+    }
+    std::process::exit(1)
+}
+
+/// Set once the window is there. Tauri panics when it can't be made, and a Windows release build has no console to say so.
+static WINDOW: AtomicBool = AtomicBool::new(false);
+
 struct Silent;
 impl core::Notifier for Silent {
     fn emit(&self, _: &str, _: serde_json::Value) {}
@@ -147,6 +167,16 @@ pub fn export_saves(to: &str) -> i32 {
 }
 
 pub fn run() {
+    if cfg!(windows) && tauri::webview_version().is_err() {
+        no_window(NO_WEBVIEW);
+    }
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        print(panic);
+        if !WINDOW.load(Ordering::Relaxed) {
+            no_window(&format!("Its window could not be opened ({}).\n\n{}", panic.payload_as_str().unwrap_or("no reason given"), if cfg!(windows) { NO_WEBVIEW } else { "" }));
+        }
+    }));
     let result = tauri::Builder::default()
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -161,6 +191,7 @@ pub fn run() {
         .on_window_event(background::on_window_event)
         .plugin(navigation_guard())
         .setup(|app| {
+            WINDOW.store(true, Ordering::Relaxed);
             let root = app.path().app_data_dir()?;
             let opened = Deps::system(Arc::new(TauriNotifier(app.handle().clone()))).map_err(|e| e.to_string()).and_then(|deps| Backend::open(&root, deps).map_err(|e| e.to_string()));
             let backend = match opened {
@@ -389,8 +420,7 @@ pub fn run() {
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
-        eprintln!("HorizonMods could not start: {e}");
-        std::process::exit(1);
+        no_window(&e.to_string());
     }
 }
 
