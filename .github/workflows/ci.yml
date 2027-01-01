@@ -75,6 +75,27 @@ jobs:
           cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
           Remove-App
           cargo run -q -p hz-apply --example modded_game -- stock "$data/state" $game
+          # mods that could not be taken out keep the data that can still do it
+          Start-Process $setup -ArgumentList "/S" -Wait
+          cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
+          $held = [IO.File]::Open("$game/horizon/a.txt", "Open", "Read", "None")
+          Start-Process "$app/uninstall.exe" -ArgumentList "/S", "/DELETEAPPDATA", "_?=$($app.Replace('/', '\'))" -Wait
+          $held.Close()
+          if (!(Test-Path "$data/state/ledger.jsonl")) { throw "the record of the mods still in the game was deleted" }
+          Start-Process $setup -ArgumentList "/S" -Wait
+          Start-Process "$app/hz-app.exe" -ArgumentList "--reset-to-stock" -Wait
+          cargo run -q -p hz-apply --example modded_game -- stock "$data/state" $game
+          # the program file is gone (an antivirus took it): the record stays, and a new install can still put the game back
+          foreach ($state in "$data/state", "$data/state/games/0123456789abcdef") {
+            Start-Process $setup -ArgumentList "/S" -Wait
+            cargo run -q -p hz-apply --example modded_game -- place $state $game
+            Remove-Item "$app/hz-app.exe"
+            Start-Process "$app/uninstall.exe" -ArgumentList "/S", "/DELETEAPPDATA", "_?=$($app.Replace('/', '\'))" -Wait
+            if (!(Test-Path "$state/ledger.jsonl")) { throw "the record of the mods still in the game was deleted with the program gone" }
+            Start-Process $setup -ArgumentList "/S" -Wait
+            Start-Process "$app/hz-app.exe" -ArgumentList "--reset-to-stock" -Wait
+            cargo run -q -p hz-apply --example modded_game -- stock $state $game
+          }
           # an update removes nothing from the game
           Start-Process $setup -ArgumentList "/S" -Wait
           cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
