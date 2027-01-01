@@ -1,4 +1,5 @@
 //! HorizonMods desktop shell. `core` holds all logic; this file only wires Tauri (window, plugins, events).
+mod app_update;
 mod background;
 mod commands;
 pub mod core;
@@ -190,6 +191,7 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |e| e.urls().iter().for_each(|u| handle_link(&handle, u.as_str())));
+            app_update::tidy(app.package_info().name.clone());
             // Installed builds register the scheme in the installer; development builds do it here.
             #[cfg(debug_assertions)]
             app.deep_link().register_all()?;

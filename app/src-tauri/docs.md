@@ -90,6 +90,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org APIs (no token) and the UI shows
   "Port update is ready". Other hosts are refused. Any commit counts as an update.
+- Only a list of versions from the update server says that there is no newer HorizonMods. An error page, a sign-in page or 30 seconds of silence counts as "could not check", and a download that stands still for 30 seconds ends and can be tried again (`app_update.rs`).
+- On Windows the updater plug-in leaves every installer it ran in the temporary folder. The next start takes them away (`app_update::tidy`).
 - `hz_ports_plan` / `hz_ports_install`: only ports whose latest releases (10 newest, GitHub and Codeberg) publish a ready-to-run `.exe` (a port launcher like any single-file
   program). The `.exe` is chosen by rules (not setup/install/update, not linux/mac, not made for another card than the detected one; launcher/windows names preferred, then the
   smaller file). The SHA-256 is the one GitHub shows for the file, else the release checksum file; with neither, install only with the person's explicit `allowUnverified`.

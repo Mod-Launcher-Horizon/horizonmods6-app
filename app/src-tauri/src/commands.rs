@@ -217,16 +217,12 @@ fn extension_ok(e: &str) -> bool {
     (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Asks the update server whether a newer, correctly signed build exists. No release yet means "no update".
+/// Asks the update server whether a newer, correctly signed build exists.
 async fn newer_app_version(app: &AppHandle) -> Result<Option<String>, ()> {
     if cfg!(debug_assertions) {
         return Ok(None); // development builds are never replaced
     }
-    match app.updater().map_err(|_| ())?.check().await {
-        Ok(found) => Ok(found.map(|u| u.version)),
-        Err(tauri_plugin_updater::Error::ReleaseNotFound) => Ok(None),
-        Err(_) => Err(()),
-    }
+    crate::app_update::newer(&crate::app_update::updater(app.updater_builder()).map_err(|_| ())?).await
 }
 
 /// The link the app was started with, once (see `PendingLink`).
@@ -250,7 +246,7 @@ pub async fn hz_updates_check(app: AppHandle, state: Shared<'_>) -> CmdResult<Up
 pub async fn hz_updates_apply_app(app: AppHandle, state: Shared<'_>) -> CmdResult<()> {
     let backend = state.inner().clone();
     run(state, |b| b.ready_to_restart()).await?;
-    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|_| "Could not reach the update server.".to_owned())?.ok_or_else(|| "HorizonMods is already up to date.".to_owned())?;
+    let update = crate::app_update::updater(app.updater_builder()).map_err(|e| e.to_string())?.check().await.map_err(|_| "Could not reach the update server.".to_owned())?.ok_or_else(|| "HorizonMods is already up to date.".to_owned())?;
     let teller = backend.clone();
     let (mut done, mut told) = (0u64, None::<std::time::Instant>);
     let progress = move |chunk: usize, total: Option<u64>| {
