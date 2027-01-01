@@ -375,9 +375,10 @@ impl Backend {
     /// Idents to keep for this Safe trial, and (round, count).
     fn next_safe_trial(&self, enabled: &[PlanMod]) -> Res<(Vec<String>, (u32, usize))> {
         let order = hz_apply::plan(enabled)?.order;
+        let revs = enabled.iter().map(|m| (m.ident.clone(), m.rev.clone())).collect();
         let mut lc = lock(&self.launch);
-        if !lc.bisect.as_ref().is_some_and(|b| b.is_for(&order)) {
-            lc.bisect = Some(Bisect::new(order, enabled.iter().map(|m| (m.ident.clone(), m.needs.clone())).collect()));
+        if !lc.bisect.as_ref().is_some_and(|b| b.is_for(&order, &revs)) {
+            lc.bisect = Some(Bisect::new(order, enabled.iter().map(|m| (m.ident.clone(), m.needs.clone())).collect()).with_revs(revs));
         }
         let b = lc.bisect.as_mut().ok_or_else(|| invalid("Safe launch could not start."))?;
         let keep = b.start_trial();
