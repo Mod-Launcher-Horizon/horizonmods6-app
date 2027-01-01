@@ -23,7 +23,8 @@ fn collect(dir: &Path, prefix: &str, exclude: &[String], out: &mut Vec<(String, 
         let rel = format!("{prefix}{name}");
         let ty = e.file_type()?;
         // History and earlier packs are not content: without this a repository root would pack its own .git and packs/.
-        if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
+        // In a submodule or a second working tree `.git` is a file, which names a folder on the creator's computer.
+        if name == ".git" || (ty.is_dir() && name == "node_modules") || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue;
         }
         if ty.is_symlink() {
@@ -190,7 +191,11 @@ fn zip_files(files: &[(String, std::path::PathBuf)], stored: &HashSet<String>, m
         };
         zip.start_file(name, opts).map_err(io_err)?;
         // whole, not in pieces: the packed bytes depend on that, and the same folder has to give the same pack with every version
-        zip.write_all(&fs::read(path)?)?;
+        let bytes = fs::read(path).map_err(|e| {
+            let e = AppError::from(e);
+            AppError { message: format!("{name}: {}", e.message), ..e } // held by another program, or gone since the folder was listed
+        })?;
+        zip.write_all(&bytes)?;
     }
     let pack = zip.finish().map_err(io_err)?.zip.into_inner();
     Ok((pack.len() as u64 <= max).then_some(pack))
@@ -311,6 +316,23 @@ mod tests {
         m["place"] = serde_json::json!([{ "src": "nowhere/", "dest": "game:/horizon/x/" }]);
         fs::write(t.path().join("pack.json"), m.to_string()).unwrap();
         assert!(build_pack(t.path()).unwrap_err().to_string().contains("nowhere"));
+    }
+
+    #[test]
+    fn the_git_file_of_a_submodule_stays_out_of_the_pack() {
+        let t = folder();
+        let plain = build_pack(t.path()).unwrap();
+        fs::write(t.path().join(".git"), "gitdir: C:/Users/Some Name/mod/.git/modules/x\n").unwrap();
+        assert!(build_pack(t.path()).unwrap() == plain);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_file_another_program_holds_is_named() {
+        let t = folder();
+        let _held = std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 0).open(t.path().join("d/b.txt")).unwrap();
+        let e = build_pack(t.path()).unwrap_err();
+        assert!(e.code == ErrorCode::Io && e.message.starts_with("d/b.txt: another program is using it"), "{}", e.message);
     }
 
     #[test]

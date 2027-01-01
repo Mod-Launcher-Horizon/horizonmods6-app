@@ -1927,6 +1927,8 @@ fn a_local_repository_is_recognised_its_images_listed_and_the_pack_saved_into_it
     assert!(root.join("packs/tide-1.0.0.hzpack").is_file());
     let again = e.b.workshop_build_pack(f, &manifest, &[]).unwrap();
     assert_eq!(built.sha256, again.sha256, "a pack saved earlier does not change the next one");
+    std::fs::write(folder.join(".git"), b"gitdir: ../../.git/modules/tide").unwrap();
+    assert!(!e.b.workshop_scan_folder(f).unwrap().files.contains(&".git".to_owned()), "nor is the file a submodule has instead");
     assert!(super::workshop::remote_ref("rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5/z6MkAbc").is_some_and(|(k, n)| k == "radicle" && n == "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5"));
     assert!(super::workshop::remote_ref("https://bitbucket.org/a/b.git").is_none());
 }
