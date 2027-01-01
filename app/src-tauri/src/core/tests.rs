@@ -553,6 +553,43 @@ fn a_plugin_that_ends_the_game_while_it_loads_is_named() {
     }
 }
 
+#[test]
+fn what_an_engine_reports_after_the_cores_own_launcher_closed_is_told_too() {
+    let e = Env::new();
+    e.b.ports_use_folder("", core_package(&e, r#","start":{"program":"Own.exe"}"#).to_str().unwrap()).unwrap();
+    e.mod_on("ann/one", "1.0.0", "data/one.cfg");
+    // the launcher closes at once; the engine shows up later and reports while it runs, or never gets that far
+    let play = |lines: &[&str], runs: bool| {
+        lock(&e.rec.0).clear();
+        *lock(&e.spawner.core) = (r#"{"api":1,"ok":true}"#.into(), "{\"event\":\"status\",\"message\":\"Starting.\"}\n".into());
+        e.b.launch(LaunchMode::Modded).unwrap();
+        let events = PathBuf::from(lock(&e.spawner.requests).last().unwrap()["events"].as_str().unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        for line in lines {
+            if runs {
+                *lock(&e.procs.0) = vec!["other.exe".into()];
+            }
+            use std::io::Write;
+            writeln!(std::fs::OpenOptions::new().append(true).open(&events).unwrap(), "{line}").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        lock(&e.procs.0).clear();
+        wait_idle(&e.b);
+        (e.b.launch_state(), lock(&e.rec.0).iter().map(|(_, p)| p.to_string()).collect::<String>())
+    };
+
+    let (state, shown) = play(&[r#"{"event":"status","message":"Preparing the shaders."}"#, r#"{"event":"plugin","mod":"ann/one","ok":false,"error":"bad image"}"#, r#"{"event":"started","game":"/elsewhere/game.exe"}"#], true);
+    assert!(shown.contains("Preparing the shaders."), "{shown}");
+    assert!(matches!(state.phase, LaunchPhase::Idle) && state.message.contains("ann/one did not load: bad image"), "{state:?}");
+    let told = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).collect::<Vec<_>>();
+    assert!(told.iter().filter(|t| t.contains("bad image")).count() == 1 && told.iter().filter(|t| t.contains("/elsewhere/game.exe")).count() == 1, "{told:?}");
+
+    for runs in [true, false] {
+        let (state, _) = play(&[r#"{"event":"error","message":"No memory left."}"#], runs);
+        assert!(matches!(state.phase, LaunchPhase::Failed) && state.message.contains("Other core could not start the game. No memory left."), "{runs} {state:?}");
+    }
+}
+
 /// A core's .zip with its program and one more file.
 fn core_zip(e: &Env, version: &str, extra: &str) -> String {
     let manifest = format!(r#"{{"api":1,"id":"zip-core","name":"Zip core","version":"{version}","engine":"z.exe"}}"#);
@@ -1182,6 +1219,7 @@ fn nothing_changes_while_the_game_runs() {
     assert_eq!(e.b.launch_state().phase, LaunchPhase::Failed);
 }
 
+mod handoff;
 mod safe_launch;
 
 #[test]
