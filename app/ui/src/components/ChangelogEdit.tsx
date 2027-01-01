@@ -5,13 +5,21 @@ import { useApp, useBackend } from "../state/store";
 
 const MAX = 2000; // the server's limit, counted in characters
 
+/** Changelogs typed and not sent yet, per mod and version: they survive a look at another mod or screen. */
+const unsent = new Map<string, string>();
+
 /** The changelog of a published version. A change reaches players only once a moderator approved it, like the mod page text. */
 export function ChangelogEdit({ ident, version }: { ident: string; version: WorkshopVersion }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const live = version.changelog ?? "";
   const pending = version.pendingChangelog ?? null;
-  const [text, setText] = useState<string | null>(null); // null: the editor is shut
+  const key = `${ident}@${version.rev}`;
+  const [text, show] = useState<string | null>(() => unsent.get(key) ?? null); // null: the editor is shut
+  const setText = (next: string | null) => {
+    show(next);
+    if (next !== null && next.trim() !== (pending ?? live).trim()) unsent.set(key, next); else unsent.delete(key);
+  };
   const [preview, setPreview] = useState(false);
   const long = text !== null && [...text].length > MAX;
   const send = async (next: string, done: string) => {

@@ -101,7 +101,7 @@ commands! {
     hz_loadouts_duplicate(id: String) -> Loadout = |b| b.loadouts_duplicate(&id);
     hz_loadouts_remove(id: String) -> () = |b| b.loadouts_remove(&id);
     hz_loadouts_activate(id: String) -> () = |b| b.loadouts_activate(&id);
-    hz_loadouts_export(id: String, path: String) -> () = |b| b.loadouts_export(&id, &path);
+    hz_loadouts_export(id: String, path: String) -> String = |b| b.loadouts_export(&id, &path);
     hz_loadouts_import(path: String) -> Loadout = |b| b.loadouts_import(&path);
     hz_loadouts_share(id: String) -> SharedLoadout = |b| b.loadouts_share(&id);
     hz_loadouts_unshare(code: String) -> () = |b| b.loadouts_unshare(&code);

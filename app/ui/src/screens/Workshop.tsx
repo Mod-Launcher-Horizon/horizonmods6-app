@@ -11,6 +11,7 @@ import { WhatItDoes } from "../components/WhatItDoes";
 import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
+import { useOnce } from "../lib/once";
 import { compareRev } from "../lib/version";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ChangelogEdit } from "../components/ChangelogEdit";
@@ -107,6 +108,9 @@ function Screenshots({ ident, onEdit }: { ident: string; onEdit(): void }) {
   );
 }
 
+/** Page texts typed and not sent yet, per mod (own and shared): they survive a look at another mod or screen. */
+const unsent = new Map<string, string>();
+
 /** The long text of the mod page, changeable at any time without a new version. A moderator approves each change before players read it. */
 function PageText({ project }: { project: WorkshopProject }) {
   const backend = useBackend();
@@ -115,7 +119,7 @@ function PageText({ project }: { project: WorkshopProject }) {
   /** The text players read now; null while it is not known, and then a change cannot be withdrawn: that would send an empty text, which clears the page. */
   const [known, setApproved] = useState<string | null>(project.description ?? null);
   const approved = known ?? "";
-  const [text, setText] = useState(pending ?? "");
+  const [text, setText] = useState(() => unsent.get(ident) ?? pending ?? "");
   // the last text saved from here: a project not sent yet keeps it locally, with nothing waiting on the server
   const [last, setLast] = useState<string | null>(null);
   useEffect(() => { backend.catalog.detail(ident).then((d) => { setApproved(d.description); setText((t) => t || pending || d.description); }, () => undefined); }, [backend, ident]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -123,6 +127,7 @@ function PageText({ project }: { project: WorkshopProject }) {
   useEffect(() => { setLast(null); }, [pending, project.description]);
   // what the server holds for this project: the waiting text, or else the approved one
   const current = (pending ?? last ?? approved).trim();
+  useEffect(() => { if (text.trim() && text.trim() !== current) unsent.set(ident, text); else unsent.delete(ident); }, [ident, text, current]);
   // a text sent by a co-author while this is open: an untouched box follows it, so "Send" can't put the old one back by accident
   const seen = useRef(current);
   useEffect(() => {
@@ -196,9 +201,6 @@ function TeamCard({ ident }: { ident: string }) {
     </section>
   );
 }
-
-/** Page texts typed for other people's mods and not sent yet. */
-const unsent = new Map<string, string>();
 
 /** Other people's mods this account was invited to. */
 /** Whether this account may publish a mod marked 18+. */
@@ -1122,9 +1124,10 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   const adultAccount = useAdultAccount();
   const shown = touched ? ident : title.trim() ? `${owner}/${slug(title)}` : "";
   const ok = IDENT.test(shown) && title.trim().length > 0;
+  const [, once] = useOnce();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.workshop.createProject(title, shown, adult), "Project created").then((p) => {
+    void once(() => act(() => backend.workshop.createProject(title, shown, adult), "Project created")).then((p) => {
       if (p) { setTitle(""); setIdent(""); setTouched(false); setAdult(false); onDone(p.id); }
       return refresh();
     });
@@ -1211,12 +1214,18 @@ function Ownership({ status, onChange, choose = false }: { status: CreatorStatus
   );
 }
 
+/** An application typed and not sent yet, per person. */
+const unsentApplication = new Map<string, { about: string; link: string }>();
+
 /** Shown instead of the Workshop while the server still lists the account as a plain user. */
 function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s: CreatorStatus): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
-  const [about, setAbout] = useState("");
-  const [link, setLink] = useState("");
+  const account = useApp((s) => s.account);
+  const me = account.kind === "member" ? account.handle : "";
+  const [about, setAbout] = useState(() => unsentApplication.get(me)?.about ?? "");
+  const [link, setLink] = useState(() => unsentApplication.get(me)?.link ?? "");
+  useEffect(() => { unsentApplication.set(me, { about, link }); }, [me, about, link]);
   const req = status.request;
   // While the application waits, the server changes underneath us: a forge sign-in finishes in the browser, a reviewer decides.
   // Re-read it every few seconds and when the window regains focus, so nobody has to press a button to see it.
@@ -1233,9 +1242,10 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
     window.addEventListener("focus", tick);
     return () => { clearInterval(timer); window.removeEventListener("focus", tick); };
   }, [waiting, backend]);
+  const [, once] = useOnce();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.workshop.applyCreator(about, link), "Application sent").then((s) => s && onChange(s));
+    void once(() => act(() => backend.workshop.applyCreator(about, link), "Application sent")).then((s) => { if (!s) return; setAbout(""); setLink(""); onChange(s); });
   };
   const recheck = () => void act(() => backend.workshop.creatorStatus()).then((s) => s && onChange(s));
   return (
@@ -1288,14 +1298,15 @@ export function Workshop() {
   /** The tab the creator was on before the tutorial moved it. */
   const before = useRef<Part | null>(null);
   const [adding, setAdding] = useState(false);
-  const [marking, setMarking] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [marking, setMarking] = useState<string | null>(null); // the project asked about: a refresh may put another one on screen
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [whyDelete, setWhyDelete] = useState("");
   const toast = useApp((s) => s.toast);
+  // "owner/mod@1.0.0": another mod may have a version with the same number
   const [withdrawing, setWithdrawing] = useState<string | null>(null);
   const [deletingRev, setDeletingRev] = useState<string | null>(null);
   const [why, setWhy] = useState("");
-  const [hiding, setHiding] = useState(false);
+  const [hiding, setHiding] = useState<string | null>(null);
   const act = useApp((s) => s.act);
   const [tour, setTour] = useState(false);
   const member = account.kind !== "guest";
@@ -1394,7 +1405,7 @@ export function Workshop() {
             <div className="ws-main">
               <SwitchFade id={project.id} />
               <section aria-label="Versions" className="ws-card ws-versions">
-                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && (adultAccount || project.versions.length > 0) && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(true)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(true)}>Hide</button>}</div>
+                <div className="ws-proj-head"><Cover ident={project.ident} size="thumb" /><div><h2>{project.title}{project.adult && <span className="pill adult-pill">18+</span>}{project.hidden && <span className="pill">Hidden</span>}</h2><span className="mono muted small">{project.ident}</span></div>{project.versions.some((v) => v.status === "published") && <CopyButton className="btn btn-s btn-ghost" copy={async () => (await act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${project.ident}`); return true; }, "Link copied")) === true}>Copy link</CopyButton>}{!former && !project.adult && (adultAccount || project.versions.length > 0) && <button type="button" className="btn btn-s btn-ghost" onClick={() => setMarking(project.id)}>Mark as 18+</button>}{former ? null : project.hidden ? <button type="button" className="btn btn-s btn-ghost" onClick={() => void act(() => backend.workshop.setHidden(project.ident, false), "Mod is visible again").then(() => refresh())}>Show again</button> : project.versions.length > 0 && <button type="button" className="btn btn-s btn-ghost" onClick={() => setHiding(project.id)}>Hide</button>}</div>
                 {project.deletion?.status === "requested" && (
                   <div className="note note-warn" role="note">
                     <strong>Waiting for a moderator to delete this mod</strong>
@@ -1409,13 +1420,13 @@ export function Workshop() {
                     <span className="muted">{when(project.deletion.at)}. You can ask again.</span>
                   </div>
                 )}
-                {deleting && <Confirm title={reviewed(project) ? `Ask to delete ${project.title}?` : `Delete ${project.title}?`} confirmLabel={reviewed(project) ? "Send request" : "Delete mod"} onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident, whyDelete.trim())).then((waiting) => { if (waiting !== undefined) toast("ok", waiting ? "Sent to a moderator" : "Mod deleted"); refresh(); })} onClose={() => setDeleting(false)}>{project.versions.length === 0 ? <p>This project has not been sent to review, so it exists only on this computer. Deleting it is final here. Your files and your repository are not touched.</p> : reviewed(project) ? <>
+                {deleting === project.id && <Confirm title={reviewed(project) ? `Ask to delete ${project.title}?` : `Delete ${project.title}?`} confirmLabel={reviewed(project) ? "Send request" : "Delete mod"} onConfirm={() => void act(() => backend.workshop.deleteProject(project.ident, whyDelete.trim())).then((waiting) => { if (waiting !== undefined) toast("ok", waiting ? "Sent to a moderator" : "Mod deleted"); refresh(); })} onClose={() => setDeleting(null)}>{project.versions.length === 0 ? <p>This project has not been sent to review, so it exists only on this computer. Deleting it is final here. Your files and your repository are not touched.</p> : reviewed(project) ? <>
                   <p>Players could get this mod, so a moderator checks the request. Until then it stays on the site. To stop the downloads now, withdraw its versions.</p>
                   <p>Once deleted, it is gone from the site and from search. Copies people already installed keep working. For 30 days the team can bring it back if you ask; after that it is erased for good.</p>
                   <label className="field">Why delete it? Optional, only the team reads this.<input className="input" value={whyDelete} maxLength={500} onChange={(e) => setWhyDelete(e.target.value)} /></label>
                 </> : <p>It disappears from the site and from search, and nobody can download it. Copies people already installed keep working. For 30 days the team can bring it back if you ask, and its name stays yours. After that it is erased for good and cannot be recovered; then the name is free again.</p>}</Confirm>}
-                {hiding && <Confirm title={`Hide ${project.title}?`} confirmLabel="Hide mod" danger={false} onConfirm={() => void act(() => backend.workshop.setHidden(project.ident, true), "Mod hidden").then(() => refresh())} onClose={() => setHiding(false)}><p>It disappears from the site, search and bundles, and nobody can download it or get updates. Copies people already installed keep working and are not removed. You can show it again whenever you like.</p></Confirm>}
-                {marking && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(false)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
+                {hiding === project.id && <Confirm title={`Hide ${project.title}?`} confirmLabel="Hide mod" danger={false} onConfirm={() => void act(() => backend.workshop.setHidden(project.ident, true), "Mod hidden").then(() => refresh())} onClose={() => setHiding(null)}><p>It disappears from the site, search and bundles, and nobody can download it or get updates. Copies people already installed keep working and are not removed. You can show it again whenever you like.</p></Confirm>}
+                {marking === project.id && <Confirm title="Mark this mod as 18+?" confirmLabel="Mark as 18+" danger={false} onConfirm={() => void act(() => backend.workshop.markAdult(project.ident), "Marked as 18+").then(() => refresh())} onClose={() => setMarking(null)}><p>Only players aged 18 and over will see and install it. You cannot take the mark off yourself; reviewers can.</p></Confirm>}
                 <dl className="ws-stats">
                   <div><dt>Downloads</dt><dd>{count(project.versions.reduce((n, v) => n + v.downloads, 0))}</dd></div>
                   <div><dt>Versions</dt><dd>{project.versions.length}</dd></div>
@@ -1444,13 +1455,13 @@ export function Workshop() {
                       {v.note && <p className="ws-note small">{v.note}</p>}
                       {!former && v.status === "published" && !v.revoked && <WorksOn ident={project.ident} version={v} onChange={() => refresh()} />}
                       {!former && v.status === "published" && !v.revoked && typeof v.changelog === "string" && <ChangelogEdit key={`${project.id}@${v.rev}`} ident={project.ident} version={v} />}
-                      {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
-                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
+                      {(v.status === "published" || v.status === "in_review") && withdrawing !== `${project.ident}@${v.rev}` && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(`${project.ident}@${v.rev}`); setWhy(""); }}>Withdraw {v.rev}…</button></div>
                       )}
-                      {(v.status === "in_review" || v.status === "changes_requested") && deletingRev !== v.rev && withdrawing !== v.rev && (
-                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(v.rev)}>Delete {v.rev}…</button></div>
+                      {(v.status === "in_review" || v.status === "changes_requested") && deletingRev !== `${project.ident}@${v.rev}` && withdrawing !== `${project.ident}@${v.rev}` && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(`${project.ident}@${v.rev}`)}>Delete {v.rev}…</button></div>
                       )}
-                      {deletingRev === v.rev && (
+                      {deletingRev === `${project.ident}@${v.rev}` && (
                         <div className="ws-new" role="group" aria-label={`Delete ${v.rev}`}>
                           <span className="ws-hint">Deletes {v.rev} and the pack you uploaded for it from the server, for example if a private file went in by mistake. The version number can be used again. This can't be undone.</span>
                           <div className="toolbar">
@@ -1459,7 +1470,7 @@ export function Workshop() {
                           </div>
                         </div>
                       )}
-                      {withdrawing === v.rev && (
+                      {withdrawing === `${project.ident}@${v.rev}` && (
                         <form className="ws-new" onSubmit={(e) => {
                           e.preventDefault();
                           void act(() => backend.workshop.withdrawVersion(project.ident, v.rev, why.trim()).then(() => true), `${v.rev} withdrawn`).then((ok) => { if (ok) { setWithdrawing(null); refresh(); } });
@@ -1490,7 +1501,7 @@ export function Workshop() {
                   <div id="ws-panel-stats" role="tabpanel" aria-labelledby="ws-tab-stats" hidden={shownPart !== "stats"}>{shownPart === "stats" && <section className="ws-card" aria-label="Statistics"><h3>Statistics</h3><CreatorStats key={project.id} ident={project.ident} others={projects.filter((p) => p.versions.length).map((p) => ({ ident: p.ident, title: p.title, downloads: p.versions.reduce((a, v) => a + v.downloads, 0) }))} /></section>}</div>
                 </> : <p className="muted small">Comments, bug reports, co-authors and statistics appear here after your first version.</p>}
               </>}
-              {project.deletion?.status !== "requested" && <div className="ws-danger"><strong className="small">Danger zone</strong><button type="button" className="btn btn-s btn-danger" onClick={() => { setWhyDelete(""); setDeleting(true); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
+              {project.deletion?.status !== "requested" && <div className="ws-danger"><strong className="small">Danger zone</strong><button type="button" className="btn btn-s btn-danger" onClick={() => { setWhyDelete(""); setDeleting(project.id); }}>{reviewed(project) ? "Ask to delete" : "Delete"}</button></div>}
             </div>
           )}
         </div>
