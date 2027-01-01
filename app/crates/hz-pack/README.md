@@ -10,5 +10,5 @@ The `.hzpack` format: manifest validation, safe reading/extraction, deterministi
 - `hash::{sha256_hex, sha256_reader, sha256_file}`.
 
 ## Decisions
-- Range syntax is checked with `hz_kernel::graph::parse_range` (npm-style subset; no `||`).
+- Range syntax is checked with `hz_kernel::graph::parse_range` (the npm-style ranges the server takes).
 - `tests/fixtures.rs` runs `shared/fixtures/packs/{valid,invalid}`; each invalid file must produce its `_expect` code.
