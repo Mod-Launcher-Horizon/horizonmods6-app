@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.exe"));
@@ -82,6 +82,7 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
                 if loader {
                     let _ = std::fs::write(dir.join("setup.json"), r#"{"loader":true}"#);
                 }
+                BUSY.store(false, Ordering::SeqCst);
                 let _ = app.emit("setup://progress", Progress { fraction: 1.0, done: true, error: None });
             }
             Err(e) => {
@@ -127,6 +128,14 @@ fn main() {
     #[cfg(windows)]
     only_system_dlls();
     tauri::Builder::default()
+        .on_window_event(|_, event| {
+            // The installer would go on without a window, and what was chosen here would be lost.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && BUSY.load(Ordering::SeqCst)
+            {
+                api.prevent_close();
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![default_location, has_payload, choose_location, start_install, launch])
         .run(tauri::generate_context!())
