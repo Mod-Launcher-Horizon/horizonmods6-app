@@ -113,14 +113,7 @@ impl Backend {
     /// In a debug build a dev gateway can still mint a session for the handle in `HORIZON_DEV_HANDLE`.
     pub fn account_sign_in(self: &std::sync::Arc<Self>) -> Res<Account> {
         let Some(handle) = dev_handle() else {
-            let mut raw = [0u8; 24];
-            getrandom::fill(&mut raw).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
-            let state = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
-            let mut secret = [0u8; 32];
-            getrandom::fill(&mut secret).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
-            let verifier = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, secret);
-            // "<state> <started> <verifier>": the verifier stays here until the exchange; the browser only ever sees its hash
-            self.set_kv("auth.state", &format!("{state} {} {verifier}", self.now()))?;
+            let (state, verifier) = self.start_sign_in()?;
             // The browser comes back to a one-shot listener on this machine; custom-protocol links are blocked or flaky in several browsers.
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| invalid("Could not prepare a local sign-in."))?;
             let port = listener.local_addr().map_err(|_| invalid("Could not prepare a local sign-in."))?.port();
@@ -136,6 +129,31 @@ impl Backend {
         let s: Session = serde_json::from_str(&text).map_err(|_| invalid("The server sent an unusable session."))?;
         self.keep_session(&s)?;
         Ok(self.account_get())
+    }
+
+    /// The state and verifier of a sign-in. One that can still be finished is used again: someone who presses Sign in twice has two
+    /// pages open in the browser, and either of them may be the one they finish.
+    pub(crate) fn start_sign_in(&self) -> Res<(String, String)> {
+        let random = |bytes: &mut [u8]| -> Res<String> {
+            getrandom::fill(bytes).map_err(|_| invalid("Could not prepare a secure sign-in."))?;
+            Ok(base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes))
+        };
+        let (state, started, verifier) = self.pending_sign_in();
+        let (state, verifier) = if !state.is_empty() && !verifier.is_empty() && (0..=SIGN_IN_SECS).contains(&(self.now() - started)) {
+            (state, verifier)
+        } else {
+            (random(&mut [0u8; 24])?, random(&mut [0u8; 32])?)
+        };
+        // "<state> <started> <verifier>": the verifier stays here until the exchange; the browser only ever sees its hash
+        self.set_kv("auth.state", &format!("{state} {} {verifier}", self.now()))?;
+        Ok((state, verifier))
+    }
+
+    /// State, start and verifier of the sign-in that was started last; empty once it is finished.
+    fn pending_sign_in(&self) -> (String, i64, String) {
+        let saved = self.kv("auth.state").unwrap_or_default();
+        let mut parts = saved.split(' ').map(str::to_owned);
+        (parts.next().unwrap_or_default(), parts.next().and_then(|s| s.parse().ok()).unwrap_or(0), parts.next().unwrap_or_default())
     }
 
     /// Waits (for as long as the sign-in can be finished) for the browser to hit /auth on the local listener, then finishes the sign-in.
@@ -179,10 +197,8 @@ impl Backend {
 
     /// Finishes a sign-in from the `horizon://auth` link. Only a code started by this installation (matching state, not older than `SIGN_IN_SECS`) is accepted.
     pub fn account_complete_sign_in(&self, code: &str, state: &str) -> Res<Account> {
-        let pending = self.kv("auth.state").unwrap_or_default();
-        let mut parts = pending.split(' ');
-        let (want, started, verifier) = (parts.next().unwrap_or_default(), parts.next().unwrap_or("0"), parts.next().unwrap_or_default());
-        let age = self.now() - started.parse::<i64>().unwrap_or(0);
+        let (want, started, verifier) = self.pending_sign_in();
+        let age = self.now() - started;
         if want.is_empty() || want != state || !(0..=SIGN_IN_SECS).contains(&age) {
             return Err(invalid("This sign-in link is not for this session. Start again from HorizonMods."));
         }

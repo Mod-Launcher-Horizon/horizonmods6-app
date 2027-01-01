@@ -51,6 +51,23 @@ fn the_browser_may_come_back_for_as_long_as_the_sign_in_can_be_finished() {
     wait_until("the wait to end", || waiting.is_finished());
 }
 
+/// A page already open in the browser is the one where someone just made their Fluxer account: a second press of Sign in must not end it.
+#[test]
+fn pressing_sign_in_twice_leaves_the_first_page_usable() {
+    let e = Env::new();
+    e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
+    let first = e.b.start_sign_in().unwrap();
+    e.clock.advance(4 * 60);
+    assert_eq!(e.b.start_sign_in().unwrap(), first);
+    e.b.account_complete_sign_in("code", &first.0).unwrap();
+    // finished, or too old to be finished: the next one is new
+    let second = e.b.start_sign_in().unwrap();
+    assert_ne!(second, first);
+    e.clock.advance(16 * 60);
+    assert!(e.b.account_complete_sign_in("code", &second.0).is_err());
+    assert_ne!(e.b.start_sign_in().unwrap(), second);
+}
+
 #[test]
 fn switching_accounts_raises_no_new_sign_in_alarm_but_a_new_one_does() {
     let e = Env::new();
