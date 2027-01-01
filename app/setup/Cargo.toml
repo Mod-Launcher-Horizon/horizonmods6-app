@@ -13,6 +13,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_System_LibraryLoader"] }
+winreg.workspace = true
+
 [features]
 default = ["custom-protocol"]
 # Serves the embedded window instead of a dev server; `tauri build` turns this on, plain `cargo build --release` needs it too.

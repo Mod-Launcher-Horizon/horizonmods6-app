@@ -3,7 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -24,9 +24,26 @@ fn default_dir() -> PathBuf {
     PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| "C:\\".into())).join("HorizonMods")
 }
 
+/// The folder of the `UninstallString` the installer wrote, when the program is still there.
+fn folder_of(uninstall: &str) -> Option<PathBuf> {
+    let dir = Path::new(uninstall.trim().trim_matches('"')).parent()?;
+    dir.join("hz-app.exe").is_file().then(|| dir.to_path_buf())
+}
+
+/// Where HorizonMods is installed already. A second copy elsewhere would leave the first one behind with nothing to remove it.
+#[cfg(windows)]
+fn installed_dir() -> Option<PathBuf> {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HorizonMods").ok()?;
+    folder_of(&key.get_value::<String, _>("UninstallString").ok()?)
+}
+#[cfg(not(windows))]
+fn installed_dir() -> Option<PathBuf> {
+    None
+}
+
 #[tauri::command]
 fn default_location() -> String {
-    default_dir().display().to_string()
+    installed_dir().unwrap_or_else(default_dir).display().to_string()
 }
 
 #[tauri::command]
@@ -114,10 +131,57 @@ fn silent_install(installer: &std::path::Path, dir: &std::path::Path) -> Command
     command
 }
 
+/// The setup file is run from the Downloads folder, where anything may lie beside it. Windows looks in a program's own folder
+/// before its own, so without this a DLL that a web page left there would run inside setup.
+#[cfg(windows)]
+fn only_system_dlls() {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+    // SAFETY: takes a flag, no pointers. It cannot fail with this flag on the Windows versions the launcher supports.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 fn main() {
+    #[cfg(windows)]
+    only_system_dlls();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![default_location, has_payload, choose_location, start_install, launch])
         .run(tauri::generate_context!())
         .expect("setup window failed");
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::folder_of;
+
+    #[test]
+    fn the_folder_it_is_installed_in_is_offered_while_it_is_there() {
+        let t = std::env::temp_dir().join(format!("hz setup place {}", std::process::id()));
+        std::fs::create_dir_all(&t).unwrap();
+        let written = format!("\"{}\"", t.join("uninstall.exe").display()); // as the installer writes it, with quotes
+        assert_eq!(folder_of(&written), None, "the program is gone");
+        std::fs::write(t.join("hz-app.exe"), "").unwrap();
+        assert_eq!(folder_of(&written), Some(t.clone()));
+        assert_eq!(folder_of(&written.replace('"', "")), Some(t.clone()));
+        assert_eq!(folder_of(""), None);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows::core::w;
+
+    #[test]
+    fn a_dll_beside_the_program_is_not_loaded() {
+        let beside = std::env::current_exe().unwrap().with_file_name("hz-beside.dll");
+        std::fs::copy(r"C:\Windows\System32\version.dll", &beside).unwrap();
+        super::only_system_dlls();
+        // SAFETY: a copy of a Windows DLL under another name, which nothing calls into.
+        let (planted, system) = unsafe { (LoadLibraryW(w!("hz-beside.dll")), LoadLibraryW(w!("version.dll"))) };
+        let _ = std::fs::remove_file(&beside);
+        assert!(planted.is_err());
+        assert!(system.is_ok());
+    }
 }
