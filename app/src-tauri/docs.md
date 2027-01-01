@@ -36,6 +36,8 @@ Core returns `hz_kernel::AppError`. `error::user_message` turns it into the sing
 `VaultError`, `WireError`). Network failures carry `context.kind = "network"`; those flip the `online` flag (and event) and
 trigger the cache fallback. Gateway error bodies (`{"error":{"message"}}`) are shown as sent. Panics are not part of the
 design: no `unwrap` outside tests, poisoned locks are recovered.
+What a core says in an `error` event is shown in its own words, whether the game never started or was already running. In the second
+case the launch counts as failed, except in Safe launch, where the way the game ended decides.
 
 ## Security decisions
 - **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the

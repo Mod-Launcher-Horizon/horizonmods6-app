@@ -429,12 +429,15 @@ impl Backend {
         if let Some(id) = culprit {
             return self.plugin_ended_the_game(mode, &id);
         }
+        let gave_up = core.as_ref().and_then(|c| self.core_gave_up(c, &report));
         // in Safe launch an error exit still counts: a port that runs the game itself ends like that when the game crashes
-        if !followed && quick && if mode == LaunchMode::Safe { ok } else { !played } {
+        if !followed && quick && if mode == LaunchMode::Safe { ok } else { !played && gave_up.is_none() } {
             return self.launcher_did_nothing(mode);
         }
         let state = if mode == LaunchMode::Safe {
             self.safe_verdict(!ok)
+        } else if let Some(message) = gave_up {
+            LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message, suspect: None }
         } else if !ok && !handoff {
             // A launcher that handed off says nothing about the game, so only the game's own exit counts.
             let message = if mode == LaunchMode::Modded {

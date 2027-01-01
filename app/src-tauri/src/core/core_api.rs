@@ -303,6 +303,13 @@ impl Backend {
         }
         report.error.as_ref().filter(|_| report.started.is_none()).map(|why| format!("{} could not start the game. {why}", core.name))
     }
+
+    /// Tells the person why the core gave up on a game that had already started, and returns it.
+    pub(crate) fn core_gave_up(&self, core: &Core, report: &Report) -> Option<String> {
+        let why = report.error.as_ref().filter(|_| report.started.is_some()).map(|why| format!("{} reported an error after the game had started. {why}", core.name))?;
+        self.notice("launch", &why);
+        Some(why)
+    }
 }
 
 /// Every program started with this plan, and what it starts itself, can find the request.

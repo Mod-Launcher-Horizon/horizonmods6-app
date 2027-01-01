@@ -146,3 +146,27 @@ fn a_game_that_ends_at_once_and_is_not_started_again_crashed() {
     let (phase, said) = p.over();
     assert!(matches!(phase, LaunchPhase::Failed) && said.contains("stopped with an error"), "{said}");
 }
+
+#[test]
+fn what_a_core_says_when_it_gives_up_on_a_running_game_is_told() {
+    for own_launcher in [false, true] {
+        let e = Env::new();
+        e.b.ports_use_folder("", core_package(&e, if own_launcher { r#","start":{"program":"Own.exe"}"# } else { "" }).to_str().unwrap()).unwrap();
+        e.mod_on("ann/one", "1.0.0", "a.cfg");
+        let exe = json!({"event": "started", "game": e.game.join("Game.exe")});
+        *lock(&e.spawner.core) = (r#"{"api":1,"ok":true}"#.into(), format!("{exe}\n{}\n", r#"{"event":"error","message":"The graphics card stopped answering."}"#));
+        for (nth, mode) in [LaunchMode::Modded, LaunchMode::Stock, LaunchMode::Safe].into_iter().enumerate() {
+            e.b.launch(mode).unwrap();
+            wait_idle(&e.b);
+            let state = e.b.launch_state();
+            let why = "Other core reported an error after the game had started. The graphics card stopped answering.";
+            assert_eq!(e.b.notices_unread().unwrap().iter().filter(|n| n.body == why).count(), nth + 1, "{own_launcher} {mode:?} {state:?}");
+            if mode != LaunchMode::Safe {
+                assert!(state.phase == LaunchPhase::Failed && state.message == why, "{own_launcher} {mode:?} {state:?}");
+            } else {
+                // a launcher that closed says nothing about the game, so this round of Safe launch does not count
+                assert_eq!(state.message.contains("Launch Safe again"), !own_launcher, "{state:?}");
+            }
+        }
+    }
+}
