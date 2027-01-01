@@ -49,7 +49,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - **Atlas** is verified (ed25519) before it is stored or used; a bad one leaves the previous copy in place. The embedded key is
   the DEV key (see hz-atlas); a release build must replace it.
 - **Tauri**: CSP is `default-src 'self'` with no remote scripts; the capability grants the window only event listening and its
-  own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview.
+  own window controls; every other power is a command. Dialogs are opened from Rust (`blocking_pick_*`), not from the webview. A picture of the Workshop's folder that can't be read or shown says why on its tile and can't be chosen.
 - **Tokens**: the session token is sealed with Windows DPAPI for the signed-in Windows user (`hz_vault` `set_secret`, stored as
   `dpapi:<base64>`), so a copy of vault.db is no use on another account or PC. A plain token left by an older version is sealed the
   first time it is read. Signing out (and an expired session) overwrites it with secure_delete and empties the WAL file. On

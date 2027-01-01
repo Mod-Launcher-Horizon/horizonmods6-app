@@ -423,13 +423,14 @@ function Stepper({ at, reach, go }: { at: number; reach: number; go(n: number): 
 export const SHOT_NAME = /^[A-Za-z0-9][A-Za-z0-9._ \-/]{0,198}\.(png|jpe?g)$/i;
 
 /** One picture of the chosen folder. The first bytes are read by the app; nothing is uploaded. */
-function ShotTile({ file, order, full, src, ask, onToggle }: { file: ImageFile; order: number; full: boolean; src: string | undefined; ask(path: string): void; onToggle(): void }) {
+function ShotTile({ file, order, full, src, broken, ask, onBroken, onToggle }: { file: ImageFile; order: number; full: boolean; src: string | undefined; /** Why it can't be shown, so players could not see it either. */ broken: string | undefined; ask(path: string): void; onBroken(): void; onToggle(): void }) {
   const big = file.size > MAX_SHOT_BYTES;
   const badName = !SHOT_NAME.test(file.path);
-  useEffect(() => { if (!big) ask(file.path); }, [big, file.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  // `file` is a new object each time the folder is read: choosing the same one again asks for its pictures again
+  useEffect(() => { if (!big) ask(file.path); }, [big, file]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <button type="button" className={order > 0 ? "ws-tile on" : "ws-tile"} aria-pressed={order > 0} disabled={((big || badName) || full) && order === 0} onClick={onToggle} title={badName ? `${file.path}: rename it to use letters, digits, space . _ - only` : file.path}>
-      {src ? <img src={src} alt="" /> : <span className="ws-tile-ph small muted">{big ? "Over 2 MiB" : "Loading"}</span>}
+    <button type="button" className={order > 0 ? "ws-tile on" : "ws-tile"} aria-pressed={order > 0} disabled={(big || badName || !!broken || full) && order === 0} onClick={onToggle} title={badName ? `${file.path}: rename it to use letters, digits, space . _ - only` : file.path}>
+      {src && !broken ? <img src={src} alt="" onError={onBroken} /> : <span className="ws-tile-ph small muted">{big ? "Over 2 MiB" : broken || "Loading"}</span>}
       {badName && <span className="ws-tile-warn small">Rename the file</span>}
       {order > 0 && <b className="ws-tile-n" aria-label={`Screenshot ${order}`}>{order}</b>}
       <span className="ws-tile-name mono small">{file.path}</span>
@@ -585,6 +586,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
   const short = (p: string) => { const name = p.split("/").pop()!; return shots.filter((x) => x.split("/").pop() === name).length > 1 ? p : name; };
   const pairIndexes = () => paired.map(([b, a]): [number, number] => [shots.indexOf(b), shots.indexOf(a)]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [unusable, setUnusable] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
   const [text, setText] = useState("{}");
   const [description, setDescription] = useState("");
@@ -696,10 +698,12 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
     return [mate ? `${src}#${side!.toLowerCase()}=${list.length + shots.indexOf(side!.toLowerCase() === "before" ? p : mate)}` : src];
   }), [shots, thumbs, marks]);
 
+  const breaks = (p: string, why: string) => setUnusable((b) => ({ ...b, [p]: why }));
   const ask = (p: string) => {
     if (!folder || asked.current.has(p)) return;
     asked.current.add(p);
-    backend.workshop.image(folder, p).then((i) => setThumbs((t) => ({ ...t, [p]: `data:${i.mime};base64,${i.data}` })), () => undefined);
+    breaks(p, "");
+    backend.workshop.image(folder, p).then((i) => setThumbs((t) => ({ ...t, [p]: `data:${i.mime};base64,${i.data}` })), (e: unknown) => breaks(p, e instanceof Error ? e.message : "This picture can't be read."));
   };
   const move = (p: string, d: -1 | 1) => setShots((cur) => { const i = cur.indexOf(p), j = i + d; if (i < 0 || j < 0 || j >= cur.length) return cur; const out = [...cur]; [out[i], out[j]] = [out[j]!, out[i]!]; return out; });
   const toggle = (p: string) => {
@@ -926,7 +930,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
                   )}
                   {moreImages > 0 && <p className="ws-hint">{moreImages} more {moreImages === 1 ? "picture is" : "pictures are"} not shown. Put your screenshots in a folder called screenshots and they are listed first.</p>}
                   <div className="ws-tiles">
-                    {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} ask={ask} onToggle={() => toggle(f.path)} />)}
+                    {images.map((f) => <ShotTile key={f.path} file={f} order={shots.indexOf(f.path) + 1} full={shots.length >= MAX_SHOTS} src={thumbs[f.path]} broken={unusable[f.path]} ask={ask} onBroken={() => breaks(f.path, "This picture is damaged.")} onToggle={() => toggle(f.path)} />)}
                   </div>
                   <div className="toolbar">
                     {shots.length === 0 && serverShots.length > 0 && <button type="button" className="btn btn-s" onClick={fromServer}>Start from the ones on the server</button>}
