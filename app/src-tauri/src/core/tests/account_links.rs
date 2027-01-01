@@ -16,6 +16,41 @@ fn an_ended_session_signs_out_with_the_words_the_app_shows() {
     assert!(matches!(e.b.account_get(), super::super::dto::Account::Guest));
 }
 
+/// Making a Fluxer account first, with a mail to confirm, takes longer than five minutes.
+#[test]
+fn the_browser_may_come_back_for_as_long_as_the_sign_in_can_be_finished() {
+    use std::io::{Read, Write};
+    let e = Env::new();
+    e.api.on("auth/exchange", Ok(json!({"token": "tok", "user": {"handle": "ann"}}).to_string()));
+    let wait = |state: &str| {
+        e.b.set_kv("auth.state", &format!("{state} {} v", e.b.now())).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (port, b) = (listener.local_addr().unwrap().port(), e.b.clone());
+        let started = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let here = started.clone();
+        let waiting = std::thread::spawn(move || {
+            here.wait();
+            b.await_browser(&listener);
+        });
+        started.wait();
+        std::thread::sleep(std::time::Duration::from_millis(300)); // it has looked at the clock
+        (port, waiting)
+    };
+    let (port, waiting) = wait("one");
+    e.clock.advance(14 * 60);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let mut browser = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    browser.write_all(b"GET /auth?code=c&state=one HTTP/1.1\r\n\r\n").unwrap();
+    let mut page = String::new();
+    browser.read_to_string(&mut page).unwrap();
+    assert!(page.contains("You are signed in"), "{page}");
+    waiting.join().unwrap();
+    // one that nobody finishes does not wait for ever
+    let (_, waiting) = wait("two");
+    e.clock.advance(16 * 60);
+    wait_until("the wait to end", || waiting.is_finished());
+}
+
 #[test]
 fn switching_accounts_raises_no_new_sign_in_alarm_but_a_new_one_does() {
     let e = Env::new();
