@@ -74,7 +74,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - App updater (`hz_updates_apply_app`) downloads a signed update, reports it through `appUpdate` and restarts. It waits while the game
   runs, a port is installed or mods download.
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that
-  installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused; Safe launch never blames the loader;
+  installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused, and so is a launcher in Settings that is gone, or whose script for `powershell.exe` or `cmd.exe` is, before a file is changed (choosing such a port says so as well); Safe launch never blames the loader;
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.
 - Setup (`app/setup`) can leave `setup.json` next to hz-app.exe; `hz_system_loader_wanted` reads it once and the UI offers the loader list
   (catalog packs of class hook). No loader is bundled or hardcoded.

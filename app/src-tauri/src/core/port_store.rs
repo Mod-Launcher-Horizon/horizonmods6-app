@@ -263,6 +263,10 @@ impl Backend {
         if !Path::new(&p.exe).is_file() {
             return Err(invalid(format!("{} is no longer where it was installed. Install it again.", p.name)));
         }
+        // a port that a script starts has the shell as its program, and that is always there
+        if let Some(script) = (Launcher { exe: p.exe.clone(), args: p.args.clone(), standalone: p.standalone }).missing_script() {
+            return Err(invalid(format!("{} is no longer where it was added: {} was not found. If its folder is on another drive, connect it. Otherwise add it again, or take it off.", p.name, script.display())));
+        }
         self.link_port(&p)?;
         self.port_takes_launcher(&p)
     }

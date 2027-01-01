@@ -20,6 +20,8 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
         e.b.library_set_enabled(i, true).unwrap();
     }
     assert!(e.b.sequence_auto_sort().is_err() && e.b.sequence_get().unwrap().clashes.iter().any(|c| c.kind == "cycle"));
+    let said = crate::error::user_message(&e.b.launch(LaunchMode::Modded).unwrap_err());
+    assert_eq!(said, "These mods depend on each other in a loop: ann/one -> bob/two -> ann/one");
     let err = e.b.library_set_enabled("bob/two", false).unwrap_err().message;
     assert_eq!(err, "cat/three needs bob/two. Switch that mod off first, then switch off bob/two.", "outside the loop it still counts");
     e.b.library_set_enabled("cat/three", false).unwrap();

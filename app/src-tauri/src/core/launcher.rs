@@ -47,14 +47,20 @@ impl Launcher {
     /// The file that decides what runs: the script a shell launcher is given, otherwise the launcher itself.
     pub(crate) fn started(&self) -> Option<std::path::PathBuf> {
         let exe = std::path::Path::new(&self.exe);
-        let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
-        let script = ["powershell.exe", "pwsh.exe", "cmd.exe"]
-            .contains(&name.as_str())
-            .then(|| split_args(&self.args).into_iter().find(|a| [".ps1", ".cmd", ".bat"].iter().any(|e| a.to_ascii_lowercase().ends_with(e))))
-            .flatten()
-            .map(std::path::PathBuf::from)
-            .filter(|s| s.parent().is_some_and(std::path::Path::is_dir));
-        Some(script.unwrap_or_else(|| exe.to_path_buf()))
+        exe.file_name()?;
+        Some(self.script().filter(|s| s.parent().is_some_and(std::path::Path::is_dir)).unwrap_or_else(|| exe.to_path_buf()))
+    }
+
+    /// The script of a shell launcher, when it is not where the launcher says.
+    pub(super) fn missing_script(&self) -> Option<std::path::PathBuf> {
+        self.script().filter(|s| s.is_absolute() && !s.is_file())
+    }
+
+    /// The script a shell launcher is given.
+    fn script(&self) -> Option<std::path::PathBuf> {
+        let name = std::path::Path::new(&self.exe).file_name()?.to_string_lossy().to_ascii_lowercase();
+        let is_script = |a: &String| [".ps1", ".cmd", ".bat"].iter().any(|e| a.to_ascii_lowercase().ends_with(e));
+        ["powershell.exe", "pwsh.exe", "cmd.exe"].contains(&name.as_str()).then(|| split_args(&self.args).into_iter().find(is_script)).flatten().map(Into::into)
     }
 }
 
@@ -98,7 +104,7 @@ impl Backend {
         Ok(l)
     }
 
-    /// The program and arguments to start the game through, if one is set and still exists.
+    /// The program and arguments to start the game through, if one is set. One that is gone is an error, before anything is changed.
     pub(crate) fn chosen_launcher(&self) -> Res<Option<(std::path::PathBuf, Vec<String>, bool)>> {
         let l = self.launcher_get();
         if l.exe.is_empty() {
@@ -107,6 +113,10 @@ impl Backend {
         let exe = std::path::PathBuf::from(&l.exe);
         if !exe.is_file() {
             return Err(invalid(format!("The launcher {} was not found. Choose it again in Settings, or remove it.", l.exe)));
+        }
+        // the shell itself is always there; without its script it would only close again, after the mods were put in
+        if let Some(script) = l.missing_script() {
+            return Err(invalid(format!("{}, which starts the game, was not found. If its folder is on another drive, connect it. If it was moved, add the port again in Settings, or remove the launcher there.", script.display())));
         }
         Ok(Some((exe, split_args(&l.args), l.standalone)))
     }

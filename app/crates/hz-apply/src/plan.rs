@@ -1,6 +1,6 @@
 use crate::stage::PlaceRule;
 use crate::{ApplyError, IoContext, Result, SafePath};
-use hz_kernel::graph::{SeqItem, sequence};
+use hz_kernel::graph::{GraphError, SeqItem, sequence};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -82,7 +82,7 @@ pub fn plan(mods: &[PlanMod]) -> Result<Plan> {
         return Err(ApplyError::Invalid(format!("{} listed twice", m.ident)));
     }
     let items: Vec<SeqItem> = mods.iter().map(|m| SeqItem { ident: m.ident.clone(), after: m.needs.clone() }).collect();
-    let order = sequence(&items).map_err(|e| ApplyError::Dependency(e.to_string()))?;
+    let order = sequence(&items).map_err(|e| ApplyError::Dependency(if let GraphError::Cycle { path } = e { path.join(" -> ") } else { e.to_string() }))?;
     let by_ident: HashMap<&str, &PlanMod> = mods.iter().map(|m| (m.ident.as_str(), m)).collect();
 
     let mut files: HashMap<String, PlannedFile> = HashMap::new();
