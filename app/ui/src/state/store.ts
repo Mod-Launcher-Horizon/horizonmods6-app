@@ -57,6 +57,8 @@ export type AppState = {
   selected: string | null;
   paletteOpen: boolean;
   setPalette(open: boolean): void;
+  /** How often F5 or Ctrl+R was pressed: a screen that asks for something of its own asks again when it changes (lib/again.ts). */
+  again: number;
   select(ident: string | null): void;
   /** Set while a mod should be brought on screen; the shell goes to the Garage and clears it. */
   reveal: string | null;
@@ -202,7 +204,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
 
     return {
       ready: false, online: true, game: null, mods: [], sequence: emptySeq, loadouts: [], transfers: [], settings: null,
-      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, modsPlayed: false, answeredCrash: () => set({ modsPlayed: false }), projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false,
+      account: { kind: "guest" }, age: null, setAge: (age) => set({ age }), launch: { phase: "idle", mode: null, message: "", suspect: null }, modsPlayed: false, answeredCrash: () => set({ modsPlayed: false }), projects: [], toasts: [], settled: readSettled(), updatesReady: null, updatable: [], codeAsk: [], updating: null, installAsks: [], passkeyAsk: null, selected: null, paletteOpen: false, again: 0,
       newTokens: {},
       forgetTokens: () => set({ newTokens: {} }),
       keepToken: (ident, made) => set((s) => { const next = { ...s.newTokens }; if (made) next[ident] = made; else delete next[ident]; return { newTokens: next }; }),

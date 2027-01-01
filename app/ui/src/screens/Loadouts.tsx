@@ -5,6 +5,7 @@ import { Confirm, Empty, Modal } from "../components/ui";
 import type { Loadout, SharedCode, SharedLoadout } from "../ipc/contract";
 import { webLink } from "../lib/share";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 export function Loadouts() {
   const backend = useBackend();
@@ -21,6 +22,7 @@ export function Loadouts() {
   const [codes, setCodes] = useState<SharedCode[] | "failed" | null>(null);
   const loadCodes = useCallback(() => { if (member) backend.loadouts.shared().then(setCodes, () => setCodes("failed")); else setCodes(null); }, [backend, member]);
   useEffect(loadCodes, [loadCodes]);
+  useAgain(loadCodes);
   const [stopping, setStopping] = useState<string | null>(null);
   /** Where the focus goes once a code's row is gone: the next code, or "" for the heading. */
   const [after, setAfter] = useState<string | null>(null);

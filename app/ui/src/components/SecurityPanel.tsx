@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SecurityInfo } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 const device = (ua: string) => (/HorizonMods|Tauri/i.test(ua) ? "HorizonMods app" : /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Unknown device");
@@ -17,6 +18,7 @@ export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }:
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => { backend.account.security().then((i) => { setInfo(i); setFailed(false); }, () => setFailed(true)); }, [backend]);
   useEffect(() => { load(); }, [load]);
+  useAgain(() => void backend.account.security().then((i) => { setInfo(i); setFailed(false); }, () => undefined));
 
   if (failed) return <p className="small muted" role="alert">Could not load your security settings. Check your connection and open this tab again.</p>;
   if (!info) return <div className="skel-row" aria-busy="true" />;

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { BundleList } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 /** The public sets of mods. Opening one installs nothing. */
 export function Bundles() {
@@ -13,6 +14,7 @@ export function Bundles() {
   const [page, setPage] = useState(1);
   const [err, setErr] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
+  useAgain(() => { setPage(1); setAgain((n) => n + 1); });
   useEffect(() => {
     let live = true;
     setErr(null);

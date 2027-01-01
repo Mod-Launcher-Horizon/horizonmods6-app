@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Saves } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 import { FindSaves } from "./FindSaves";
 import { SavesDrop } from "./SaveFound";
 
@@ -27,6 +28,7 @@ export function SavesSetting() {
     if (dir) await run(() => backend.saves.protect(dir), "Save folder chosen");
   };
   const [exported, setExported] = useState<string | null>(null);
+  useAgain(() => void backend.saves.get().then(setSaves, () => undefined));
   const exportAll = async () => {
     const to = await backend.system.pickFolder();
     if (!to) return;

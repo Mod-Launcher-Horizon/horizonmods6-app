@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TeamDecision } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { dateStyle: "medium" });
 const MIN = 10;
@@ -16,6 +17,7 @@ export function DecisionsPanel({ suspended }: { suspended: boolean }) {
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => backend.account.decisions().then((d) => { setItems(d); setFailed(false); }, () => setFailed(true)), [backend]);
   useEffect(() => { if (!suspended) void load(); }, [load, suspended]);
+  useAgain(() => { if (!suspended) void backend.account.decisions().then((d) => { setItems(d); setFailed(false); }, () => undefined); });
 
   if (suspended) return <p className="small">Your account is suspended. To ask for another look, sign out and sign in again: the page in your browser tells you why, and has a form for it.</p>;
   if (failed) return <p className="small muted" role="alert">Could not load the decisions about you. <button type="button" className="linkish" onClick={() => void load()}>Try again</button></p>;

@@ -7,6 +7,7 @@ import { EditableImage } from "../components/ImageEdit";
 import { DecisionsPanel } from "../components/DecisionsPanel";
 import { ConfirmBanner, SecurityPanel } from "../components/SecurityPanel";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 const PANEL = "https://horizonmods-admin.horizon-gateway.workers.dev";
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
@@ -100,6 +101,12 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
   }, [backend, handle]);
   const role: CreatorProfile["role"] = me?.role ?? (status?.role === "staff" ? (LEVEL[status.level] ?? "moderator") : (status?.role ?? "user"));
   const can = role !== "user";
+  useAgain(() => {
+    void backend.workshop.creatorStatus().then(setStatus, () => undefined);
+    void backend.catalog.creator(handle).then(setMe, () => undefined);
+    void backend.account.look().then(setLook, () => undefined);
+    void backend.catalog.following().then((f) => setFollowing([...f.creators, ...f.mods]), () => undefined);
+  });
   const open = (path: string) => void backend.system.openUrl(`${SITE}${path}`).catch(() => undefined);
   const unfollow = (h: string) => void act(async () => { await backend.catalog.unfollow(h); return true; }).then((ok) => { if (ok) setFollowing((l) => (l ?? []).filter((x) => x !== h)); });
   const mods = me?.mods ?? [];
