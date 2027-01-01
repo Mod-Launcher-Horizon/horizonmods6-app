@@ -10,7 +10,7 @@ const device = (ua: string) => (/HorizonMods|Tauri/i.test(ua) ? "HorizonMods app
  * A passkey belongs to the website's address, so adding, removing and the Maximum switch are done there; risky actions started here are
  * confirmed there too (see `run`, which the profile provides).
  */
-export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }: { handle: string; /** `typed` is the name as the person typed it. */ onDelete: (typed: string) => void; run: (fn: () => Promise<unknown>, done: string) => Promise<boolean>; openSite: (path: string) => void; onEverywhere: () => void }) {
+export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }: { handle: string; /** `typed` is the name as the person typed it. */ onDelete: (typed: string) => void; /** `key` tells apart what may run side by side. */ run: (fn: () => Promise<unknown>, done: string, key?: string) => Promise<boolean>; openSite: (path: string) => void; onEverywhere: () => void }) {
   const forgetTokens = useApp((s) => s.forgetTokens);
   const backend = useBackend();
   const [info, setInfo] = useState<SecurityInfo | null>(null);
@@ -48,7 +48,7 @@ export function SecurityPanel({ run, openSite, onEverywhere, handle, onDelete }:
               <strong>{device(s.label)}</strong>{s.current && <span className="pill">This computer</span>}
               <p className="small muted">Signed in {when(s.createdAt)} / last active {when(s.lastSeen)}</p>
             </div>
-            {!s.current && <button type="button" className="btn btn-s" onClick={() => void run(() => backend.account.endSession(s.id).then(forgetTokens), "Sign-in ended, and your publish tokens with it").then(load)}>End</button>}
+            {!s.current && <button type="button" className="btn btn-s" onClick={() => void run(() => backend.account.endSession(s.id).then(forgetTokens), "Sign-in ended, and your publish tokens with it", s.id).then(load)}>End</button>}
           </li>
         ))}
         {info.sessions.length === 0 && <li><p className="small muted">Nothing listed yet. Sign-ins made before this feature appear after the next sign-in.</p></li>}
