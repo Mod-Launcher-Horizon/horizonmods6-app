@@ -135,9 +135,9 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
     }
     match status.as_u16() {
         404 => not_found(msg),
-        // "this session was ended, sign in again" needs no second "sign in"
-        401 | 403 if msg.to_lowercase().contains("sign in") || msg.to_lowercase().contains("sign-in") => invalid(msg),
-        401 | 403 => AppError::new(ErrorCode::Invalid, format!("{msg} Sign in and try again.")),
+        // Only a 401 is about the sign-in. A 403 knows who asks and says no (comments are closed, not played long enough): signing in
+        // again changes nothing. "this session was ended, sign in again" needs no second "sign in".
+        401 if !msg.to_lowercase().contains("sign in") && !msg.to_lowercase().contains("sign-in") => invalid(format!("{msg} Sign in and try again.")),
         500..=599 => offline(msg),
         _ => invalid(msg),
     }
@@ -194,6 +194,14 @@ mod tests {
         }
         let ours = server_error(reqwest::StatusCode::FORBIDDEN, r#"{"error":{"code":"forbidden","message":"creators only"}}"#);
         assert!(!crate::error::is_offline(&ours) && ours.message.starts_with("Creators only."));
+    }
+
+    #[test]
+    fn only_someone_the_server_does_not_know_is_told_to_sign_in() {
+        let said = |n: u16, code: &str, m: &str| crate::error::user_message(&server_error(reqwest::StatusCode::from_u16(n).unwrap(), &json!({"error": {"code": code, "message": m}}).to_string()));
+        assert_eq!(said(403, "comments_closed", "the creator closed comments under this mod"), "The creator closed comments under this mod.");
+        assert_eq!(said(403, "not_played", "play with this mod for 15 minutes before rating it"), "Play with this mod for 15 minutes before rating it.");
+        assert_eq!(said(401, "unauthorized", "invalid or expired token"), "Invalid or expired token. Sign in and try again.");
     }
 
     #[test]
