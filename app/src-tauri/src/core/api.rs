@@ -112,7 +112,8 @@ fn server_error(status: reqwest::StatusCode, text: &str) -> AppError {
         Some("profile_locked") => return invalid(msg),
         // The server answered and said no: that is not being offline, so the app must not switch to its offline mode.
         Some("storage_off") => return invalid("Publishing is not open yet: the server has no place to keep packs. Your pack is built and nothing was lost."),
-        Some("repo_unreachable") => return invalid(msg),
+        // nor is a code host it asked that did not answer it, or too many large packs at once: both say to try again in a minute
+        Some("repo_unreachable" | "no_answer" | "busy") => return invalid(msg),
         // a page text over the server's limit in bytes: letters outside English take two to four each
         Some("too_large") if msg.split(' ').find_map(|w| w.parse::<u64>().ok()).is_some_and(|limit| limit < 1_000_000) => return invalid("That text is too long for the server. Shorten it and save again."),
         // No signed index yet (the index repository is not set up): the launcher works as before without one. The
@@ -191,6 +192,15 @@ mod tests {
         }
         let down = server_error(unavailable, r#"{"error":{"code":"internal","message":"broken"}}"#);
         assert_eq!(down.code, ErrorCode::Io, "any other 5xx still means the server is unreachable");
+    }
+
+    #[test]
+    fn a_code_host_that_does_not_answer_the_server_is_not_being_offline() {
+        for (code, message) in [("no_answer", "seed.radicle.xyz did not answer, try again in a minute"), ("busy", "the server is reading other large packs right now, try again in a minute")] {
+            let e = server_error(reqwest::StatusCode::SERVICE_UNAVAILABLE, &json!({"error": {"code": code, "message": message}}).to_string());
+            assert!(!crate::error::is_offline(&e), "{code}");
+            assert_eq!(crate::error::user_message(&e), sentence(message));
+        }
     }
 
     #[test]
