@@ -339,6 +339,15 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .game-facts dt { color: var(--hz-muted); font-size: 13px; } .game-facts dd { margin: 0; text-align: right; font-size: 13px; }
 .panel-side:has(.game-banner) > p { margin: 14px 18px 0; } .panel-side:has(.game-banner) > button { margin: 0 18px 18px; }
 
+/* in the narrow panel of a small window (see the end of this file) the picture reaches the edges, the icon is smaller, and the folder stands below its label */
+@media (max-width: 900px) {
+  .body:has(table.list) .panel-side:has(.game-banner) { padding: 0; } .body:has(table.list) .game-banner { height: 110px; }
+  .body:has(table.list) .game-head { padding: 0 12px; gap: 8px; } .body:has(table.list) .game-head > div { min-width: 0; }
+  .body:has(table.list) .game-head .game-icon { width: 44px; height: 44px; }
+  .body:has(table.list) .game-facts { margin: 12px 12px 0; } .body:has(table.list) .game-facts > div:has(.game-path) { flex-direction: column; gap: 2px; } .body:has(table.list) .game-path { text-align: left; }
+  .body:has(table.list) .panel-side:has(.game-banner) > p { margin: 12px 12px 0; } .body:has(table.list) .panel-side:has(.game-banner) > button { margin: 0 12px 12px; }
+}
+
 /* Discover: spotlight, rails, richer cards; Home: list header */
 .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .sec-head h2 { margin: 0; font-size: 1.05rem; }
