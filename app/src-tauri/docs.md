@@ -106,6 +106,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Option (tunable) values are validated and stored per loadout; every launch with mods writes them to `horizon/options/<owner>__<name>.json` in the game folder (`core/options.rs`).
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
   with a note because the UI has no yanked state.
+- An imported repository has a folder of its own (`imports/<host>/<owner>/<name>`). Importing it again replaces that folder only once the new copy is complete.
 - Dependencies are not auto-installed; a missing need is reported when planning.
 - Real game identifiers in `GameSpec` are placeholders (hz-locate): until `game.spec` is set no install is found on a real machine.
 - No Tauri-level integration test (needs a window); pickers and deep-link registration are manual checks.
