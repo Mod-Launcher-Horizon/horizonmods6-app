@@ -2592,11 +2592,12 @@ fn a_mod_arrives_although_a_scanner_holds_its_files_for_a_moment() {
     reviewed(&e, "ann/one", "1.0.0", &pack);
     ticket_for(&e, "ann/one", "1.0.0", &pack);
     for dir in [e.b.dirs.downloads.clone(), e.b.dirs.staging.clone()] {
+        let watched = dir.clone();
         let scanner = std::thread::spawn(move || {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
             let open = |p: &std::path::PathBuf| std::fs::OpenOptions::new().read(true).share_mode(3).open(p).ok();
             while std::time::Instant::now() < until {
-                if let Some(held) = files_below(&dir).iter().find_map(open) {
+                if let Some(held) = files_below(&watched).iter().find_map(open) {
                     std::thread::sleep(std::time::Duration::from_secs(1));
                     drop(held);
                     return true;
@@ -2604,11 +2605,18 @@ fn a_mod_arrives_although_a_scanner_holds_its_files_for_a_moment() {
             }
             false
         });
-        let id = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap().id;
-        let row = || e.b.transfers_list().into_iter().find(|t| t.id == id).unwrap();
-        wait_until("the end", || matches!(row().state, TransferState::Done | TransferState::Failed));
+        // a file is there for a moment only, and a busy PC may look too late: again until one was held
+        loop {
+            let id = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap().id;
+            let row = || e.b.transfers_list().into_iter().find(|t| t.id == id).unwrap();
+            wait_until("the end", || matches!(row().state, TransferState::Done | TransferState::Failed));
+            assert_eq!((row().state, row().error), (TransferState::Done, None));
+            if scanner.is_finished() || !files_below(&dir).is_empty() {
+                break;
+            }
+            e.b.library_uninstall("ann/one").unwrap();
+        }
         assert!(scanner.join().unwrap());
-        assert_eq!((row().state, row().error), (TransferState::Done, None));
         e.b.library_uninstall("ann/one").unwrap();
     }
 }
