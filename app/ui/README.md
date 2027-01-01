@@ -13,6 +13,8 @@ pnpm --filter @horizon/app-ui build      # dist/ for Tauri
 
 Outside Tauri the app uses `MockBackend` (in memory, with timers that advance transfers and Workshop reviews).
 
+A number option of a mod (Garage, `ModPanel`) has no Save button: it is saved with Enter and when the field is left.
+
 ```
 src/ipc/    contract.ts (Backend interface), mock.ts, tauri.ts (invoke map), index.ts (picks one)
 src/state/  zustand store, one per backend
