@@ -53,15 +53,24 @@ impl Backend {
     }
 
     /// Planning only orders the mods it is given, so a needed one that is not among them is noticed here.
-    pub(crate) fn refuse_missing_needs(mods: &[PlanMod]) -> Res<()> {
+    pub(crate) fn refuse_missing_needs(&self, mods: &[PlanMod]) -> Res<()> {
         let on: BTreeSet<&str> = mods.iter().map(|m| m.ident.as_str()).collect();
         for m in mods {
             let missing: Vec<&str> = m.needs.iter().map(String::as_str).filter(|n| !on.contains(n)).collect();
+            if let Some((need, why)) = missing.iter().find_map(|n| Some((n, self.stays_off(n)?))) {
+                return Err(invalid(format!("{} needs {need}. {why} Otherwise switch {} off.", m.ident, m.ident)));
+            }
             if !missing.is_empty() {
                 return Err(invalid(format!("{} needs {}, which is not switched on. Switch it on in the Garage (install it first if it is not there), or switch {} off.", m.ident, missing.join(", "), m.ident)));
             }
         }
         Ok(())
+    }
+
+    /// Why a mod can't be switched on just now, if it can't: revoked, or for adults only.
+    fn stays_off(&self, ident: &str) -> Option<String> {
+        let revoked = self.library_list().ok()?.into_iter().find(|m| m.ident == ident).and_then(|m| Some(format!("{ident} {} {} and stays off. Look for another version of it.", m.rev, super::revoked::revoked_text(&m.revoked?))));
+        revoked.or_else(|| self.refuse_adult_mod(ident).err().map(|e| e.message))
     }
 
     /// The needed mods that are on, but in a version the mod does not accept: (mod, needed one, its version, what is accepted).

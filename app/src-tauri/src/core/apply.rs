@@ -138,7 +138,7 @@ impl Backend {
             }
         }
         let plan_mods = self.enabled_plan_mods()?;
-        Self::refuse_missing_needs(&plan_mods)?;
+        self.refuse_missing_needs(&plan_mods)?;
         self.refuse_wrong_versions(&plan_mods)?;
         if mode == LaunchMode::Safe && lock(&self.launch).bisect.is_none() {
             return Ok(ApplyPreview { mode, files_to_write: 0, files_to_restore, overwrites: vec![], warnings });
@@ -276,7 +276,7 @@ impl Backend {
                     }
                     return Err(invalid("No mods are switched on. Turn some on in the Garage, or launch stock."));
                 }
-                Self::refuse_missing_needs(&mods)?;
+                self.refuse_missing_needs(&mods)?;
                 self.refuse_wrong_versions(&mods)?;
                 self.verify_before_launch(&mods)?;
                 loader = Self::the_loader(&mods)?;
