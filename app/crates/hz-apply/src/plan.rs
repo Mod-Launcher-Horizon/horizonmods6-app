@@ -108,12 +108,35 @@ pub fn plan(mods: &[PlanMod]) -> Result<Plan> {
             }
         }
     }
+    file_and_folder(&files)?;
     let mut files: Vec<_> = files.into_values().collect();
     files.sort_by_key(|f| f.dest.fold_case());
     let mut conflicts: Vec<_> = conflicts.into_values().collect();
     conflicts.sort_by_key(|c| c.dest.fold_case());
     let mods = order.iter().map(|i| (i.clone(), by_ident[i.as_str()].rev.clone())).collect();
     Ok(Plan { order, mods, files, conflicts })
+}
+
+/// A file of one rule where another needs a folder (`x` and `x/y`) can never be placed. Said here, before anything is changed,
+/// and by name: what the disk says later names no mod.
+fn file_and_folder(files: &HashMap<String, PlannedFile>) -> Result<()> {
+    let mut clash: Option<(&PlannedFile, &PlannedFile)> = None;
+    for (key, inner) in files {
+        let file = key.match_indices('/').find_map(|(i, _)| files.get(&key[..i]));
+        // the first by name, so that it is the same one every time
+        if let Some(file) = file
+            && clash.is_none_or(|(_, c)| inner.dest < c.dest)
+        {
+            clash = Some((file, inner));
+        }
+    }
+    let Some((file, inner)) = clash else { return Ok(()) };
+    let (path, a, b) = (file.dest.as_str(), &file.ident, &inner.ident);
+    Err(ApplyError::Invalid(if a == b {
+        format!("{a} can't be used: it installs {path} both as a file and as a folder. Switch it off in the Garage, and tell its creator.")
+    } else {
+        format!("{a} and {b} can't be used together: {path} is a file of {a} and a folder of {b}. Switch one of them off in the Garage.")
+    }))
 }
 
 /// `Textures/a` and `textures/b` are in one folder for the game, and for Windows; on Linux they would be two. The spelling met
@@ -226,6 +249,21 @@ mod tests {
         let b = staged(t.path(), PackFolder::new("ann/two", "1.0.0").file("f", b"2").place("f", Some("game:/horizon/same.cfg")));
         let p = plan(&[a, b]).unwrap();
         assert_eq!((p.files.len(), p.conflicts.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_file_where_another_rule_needs_a_folder_is_said_with_the_mods_it_comes_from() {
+        let t = tempfile::tempdir().unwrap();
+        let mk = |id: &str, dests: &[&str]| staged(t.path(), dests.iter().enumerate().fold(PackFolder::new(id, "1.0.0"), |p, (i, d)| p.file(&format!("f{i}"), b"1").place(&format!("f{i}"), Some(&format!("game:/horizon/{d}")))));
+        let said = |mods: &[PlanMod]| plan(mods).unwrap_err().to_string();
+
+        let both = said(&[mk("ann/fine", &["a", "ab/c"]), mk("ann/both", &["x/deep/y", "X"])]);
+        assert!(both.contains("ann/both can't be used") && !both.contains("ann/fine"), "{both}");
+        for mods in [[mk("ann/file", &["x"]), mk("bob/folder", &["x/deep/y"])], [mk("bob/folder", &["x/deep/y"]), mk("ann/file", &["x"])]] {
+            let two = said(&mods);
+            assert!(two.contains("ann/file and bob/folder can't be used together: horizon/x is a file of ann/file"), "{two}");
+        }
+        assert!(plan(&[mk("ann/one", &["x/y"]), mk("ann/two", &["x/z", "xy"])]).is_ok());
     }
 
     #[test]

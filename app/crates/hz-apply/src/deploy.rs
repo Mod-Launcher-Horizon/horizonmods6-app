@@ -568,6 +568,15 @@ impl Deployer {
                 dirs.insert(d);
             }
         }
+        // looked at before anything is moved, while it is known whose file it is
+        if let Some(f) = plan.files.iter().find(|f| fs::symlink_metadata(f.dest.join_to(&self.game_root)).is_ok_and(|m| m.is_dir())) {
+            return Err(ApplyError::Invalid(format!("{} installs the file {}, but the game folder has a folder of that name. Switch the mod off in the Garage, or move that folder away if the game does not need it.", f.ident, f.dest.as_str())));
+        }
+        if let Some(d) = dirs.iter().find(|d| fs::symlink_metadata(d.join_to(&self.game_root)).is_ok_and(|m| !m.is_dir())) {
+            let inside = format!("{}/", d.as_str());
+            let ident = plan.files.iter().find(|f| f.dest.as_str().starts_with(&inside)).map_or("A mod", |f| f.ident.as_str());
+            return Err(ApplyError::Invalid(format!("{ident} needs the folder {}, but the game folder has a file of that name. Switch the mod off in the Garage, or move that file away if the game does not need it.", d.as_str())));
+        }
         let total = (dirs.len() + plan.files.len()) as u64;
         let mut done = 0u64;
         let mut tick = |what: &str| -> Result<()> {
