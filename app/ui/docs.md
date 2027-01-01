@@ -156,7 +156,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_quit` | none | ends the launcher, also when it only sits in the tray |
 | system | `hz_system_autostart_set` | `{ on }` | starts the launcher hidden with the computer, or stops doing so |
 | system | `hz_system_open_url` | `{ url }` (https or localhost only) |
-| system | `hz_system_pending_link` | none (the horizon:// link the app was started with, once) |
+| system | `hz_system_pending_link` | none (the horizon:// link that came before the page was listening, once) |
 | system | `hz_system_notices` | none (messages the launcher left and the UI has not shown yet, oldest first) |
 | system | `hz_system_notices_read` | `{ ids }` (shown: not returned again) |
 | workshop | `hz_workshop_remove_repo` | `{ repo }` (takes one repository off the verified list; published versions keep pointing at it) |

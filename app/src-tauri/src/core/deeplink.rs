@@ -15,6 +15,44 @@ pub enum DeepLink {
     Workshop,
 }
 
+/// Whether an argument of the program is a `horizon://` link. Windows hands it over as it was written, and the scheme may be in capitals.
+pub fn is_link(arg: &str) -> bool {
+    arg.get(..10).is_some_and(|s| s.eq_ignore_ascii_case("horizon://"))
+}
+
+/// The page a link asked for while the window was not listening yet (the app was started by it, or was still starting): kept until the page asks.
+#[derive(Default)]
+pub struct PendingLink(std::sync::Mutex<Pending>);
+
+#[derive(Default)]
+struct Pending {
+    link: Option<DeepLink>,
+    asked: bool,
+}
+
+impl PendingLink {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Pending> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Takes in a link: gives it back to be sent when the page listens, and keeps it for the page otherwise. The newest one counts.
+    pub fn arrived(&self, link: DeepLink) -> Option<DeepLink> {
+        let mut p = self.lock();
+        if p.asked {
+            return Some(link);
+        }
+        p.link = Some(link);
+        None
+    }
+
+    /// The page listens from now on, and gets the link that waited for it, once.
+    pub fn ask(&self) -> Option<DeepLink> {
+        let mut p = self.lock();
+        p.asked = true;
+        p.link.take()
+    }
+}
+
 fn token_ok(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
 }
@@ -77,6 +115,27 @@ mod tests {
         assert_eq!(parse("horizon://bundle/ab12cd").unwrap(), DeepLink::Bundle { code: "AB12CD".into() });
         assert_eq!(parse("horizon://workshop").unwrap(), DeepLink::Workshop);
         assert_eq!(parse("horizon://auth?code=abc.def&state=xyz").unwrap(), DeepLink::Auth { code: "abc.def".into(), state: "xyz".into() });
+    }
+
+    #[test]
+    fn a_link_is_known_however_its_scheme_is_written() {
+        for yes in ["horizon://mod/ann/one", "HORIZON://mod/ann/one", "Horizon://workshop"] {
+            assert!(is_link(yes) && parse(yes).is_ok(), "{yes}");
+        }
+        for no in ["--hidden", "horizon:", "https://horizon://x", "C:/Program Files/HorizonMods/hz-app.exe", "horizoné://x"] {
+            assert!(!is_link(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_link_waits_until_the_page_listens() {
+        let (a, b) = (DeepLink::Workshop, DeepLink::Mod { ident: "ann/one".into() });
+        let p = PendingLink::default();
+        assert_eq!(p.arrived(a.clone()), None);
+        assert_eq!(p.arrived(b.clone()), None);
+        assert_eq!(p.ask(), Some(b));
+        assert_eq!(p.ask(), None);
+        assert_eq!(p.arrived(a.clone()), Some(a), "a listening page is told at once");
     }
 
     #[test]

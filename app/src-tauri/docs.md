@@ -42,7 +42,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   right type and extension, and write via temp file + rename. Pack contents go through `hz_apply::stage` / `hz_pack` (zip-slip,
   symlinks, size and ratio limits, reserved names).
 - **Deep links** (`horizon://mod|install|bundle|auth`) are parsed strictly in `deeplink.rs` and only focus the window and emit an
-  event. Nothing is installed or opened from a link; `catalog_install` is the only way to queue a download and it is a user action.
+  event. One that comes before the page is listening waits for it (`PendingLink`). Nothing is installed or opened from a link; `catalog_install` is the only way to queue a download and it is a user action.
 - **Downloads**: the ticket URL must have the gateway's origin; size and SHA-256 come from the gateway and are verified by
   hz-wire and again by stage; the unpacked manifest must be exactly the requested `ident@rev`.
 - **Gateway URL**: https, or http only for localhost, no credentials. Search/detail inputs are validated before they reach the URL.
