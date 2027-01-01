@@ -238,6 +238,30 @@ impl Backend {
         self.cached_get(&format!("mods/{ident}"), &format!("cache.detail.{}{ident}", if nsfw { "18." } else { "" }), nsfw)
     }
 
+    /// The newest offered version of a needed mod that lies in all of `ranges`, and if there is one also in what the switched-on
+    /// mods accept: the launch is refused with any other. A test version only when no release fits. `None`: no version does.
+    pub fn catalog_fitting(&self, ident: &str, ranges: &[String]) -> Res<Option<String>> {
+        require_ident(ident)?;
+        self.index_latest(ident)?; // a mod the copy here does not know yet is looked for once
+        let offered: Vec<(bool, semver::Version)> = match self.index_for_install()? {
+            Some(index) => {
+                let releases = index.find_mod(ident).filter(|m| m.revoked.is_none()).map(|m| m.releases.as_slice()).unwrap_or_default();
+                releases.iter().filter(|r| r.revoked.is_none() && !r.withdrawn).filter_map(|r| Some((r.channel == "release", r.rev.parse().ok()?))).collect()
+            }
+            None => {
+                let detail = self.gateway_get_json(&format!("mods/{ident}"))?;
+                let all = detail["versions"].as_array().cloned().unwrap_or_default();
+                all.iter().filter(|v| v["status"] == "published").filter_map(|v| Some((v["channel"] == "release", v["rev"].as_str()?.parse().ok()?))).collect()
+            }
+        };
+        let on: Vec<String> = self.needed_by(ident)?.into_iter().map(|(_, range)| range).collect();
+        let newest = |with: &[String]| {
+            let fits = |v: &semver::Version| ranges.iter().chain(with).all(|r| super::sequence::accepts(r, &v.to_string()));
+            offered.iter().filter(|(_, v)| fits(v)).max().map(|(_, v)| v.to_string())
+        };
+        Ok(newest(&on).or_else(|| newest(&[])))
+    }
+
     /// Queues a download. The ticket must point back at our own gateway, and the file is verified
     /// against the size and hash the gateway promised before anything is unpacked.
     pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {

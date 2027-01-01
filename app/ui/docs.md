@@ -72,6 +72,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_comment_edit` | `{ id, body }` |
 | catalog | `hz_catalog_comment_delete` | `{ id }` |
 | catalog | `hz_catalog_report` | `{ kind, target, reason, detail }` |
+| catalog | `hz_catalog_fitting` | `{ ident, ranges }` → the newest offered version in all the ranges, or null (what a mod needs is installed in that one) |
 | catalog | `hz_catalog_install` | `{ ident, rev }` |
 | loadouts | `hz_loadouts_list` | |
 | loadouts | `hz_loadouts_create` | `{ name }` |
@@ -98,12 +99,12 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_cancel` | `{ id }` |
 | updates | `hz_updates_check` | |
 | updates | `hz_updates_apply_mod` | `{ ident }` (refused for an update `hz_updates_held` lists) |
-| updates | `hz_updates_held` | → `HeldUpdate[]` (updates that wait for the person's word: the first one with code, or a pinned mod) |
+| updates | `hz_updates_held` | → `HeldUpdate[]` (updates that wait for the person's word: the first one with code, a pinned mod, or a version another switched-on mod does not accept) |
 | updates | `hz_updates_apply_held` | `{ ident }` (after they said yes; unpins the mod) |
 | updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
 | updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
 | updates | `hz_updates_apply_app` | |
-| updates | `hz_updates_set_policy` | `{ ident, policy }` |
+| updates | `hz_updates_set_policy` | `{ ident, policy }`. An automatic update leaves the switched-on mods working with each other (`hold_what_stops_the_launch`): a version another one does not accept, or one that needs a mod that is not on, is only offered, and that is said once. The mods that are on in the other loadouts count too. Updates that fit together are done together |
 | settings | `hz_settings_get` | |
 | settings | `hz_settings_update` | `{ patch }` |
 | account | `hz_account_get` | |

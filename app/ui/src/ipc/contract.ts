@@ -141,7 +141,7 @@ export type Transfer = {
 export type UpdatePolicy = "auto" | "notify" | "never";
 export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
 /** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
-export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
+export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null; /** Switched-on mods that do not accept the new version. */ refusedBy?: { ident: string; range: string }[] };
 export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean; /** The update server could not be asked. */ failed?: boolean } };
 
 // ---- settings / account ----
@@ -360,6 +360,8 @@ export interface Backend {
     notesRead(ids?: string[]): Promise<void>;
     search(query: Partial<SearchQuery>): Promise<SearchResult>;
     detail(ident: string): Promise<ModDetail>;
+    /** The newest offered version of a needed mod that lies in all these ranges and, if it can, in what the switched-on mods accept; null when there is none. */
+    fitting(ident: string, ranges: string[]): Promise<string | null>;
     /** Screenshot sources of a mod, ready for an image tag. Empty when it has none. */
     /** `limit` is for a tile, which only needs the first picture. */
     gallery(ident: string, limit?: number): Promise<string[]>;
