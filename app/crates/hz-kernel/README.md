@@ -15,3 +15,4 @@ Shared primitives for the HorizonMods core crates.
 ## Decisions
 - Resolution is greedy (highest satisfying version, no backtracking). A later range that rejects an earlier pick is reported as `Unsatisfiable`.
 - Clashes are reported in the plan, not as errors, so the UI can explain and let the user decide.
+- Why Windows does not start a program (it wants an administrator, the file is damaged, a rule of the PC forbids it) and a drive or network folder that is gone have words of their own in `io_message`, with what to do about it.

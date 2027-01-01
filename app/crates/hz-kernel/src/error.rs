@@ -56,6 +56,14 @@ pub fn io_message(e: &std::io::Error) -> String {
     let what = match (e.raw_os_error().filter(|_| cfg!(windows)), e.kind()) {
         (Some(32 | 33), _) => "another program is using it (close it, or a window open in that folder, and try again)",
         (Some(225 | 226), _) => "a security program on this PC blocked it",
+        // a program that Windows does not start: 740 wants an administrator, 193 and 216 are no program for this PC (or half a
+        // file), 1260 and 4551 are switched off by a rule of the PC or by Smart App Control
+        (Some(740), _) => "it asks to be run as administrator. Switch that off in the file's Properties, under Compatibility, or start HorizonMods as administrator",
+        (Some(193 | 216), _) => "the file is damaged, or was made for another kind of PC. Install or repair it again",
+        (Some(1260 | 4551), _) => "a rule of this PC (Smart App Control, or whoever manages the PC) does not allow that program",
+        // a drive that was pulled out or is failing, and a shared folder that is out of reach
+        (Some(21 | 433 | 1006 | 1117 | 1167), _) => "the drive it is on does not answer. Check that it is connected",
+        (Some(53 | 59 | 64 | 67), _) => "the network folder it is on can't be reached. Check the connection",
         (Some(5), _) | (_, PermissionDenied) => "access was denied",
         (Some(112 | 39), _) | (_, StorageFull) => "the disk is full",
         (_, NotFound) => "it was not found",
@@ -129,6 +137,29 @@ mod tests {
             assert_eq!(io_message(&std::io::Error::from_raw_os_error(n)), text);
         }
         assert_eq!(io_message(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)), "access was denied");
+    }
+
+    /// A game that does not start, or a drive that was pulled out: the message says what to do, not only a number.
+    #[test]
+    #[cfg(windows)]
+    fn a_program_that_windows_does_not_start_is_told_with_what_to_do() {
+        let file = std::env::temp_dir().join(format!("hz-kernel-half-a-program-{}.exe", std::process::id()));
+        std::fs::write(&file, b"MZ").unwrap();
+        let e = std::process::Command::new(&file).spawn().unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        assert!(io_message(&e).starts_with("the file is damaged, or was made for another kind of PC"), "{}", io_message(&e));
+        for (numbers, text) in [
+            (&[740][..], "it asks to be run as administrator"),
+            (&[193, 216], "the file is damaged"),
+            (&[1260, 4551], "a rule of this PC"),
+            (&[21, 433, 1006, 1117, 1167], "the drive it is on does not answer"),
+            (&[53, 59, 64, 67], "the network folder it is on can't be reached"),
+        ] {
+            for n in numbers {
+                let said = io_message(&std::io::Error::from_raw_os_error(*n));
+                assert!(said.starts_with(text) && said.ends_with(&format!("(error {n})")), "{said}");
+            }
+        }
     }
 
     #[test]
