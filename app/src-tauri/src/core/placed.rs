@@ -198,18 +198,42 @@ impl Backend {
 
     /// The game at `root` may be one that was moved with its mods in place: then its record and its loadouts move with it.
     pub(crate) fn follow_moved_game(&self, root: &Path, store: &str) -> Res<()> {
-        let Some(old) = hz_apply::adopt_moved(&self.dirs.state, root)? else { return Ok(()) };
+        let Some(old) = hz_apply::adopt_moved(&self.dirs.state, root)? else { return self.follow_gone_game(root, store) };
         let (from, to) = (old.display().to_string(), root.display().to_string());
         let games = self.vault().games()?;
         if let Some(row) = games.iter().find(|g| g.root == from)
             && !games.iter().any(|g| g.root == to)
         {
-            self.vault().move_game(row.id, &to, store)?;
-            if self.kv("game.active").as_deref() == Some(super::game::install_id(&row.store, &from).as_str()) {
-                self.set_kv("game.active", &super::game::install_id(store, &to))?;
-            }
+            self.move_game_row(row, &to, store)?;
         }
         self.notice("files", &format!("The game moved from {from} to {to}. HorizonMods found its mods there and goes on from there."));
+        self.recover_ledgers(); // what stopped halfway in the old folder can be finished here
+        Ok(())
+    }
+
+    fn move_game_row(&self, row: &hz_vault::Game, to: &str, store: &str) -> Res<()> {
+        self.vault().move_game(row.id, to, store)?;
+        if self.kv("game.active").as_deref() == Some(super::game::install_id(&row.store, &row.root).as_str()) {
+            self.set_kv("game.active", &super::game::install_id(store, to))?;
+        }
+        Ok(())
+    }
+
+    /// A game folder that is new here, while the game is gone from one that is listed: it was moved without mods in it (Steam
+    /// does that), or installed again elsewhere. The loadouts go on with it: nothing else would ever show them again.
+    fn follow_gone_game(&self, root: &Path, store: &str) -> Res<()> {
+        let to = root.display().to_string();
+        let games = self.vault().games()?;
+        if games.iter().any(|g| g.root == to) {
+            return Ok(());
+        }
+        let gone: Vec<_> = games.iter().filter(|g| g.store != "none" && self.game_is_gone(Path::new(&g.root))).collect();
+        let used = self.kv("game.active").unwrap_or_default();
+        let row = gone.iter().find(|g| super::game::install_id(&g.store, &g.root) == used).or(gone.first().filter(|_| gone.len() == 1));
+        if let Some(row) = row {
+            self.move_game_row(row, &to, store)?;
+            self.notice("game", &format!("The game is no longer in {}, and there is one in {to}. Your loadouts go on there.", row.root));
+        }
         Ok(())
     }
 }
