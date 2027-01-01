@@ -107,5 +107,6 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Workshop upload sends the pack in one request (gateway limit 100 MiB), not 64 MiB chunks. Yanked versions are shown as `rejected`
   with a note because the UI has no yanked state.
 - Dependencies are not auto-installed; a missing need is reported when planning.
+- Play time goes to the server every five minutes while the game runs and once it is closed, a few mods at a time in turn: one person may send 40 changes a minute.
 - Real game identifiers in `GameSpec` are placeholders (hz-locate): until `game.spec` is set no install is found on a real machine.
 - No Tauri-level integration test (needs a window); pickers and deep-link registration are manual checks.
