@@ -12,3 +12,4 @@ The `.hzpack` format: manifest validation, safe reading/extraction, deterministi
 ## Decisions
 - Range syntax is checked with `hz_kernel::graph::parse_range` (npm-style subset; no `||`).
 - `tests/fixtures.rs` runs `shared/fixtures/packs/{valid,invalid}`; each invalid file must produce its `_expect` code.
+- A pack no player could use is not built: a file installed where another rule needs a folder, or another file installed over the mod's own code.

@@ -86,6 +86,39 @@ fn secret_reason(rel: &str, path: &Path) -> Option<&'static str> {
     None
 }
 
+/// Refuses what no player could use: a file installed where another rule needs a folder, which stops every launch, and code of
+/// the mod that another rule puts a different file over, so it never runs. The server refuses the same.
+fn can_be_installed(m: &crate::PackManifest, files: &[(String, std::path::PathBuf)]) -> Result<(), AppError> {
+    // where each file ends up, as the launcher works it out: the last rule for a place wins. With "/" as the lowest letter a
+    // file is directly followed by what would lie in a folder of its name.
+    let mut installed = std::collections::BTreeMap::new();
+    for p in &m.place {
+        let Some(dest) = p.dest.as_deref() else { continue };
+        let (src, into) = (p.src.trim_end_matches('/'), dest.trim_end_matches('/'));
+        for (name, _) in files {
+            let to = match name.strip_prefix(src) {
+                Some("") if dest.ends_with('/') => format!("{into}/{}", name.rsplit('/').next().unwrap_or(name)),
+                Some("") => into.to_owned(),
+                Some(rest) if rest.starts_with('/') => format!("{into}{rest}"),
+                _ => continue,
+            };
+            installed.insert(to.to_lowercase().replace('/', "\0"), (to, name.as_str()));
+        }
+    }
+    let refuse = |message: String, path: &str| Err(AppError::new(ErrorCode::Invalid, message).with("path", path));
+    for ((file, (to, name)), (next, (_, other))) in installed.iter().zip(installed.iter().skip(1)) {
+        if next.strip_prefix(file.as_str()).is_some_and(|rest| rest.starts_with('\0')) {
+            return refuse(format!("pack.json installs {name} as the file {to}, but {other} needs a folder of that name. Nobody could play with the mod: change one of the two rules"), name);
+        }
+    }
+    for code in m.entry.iter().map(|e| &e.file).chain(m.launch.iter().map(|l| &l.exe)) {
+        if !installed.values().any(|(_, name)| name == code) {
+            return refuse(format!("{code} is the code this mod runs, but pack.json installs another file in its place, so it would never run. Change one of the two rules"), code);
+        }
+    }
+    Ok(())
+}
+
 /// Like `build_pack`, but the files and folders named in `exclude` (paths inside the folder) stay out of the pack. `pack.json` cannot be left out,
 /// and a left-out file must not be one the manifest still relies on: every `place` rule that has files in the folder keeps at least one, and every `entry` and the launch program are in the pack.
 pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>, AppError> {
@@ -124,6 +157,7 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
     if let Some(code) = parsed.entry.iter().map(|e| &e.file).chain(parsed.launch.iter().map(|l| &l.exe)).find(|f| !files.iter().any(|(n, _)| n == *f)) {
         return Err(AppError::new(ErrorCode::Invalid, format!("{code} is not in the folder. It is the code this mod runs: build it, copy it there and try again")).with("path", code.clone()));
     }
+    can_be_installed(&parsed, &files)?;
     // A repository folder can hold secrets that are not part of the mod. Rather than publish a private key or token
     // by accident, refuse the build and name the file; the creator removes it or leaves it out of the build on purpose.
     if let Some((name, why)) = files.iter().find_map(|(n, p)| secret_reason(n, p).map(|w| (n.clone(), w))) {
@@ -238,6 +272,37 @@ mod tests {
         assert!(err.message.contains("d/"), "{}", err.message);
         // one file of the folder may go as long as the rule still has something to install
         assert!(build_pack_excluding(t.path(), &["d/a.txt".to_owned()]).is_ok());
+    }
+
+    #[test]
+    fn a_pack_nobody_could_play_with_is_refused() {
+        let t = folder();
+        fs::write(t.path().join("one.dll"), "MZ").unwrap();
+        fs::write(t.path().join("two.txt"), "x").unwrap();
+        let build = |place: serde_json::Value, code: bool| {
+            let mut m: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+            m["place"] = place;
+            if code {
+                m["class"] = "plugin".into();
+                m["entry"] = serde_json::json!([{ "file": "one.dll", "kind": "pulse" }]);
+            }
+            fs::write(t.path().join("pack.json"), m.to_string()).unwrap();
+            build_pack(t.path()).map_err(|e| e.message)
+        };
+        let rule = |src: &str, dest: &str| serde_json::json!({ "src": src, "dest": format!("game:/horizon/{dest}") });
+
+        // a file where another rule, or a file of a folder, needs a folder
+        for place in [[rule("two.txt", "x"), rule("one.dll", "X/y")], [rule("d/", "x"), rule("two.txt", "x/A.txt/b")]] {
+            assert!(build(place.into(), false).unwrap_err().contains("needs a folder of that name"));
+        }
+        // "x y" sorts between "x" and "x/y" and must not hide them from each other
+        assert!(build(serde_json::json!([rule("two.txt", "x"), rule("d/a.txt", "x y"), rule("one.dll", "x/y")]), false).is_err());
+        assert!(build(serde_json::json!([rule("two.txt", "x"), rule("one.dll", "xy/z")]), false).is_ok());
+
+        // another file over the code; over anything else it is an override, which may be meant
+        assert!(build(serde_json::json!([rule("one.dll", "plugins/"), rule("two.txt", "plugins/ONE.dll")]), true).unwrap_err().starts_with("one.dll is the code this mod runs"));
+        assert!(build(serde_json::json!([rule("two.txt", "plugins/one.dll"), rule("one.dll", "plugins/")]), true).is_ok());
+        assert!(build(serde_json::json!([rule("d/", "x"), rule("two.txt", "x/a.txt")]), false).is_ok());
     }
 
     #[test]
