@@ -316,12 +316,20 @@ impl Backend {
     }
 
     /// At start: a copy that was set aside when the app stopped in the middle of `unpack_replacing` goes back, unless the new
-    /// one had already taken its place.
+    /// one had already taken its place. The same for an unpack that was cut off, and what it had written is removed.
     pub(crate) fn recover_replaced(&self) {
         for e in std::fs::read_dir(&self.dirs.staging).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some(original) = name.strip_prefix(REPLACED) else { continue };
-            let dir = self.dirs.staging.join(original);
+            let dir = if let Some(original) = name.strip_prefix(REPLACED) {
+                self.dirs.staging.join(original)
+            } else if name.starts_with(hz_apply::UNPACKING) {
+                match hz_apply::StagedPack::open(&e.path()).ok().filter(|_| name.ends_with("-old")) {
+                    Some(old) => self.staged_dir(&old.manifest.ident, &old.manifest.rev.to_string()),
+                    None => e.path(), // only part of a pack
+                }
+            } else {
+                continue;
+            };
             if dir.is_dir() {
                 let _ = std::fs::remove_dir_all(e.path());
             } else {
