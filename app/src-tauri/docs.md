@@ -72,7 +72,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   `challenge` = base64url(SHA-256(verifier)), the `/auth/exchange` body the verifier. Debug builds can use the gateway's dev session
   instead (env vars in README).
 - App updater (`hz_updates_apply_app`) downloads a signed update, reports it through `appUpdate` and restarts. It waits while the game
-  runs, a port is installed or mods download.
+  runs, a port is installed or mods download, and while saves are copied, a mod is built, sent or added from a file, or the game is reset (`at_work`).
 - Launch starts the game exe directly (`LaunchPlan::direct`) unless a switched-on `hook` pack declares `launch{exe,args}`: then that
   installed file runs with the args and the game exe last (`via_wrapper`). Two loaders on is refused; Safe launch never blames the loader;
   Stock launch ignores it. Store-specific start methods are not wired. shortcut: a loader that hands off and exits ends the "launch" state early.

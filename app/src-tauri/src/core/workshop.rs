@@ -753,6 +753,7 @@ impl Backend {
 
     /// Replaces the waiting screenshots with these files of your verified repository. The server reads them itself, nothing is uploaded from here.
     pub fn workshop_set_gallery(&self, ident: &str, paths: &[String], repo: Option<&str>, pairs: &[(u8, u8)]) -> Res<Value> {
+        let _work = self.at_work();
         let (token, slug) = self.own_slug(ident)?;
         if self.unsent(ident).is_some() {
             return Err(invalid("Send the first version to review first. Screenshots can be added right after it."));
@@ -953,6 +954,7 @@ impl Backend {
     /// `pack.json`, and builds a reproducible `.hzpack` in the app's builds folder.
     /// `exclude`: files and folders of the chosen folder that stay out of the pack (a repository holds a lot that is not the mod).
     pub fn workshop_build_pack(&self, raw: &str, manifest: &Value, exclude: &[String]) -> Res<BuiltPack> {
+        let _work = self.at_work();
         let folder = existing_dir(raw)?;
         let m = hz_pack::validate(manifest).map_err(|issues| invalid(describe_issues(&issues)))?;
         let mut files = Vec::new();
@@ -994,6 +996,7 @@ impl Backend {
 
     /// Publishes a pack you already committed to your verified GitHub or Radicle repository: the server reads it from there. `pack_path` is the path inside the repository.
     pub fn workshop_publish_repo(&self, req: &PublishRequest) -> Res<WorkshopProject> {
+        let _work = self.at_work();
         let (token, _) = self.require_member()?;
         let project = self.workshop_projects()?.into_iter().find(|p| p.id == req.project_id).ok_or_else(|| not_found("No such project."))?;
         check_release(req)?;
@@ -1027,6 +1030,7 @@ impl Backend {
     }
 
     pub fn workshop_publish(&self, req: &PublishRequest) -> Res<WorkshopProject> {
+        let _work = self.at_work();
         let (token, _) = self.require_member()?;
         if !FOLDER_UPLOAD && !cfg!(test) {
             return Err(invalid("Publishing a pack from a file is switched off for now. Commit the pack to your repository and publish it from there."));
