@@ -569,6 +569,7 @@ impl Backend {
             return Err(invalid("No such copy."));
         }
         let dir = self.saves_dir().ok_or_else(|| invalid("Choose the save folder first."))?;
+        let _hold = self.hold_launch()?;
         let (there, listed) = (scan(&data)?.files.len(), self.snapshot_list().into_iter().find(|s| s.id == id).map_or(0, |s| s.files as usize));
         if there < listed {
             return Err(invalid(format!("Nothing was changed: this copy is damaged, {} of its {listed} files are gone. Put another copy back.", listed - there)));

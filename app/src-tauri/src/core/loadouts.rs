@@ -200,6 +200,7 @@ impl Backend {
     }
 
     pub fn loadouts_activate(&self, id: &str) -> Res<()> {
+        let _hold = self.hold_launch()?;
         self.require_game_stopped()?;
         let l = self.loadout_by_id(id)?;
         self.set_kv(&format!("loadout.active.{}", l.game_id), &l.id.to_string())?;

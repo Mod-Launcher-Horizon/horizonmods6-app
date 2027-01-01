@@ -139,6 +139,53 @@ fn a_copy_with_files_missing_does_not_replace_the_saves() {
     assert_eq!(std::fs::read(dir.join("slot0.sav")).unwrap(), b"current");
 }
 
+/// Pressed while a launch is being prepared, each of these would change what that launch has already read, or is about to.
+#[test]
+fn saves_loadout_and_game_folder_stay_as_they_are_while_the_game_is_being_started() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 3).unwrap();
+    let copy = e.b.snapshot_now().unwrap().snapshots[0].id.clone();
+    e.b.loadouts_create("One").unwrap();
+    let other = e.b.loadouts_create("Other").unwrap().id;
+    let first = e.b.game_status().active_id.unwrap();
+    let folder = e.scratch.path().join("second");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Game.exe"), b"exe").unwrap();
+    let exe = folder.join("Game.exe").to_string_lossy().into_owned();
+    let second = e.b.add_game_folder(&exe).unwrap().active_id.unwrap();
+    e.b.select_install(&first).unwrap();
+    let (saves, kept) = (snapshot(&dir), e.b.saves_get().unwrap().snapshots.len());
+    for phase in [LaunchPhase::Applying, LaunchPhase::Verifying, LaunchPhase::Starting] {
+        e.b.set_launch(super::super::dto::LaunchState { phase, mode: Some(LaunchMode::Modded), message: String::new(), suspect: None });
+        for said in [
+            e.b.snapshot_restore(&copy).map(drop),
+            e.b.loadouts_activate(&other),
+            e.b.select_install(&second).map(drop),
+            e.b.remove_install(&second).map(drop),
+            e.b.add_game_folder(&exe).map(drop),
+        ] {
+            assert!(said.unwrap_err().message.contains("The game is being started"), "{phase:?}");
+        }
+    }
+    assert_eq!((snapshot(&dir), e.b.saves_get().unwrap().snapshots.len()), (saves, kept));
+    assert!(e.b.loadouts_list().unwrap().iter().all(|l| l.id != other || !l.active));
+    assert_eq!(e.b.game_status().active_id.unwrap(), first);
+    e.b.set_launch(super::super::dto::LaunchState::idle(""));
+
+    // the other way round: a launch waits for saves that are being put back
+    let hold = e.b.hold_launch().unwrap();
+    let b = e.b.clone();
+    let launch = std::thread::spawn(move || b.launch(LaunchMode::Stock));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(lock(&e.spawner.started).is_empty() && !launch.is_finished());
+    drop(hold);
+    launch.join().unwrap().unwrap();
+    wait_idle(&e.b);
+    assert_eq!(lock(&e.spawner.started).len(), 1);
+    e.b.snapshot_restore(&copy).unwrap();
+}
+
 #[test]
 fn launches_never_delete_a_copy_the_player_made() {
     let e = Env::new();

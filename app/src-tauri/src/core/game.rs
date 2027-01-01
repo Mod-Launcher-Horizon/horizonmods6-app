@@ -202,6 +202,7 @@ impl Backend {
 
     /// The player picked the game's folder (the exe is found by content, any name) or the .exe itself. Remember it and make it active.
     pub fn add_game_folder(&self, picked: &str) -> Res<GameStatus> {
+        drop(self.hold_launch()?); // it is selected at the end
         let given = std::path::Path::new(picked);
         // the folder the game's folder is in will do, when there is one game in it
         let below = if given.is_dir() && hz_locate::detect::find_exe(given, &self.known_exes()).is_none() && !self.deps.probe.is_file(&given.join(&self.spec.exe_name)) {
@@ -257,6 +258,7 @@ impl Backend {
     }
 
     pub fn select_install(&self, id: &str) -> Res<GameStatus> {
+        let _hold = self.hold_launch()?;
         {
             let mut gc = lock(&self.game);
             if !gc.installs.iter().any(|i| i.dto.id == id) {
@@ -273,6 +275,7 @@ impl Backend {
     /// Takes a folder that was added by hand off the list, with its loadouts. The mods in it are taken out first. The game
     /// itself is not touched.
     pub fn remove_install(&self, id: &str) -> Res<GameStatus> {
+        let _hold = self.hold_launch()?;
         self.require_game_stopped()?;
         let i = lock(&self.game).installs.iter().find(|i| i.dto.id == id).cloned().ok_or_else(|| not_found("That game install is no longer there. Rescan and try again."))?;
         if i.dto.store != "manual" {

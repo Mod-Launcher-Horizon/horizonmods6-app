@@ -188,6 +188,8 @@ pub struct Backend {
     /// The first look for the game, which the first answer about it waits for.
     first_scan: std::sync::Once,
     pub(crate) launch: Mutex<apply::LaunchCtl>,
+    /// See `hold_launch`.
+    pub(crate) hold: Mutex<()>,
     pub(crate) queue: Queue,
     pub(crate) book: Mutex<transfers::Book>,
     /// Downloads that were running when the app closed: row, mod and version. They go on once the index is read.
@@ -267,6 +269,7 @@ impl Backend {
             game: Mutex::default(),
             first_scan: std::sync::Once::new(),
             launch: Mutex::default(),
+            hold: Mutex::default(),
             queue,
             book: Mutex::default(),
             unfinished: Mutex::default(),
