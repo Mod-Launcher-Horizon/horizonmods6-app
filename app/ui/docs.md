@@ -3,7 +3,7 @@
 ## Screens (routes use a hash router)
 | Route | Screen | Notes |
 |---|---|---|
-| `/onboarding` | Onboarding | Shown until `settings.onboarded`. Welcome, game detection, deploy method, hooks (rendered from `game.hooks`, never hardcoded), Launch / Launch stock / Safe / Reset explainer. |
+| `/onboarding` | Onboarding | Shown until `settings.onboarded`. Welcome, game detection, deploy method, hooks (rendered from `game.hooks`, never hardcoded), Launch / Launch stock / Safe / Reset explainer. Shows the notifications (`components/Toasts.tsx`) like the Shell does, so a refused folder or a failed sign-in says why. |
 | `/` | Home | Game card, Launch + mode switch (Modded/Stock/Safe), preview dialog, Reset to stock, "Since your last visit" (updates for installed mods, replies, team messages, releases from followed creators; unread or newer than the last run, `hz.visit`) beside the Load horizon strip, library table, selected-mod panel. |
 | `/discover` | Discover | When unfiltered, each mod appears once: a featured one from 6 mods, the server's sections as shelves from 12 (3 mods at least each), the rest in one grid. Search (150 ms debounce; a bundle code is only asked about for a link, a digit or all capitals), topic facets with counts, "Fits my build", "Contains code" (client side: plugin/hook), sort, mod window with badges (checked, contains a program, fits the game build, size) and a steady height across its tabs. NSFW hidden unless `settings.nsfw`. Offline: alert with retry. |
 | `/garage` | Garage | Search, compat filter, sort, bulk on/off/uninstall, install from `.hzpack` via file picker, panel with version pin and options. Installed mods with an update say so; the list can be narrowed to them, and the mod's panel updates it (shown as Queued while on its way). |
@@ -169,7 +169,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
 | workshop | `hz_workshop_pack_pushed` | `{ folder, commit, path, built }`: whether the pushed pack is the one just built (`null`: cannot tell) |
 | system | `hz_system_report` | version, system and the end of the log as text |
-| system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
+| system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file; while "Check a file" is open, a file dropped on the window is checked there, a `.hzpack` too, and not installed) |
 | system | `hz_system_defender_scan` | `{ path }` (local Windows Defender scan of one file, nothing is uploaded or removed) |
 | ports | `hz_ports_list` | |
 | ports | `hz_ports_installed` | |
@@ -196,7 +196,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | saves | `hz_saves_find` | (folders that look like saves and changed in the last half hour) |
 | saves | `hz_saves_detect` | (the same with no time limit, for first run) |
 | saves | `hz_saves_protect` | `{ dir }` (choose it and copy it at once) |
-| saves | `hz_saves_import` | `{ path }` (a folder or .zip kept as a copy) |
+| saves | `hz_saves_import` | `{ path }` (a folder or .zip kept as a copy; what is dropped while the saves box is on screen, unless it is a mod or a loadout) |
 | saves | `hz_saves_export` | `{ to }` |
 | saves | `hz_saves_snapshot` | |
 | saves | `hz_saves_restore` | `{ id }` |

@@ -5,6 +5,7 @@ import { ChooseGameFolder, Cover, GameIcon } from "../components/ui";
 import { IS_DESKTOP, WindowControls } from "../components/WindowControls";
 import { FindSaves } from "../components/FindSaves";
 import { SavesDrop, SavesFound } from "../components/SaveFound";
+import { Toasts } from "../components/Toasts";
 import type { Saves } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
@@ -57,12 +58,12 @@ export function Onboarding() {
             {game?.installs.length ? (
               <fieldset className="stack-s"><legend className="sr-only">Game installation</legend>
                 {game.installs.map((i) => (
-                  <label key={i.id} className="row-card"><input type="radio" name="install" checked={game.activeId === i.id} onChange={() => void backend.game.selectInstall(i.id).then(refresh)} />
+                  <label key={i.id} className="row-card"><input type="radio" name="install" checked={game.activeId === i.id} onChange={() => void act(() => backend.game.selectInstall(i.id)).then(refresh)} />
                     <GameIcon src={i.icon} size={40} /><span><strong>{i.store}</strong> build {i.build ?? "unknown"}<br /><span className="mono muted small">{i.path}</span></span></label>
                 ))}
               </fieldset>
             ) : <p>We did not find the game. Choose its folder below, or continue and set it up later.</p>}
-            <div className="row-end start"><button type="button" className="btn" onClick={() => void backend.game.rescan().then(refresh)}>Look again</button></div>
+            <div className="row-end start"><button type="button" className="btn" onClick={() => void act(() => backend.game.rescan()).then(refresh)}>Look again</button></div>
             <ChooseGameFolder />
             {game?.installs.some((i) => i.id === game.activeId && (i.needsLauncher ?? i.consoleBuild)) && <p className="note note-info" role="note">This copy of the game does not start by itself on this PC. You need a game port or your own launcher: after setup, Home offers a port with one button.</p>}
             {!game?.installs.length && <p className="muted small">Look for the folder that holds the game’s program. Steam keeps games under steamapps/common, Epic under the folder you chose when you installed it.</p>}
@@ -99,6 +100,7 @@ export function Onboarding() {
         </div>
       </div>
     </div>
+    <Toasts />
     </div>
   );
 }

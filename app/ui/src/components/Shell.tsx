@@ -1,15 +1,15 @@
 import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
-import { moves, useChanged } from "../lib/motion";
+import { useChanged } from "../lib/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useApp, useAppStore, useBackend, updatesFound } from "../state/store";
 import { NotesBell } from "./NotesBell";
 import { GameIcon } from "./ui";
+import { useImportLoadout } from "../screens/Loadouts";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { hzpackPaths } from "../lib/files";
+import { dropWords, sortDropped, type Dropped } from "../lib/files";
 import { IS_DESKTOP, WindowControls } from "./WindowControls";
-import type { Toast } from "../state/store";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Icon } from "./icons";
 import { Palette } from "./Palette";
@@ -18,6 +18,7 @@ import { PORTS_EVENT, GamePortsModal } from "./GamePorts";
 import { PortUpdates } from "./PortUpdates";
 import { CodeAsk } from "./CodeAsk";
 import { InstallAsk } from "./InstallAsk";
+import { Toasts } from "./Toasts";
 import { UpdateApp } from "./UpdateApp";
 import { PasskeyAsk } from "./PasskeyAsk";
 import type { IndexStatus, PortUpdate } from "../ipc/contract";
@@ -43,36 +44,6 @@ function Count({ n }: { n: number }) {
 const PAGE_TITLE = [...TABS, ...TOOLS].filter((t) => t.to !== "/").map((t) => [t.to, t.label] as const).concat([["/settings", "Settings"], ["/sign-in", "Account"], ["/creator", "Creator"], ["/bundle", "Bundle"]] as never[]);
 // Store-like pages use the full width; library-like pages get the left list.
 const WIDE = ["/discover", "/workshop"];
-
-const TOAST_ICON = { ok: "check", error: "alert", info: "info" } as const;
-
-/**
- * A notification: gone by itself after a few seconds (errors stay longer), and it waits while the pointer or focus is on it.
- * A sticky one stays until closed.
- */
-function ToastItem({ t, onDismiss }: { t: Toast; onDismiss(): void }) {
-  const [hold, setHold] = useState(false);
-  const close = useRef(onDismiss);
-  close.current = onDismiss;
-  const [leaving, setLeaving] = useState(false);
-  /** It folds away before it goes; where nothing moves it goes at once. */
-  const leave = () => { if (!moves()) return close.current(); setLeaving(true); window.setTimeout(() => close.current(), 160); };
-  const go = useRef(leave);
-  go.current = leave;
-  useEffect(() => {
-    if (hold || t.sticky || t.kind === "error") return;
-    const id = window.setTimeout(() => go.current(), t.action ? 10_000 : 5_000);
-    return () => window.clearTimeout(id);
-  }, [hold, t.id, t.kind, t.sticky, t.action]);
-  return (
-    <div className={`toast toast-${t.kind}${leaving ? " leaving" : ""}`} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
-      <span className="toast-ico" aria-hidden="true"><Icon name={TOAST_ICON[t.kind]} /></span>
-      <span className="toast-text">{t.text}</span>
-      {t.action && <button type="button" className="btn btn-s" onClick={() => { t.action?.run(); leave(); }}>{t.action.label}</button>}
-      <button type="button" className="icon-btn toast-x" onClick={leave} aria-label="Dismiss notification" title="Dismiss"><Icon name="x" size={14} /></button>
-    </div>
-  );
-}
 
 export const LAUNCH_LABEL = { modded: "Launch with mods", stock: "Launch stock", safe: "Safe launch" } as const;
 
@@ -148,27 +119,37 @@ export function Shell() {
   const installFile = useApp((s) => s.installFile);
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refresh);
-  const [dragging, setDragging] = useState(false);
-  // Dropping .hzpack files on the window installs them (desktop only; the browser preview has no file paths).
+  /** What is held over the window right now, if dropping it there would do something or has to be refused. */
+  const [dragging, setDragging] = useState<Dropped | null>(null);
+  const importLoadout = useImportLoadout();
+  const importDropped = useRef(importLoadout);
+  importDropped.current = importLoadout;
+  // Dropping .hzpack files on the window installs them, .hzloadout files are imported (desktop only; the browser preview has no file paths).
   useEffect(() => {
     if (!IS_DESKTOP) return;
     let off: (() => void) | undefined;
     let dead = false;
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
-      // a saves drop zone on the screen shows its own highlight
-      if (p.type === "over") setDragging(!document.querySelector("[data-save-drop]"));
-      else if (p.type === "drop") {
-        setDragging(false);
+      // "Check a file" is open: what is dropped is checked there, and never installed
+      if (document.querySelector("[data-check-drop]")) return setDragging(null);
+      if (p.type === "over") return; // the files were named when they came in
+      if (p.type === "leave") return setDragging(null);
+      const files = sortDropped(p.paths);
+      const { packs, loadouts, other } = files;
+      // a saves drop zone on the screen takes what is neither a mod nor a loadout, and shows its own highlight
+      const elsewhere = p.paths.length === 0 || (packs.length + loadouts.length === 0 && !!document.querySelector("[data-save-drop]"));
+      if (p.type === "enter") setDragging(elsewhere ? null : files);
+      else {
+        setDragging(null);
+        if (elsewhere) return;
         void (async () => {
-          const packs = hzpackPaths(p.paths);
-          // a saves drop zone on the screen takes anything that is not a mod
-          if (!packs.length && document.querySelector("[data-save-drop]")) return;
-          if (packs.length < p.paths.length) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
+          if (other.length > 0) toast("error", "Only .hzpack files can be installed here. If you downloaded a .zip, look inside it for a .hzpack; a mod made for another tool cannot be installed.");
           for (const f of packs) await installFile(f);
-          await refresh();
+          if (packs.length > 0) await refresh();
+          for (const f of loadouts) await importDropped.current(f, () => void navigate("/loadouts"));
         })();
-      } else setDragging(false);
+      }
     }).then((u) => { if (dead) u(); else off = u; });
     return () => { dead = true; off?.(); };
   }, [backend, installFile, refresh, toast]);
@@ -181,22 +162,11 @@ export function Shell() {
   const loadouts = useApp((s) => s.loadouts);
   const account = useApp((s) => s.account);
   const online = useApp((s) => s.online);
-  const toasts = useApp((s) => s.toasts);
-  const dismiss = useApp((s) => s.dismissToast);
   const paletteOpen = useApp((s) => s.paletteOpen);
   const clashes = useOpenClashes();
   const flagged = new Set(clashes.flatMap((c) => c.idents));
   // the same things Home asks you to check
   const needsLook = (m: (typeof mods)[number]) => flagged.has(m.ident) || m.damaged || m.codeChanged || m.compat === "needs-update" || m.compat === "incompatible" || lacks(m, mods).length > 0;
-  // how tall the messages at the bottom are right now, so windows over the app end above them
-  const [toastRow, setToastRow] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!toastRow || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement.style;
-    const watch = new ResizeObserver(() => root.setProperty("--toasts-h", `${toastRow.offsetHeight}px`));
-    watch.observe(toastRow);
-    return () => { watch.disconnect(); root.removeProperty("--toasts-h"); };
-  }, [toastRow]);
   const launchGame = useApp((s) => s.launchGame);
   const running = useApp((s) => s.game?.running ?? false);
   const select = useApp((s) => s.select);
@@ -374,10 +344,8 @@ export function Shell() {
         </NavLink>
         <span className="status-item muted">{running ? "Game running" : "Game stopped"}</span>
       </footer>
-      <div ref={setToastRow} className="toasts" role="region" aria-label="Notifications" aria-live="polite">
-        {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
-      </div>
-      {dragging && <div className="drop-overlay" role="status">Drop a .hzpack file to install it</div>}
+      <Toasts />
+      {dragging && <div className="drop-overlay" role="status">{dropWords(dragging)}</div>}
       {paletteOpen && <Palette />}
     </div>
   );
