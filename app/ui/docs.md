@@ -31,7 +31,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 
 | Area | Command | Args |
 |---|---|---|
-| game | `hz_game_status` | |
+| game | `hz_game_status` | (the Garage's panel shows it while no mod is chosen; in a window under 900 px the panel is 168 px wide, and everything in it has to fit that) |
 | game | `hz_game_rescan` | |
 | game | `hz_game_select_install` | `{ id }` |
 | game | `hz_game_add_folder` | `{ path }` (the game's folder; the exe is found by its bytes, any file name; an .exe path also works; returns status with the new active install and its icon) |
