@@ -20,6 +20,49 @@ fn a_picked_program_that_is_not_the_game_is_refused() {
     assert_eq!(e.b.vault().games().unwrap().len(), 1, "nothing was remembered");
 }
 
+/// The same folder can be known to a store, to the player or to both, and that changes: it stays one game with its loadouts.
+#[test]
+fn a_folder_stays_the_same_game_when_a_store_finds_it_or_forgets_it() {
+    let e = Env::new();
+    let list = e.scratch.path().join("pd/Epic/EpicGamesLauncher/Data/Manifests/a.item");
+    let stored = std::fs::read(&list).unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.b.loadouts_create("Weekend").unwrap();
+    let first = e.b.game_status().active_id.unwrap();
+    let same = |what: &str| {
+        let s = e.b.game_status();
+        assert_eq!(s.installs.len(), 1, "{what}");
+        assert_eq!(s.active_id.as_deref(), Some(s.installs[0].id.as_str()), "{what}");
+        assert_eq!(e.b.kv("game.active").filter(|k| !k.is_empty()).unwrap_or(s.installs[0].id.clone()), s.installs[0].id, "{what}: the choice goes on");
+        assert!(e.b.library_list().unwrap()[0].enabled, "{what}");
+        assert_eq!(e.b.loadouts_list().unwrap().len(), 2, "{what}");
+        assert!(e.b.notices_unread().unwrap().is_empty(), "{what}: nothing to tell");
+    };
+
+    // the store's own program was removed, the game is still there
+    std::fs::remove_file(&list).unwrap();
+    assert!(e.b.rescan().unwrap().installs.is_empty());
+    assert_eq!(e.b.add_game_folder(e.game.to_str().unwrap()).unwrap().installs[0].store, "manual");
+    same("picked by hand");
+    assert_ne!(e.b.game_status().active_id.unwrap(), first);
+
+    std::fs::write(&list, &stored).unwrap();
+    assert_eq!(e.b.rescan().unwrap().installs[0].store, "epic");
+    same("found by the store");
+    std::fs::remove_file(&list).unwrap();
+    assert_eq!(e.b.rescan().unwrap().installs[0].store, "manual");
+    same("forgotten by the store");
+
+    // Windows does not tell letter case apart, and a store writes what it likes
+    #[cfg(windows)]
+    {
+        let item = json!({"AppName": "PLACEHOLDER", "InstallLocation": e.game.display().to_string().to_uppercase()});
+        std::fs::write(&list, item.to_string()).unwrap();
+        assert_eq!(e.b.rescan().unwrap().installs[0].store, "epic");
+        same("in other letters");
+    }
+}
+
 #[test]
 fn a_folder_added_by_mistake_can_be_removed_with_what_was_put_in_it() {
     let e = Env::new();

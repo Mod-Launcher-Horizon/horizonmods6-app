@@ -210,7 +210,7 @@ impl Backend {
         Ok(())
     }
 
-    fn move_game_row(&self, row: &hz_vault::Game, to: &str, store: &str) -> Res<()> {
+    pub(crate) fn move_game_row(&self, row: &hz_vault::Game, to: &str, store: &str) -> Res<()> {
         self.vault().move_game(row.id, to, store)?;
         if self.kv("game.active").as_deref() == Some(super::game::install_id(&row.store, &row.root).as_str()) {
             self.set_kv("game.active", &super::game::install_id(store, to))?;
