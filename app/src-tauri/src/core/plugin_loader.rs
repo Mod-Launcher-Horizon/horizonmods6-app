@@ -108,6 +108,34 @@ pub(crate) fn decide(root: &Path, game: &Path, runner: &Path, mods: &[PlanMod], 
     }))
 }
 
+/// The plugins the loader was given for a launch, and where it writes how that went.
+pub(crate) struct Asked {
+    log: PathBuf,
+    /// How long the log was before the launch: what comes after is about this one.
+    from: u64,
+    files: Vec<PluginFile>,
+}
+
+/// Why Windows did not load a plugin, for the person who uses it.
+fn why(error: &str) -> String {
+    match error {
+        "5" | "225" => "Windows or a virus scanner blocked it".to_owned(),
+        "126" => "it or a file it needs is missing, often the Microsoft Visual C++ Redistributable".to_owned(),
+        "127" => "it does not fit the version of another file it needs".to_owned(),
+        "193" => "it is damaged or not made for 64-bit Windows".to_owned(),
+        "1114" => "it stopped with an error while it started".to_owned(),
+        other => format!("Windows error {other}"),
+    }
+}
+
+/// The mods whose plugin the loader says it could not load, with the reason.
+fn not_loaded<'a>(log: &str, files: &'a [PluginFile]) -> Vec<(&'a str, String)> {
+    log.lines()
+        .filter_map(|l| l.strip_prefix("failed")?.trim_start().strip_suffix(')')?.rsplit_once(" (error "))
+        .filter_map(|(dest, error)| files.iter().find(|f| f.dest == dest).map(|f| (f.ident.as_str(), why(error))))
+        .collect()
+}
+
 const RUNNER_KEY: &str = "plugins.runner";
 /// Hashes of every loader this copy has placed: an update changes the file, and the old one must still count as ours.
 const PLACED_KEY: &str = "plugins.placed";
@@ -184,6 +212,23 @@ impl Backend {
         self.set_kv_json(RUNNER_KEY, &dir.display().to_string())
     }
 
+    /// Tells the person which plugins the loader could not load in the launch that just ended; otherwise only its log would say so.
+    pub(crate) fn loader_tell(&self) {
+        use std::io::{Read, Seek};
+        let Some(asked) = super::lock(&self.launch).loader.take() else { return };
+        let mut text = Vec::new();
+        let read = std::fs::File::open(&asked.log).and_then(|mut f| {
+            f.seek(std::io::SeekFrom::Start(asked.from))?;
+            f.take(1 << 20).read_to_end(&mut text)
+        });
+        if read.is_err() {
+            return; // no log: the loader did not run
+        }
+        for (ident, why) in not_loaded(&String::from_utf8_lossy(&text), &asked.files) {
+            self.notice("loader", &format!("The plugin of {ident} was not loaded, so that mod may not have worked: {why}."));
+        }
+    }
+
     /// The loader as one more thing to apply, or what to tell the person. `mods` is the Safe-trial-filtered list. `core` is the
     /// one that runs the game: when it loads plugins itself, nothing of ours goes in.
     pub(crate) fn loader_for(&self, game: &Path, core: Option<&super::core_api::Core>, mods: &[PlanMod]) -> Res<Option<PlanMod>> {
@@ -200,6 +245,9 @@ impl Backend {
         }
         if matches!(decided, LoaderPlan::Runner(_) | LoaderPlan::Place(_)) {
             self.remember_loader()?;
+            let log = runner.join("horizon").join("logs").join("loader.log");
+            let files = plugin_files(mods, &plan).into_iter().filter(|f| f.is_one_of(&WINDOWS_PLUGINS)).collect();
+            super::lock(&self.launch).loader = Some(Asked { from: std::fs::metadata(&log).map_or(0, |m| m.len()), log, files });
         }
         match decided {
             LoaderPlan::Runner(list) => {

@@ -43,11 +43,13 @@ pub(super) fn spawn_error(e: &std::io::Error) -> String {
 pub struct LaunchCtl {
     state: LaunchState,
     bisect: Option<Bisect>,
+    /// What the plugin loader was given for the launch that runs now.
+    pub(super) loader: Option<super::plugin_loader::Asked>,
 }
 
 impl Default for LaunchCtl {
     fn default() -> Self {
-        Self { state: LaunchState::idle(""), bisect: None }
+        Self { state: LaunchState::idle(""), bisect: None, loader: None }
     }
 }
 
@@ -206,6 +208,7 @@ impl Backend {
                 return Err(invalid("A launch is already in progress."));
             }
             lc.state = LaunchState { phase: LaunchPhase::Applying, mode: Some(mode), message: "Getting ready".into(), suspect: None };
+            lc.loader = None;
         }
         self.emit("launch", &self.launch_state());
         let result = self.prepare_and_spawn(mode);
@@ -429,6 +432,7 @@ impl Backend {
             let mods = core.as_ref().map(|c| report.summary(&c.name)).unwrap_or_default();
             LaunchState::idle(format!("The game was closed. {mods}").trim_end())
         };
+        self.loader_tell();
         self.set_launch(state);
         self.send_session_playtime();
         let status = self.game_status();

@@ -324,6 +324,29 @@ fn a_plugin_launch_carries_the_plugin_loader_and_stock_launch_takes_it_away() {
 
 #[test]
 #[cfg(windows)]
+fn a_plugin_the_loader_could_not_load_is_told_after_the_game() {
+    let e = Env::new();
+    for id in ["ann/fine", "ann/odd"] {
+        let plug = PackFolder::new(id, "1.0.0").file("p.dll", b"MZ").place("p.dll", Some(&format!("game:/horizon/plugins/{id}/p.dll"))).plugin("p.dll");
+        e.b.library_install_from_file(e.pack(plug, "plug.hzpack").to_str().unwrap()).unwrap();
+        e.b.library_set_enabled(id, true).unwrap();
+    }
+    let log = e.game.join("horizon/logs/loader.log");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "failed  horizon/plugins/ann/fine/p.dll (error 5)\r\ndone    1 plugin(s)\r\n").unwrap();
+    *lock(&e.spawner.plays) = Some((e.procs.clone(), "game.exe".into()));
+    for (written, told) in [("failed  horizon/plugins/ann/odd/p.dll (error 126)\nloaded  horizon/plugins/ann/fine/p.dll\n", 1), ("loaded  horizon/plugins/ann/odd/p.dll\n", 1)] {
+        e.b.launch(LaunchMode::Modded).unwrap();
+        use std::io::Write;
+        std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(written.as_bytes()).unwrap();
+        wait_idle(&e.b);
+        let all: Vec<_> = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).filter(|t| t.contains("was not loaded")).collect();
+        assert!(all.len() == told && all.iter().all(|t| t.contains("ann/odd") && t.contains("Visual C++")), "{all:?}");
+    }
+}
+
+#[test]
+#[cfg(windows)]
 fn a_loader_placed_by_an_older_version_is_still_ours_after_an_update() {
     let e = Env::new();
     let bin = e.scratch.path().join("larp").join("bin");
