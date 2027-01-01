@@ -75,4 +75,24 @@
     ${EndIf}
     Abort
   ${EndIf}
+  ; Installed in another folder until now: that copy goes, as in an update (mods, data and shortcuts stay). Windows lists only one
+  ; HorizonMods, so nothing could remove the first copy afterwards, and it would go on starting with the computer.
+  ReadRegStr $2 SHCTX "${UNINSTKEY}" "UninstallString"
+  StrCpy $2 $2 -1 1
+  ${GetParent} $2 $2
+  ${If} $2 != ""
+  ${AndIf} $2 != $INSTDIR
+  ${AndIf} ${FileExists} "$2\uninstall.exe"
+    ClearErrors
+    ExecWait '"$2\uninstall.exe" /S /UPDATE _?=$2' $0
+    ${IfNot} ${Errors}
+    ${AndIf} $0 = 0
+      Delete "$2\uninstall.exe"
+      RMDir "$2"
+    ${EndIf}
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    ${If} $0 != ""
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --hidden'
+    ${EndIf}
+  ${EndIf}
 !macroend
