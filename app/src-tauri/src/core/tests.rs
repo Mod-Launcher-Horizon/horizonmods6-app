@@ -3529,6 +3529,16 @@ fn a_log_with_an_odd_byte_is_still_in_the_report() {
 }
 
 #[test]
+fn a_log_begun_a_moment_ago_does_not_hide_what_came_before() {
+    let e = Env::new();
+    std::fs::create_dir_all(e.b.log_file().parent().unwrap()).unwrap();
+    std::fs::write(e.b.log_file(), format!("{}what went wrong\n", "x\n".repeat(140_000))).unwrap();
+    e.b.notice("files", "the last thing");
+    let text = e.b.report_text();
+    assert!(text.contains("what went wrong") && text.ends_with("the last thing") && text.lines().count() < 70, "{text}");
+}
+
+#[test]
 fn a_reset_names_the_game_folder_that_is_not_there() {
     let e = Env::new();
     e.mod_on("ann/one", "1.0.0", "a.cfg");

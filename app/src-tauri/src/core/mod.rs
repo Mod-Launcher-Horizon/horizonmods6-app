@@ -327,7 +327,13 @@ impl Backend {
     pub fn report_text(&self) -> String {
         const LINES: usize = 60;
         // one odd byte (a crash in the middle of a write) must not lose the rest
-        let log = std::fs::read(self.log_file()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let read = |f: &Path| std::fs::read(f).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let file = self.log_file();
+        let mut log = read(&file);
+        // a new file was begun a moment ago: what led up to now is in the one before it
+        if log.lines().count() < LINES {
+            log = read(&file.with_extension("old.log")) + &log;
+        }
         let lines: Vec<&str> = log.lines().collect();
         let tail = lines[lines.len().saturating_sub(LINES)..].join("\n");
         let build = self.active_install().ok().and_then(|i| i.dto.build).unwrap_or_else(|| "unknown".into());
