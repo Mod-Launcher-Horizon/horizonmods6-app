@@ -37,11 +37,11 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | game | `hz_game_add_folder` | `{ path }` (the game's folder; the exe is found by its bytes, any file name; an .exe path also works; returns status with the new active install and its icon) |
 | game | `hz_game_remove_install` | `{ id }` (a folder added by hand: takes its mods out, forgets it and its loadouts; returns status) |
 | game | `hz_game_hero` | none; the game's banner (data URL) found by PNG header in the active install folder, or null |
-| library | `hz_library_list` | |
+| library | `hz_library_list` | (asks a lot about every mod, so nothing else should call it to look at one; the size and the files of a copy are remembered until it is unpacked again) |
 | library | `hz_library_install_from_file` | `{ path }` |
 | library | `hz_library_demo_seed` | none; installs placeholder mods that are missing, returns how many were added |
 | library | `hz_library_uninstall` | `{ ident }` |
-| library | `hz_library_repair` | `{ ident }` |
+| library | `hz_library_repair` | `{ ident }`; for a mod that is `damaged` (its `pack.json`, or a file it installs or runs, is gone from the kept copy) or has changed files |
 | library | `hz_library_set_enabled` | `{ ident, enabled }` |
 | library | `hz_library_pin_version` | `{ ident, rev }` (rev null = unpin) |
 | library | `hz_library_set_tunable` | `{ ident, key, value }` |

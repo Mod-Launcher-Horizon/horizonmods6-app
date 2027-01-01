@@ -10,8 +10,44 @@ use hz_pack::manifest::{PackClass, TunableKind};
 use hz_vault::{Entry, InstalledMod, Loadout, Source};
 use semver::Version;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex};
+
+#[cfg(test)]
+thread_local! {
+    /// How often the whole library was listed on this thread.
+    pub(crate) static LISTED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// What the Garage shows of an unpacked copy and has to walk its folder for.
+struct CopyFacts {
+    size: u64,
+    /// Where its files go in the game folder.
+    files: Vec<String>,
+}
+
+/// Remembered per copy, like `index::holds_code`: a pack unpacked again has a new `pack.json` time.
+fn copy_facts(dir: &std::path::Path) -> Arc<CopyFacts> {
+    type Known = HashMap<(PathBuf, std::time::SystemTime), Arc<CopyFacts>>;
+    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
+    let key = std::fs::metadata(dir.join("pack.json")).and_then(|m| m.modified()).ok().map(|at| (dir.to_path_buf(), at));
+    if let Some(known) = key.as_ref().and_then(|k| crate::core::lock(&KNOWN).get(k).cloned()) {
+        return known;
+    }
+    let plan = StagedPack::open(dir).and_then(|s| hz_apply::plan(&[s.to_plan_mod()]));
+    // not remembered when it could not be read: another program may hold a folder for a moment only
+    let key = key.filter(|_| plan.is_ok());
+    let files = plan.map(|p| p.files.iter().map(|f| f.dest.as_str().to_owned()).collect()).unwrap_or_default();
+    let facts = Arc::new(CopyFacts { size: super::workshop::tree_size(dir), files });
+    if let Some(key) = key {
+        crate::core::lock(&KNOWN).insert(key, Arc::clone(&facts));
+    }
+    facts
+}
+
+/// What the Garage says in place of a damaged mod's own text.
+const DAMAGED: &str = "This mod's files are missing or damaged. Press Repair to download them again.";
 
 pub(crate) fn newest_first(revs: &mut [String]) {
     revs.sort_by_cached_key(|r| std::cmp::Reverse(Version::parse(r).ok()));
@@ -65,11 +101,27 @@ impl Backend {
         super::transfers::validate_accepted(serde_json::from_slice(&bytes).ok()?).ok()
     }
 
+    /// Whether something the pack installs or runs is no longer in the kept copy, as after an antivirus took a file away.
+    pub(crate) fn file_gone(&self, m: &PackManifest, ident: &str, rev: &str) -> bool {
+        let dir = self.staged_dir(ident, rev);
+        let placed = m.place.iter().filter(|p| p.dest.is_some()).map(|p| &p.src);
+        placed.chain(m.entry.iter().map(|e| &e.file)).chain(m.launch.iter().map(|l| &l.exe)).any(|f| dir.join(f).try_exists().is_ok_and(|there| !there))
+    }
+
     /// Turning on a mod next to one it says it cannot work with (or that says so about it) is refused, with both names.
-    fn refuse_if_clashing(&self, m: &LibraryMod, all: &[LibraryMod]) -> Res<()> {
-        let Some(other) = all.iter().find(|o| o.enabled && o.ident != m.ident && (m.clashes.contains(&o.ident) || o.clashes.contains(&m.ident))) else { return Ok(()) };
-        let who = if m.clashes.contains(&other.ident) { &m.title } else { &other.title };
-        Err(invalid(format!("{} and {} do not work together, says {who}. {} is on: switch it off first.", m.title, other.title, other.title)))
+    fn refuse_if_clashing(&self, ident: &str, rev: &str, entries: &[Entry], installed: &BTreeMap<String, Vec<String>>) -> Res<()> {
+        let said = |ident: &str, rev: &str| self.manifest_of(ident, rev).map_or_else(|| (ident.to_owned(), vec![]), |m| (m.title, m.clashes));
+        let (title, clashes) = said(ident, rev);
+        for e in entries.iter().filter(|e| e.enabled && e.ident != ident) {
+            let Some(rev) = installed.get(&e.ident).and_then(|revs| Self::effective_rev(e, revs)) else { continue };
+            let (other, its) = said(&e.ident, &rev);
+            let says = clashes.contains(&e.ident);
+            if says || its.iter().any(|c| c == ident) {
+                let who = if says { &title } else { &other };
+                return Err(invalid(format!("{title} and {other} do not work together, says {who}. {other} is on: switch it off first.")));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn register_installed(&self, staged: &StagedPack, source: Source, size: u64) -> Res<()> {
@@ -150,6 +202,8 @@ impl Backend {
     }
 
     pub fn library_list(&self) -> Res<Vec<LibraryMod>> {
+        #[cfg(test)]
+        LISTED.with(|n| n.set(n.get() + 1));
         let (_, entries) = self.active_entries()?;
         let installed = self.installed_revs()?;
         let build = self.active_install().ok().and_then(|i| i.dto.build);
@@ -190,7 +244,7 @@ impl Backend {
             scan: "unscanned",
             verified_creator: false,
             blurb: String::new(),
-            size: revs.iter().map(|r| super::workshop::tree_size(&self.staged_dir(&e.ident, r))).sum(),
+            size: revs.iter().map(|r| copy_facts(&self.staged_dir(&e.ident, r)).size).sum(),
             needs: vec![],
             needs_other: vec![],
             clashes: vec![],
@@ -215,11 +269,8 @@ impl Backend {
         // Every release is scanned before moderators can publish it, so only an exact copy of one may be called clean.
         let review = self.review_state(&e.ident, &rev);
         let base = LibraryMod { review, scan: if review == "reviewed" { "clean" } else { "unscanned" }, ..base };
-        let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: "This mod's files are missing or damaged. Press Repair to download them again.".into(), ..base } };
-        let files = StagedPack::open(&self.staged_dir(&e.ident, &rev))
-            .and_then(|s| hz_apply::plan(&[s.to_plan_mod()]))
-            .map(|p| p.files.iter().map(|f| f.dest.as_str().to_owned()).collect())
-            .unwrap_or_default();
+        let Some(m) = self.manifest_of(&e.ident, &rev) else { return LibraryMod { damaged: true, blurb: DAMAGED.into(), ..base } };
+        let files = copy_facts(&self.staged_dir(&e.ident, &rev)).files.clone();
         let tunables = m
             .tunables
             .iter()
@@ -237,7 +288,9 @@ impl Backend {
             })
             .collect();
         let needs: Vec<String> = m.needs.iter().map(|n| n.ident.clone()).collect();
+        let damaged = self.file_gone(&m, &e.ident, &rev);
         LibraryMod {
+            damaged,
             title: m.title,
             topic: m.topics.first().map(|t| capitalised(t)).unwrap_or_default(),
             class: class_name(&m.class),
@@ -246,7 +299,7 @@ impl Backend {
                 Some(b) if self.kv(&super::updates::works_key(&e.ident, &rev, b)).as_deref() == Some("1") => Compat::Compatible,
                 _ => compat_dto(hz_atlas::compare_builds(build, &m.target.builds)),
             },
-            blurb: m.blurb,
+            blurb: if damaged { DAMAGED.into() } else { m.blurb },
             load_after: needs.clone(),
             needs,
             clashes: m.clashes,
@@ -338,7 +391,7 @@ impl Backend {
         let e = entries.iter().find(|e| e.ident == ident).ok_or_else(|| not_found("That mod is not installed."))?;
         let rev = installed.get(ident).and_then(|r| Self::effective_rev(e, r)).ok_or_else(|| not_found("That mod is not installed."))?;
         // Missing files, or a reviewed release's files that changed on disk (the launch refuses it): both download again.
-        if self.manifest_of(ident, &rev).is_some() && self.changed_reviewed_files(ident, &rev, true).is_none() {
+        if self.manifest_of(ident, &rev).is_some_and(|m| !self.file_gone(&m, ident, &rev)) && self.changed_reviewed_files(ident, &rev, true).is_none() {
             return Err(invalid(format!("The files of {ident} look fine.")));
         }
         let source = self.vault().installed()?.into_iter().find(|m| m.ident == ident && m.rev == rev).map(|m| m.source);
@@ -374,19 +427,17 @@ impl Backend {
 
     pub fn library_set_enabled(&self, ident: &str, enabled: bool) -> Res<()> {
         self.require_game_stopped()?;
-        if enabled
-            && let Some(m) = self.library_list()?.into_iter().find(|m| m.ident == ident)
-            && let Some(reason) = m.revoked
-        {
-            return Err(invalid(format!("{ident} {} {} and stays off. Remove it, or install another version.", m.rev, revoked_text(&reason))));
-        }
         if enabled {
+            // asked of this mod and the ones that are on, not of the whole library: `library_list` takes seconds with hundreds of mods
+            let (_, entries) = self.active_entries()?;
+            let installed = self.installed_revs()?;
+            let rev = entries.iter().find(|e| e.ident == ident).and_then(|e| Self::effective_rev(e, installed.get(ident)?));
+            if let Some((rev, reason)) = rev.as_ref().and_then(|rev| Some((rev, self.revocation_reason(ident, rev)?))) {
+                return Err(invalid(format!("{ident} {rev} {} and stays off. Remove it, or install another version.", revoked_text(&reason))));
+            }
             self.refuse_adult_mod(ident)?;
-        }
-        if enabled {
-            let all = self.library_list()?;
-            if let Some(m) = all.iter().find(|m| m.ident == ident) {
-                self.refuse_if_clashing(m, &all)?;
+            if let Some(rev) = &rev {
+                self.refuse_if_clashing(ident, rev, &entries, &installed)?;
             }
         }
         if !enabled {

@@ -1356,6 +1356,33 @@ reviewed(&e, "ann/one", "1.0.0", &pack);
     assert!(e.b.library_repair("ann/mine").is_err(), "a mod from a file has no server copy");
 }
 
+/// As an antivirus does it: the rest of the mod stays.
+#[test]
+fn a_mod_that_lost_one_file_is_named_and_can_be_repaired() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let p = PackFolder::new("ann/two", "1.0.0").file("bin/two.dll", b"MZ").file("bin/two.cfg", b"1").place("bin/", Some("game:/horizon/plugins/ann/"));
+    let pack = e.pack(p.field("entry", json!([{"kind": "pulse", "file": "bin/two.dll"}])), "two.hzpack");
+    e.b.library_install_from_file(pack.to_str().unwrap()).unwrap();
+    e.b.library_set_enabled("ann/two", true).unwrap();
+    assert!(e.b.library_list().unwrap().iter().all(|m| !m.damaged));
+    let stock = e.snapshot();
+
+    for (ident, file) in [("ann/two", "bin/two.dll"), ("ann/one", "f.bin")] {
+        let file = e.b.staged_dir(ident, "1.0.0").join(file);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let list = e.b.library_list().unwrap();
+        assert!(list.iter().all(|m| m.damaged == (m.ident == ident) && m.blurb.contains("missing or damaged") == m.damaged));
+        let said = format!("The files of {ident} 1.0.0 are missing or damaged. Open the Garage and press Repair on it.");
+        assert_eq!(e.b.launch(LaunchMode::Modded).unwrap_err().message, said);
+        assert_eq!(e.b.apply_preview(LaunchMode::Modded).unwrap_err().message, said);
+        assert!(e.b.library_repair(ident).unwrap_err().message.contains("install the file again"), "not that its files look fine");
+        assert!(e.snapshot() == stock);
+        std::fs::write(&file, bytes).unwrap();
+    }
+}
+
 #[test]
 fn a_download_that_is_not_what_was_promised_fails() {
     let e = Env::new();
@@ -1545,6 +1572,45 @@ fn sequence_validation_auto_sort_and_clashes() {
     assert_eq!(sorted.order, ["ann/lib", "ann/app"]);
     let swapped = e.b.sequence_set(&["ann/app".into(), "ann/lib".into()], &["ann/app".into()]).unwrap();
     assert_eq!(swapped.locked, ["ann/app"]);
+}
+
+#[test]
+fn a_switch_does_not_list_the_whole_library_and_a_copy_is_walked_once() {
+    let e = Env::new();
+    let pack = |ident: &str| PackFolder::new(ident, "1.0.0").file("f", b"x").place("f", Some(&format!("game:/horizon/{ident}")));
+    let add = |p: PackFolder| e.b.library_install_from_file(e.pack(p, "a.hzpack").to_str().unwrap()).unwrap();
+    add(pack("ann/one").field("clashes", json!(["cat/three"])));
+    for name in ["bob/two", "cat/three"] {
+        add(pack(name));
+    }
+    let listed = || crate::core::library::LISTED.with(|n| n.replace(0));
+    listed();
+    e.b.library_set_enabled("ann/one", true).unwrap();
+    e.b.library_set_enabled("bob/two", true).unwrap();
+    assert!(e.b.library_set_enabled("cat/three", true).unwrap_err().message.contains("do not work together"));
+    e.b.library_set_enabled("bob/two", false).unwrap();
+    assert_eq!(listed(), 0, "switching asks about the mods it concerns only");
+    e.b.apply_preview(LaunchMode::Modded).unwrap();
+    assert_eq!(listed(), 1);
+
+    let size = |ident: &str| e.b.library_list().unwrap().into_iter().find(|m| m.ident == ident).unwrap().size;
+    let before = size("bob/two");
+    std::fs::write(e.b.staged_dir("bob/two", "1.0.0").join("more"), b"123").unwrap();
+    assert_eq!(size("bob/two"), before, "the folder is not walked again for every look");
+    add(pack("bob/two").file("bigger", &[0; 5000]));
+    assert!(size("bob/two") > before + 4000, "a copy unpacked again is");
+
+    // a folder that can't be read for a moment does not leave the mod without files for good
+    add(PackFolder::new("bob/two", "1.0.0").file("d/f", b"x").place("d/", Some("game:/horizon/d/")));
+    let (f, away) = (e.b.staged_dir("bob/two", "1.0.0").join("d"), e.scratch.path().join("away"));
+    let files = || e.b.library_list().unwrap().into_iter().find(|m| m.ident == "bob/two").unwrap().files;
+    std::fs::rename(&f, &away).unwrap();
+    // installing looked already: make it a copy nobody looked at
+    let json = std::fs::File::options().write(true).open(e.b.staged_dir("bob/two", "1.0.0").join("pack.json")).unwrap();
+    json.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+    assert!(files().is_empty());
+    std::fs::rename(&away, &f).unwrap();
+    assert_eq!(files().len(), 1);
 }
 
 #[test]
