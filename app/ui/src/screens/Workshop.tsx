@@ -1313,7 +1313,7 @@ export function Workshop() {
   // since the app started. Offline, the projects already shown stay.
   const store = useAppStore();
   useEffect(() => {
-    if (member) void backend.workshop.projects().then((projects) => store.setState({ projects }), () => undefined).finally(() => setListed(true));
+    if (member) void store.getState().loadProjects().finally(() => setListed(true));
   }, [member, backend, store, arrived]);
   /** Whether the server has said what was published: the repository box must not open and then shut under someone's hands. */
   const [asked, setListed] = useState(false);
