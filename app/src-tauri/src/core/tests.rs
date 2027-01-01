@@ -3848,3 +3848,29 @@ fn a_new_download_drops_old_versions_but_the_last_one_pinned_ones_and_files() {
     left.sort();
     assert_eq!(left, ["0.9.0", "1.0.0", "1.0.5", "1.2.0", "2.0.0"]);
 }
+
+#[test]
+fn a_copy_of_the_saves_made_while_a_launch_makes_one_too_is_whole_and_both_stay() {
+    let e = Env::new();
+    let dir = e.scratch.path().join("saves");
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..300 {
+        std::fs::write(dir.join(format!("{n}.sav")), "x").unwrap();
+    }
+    e.b.saves_protect(dir.to_str().unwrap()).unwrap();
+    for round in 0..3 {
+        std::fs::write(dir.join("0.sav"), "x".repeat(round + 2)).unwrap();
+        std::thread::scope(|s| {
+            let by_hand = s.spawn(|| e.b.snapshot_now().map(drop));
+            s.spawn(|| e.b.snapshot_before_launch());
+            by_hand.join().unwrap().unwrap();
+        });
+    }
+    let copies = e.b.saves_get().unwrap().snapshots;
+    assert_eq!(copies.iter().filter(|c| c.label == "Copy you made").count(), 3, "{copies:?}");
+    for c in &copies {
+        let held = std::fs::read_dir(e.root.join("snapshots").join(&c.id).join("data")).unwrap().count();
+        assert_eq!((held, c.files), (300, 300), "{}", c.label);
+    }
+    assert!(e.b.notices_unread().unwrap().is_empty(), "no copy failed");
+}
