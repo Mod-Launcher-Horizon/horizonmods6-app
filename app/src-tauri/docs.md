@@ -19,7 +19,7 @@
   pump thread, which updates the book, persists state changes, emits `hz://transfers` (throttled to 150 ms for progress) and
   hands finished downloads to an unpack thread.
 - Events emitted (`hz://<name>`): `transfers`, `game`, `launch`, `workshop`, `online` as in `contract.ts`, plus `deeplink`
-  (validated `horizon://` request; the UI may show a confirmation, nothing installs from it).
+  (validated `horizon://` request; the UI may show a confirmation, nothing installs from it, and the restart after an update does not repeat it).
 - Background thread: Atlas refresh + game scan at start, then every 30 s: retry the Atlas when offline (this is how the online
   flag recovers) and refresh Workshop status while a version is in review.
 

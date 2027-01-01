@@ -171,13 +171,12 @@ pub fn run() {
                 }
             };
             backend.start_background();
-            background::start(app, Arc::clone(&backend));
+            let opened = background::start(app, Arc::clone(&backend));
             app.manage(backend);
             app.manage(PendingLink(std::sync::Mutex::new(None)));
             // Started by a link (the browser's "Open in HorizonMods"): keep it for the page. Sign-in links are completed right away.
-            let mut cold: Vec<String> = app.deep_link().get_current().ok().flatten().map(|u| u.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
-            cold.extend(std::env::args().filter(|a| a.starts_with("horizon://")));
-            cold.dedup();
+            let current = app.deep_link().get_current().ok().flatten().map(|u| u.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
+            let cold = background::links_at_start(&opened, current, std::env::args());
             for raw in cold {
                 match deeplink::parse(&raw) {
                     Ok(deeplink::DeepLink::Auth { .. }) | Err(_) => handle_link(app.handle(), &raw),

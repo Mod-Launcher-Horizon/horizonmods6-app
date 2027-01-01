@@ -13,7 +13,7 @@ use crate::core::Backend;
 
 /// The argument the system starts the launcher with: no window until asked for.
 pub const HIDDEN: &str = "--hidden";
-/// A file in the data folder: the next start shows the window whatever its arguments say.
+/// A file in the data folder: the next start shows the window whatever its arguments say, and does not open the links in it.
 pub const SHOW_ONCE: &str = "show-once";
 const LOOK_EVERY: Duration = Duration::from_secs(5 * 60);
 
@@ -40,7 +40,22 @@ fn tray(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn start(app: &App, backend: Arc<Backend>) {
+/// The links among the arguments of a start, one a line.
+pub fn links(args: impl Iterator<Item = String>) -> String {
+    args.filter(|a| a.starts_with("horizon://")).collect::<Vec<_>>().join("\n")
+}
+
+/// The links this start is for. A restart after an update has the arguments of the start before it, whose links (`opened`) were
+/// opened then: a sign-in link would fail the second time, and a mod link would take the person away from where they were.
+pub fn links_at_start(opened: &str, mut current: Vec<String>, args: impl Iterator<Item = String>) -> Vec<String> {
+    current.extend(links(args).lines().map(String::from));
+    current.dedup();
+    current.retain(|l| !opened.lines().any(|o| o == l));
+    current
+}
+
+/// Answers with the links that were opened before the update this start comes from.
+pub fn start(app: &App, backend: Arc<Backend>) -> String {
     // the Linux tray library is loaded at run time and panics when it is not installed
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tray(app))) {
         Ok(Ok(())) => TRAY.store(true, Ordering::Relaxed),
@@ -48,7 +63,9 @@ pub fn start(app: &App, backend: Arc<Backend>) {
     }
     // The window is made invisible (tauri.conf.json) so a hidden start never flashes it. A restart after an update carries the
     // same arguments, so the update leaves a note to show the window this once.
-    let updated = app.path().app_data_dir().is_ok_and(|d| std::fs::remove_file(d.join(SHOW_ONCE)).is_ok());
+    let note = app.path().app_data_dir().map(|d| d.join(SHOW_ONCE)).ok();
+    let opened = note.as_ref().and_then(|n| std::fs::read_to_string(n).ok()).unwrap_or_default();
+    let updated = note.is_some_and(|n| std::fs::remove_file(n).is_ok());
     if updated || !(std::env::args().any(|a| a == HIDDEN) && stays(&backend)) {
         crate::focus_main(app.handle());
     }
@@ -67,6 +84,7 @@ pub fn start(app: &App, backend: Arc<Backend>) {
             }
         }
     });
+    opened
 }
 
 /// Linux notification servers read the body as markup, and the text here is other people's: a link in a comment must stay text.
@@ -116,5 +134,17 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     {
         api.prevent_close();
         let _ = window.hide();
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    #[test]
+    fn a_link_is_opened_at_its_own_start_and_not_again_after_an_update() {
+        let args = || ["hz-app.exe", "horizon://mod/ann/one"].map(String::from).into_iter();
+        let at = |opened: &str| super::links_at_start(opened, vec!["horizon://mod/ann/one".into()], args());
+        assert_eq!(at(""), ["horizon://mod/ann/one"]);
+        assert!(at(&super::links(args())).is_empty());
+        assert_eq!(at("horizon://mod/ann/two"), ["horizon://mod/ann/one"], "the update did not come through and another link was opened since");
     }
 }
