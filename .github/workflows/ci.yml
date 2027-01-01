@@ -70,6 +70,13 @@ jobs:
             Start-Process "$app/uninstall.exe" -ArgumentList "/S", "_?=$($app.Replace('/', '\'))" -Wait
             if (Test-Path "$app/hz-app.exe") { throw "HorizonMods was not removed" }
           }
+          # a folder it can't write to: it says so and leaves no entry, shortcut or link
+          $locked = "$env:RUNNER_TEMP\locked"
+          New-Item -ItemType Directory $locked | Out-Null
+          icacls $locked /deny "${env:USERNAME}:(OI)(CI)(WD,AD)"
+          $run = Start-Process $setup -ArgumentList "/S", "/D=$locked" -Wait -PassThru
+          if ($run.ExitCode -eq 0) { throw "an install that wrote nothing was called a success" }
+          if (Test-Path HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/HorizonMods) { throw "HorizonMods was registered without its program" }
           Start-Process $setup -ArgumentList "/S" -Wait
           if (!(Test-Path "$app/hz-app.exe")) { Get-ChildItem $env:LOCALAPPDATA; throw "HorizonMods was not installed" }
           cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game

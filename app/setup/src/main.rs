@@ -3,7 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -42,6 +42,18 @@ async fn choose_location(app: AppHandle) -> Option<String> {
     Some(if dir.file_name().is_some_and(|n| n == "HorizonMods") { dir } else { dir.join("HorizonMods") }.display().to_string())
 }
 
+/// Whether files can be put into `dir`. A folder made to find out is taken away again.
+fn can_write(dir: &Path) -> bool {
+    let missing: Vec<&Path> = dir.ancestors().take_while(|d| !d.exists()).collect();
+    let probe = dir.join(format!("setup-{}.tmp", std::process::id()));
+    let ok = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&probe, [0])).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    for made in missing {
+        let _ = std::fs::remove_dir(made);
+    }
+    ok
+}
+
 fn fail(app: &AppHandle, msg: &str) {
     let _ = app.emit("setup://progress", Progress { fraction: 0.0, done: false, error: Some(msg.to_owned()) });
 }
@@ -55,6 +67,9 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
     // NSIS reads /D= raw to the end of the command line, so the path must be absolute and free of quotes.
     if !dir.is_absolute() || location.contains('"') || location.len() > 200 {
         return Err("Choose a normal folder on a local drive.".into());
+    }
+    if !can_write(&dir) {
+        return Err(format!("Nothing can be written to {location}. Choose another folder: one inside your own user folder always works."));
     }
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("Setup is already running.".into());
@@ -104,7 +119,7 @@ fn launch(location: String) -> Result<(), String> {
 
 /// NSIS takes `/D=` as everything after it, unquoted, and only as the last thing on the line. An ordinary argument with a
 /// space in it gets quotes, which NSIS does not see as `/D=`: the program would go to the default folder instead.
-fn silent_install(installer: &std::path::Path, dir: &std::path::Path) -> Command {
+fn silent_install(installer: &Path, dir: &Path) -> Command {
     let mut command = Command::new(installer);
     command.arg("/S");
     #[cfg(windows)]
@@ -131,6 +146,28 @@ fn main() {
         .invoke_handler(tauri::generate_handler![default_location, has_payload, choose_location, start_install, launch])
         .run(tauri::generate_context!())
         .expect("setup window failed");
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::can_write;
+
+    #[test]
+    fn a_folder_is_tried_before_anything_is_installed() {
+        let t = std::env::temp_dir().join(format!("hz-setup-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&t).unwrap();
+        assert!(can_write(&t.join("Spiele \u{fc} \u{1f3ae}/a/HorizonMods")));
+        assert!(can_write(&t));
+        assert_eq!(std::fs::read_dir(&t).unwrap().count(), 0, "trying leaves nothing behind");
+        std::fs::write(t.join("file"), "mine").unwrap();
+        assert!(!can_write(&t.join("file")) && !can_write(&t.join("file/HorizonMods")));
+        assert_eq!(std::fs::read(t.join("file")).unwrap(), b"mine");
+        #[cfg(windows)]
+        if let Some(gone) = ('D'..='Z').map(|d| std::path::PathBuf::from(format!("{d}:\\"))).find(|d| !d.exists()) {
+            assert!(!can_write(&gone.join("HorizonMods")));
+        }
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 }
 
 #[cfg(all(test, windows))]
