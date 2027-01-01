@@ -842,6 +842,41 @@ fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
     assert!(e.b.ports_install("Ann Port", &url, true).unwrap().launcher.exe.ends_with("port.exe"));
 }
 
+/// What the real client makes of an answer with this status line and body.
+fn answered(status: &'static str, body: &'static str) -> AppError {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut c, _) = server.accept().unwrap();
+        let _ = c.read(&mut [0; 4096]);
+        let _ = c.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+    });
+    ReqwestApi::new().unwrap().call(ApiRequest::get(format!("http://127.0.0.1:{port}/repos/ann/port"))).unwrap_err()
+}
+
+#[test]
+fn what_a_ports_site_refuses_is_said_about_that_site_and_not_about_the_horizonmods_server() {
+    let gone = r#"{"message":"Not Found","status":"404"}"#;
+    let limit = r#"{"message":"API rate limit exceeded for 192.0.2.1."}"#;
+    let unreachable = ReqwestApi::new().unwrap().call(ApiRequest::get("http://127.0.0.1:9/repos".into())).unwrap_err();
+    for (answer, url, words) in [
+        (answered("404 Not Found", gone), "https://github.com/ann/port", ["no longer on GitHub", "deleted or made private"]),
+        (answered("404 Not Found", gone), "https://codeberg.org/ann/port", ["no longer on Codeberg", "keeps working"]),
+        (answered("403 rate limit exceeded", limit), "https://github.com/ann/port", ["GitHub answers only so many", "in an hour"]),
+        (answered("429 Too Many Requests", limit), "https://github.com/ann/port", ["GitHub answers only so many", "in an hour"]),
+        (answered("502 Bad Gateway", "<html>"), "https://github.com/ann/port", ["GitHub could not answer", "Try again later"]),
+        (unreachable, "https://codeberg.org/ann/port", ["Can't reach Codeberg", "internet connection"]),
+    ] {
+        let e = Env::new();
+        e.api.on("repos/ann/port", Err(answer));
+        for err in [e.b.ports_plan(url).unwrap_err(), e.b.ports_install("Ann Port", url, true).unwrap_err(), e.b.ports_follow("Ann Port", url).unwrap_err()] {
+            let said = crate::error::user_message(&err);
+            assert!(words.iter().all(|w| said.contains(w)) && !said.contains("server"), "{said}");
+        }
+    }
+}
+
 #[test]
 fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
     let e = Env::new();

@@ -40,6 +40,9 @@ pub trait Api: Send + Sync {
 pub(crate) const UNREACHABLE: &str = "Can't reach the HorizonMods server. Check your internet connection and try again.";
 const DROPPED: &str = "The connection to the HorizonMods server dropped. Try again.";
 
+/// In the context of an error: the number the answer came with. None when there was no answer.
+pub(crate) const STATUS: &str = "status";
+
 pub struct ReqwestApi {
     client: reqwest::blocking::Client,
 }
@@ -96,7 +99,7 @@ impl Api for ReqwestApi {
         if status.is_success() {
             return Ok(text);
         }
-        let e = server_error(status, &text);
+        let e = server_error(status, &text).with(STATUS, status.as_u16());
         Err(if let (429, Some(wait)) = (status.as_u16(), wait) { e.with(RETRY_AFTER, wait) } else { e })
     }
 }
