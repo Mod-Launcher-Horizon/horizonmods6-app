@@ -42,6 +42,15 @@ describe("a shared bundle", () => {
     expect(await screen.findByRole("button", { name: "In Transfers" })).toBeDisabled();
   });
 
+  it("does not stay on Adding when the list cannot be read again afterwards", async () => {
+    const { backend, user } = await setup("/bundle/DUSK23");
+    const all = await screen.findByRole("button", { name: "Get 1 mod" });
+    vi.spyOn(backend.settings, "get").mockRejectedValueOnce(new Error("The settings file is in use."));
+    await user.click(all);
+    expect(await screen.findByText("The settings file is in use.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Adding" })).toBeNull();
+  });
+
   it("opens from a code typed into the search of Discover", async () => {
     const { user } = await setup("/discover");
     await user.type(await screen.findByRole("searchbox", { name: "Search mods" }), "dusk23");
