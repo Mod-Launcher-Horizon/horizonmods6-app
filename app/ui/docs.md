@@ -169,7 +169,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
 | workshop | `hz_workshop_pack_pushed` | `{ folder, commit, path, built }`: whether the pushed pack is the one just built (`null`: cannot tell) |
 | system | `hz_system_report` | version, system and the end of the log as text |
-| system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
+| system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file; while "Check a file" is open, a file dropped on the window is checked there, a `.hzpack` too, and not installed) |
 | system | `hz_system_defender_scan` | `{ path }` (local Windows Defender scan of one file, nothing is uploaded or removed) |
 | ports | `hz_ports_list` | |
 | ports | `hz_ports_installed` | |

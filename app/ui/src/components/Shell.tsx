@@ -156,6 +156,8 @@ export function Shell() {
     let dead = false;
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
+      // "Check a file" is open: what is dropped is checked there, and never installed
+      if (document.querySelector("[data-check-drop]")) return setDragging(false);
       // a saves drop zone on the screen shows its own highlight
       if (p.type === "over") setDragging(!document.querySelector("[data-save-drop]"));
       else if (p.type === "drop") {
