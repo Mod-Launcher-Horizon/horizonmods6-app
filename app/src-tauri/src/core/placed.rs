@@ -114,7 +114,15 @@ impl Backend {
     pub(crate) fn take_out(&self, gone: &dyn Fn(&str, &str) -> bool) -> Result<Vec<String>, ApplyError> {
         let mut out = Vec::new();
         for (root, d) in self.placed_in() {
-            let Ok(LedgerState::Applied { mods, .. }) = d.state() else { continue };
+            let mods = match d.state() {
+                Ok(LedgerState::Applied { mods, .. }) => mods,
+                // A reset that stopped halfway, a file was in use: any of the files may still be there, so it is finished first.
+                Ok(LedgerState::ResetInProgress | LedgerState::Interrupted { .. }) if root.is_dir() => {
+                    self.tell_undone(&d.reset_to_stock()?);
+                    continue;
+                }
+                _ => continue,
+            };
             let these: Vec<String> = mods.iter().filter(|(i, r)| gone(i, r)).map(|(i, _)| i.clone()).collect();
             if these.is_empty() || !root.is_dir() {
                 continue;

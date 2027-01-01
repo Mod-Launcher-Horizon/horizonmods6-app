@@ -315,7 +315,11 @@ impl Backend {
     fn has_mods_placed(&self, install: Option<&Install>) -> bool {
         let Some(i) = install else { return false };
         let d = Deployer::new(&i.raw.root, &self.dirs.state, Box::new(self.running_probe()), Arc::clone(&self.deps.clock));
-        matches!(d.state(), Ok(LedgerState::Applied { mods, .. }) if !mods.is_empty())
+        match d.state() {
+            Ok(LedgerState::Applied { mods, .. }) => !mods.is_empty(),
+            Ok(state) => state != LedgerState::Stock, // a reset that stopped halfway leaves some
+            Err(_) => false,
+        }
     }
 
     pub fn game_status(&self) -> GameStatus {

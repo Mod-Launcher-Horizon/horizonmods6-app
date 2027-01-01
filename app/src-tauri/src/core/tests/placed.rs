@@ -72,6 +72,32 @@ fn an_uninstalled_mod_leaves_the_game_folder_with_it() {
     assert!(!e.b.game_status().drift);
 }
 
+/// A reset can stop halfway, at a file another program has open. What it left is not forgotten.
+#[cfg(windows)]
+#[test]
+fn an_uninstall_after_a_reset_that_stopped_halfway_takes_the_rest_out_or_says_so() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.bin");
+    e.mod_on("bob/two", "1.0.0", "b.bin");
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let (one, two) = (e.game.join("horizon/a.bin"), e.game.join("horizon/b.bin"));
+    let in_use = std::fs::OpenOptions::new().read(true).share_mode(1).open(&one).unwrap();
+    e.b.reset_to_stock().unwrap_err();
+    assert!(one.exists());
+    assert!(e.b.game_status().mods_placed, "Home says that there are still mod files");
+    e.b.library_uninstall("ann/one").unwrap();
+    assert!(one.exists());
+    let said = notices(&e, "files");
+    assert!(said.len() == 1 && said[0].contains("The files of ann/one are still in the game folder"), "{said:?}");
+
+    drop(in_use);
+    e.b.library_uninstall("bob/two").unwrap();
+    assert!(!one.exists() && !two.exists());
+    assert!(!e.b.game_status().mods_placed);
+}
+
 #[test]
 fn a_failed_repair_keeps_the_files_and_a_good_one_replaces_them() {
     let e = Env::new();
