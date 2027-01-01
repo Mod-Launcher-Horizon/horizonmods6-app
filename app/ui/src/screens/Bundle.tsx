@@ -50,9 +50,10 @@ export function Bundle() {
   const here = mods !== null && mods.length > 0 && mods.every((m) => stateOf(m.ident) === "installed");
   const all = async () => {
     setBusy(true);
-    await installMany(left.map((m) => m.ident));
-    await refresh();
-    setBusy(false);
+    try {
+      await installMany(left.map((m) => m.ident));
+      await act(refresh);
+    } finally { setBusy(false); }
   };
   const missing = mods === null ? 0 : b.idents.length - mods.length;
   return (
