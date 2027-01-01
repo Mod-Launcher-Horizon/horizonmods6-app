@@ -180,6 +180,8 @@ impl Deps {
 pub struct Backend {
     pub(crate) dirs: Dirs,
     pub(crate) vault: Mutex<Vault>,
+    /// Held from reading a loadout's entries until they are stored again, so that no change is lost. Taken before `vault`.
+    pub(crate) entries: Mutex<()>,
     pub(crate) deps: Deps,
     pub(crate) spec: GameSpec,
     pub(crate) index: hz_index::IndexCache,
@@ -260,6 +262,7 @@ impl Backend {
         let me = Arc::new(Self {
             dirs,
             vault: Mutex::new(vault),
+            entries: Mutex::new(()),
             deps,
             spec,
             index: hz_index::IndexCache::default(),

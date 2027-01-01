@@ -34,6 +34,57 @@ fn mods_that_need_each_other_can_be_switched_off_and_removed() {
 }
 
 #[test]
+fn a_damaged_mod_does_not_lift_the_guard_of_the_others() {
+    let e = Env::new();
+    add(&e, pack("ann/lib", "1.0.0"), "lib.hzpack");
+    add(&e, pack("bob/two", "1.0.0").needs("ann/lib", "*"), "two.hzpack");
+    add(&e, pack("cat/three", "1.0.0"), "three.hzpack");
+    for i in ["ann/lib", "bob/two", "cat/three"] {
+        e.b.library_set_enabled(i, true).unwrap();
+    }
+    std::fs::remove_dir_all(e.root.join("staging/cat__three@1.0.0")).unwrap();
+    for r in [e.b.library_set_enabled("ann/lib", false), e.b.library_uninstall("ann/lib")] {
+        assert!(r.unwrap_err().message.starts_with("bob/two needs ann/lib."));
+    }
+    e.b.library_uninstall("cat/three").unwrap();
+}
+
+/// Quick clicks arrive side by side, and each one reads the loadout, changes it and stores it.
+#[test]
+fn switches_at_the_same_moment_all_count() {
+    let e = Env::new();
+    let idents: Vec<String> = (0..12).map(|i| format!("ann/m{i}x")).collect();
+    for i in &idents {
+        add(&e, pack(i, "1.0.0"), "one.hzpack");
+    }
+    let mut order = idents.clone();
+    order.reverse();
+    for on in [true, false, true] {
+        std::thread::scope(|s| {
+            for i in &idents {
+                s.spawn(|| e.b.library_set_enabled(i, on).unwrap());
+            }
+            s.spawn(|| e.b.sequence_set(&order, &[]).unwrap());
+        });
+        let now = e.b.library_list().unwrap();
+        assert!(now.iter().all(|m| m.enabled == on), "{:?}", now.iter().map(|m| (&m.ident, m.enabled)).collect::<Vec<_>>());
+        order.reverse();
+    }
+}
+
+#[test]
+fn nothing_is_uninstalled_while_a_launch_is_prepared() {
+    let e = Env::new();
+    add(&e, pack("ann/one", "1.0.0"), "one.hzpack");
+    for phase in [LaunchPhase::Applying, LaunchPhase::Verifying, LaunchPhase::Starting] {
+        e.b.set_launch(super::super::dto::LaunchState { phase, mode: Some(LaunchMode::Modded), message: String::new(), suspect: None });
+        assert!(e.b.library_uninstall("ann/one").unwrap_err().message.contains("The game is starting"));
+    }
+    e.b.set_launch(super::super::dto::LaunchState { phase: LaunchPhase::Idle, mode: None, message: String::new(), suspect: None });
+    e.b.library_uninstall("ann/one").unwrap();
+}
+
+#[test]
 fn a_declared_clash_is_refused_at_the_switch_and_named_in_the_preview() {
     let e = Env::new();
     add(&e, pack("ann/one", "1.0.0").field("clashes", json!(["bob/two"])).field("title", json!("One")), "one.hzpack");

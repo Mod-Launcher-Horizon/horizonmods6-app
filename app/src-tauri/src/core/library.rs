@@ -1,7 +1,7 @@
 //! Installed mods: what is on disk, what the active loadout says about each, and the edits the Garage makes.
 use super::dto::{Compat, FileHash, LibraryMod, Transfer, NeedsOther, Tunable};
 use super::revoked::revoked_text;
-use super::{Backend, Res, require_ident, require_rev};
+use super::{Backend, Res, lock, require_ident, require_rev};
 use crate::error::{invalid, not_found};
 use hz_apply::StagedPack;
 use hz_atlas::Compat as AtlasCompat;
@@ -158,6 +158,7 @@ impl Backend {
     }
 
     pub(crate) fn edit_entries<R>(&self, f: impl FnOnce(&mut Vec<Entry>, &BTreeMap<String, Vec<String>>) -> Res<R>) -> Res<R> {
+        let _one = lock(&self.entries);
         let (lo, mut entries) = self.active_entries()?;
         let installed = self.installed_revs()?;
         let out = f(&mut entries, &installed)?;
@@ -324,17 +325,27 @@ impl Backend {
     /// The switched-on mods that need `ident`: taking it away would make the next launch fail. Mods that `ident` itself needs
     /// are left out: they need each other in a loop, which cannot be launched anyway, and one of them has to go first.
     fn dependents_of(&self, ident: &str) -> Res<Vec<String>> {
-        let on = self.enabled_plan_mods()?;
+        let (_, entries) = self.active_entries()?;
+        let installed = self.installed_revs()?;
+        // a mod whose files are damaged says nothing about its needs; those of the others still count
+        let on: Vec<(&str, Vec<String>)> = entries
+            .iter()
+            .filter(|e| e.enabled)
+            .filter_map(|e| {
+                let m = self.manifest_of(&e.ident, &Self::effective_rev(e, installed.get(&e.ident)?)?)?;
+                Some((e.ident.as_str(), m.needs.into_iter().map(|n| n.ident).collect()))
+            })
+            .collect();
         let mut needed = BTreeSet::new();
         let mut todo = vec![ident];
         while let Some(i) = todo.pop() {
-            for n in on.iter().filter(|m| m.ident == i).flat_map(|m| &m.needs) {
+            for n in on.iter().filter(|(m, _)| *m == i).flat_map(|(_, needs)| needs) {
                 if needed.insert(n.as_str()) {
                     todo.push(n);
                 }
             }
         }
-        Ok(on.iter().filter(|m| m.ident != ident && !needed.contains(m.ident.as_str()) && m.needs.iter().any(|n| n == ident)).map(|m| m.ident.clone()).collect())
+        Ok(on.iter().filter(|(m, needs)| *m != ident && !needed.contains(m) && needs.iter().any(|n| n == ident)).map(|(m, _)| (*m).to_owned()).collect())
     }
 
     fn refuse_if_needed(&self, ident: &str, what: &str) -> Res<()> {
@@ -369,9 +380,14 @@ impl Backend {
     pub fn library_uninstall(&self, ident: &str) -> Res<()> {
         require_ident(ident)?;
         self.require_game_stopped()?;
+        if self.launch_busy() {
+            // the launch reads this mod's files
+            return Err(invalid("The game is starting. Wait until it runs, close it, then uninstall the mod."));
+        }
         self.refuse_if_needed(ident, &format!("uninstall {ident}"))?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
         self.take_out_uninstalled(ident);
+        let _one = lock(&self.entries);
         let v = self.vault();
         for rev in &revs {
             v.remove_installed(ident, rev)?;

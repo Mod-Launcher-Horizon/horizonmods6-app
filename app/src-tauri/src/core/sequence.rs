@@ -103,6 +103,7 @@ impl Backend {
     }
 
     pub fn sequence_set(&self, order: &[String], locked: &[String]) -> Res<SequenceState> {
+        let _one = super::lock(&self.entries);
         let (lo, entries) = self.active_entries()?;
         let have: BTreeSet<&str> = entries.iter().map(|e| e.ident.as_str()).collect();
         let want: BTreeSet<&str> = order.iter().map(String::as_str).collect();

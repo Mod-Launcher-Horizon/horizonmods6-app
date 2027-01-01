@@ -93,7 +93,7 @@ impl Backend {
         Ok(())
     }
 
-    fn set_launch(&self, state: LaunchState) {
+    pub(super) fn set_launch(&self, state: LaunchState) {
         if state.phase == LaunchPhase::Failed {
             self.log(&format!("launch failed: {}", state.message));
         }
