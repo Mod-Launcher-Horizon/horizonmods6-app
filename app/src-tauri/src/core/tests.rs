@@ -3540,6 +3540,46 @@ fn the_report_holds_the_latest_messages_without_the_home_folder() {
     assert!(!text.contains(&home));
 }
 
+#[test]
+fn the_home_folder_is_hidden_however_a_program_writes_it() {
+    let hide = |line: &str| super::hide_home(line, r"C:\Users\Ann Lee", true);
+    assert_eq!(hide(r"in C:\Users\Ann Lee\games, C:\Users\Ann Lee"), r"in ~\games, ~");
+    assert_eq!(hide("fatal: cannot change to 'C:/Users/Ann Lee/mod'"), "fatal: cannot change to '~/mod'");
+    assert_eq!(hide(r#"{"game":"C:\\Users\\Ann Lee\\games"}"#), r#"{"game":"~\\games"}"#);
+    assert_eq!(hide(r"\\?\c:\users\ann lee\games"), r"\\?\~\games");
+    assert_eq!(hide(r"D:\Games\Ann Lee \u{17c}\u{f3}\u{142}\u{107}"), r"D:\Games\Ann Lee \u{17c}\u{f3}\u{142}\u{107}");
+    assert_eq!(super::hide_home("/home/ann/x /HOME/ann", "/home/ann", false), "~/x /HOME/ann", "capitals count outside Windows");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_short_name_of_the_home_folder_is_hidden_too() {
+    let e = Env::new();
+    let home = std::env::home_dir().unwrap();
+    // the same as the long one when the name is short, or the drive keeps no short names
+    let short = hz_locate::short_name(&home).unwrap();
+    for form in [short.clone(), short.replace('\\', "/"), short.to_lowercase()] {
+        e.b.log(&format!("could not write {form}/AppData/Local/Temp/x"));
+    }
+    let text = e.b.report_text();
+    assert_eq!(text.matches("could not write ~/AppData/Local/Temp/x").count(), 3, "{text}");
+    // one made here, so this also says something on a computer whose user has a short name
+    let long = e.scratch.path().join("a folder with a long name");
+    std::fs::create_dir(&long).unwrap();
+    let short = hz_locate::short_name(&long).unwrap();
+    assert!(std::path::Path::new(&short).is_dir());
+}
+
+#[cfg(windows)]
+#[test]
+fn what_a_core_says_does_not_put_the_home_folder_in_the_report() {
+    let e = Env::new();
+    let home = std::env::home_dir().unwrap().display().to_string().replace('\\', "/");
+    e.b.log(&format!("Core could not load the plugin of ann/one: {home}/games/one.dll is not a program"));
+    let text = e.b.report_text();
+    assert!(text.contains("ann/one: ~/games/one.dll") && !text.contains(&home), "{text}");
+}
+
 #[cfg(unix)]
 #[test]
 fn links_in_a_mod_folder_are_named_and_left_out() {

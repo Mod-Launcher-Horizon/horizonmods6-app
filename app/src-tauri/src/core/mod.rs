@@ -238,10 +238,43 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
 }
 
 fn without_home(line: &str) -> String {
-    match std::env::home_dir().map(|h| h.display().to_string()).filter(|h| h.len() > 3) {
-        Some(h) => line.replace(&h, "~"),
-        None => line.to_owned(),
+    let Some(home) = std::env::home_dir() else { return line.to_owned() };
+    let names = [Some(home.display().to_string()), hz_locate::short_name(&home)];
+    names.into_iter().flatten().filter(|h| h.len() > 3).fold(line.to_owned(), |line, h| hide_home(&line, &h, cfg!(windows)))
+}
+
+/// `line` with every spelling of the home folder as ~. On Windows git and cores write the same folder with other slashes,
+/// with every backslash doubled (JSON), or in other letter case.
+fn hide_home(line: &str, home: &str, windows: bool) -> String {
+    if !windows {
+        return line.replace(home, "~");
     }
+    let slash = |c: char| c == '/' || c == '\\';
+    /// What is left of `at` after the home folder, or None when it does not start with it.
+    fn after<'a>(mut at: &'a str, home: &str, slash: impl Fn(char) -> bool + Copy) -> Option<&'a str> {
+        for h in home.chars() {
+            let c = at.chars().next()?;
+            if slash(h) && slash(c) {
+                at = at.trim_start_matches(slash);
+            } else if c.to_lowercase().eq(h.to_lowercase()) {
+                at = &at[c.len_utf8()..];
+            } else {
+                return None;
+            }
+        }
+        Some(at)
+    }
+    let (mut out, mut rest) = (String::with_capacity(line.len()), line);
+    while let Some(c) = rest.chars().next() {
+        if let Some(left) = after(rest, home, slash) {
+            out.push('~');
+            rest = left;
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
 }
 
 impl Backend {
