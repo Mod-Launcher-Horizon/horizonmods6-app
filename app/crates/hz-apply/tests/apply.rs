@@ -26,6 +26,25 @@ fn normal_apply_places_files_backs_up_originals_and_resets_exactly() {
 }
 
 #[test]
+fn a_game_with_the_mods_of_another_launcher_is_left_alone_until_that_one_has_taken_them_out() {
+    let f = fixture();
+    let (mine, other) = (deployer(&f, None), Deployer::new(&f.t.root, &f.t.state.with_file_name("state of another account"), Box::new(Probe(false)), Arc::new(FakeClock::new(7))));
+    assert_eq!(apply(&other, &f).unwrap().backed_up, 1);
+    let modded = f.t.snapshot();
+
+    let e = apply(&mine, &f).unwrap_err().to_string();
+    assert!(e.contains("Another HorizonMods") && e.contains("Reset to stock there first"), "{e}");
+    assert_eq!(f.t.snapshot(), modded, "nothing was changed");
+    assert_eq!(mine.state().unwrap(), LedgerState::Stock);
+
+    other.reset_to_stock().unwrap();
+    apply(&mine, &f).unwrap();
+    apply(&mine, &f).unwrap(); // its own backups are no reason
+    mine.reset_to_stock().unwrap();
+    assert_eq!(f.t.snapshot(), f.stock);
+}
+
+#[test]
 fn plan_reports_conflicts() {
     let f = fixture();
     assert_eq!(f.plan.conflicts.len(), 1);

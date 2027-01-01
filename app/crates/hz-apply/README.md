@@ -8,7 +8,7 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 - `Deployer::{apply, recover, reset_to_stock, verify, state}` and the free `reset_to_stock(state_dir, ..)`.
 - `Fs` trait (all mutations; `RealFs`) and `RunningProbe` are the seams for tests and the shell.
 
-**Ledger** (`<state_dir>/ledger.jsonl`, JSON lines): `Begin`, then intent records `Mkdir`/`Backup`/`Place` that are fsynced BEFORE the matching change, `Placed` (size/mtime for `verify`), `Commit`. Originals are moved into `<game>/.hz-backup/`.
+**Ledger** (`<state_dir>/ledger.jsonl`, JSON lines): `Begin`, then intent records `Mkdir`/`Backup`/`Place` that are fsynced BEFORE the matching change, `Placed` (size/mtime for `verify`), `Commit`. Originals are moved into `<game>/.hz-backup/`. An apply refuses while that folder holds originals its own ledger does not name: another launcher (another account on the PC) has its mods in that game, and two ledgers undone in the wrong order would lose the originals.
 
 **Decisions**
 - Undo is idempotent and decided from disk state, replayed newest-first from the Ledger alone (game root, paths and backups are all in it; paths are re-validated). A repeated undo never deletes a restored original.

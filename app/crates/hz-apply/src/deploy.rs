@@ -488,11 +488,24 @@ impl Deployer {
         Ok(outcome)
     }
 
+    /// Whether the backup folder holds originals that our Ledger does not know: another HorizonMods, with a Ledger of its own, has
+    /// its mods in this game folder. What it placed would be taken for the game's own files, and a later undo of both would put
+    /// the originals aside for good.
+    fn others_originals(&self) -> Result<bool> {
+        let ours: BTreeSet<String> = ledger::read(&ledger::path_in(&self.state_dir))?.into_iter().filter_map(|r| if let Record::Backup { backup, .. } = r { Some(backup.file_name().to_owned()) } else { None }).collect();
+        let is_backup = |n: &str| n.strip_prefix('a').and_then(|n| n.split_once('-')).is_some_and(|(id, nth)| id.parse::<i64>().is_ok() && nth.parse::<u32>().is_ok());
+        let there = fs::read_dir(self.game_root.join(BACKUP_DIR)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+        Ok(there.into_iter().any(|n: String| is_backup(&n) && !ours.contains(&n)))
+    }
+
     /// Replaces whatever is deployed with `plan`. On any error the game folder is returned to
     /// stock; if even that fails the Ledger is kept so `recover` can finish the job.
     pub fn apply(&self, plan: &Plan, sink: &dyn EventSink, cancel: &CancelToken) -> Result<ApplyReport> {
         let _lock = self.guard()?;
         let now = self.clock.now_unix();
+        if self.others_originals()? {
+            return Err(ApplyError::UnsafeContent("Another HorizonMods has its mods in this game folder: the one of another account on this PC, or an earlier installation. Starting with mods now could lose the game's own files. Use Reset to stock there first. If that HorizonMods is gone, let your game store verify the game files, then delete the .hz-backup folder in the game folder.".into()));
+        }
         if let Some(same) = self.already_applied(plan)? {
             return Ok(same);
         }
