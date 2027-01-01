@@ -70,6 +70,10 @@ impl Backend {
     }
 
     fn keep_session(&self, s: &Session) -> Res<()> {
+        // someone else's session that ran out without the server shows as signed out but is still here, with what belongs to it
+        if self.handle().is_some_and(|h| h != s.user.handle) {
+            self.forget_session()?;
+        }
         let key = self.key_to_seal();
         self.vault().set_secret(TOKEN_KEY, &s.token, key.as_ref())?;
         self.set_kv("account.handle", &s.user.handle)?;
@@ -81,13 +85,15 @@ impl Backend {
 
     /// Forgets the session here, every part even when one fails. The token is overwritten in vault.db and its WAL file too, not
     /// only marked deleted. What the server showed this account (catalog pages, 18+ ones too, and the Workshop list) is cached
-    /// under `cache.`, and goes with it.
+    /// under `cache.`, and goes with it. So does the choice to show 18+ mods: it belongs to the account, and the next person on this PC
+    /// starts with it off, also when this session ran out or was ended from elsewhere.
     fn forget_session(&self) -> Res<()> {
         let mut done: Res<()> = self.vault().set_secret(TOKEN_KEY, "", None).map_err(Into::into);
         for k in ["account.handle", "account.verified", SUSPENDED_KEY] {
             done = done.and(self.set_kv(k, ""));
         }
         done = done.and(self.vault().clear_settings_prefix("cache.").map(|_| ()).map_err(Into::into));
+        done = done.and(self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() }).map(|_| ()));
         self.forget_age();
         done
     }
@@ -294,8 +300,6 @@ impl Backend {
 
     fn sign_out_here(&self) -> Res<Account> {
         self.forget_session()?;
-        // The adult-content choice belongs to the account: the next person on this PC starts with it off.
-        self.settings_update(SettingsPatch { nsfw: Some(false), ..Default::default() })?;
         Ok(Account::Guest)
     }
 

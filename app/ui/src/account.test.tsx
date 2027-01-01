@@ -36,6 +36,17 @@ describe("messages from the team", () => {
   });
 });
 
+describe("another account", () => {
+  it("has its own choice about 18+ mods on screen at once", async () => {
+    const { backend, store } = await show(null);
+    const mine = await backend.settings.get();
+    store.setState({ settings: { ...mine, nsfw: true } });
+    vi.spyOn(backend.settings, "get").mockResolvedValue({ ...mine, nsfw: false });
+    backend.emit("account", { kind: "member", handle: "bob", offlineUntil: null });
+    await waitFor(() => expect(store.getState().settings?.nsfw).toBe(false));
+  });
+});
+
 describe("a locked profile", () => {
   it("says so with the reason and offers nothing to change", async () => {
     await show(<SignInPanel />, "creator", (b) => {
