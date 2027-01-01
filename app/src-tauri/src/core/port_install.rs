@@ -567,10 +567,12 @@ impl Backend {
                 .and_then(|()| find_package(&staged))
                 .and_then(|rel| {
                     let core = super::core_api::read(&staged.join(&rel))?;
-                    if core.is_none() {
-                        larp_command(&staged.join(&rel))?; // refused before an older copy is touched
-                    }
-                    Ok((rel, core.map_or_else(|| "larp".to_owned(), |c| c.id)))
+                    // refused before an older copy is touched, also for how it is started
+                    let (_, args) = core.as_ref().map_or_else(|| larp_command(&staged.join(&rel)), super::core_api::Core::command)?;
+                    let id = core.map_or_else(|| "larp".to_owned(), |c| c.id);
+                    let live = ports.join(&id).join("current");
+                    super::launcher::args_fit(&args.replace(&*staged.join(&rel).to_string_lossy(), &live.to_string_lossy()))?;
+                    Ok((rel, id))
                 })
                 .inspect_err(|_| {
                     let _ = std::fs::remove_dir_all(&staged);
@@ -630,6 +632,7 @@ impl Backend {
         };
         let core = super::core_api::read(dir)?;
         let (exe, args) = core.as_ref().map_or_else(|| larp_command(dir), super::core_api::Core::command)?;
+        super::launcher::args_fit(&args)?; // before its saves are shared
         let zipped = given.is_file();
         if let Some(core) = core.as_ref().filter(|_| zipped) {
             // an archive made on Windows does not say which files are programs

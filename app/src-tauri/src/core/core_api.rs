@@ -59,9 +59,9 @@ pub(crate) struct Core {
     pub start: Option<(PathBuf, Vec<String>)>,
 }
 
-/// Lower-case letters, digits and `-`: it names a folder of ours.
+/// Lower-case letters, digits and `-`, and no name Windows keeps for a device (`nul`): it names a folder of ours.
 fn is_id(s: &str) -> bool {
-    (1..=60).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') && !s.starts_with('-') && !s.ends_with('-')
+    (1..=60).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') && !s.starts_with('-') && !s.ends_with('-') && !hz_pack::is_windows_unsafe_segment(s)
 }
 
 /// A file inside the package. The path must not lead out of it.
@@ -153,6 +153,9 @@ impl Core {
         if program.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")) {
             let (shell, script) = super::port_install::powershell(program);
             return Ok((shell, format!("{script} {args}").trim_end().to_owned()));
+        }
+        if cfg!(windows) && !program.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+            return Err(invalid(format!("{FILE} starts {}. On Windows that has to be an .exe or a .ps1 file.", program.file_name().unwrap_or_default().to_string_lossy())));
         }
         Ok((program.clone(), args))
     }
@@ -324,7 +327,7 @@ mod tests {
         assert_eq!(core.command().unwrap(), (t.path().join("bin/engine.exe"), "horizon-core run".to_owned()));
         assert_eq!(read(&t.path().join("bin")).unwrap(), None);
 
-        for (from, to) in [("bin/engine.exe", "../engine.exe"), ("bin/engine.exe", "C:/Windows/notepad.exe"), ("bin/engine.exe", "/etc/passwd"), ("bin/engine.exe", ""), ("bin/engine.exe", "bin/missing.exe"), ("some-core", "../x"), ("some-core", "Some Core"), ("\"api\":1", "\"api\":2"), ("Some core", " ")] {
+        for (from, to) in [("bin/engine.exe", "../engine.exe"), ("bin/engine.exe", "C:/Windows/notepad.exe"), ("bin/engine.exe", "/etc/passwd"), ("bin/engine.exe", ""), ("bin/engine.exe", "bin/missing.exe"), ("some-core", "../x"), ("some-core", "Some Core"), ("some-core", "nul"), ("some-core", "com1"), ("\"api\":1", "\"api\":2"), ("Some core", " ")] {
             let t = package(&PLAIN.replace(from, to));
             assert!(read(t.path()).is_err(), "{to}");
         }

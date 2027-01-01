@@ -619,6 +619,38 @@ fn a_second_install_waits_for_the_first_so_no_saves_are_lost() {
 }
 
 #[test]
+fn a_core_that_could_not_be_started_is_refused_before_anything_changes() {
+    let e = Env::new();
+    let live = played_core(&e);
+    let launcher = e.b.launcher_get();
+    let long = format!(r#"{{"program":"Own.exe","args":["{}"]}}"#, "x".repeat(201));
+    let many = format!(r#"{{"program":"Own.exe","args":[{}"b"]}}"#, r#""a","#.repeat(16));
+    let mut starts = vec![long, many, r#"{"program":"Own.exe","args":["\""]}"#.to_owned()];
+    if cfg!(windows) {
+        starts.push(r#"{"program":"play.cmd"}"#.to_owned());
+    }
+    for start in &starts {
+        let manifest = format!(r#"{{"api":1,"id":"zip-core","name":"Zip core","version":"2","family":"larp","engine":"z.exe","start":{start}}}"#);
+        let files: [(&str, &[u8]); 4] = [("horizon-core.json", manifest.as_bytes()), ("z.exe", b"new"), ("Own.exe", b"o"), ("play.cmd", b"c")];
+        let zip = e.scratch.path().join("update.zip");
+        std::fs::write(&zip, zip_of(&files)).unwrap();
+        assert!(e.b.ports_use_folder("", zip.to_str().unwrap()).is_err(), "{start}");
+        assert_played(&live);
+        assert_eq!((std::fs::read(live.join("z.exe")).unwrap(), e.b.launcher_get()), (b"x".to_vec(), launcher.clone()), "{start}");
+
+        // in place: the saves in the folder stay the folder's own
+        let dir = e.scratch.path().join("own");
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        for (name, bytes) in files {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+        std::fs::write(dir.join("data/slot"), b"mine").unwrap();
+        assert!(e.b.ports_use_folder("", dir.to_str().unwrap()).is_err(), "{start}");
+        assert!(!std::fs::symlink_metadata(dir.join("data")).unwrap().file_type().is_symlink() && std::fs::read_dir(&dir).unwrap().count() == 5, "{start}");
+    }
+}
+
+#[test]
 fn an_update_of_a_core_that_was_cut_off_loses_nothing() {
     let e = Env::new();
     let live = played_core(&e);
