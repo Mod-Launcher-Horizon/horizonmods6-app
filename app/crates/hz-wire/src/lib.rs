@@ -19,13 +19,13 @@ fn status_text(status: u16) -> String {
 #[derive(Debug, thiserror::Error)]
 pub enum WireError {
     /// Connection or body-read failure: worth retrying.
-    #[error("network: {0}")]
+    #[error("The connection was lost. Check your internet connection, then try again: the download goes on where it stopped. ({0})")]
     Network(String),
     #[error("{}", status_text(*.0))]
     Status(u16),
     #[error("problem with a file on this computer: {}", hz_kernel::io_message(.0))]
     Io(#[from] std::io::Error),
-    #[error("sha-256 mismatch")]
+    #[error("The file that arrived is damaged, so it was not kept. Try again.")]
     HashMismatch,
     #[error("size mismatch: expected {expected}, got {actual}")]
     SizeMismatch { expected: u64, actual: u64 },

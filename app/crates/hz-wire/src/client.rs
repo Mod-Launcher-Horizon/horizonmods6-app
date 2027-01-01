@@ -4,6 +4,8 @@ use std::time::Duration;
 
 pub struct HttpResponse {
     pub status: u16,
+    /// How long the server says the body is, when it does.
+    pub length: Option<u64>,
     pub body: Box<dyn Read + Send>,
 }
 
@@ -110,8 +112,8 @@ impl HttpClient for ReqwestClient {
         std::thread::spawn(move || {
             let _ = tx.send(req.send());
         });
-        let resp = rx.recv_timeout(self.answer).map_err(|_| WireError::Network("the server did not answer".into()))?.map_err(|e| WireError::Network(e.to_string()))?;
-        Ok(HttpResponse { status: resp.status().as_u16(), body: Box::new(Watched::new(resp)) })
+        let resp = rx.recv_timeout(self.answer).map_err(|_| WireError::Network("the server did not answer".into()))?.map_err(|e| WireError::Network(e.without_url().to_string()))?;
+        Ok(HttpResponse { status: resp.status().as_u16(), length: resp.content_length(), body: Box::new(Watched::new(resp)) })
     }
 }
 

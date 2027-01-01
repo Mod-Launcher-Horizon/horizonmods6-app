@@ -54,7 +54,7 @@ impl HttpClient for FakeHttp {
     fn get(&self, url: &str, range_from: u64) -> hz_wire::Result<HttpResponse> {
         let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
         let from = range_from as usize;
-        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
+        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, length: None, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
     }
 }
 
