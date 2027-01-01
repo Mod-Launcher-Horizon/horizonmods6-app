@@ -1,6 +1,7 @@
 import type { ModDetail } from "@horizon/contracts";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { madeFor } from "../lib/builds";
 import { ReportModal } from "../components/Feedback";
 import { ModTile, modLook } from "../components/ModView";
 import { useInstallState } from "../lib/installState";
@@ -45,7 +46,7 @@ export function Bundle() {
 
   if (err) return <div className="signin"><div className="note signin-note"><h2>Can&apos;t open this bundle</h2><p className="small">{err}</p><button type="button" className="btn" onClick={() => navigate("/discover")}>Go to Discover</button></div></div>;
   if (!b) return <div className="signin"><div className="signin-card profile" aria-busy="true"><div className="skel-row" /></div></div>;
-  const fits = (m: ModDetail) => !build || m.builds.length === 0 || m.builds.includes(build);
+  const fits = (m: ModDetail) => !build || m.builds.length === 0 || madeFor(m.builds, build);
   const left = (mods ?? []).filter((m) => stateOf(m.ident) === "available" && fits(m));
   const here = mods !== null && mods.length > 0 && mods.every((m) => stateOf(m.ident) === "installed");
   const all = async () => {

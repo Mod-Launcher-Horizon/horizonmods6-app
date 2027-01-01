@@ -10,7 +10,7 @@ Verification and use of the signed Atlas (table of known game builds).
 ## Public API
 - `Verifier::{new, embedded}.verify(raw_json) -> Atlas` - typed errors (`ErrorCode::Signature` for bad/unknown key, tampering; `Invalid`; `Unsupported` for other schema/game). The signature is checked on the raw `atlas` value, before typing, so unknown fields stay covered.
 - `identify(atlas, exe_version, exe_sha256) -> Option<&AtlasBuild>` - version match; if the Atlas records a hash it must match too.
-- `compare_builds(installed, pack_targets) -> Compat` (`Compatible | NeedsUpdate | Incompatible | Unknown`); versions compare numerically, missing parts are zero.
+- `compare_builds(installed, pack_targets) -> Compat` (`Compatible | NeedsUpdate | Incompatible | Unknown`); versions compare numerically, missing parts are zero. The app's screens compare the same way (`app/ui/src/lib/builds.ts`), and so does the gateway.
 - `store` / `load` - disk cache; `store` verifies before writing, `load` re-verifies. `Freshness::Stale` after 24 h, but stale data is still returned so the app works offline.
 
 ## Decisions
