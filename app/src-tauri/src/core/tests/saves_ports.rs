@@ -98,6 +98,47 @@ fn saves_that_came_back_from_an_undo_get_a_copy_of_their_own_at_the_next_launch(
     assert!(find("newer!").is_some());
 }
 
+/// Something (a virus scanner, a backup program) has a file of an old copy open while that copy is to be deleted.
+#[cfg(windows)]
+#[test]
+fn a_copy_is_deleted_whole_or_not_at_all() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    (0..6).for_each(|n| std::fs::write(dir.join(format!("slot{n}.sav")), b"x").unwrap());
+    let whole = snapshot(&dir);
+    e.b.saves_set(dir.to_str().unwrap(), 1).unwrap();
+    e.b.snapshot_before_launch();
+    let id = e.b.saves_get().unwrap().snapshots[0].id.clone();
+    let data = e.root.join("snapshots").join(&id).join("data");
+    let held = std::fs::OpenOptions::new().read(true).share_mode(3).open(data.join("slot3.sav")).unwrap();
+    assert!(e.b.snapshot_delete(&id).is_err());
+    assert_eq!(snapshot(&data), whole, "deleting it by hand");
+    std::fs::write(dir.join("slot0.sav"), b"later").unwrap();
+    e.clock.advance(60);
+    e.b.snapshot_before_launch();
+    assert_eq!(snapshot(&data), whole, "making room for a newer one");
+    drop(held);
+    assert_eq!(e.b.snapshot_delete(&id).unwrap().snapshots.len(), 1);
+    assert_eq!(std::fs::read_dir(e.root.join("snapshots")).unwrap().count(), 1, "nothing is left of it");
+}
+
+#[test]
+fn a_copy_with_files_missing_does_not_replace_the_saves() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    std::fs::write(dir.join("slot0.sav"), b"x").unwrap();
+    e.b.saves_set(dir.to_str().unwrap(), 3).unwrap();
+    let id = e.b.snapshot_now().unwrap().snapshots[0].id.clone();
+    std::fs::remove_file(e.root.join("snapshots").join(&id).join("data/slot0.sav")).unwrap();
+    std::fs::write(dir.join("slot0.sav"), b"current").unwrap();
+    let before = snapshot(&dir);
+    let said = e.b.snapshot_restore(&id).unwrap_err().message;
+    assert!(said.contains("this copy is damaged, 1 of its"), "{said}");
+    assert_eq!(snapshot(&dir), before);
+    assert_eq!(std::fs::read(dir.join("slot0.sav")).unwrap(), b"current");
+}
+
 #[test]
 fn launches_never_delete_a_copy_the_player_made() {
     let e = Env::new();

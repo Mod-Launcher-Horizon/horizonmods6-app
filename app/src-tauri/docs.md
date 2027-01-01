@@ -63,6 +63,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - Of the copies made before a launch and of those made before putting one back the newest `keep` stay each, so trying copy after copy pushes out none still to be tried; the one last put back stays too. A launch makes no copy when one that was not made before putting another back holds the same saves already.
 - `hz-app --export-saves <dir>` is what the Windows uninstaller runs when the person asks to keep them.
 - A copy of the saves is of one moment: when something in the folder changed while it was copied, it is copied again (at most five times).
+- A copy is deleted whole or not at all: its folder gets the `.tmp` name of an unfinished copy first, in one step, and is emptied after that. A copy with fewer files than its `meta.json` says is not put back.
 - `hz_saves_find` (`saves_find.rs`) reads names and times only, in the usual places, the game folder and the port's folder.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.

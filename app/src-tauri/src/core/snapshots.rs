@@ -281,7 +281,7 @@ impl Backend {
                 return made.map(Some);
             }
             if let Ok(made) = made {
-                let _ = fs::remove_dir_all(self.snapshots_root().join(made.id));
+                let _ = self.discard(&made.id);
             }
             s = now;
             std::thread::sleep(std::time::Duration::from_millis(250));
@@ -325,7 +325,7 @@ impl Backend {
         let (undo, launches): (Vec<_>, Vec<_>) = self.snapshot_list().into_iter().filter(|s| !s.by_hand()).partition(|s| s.label == BEFORE_RESTORE);
         for old in undo.into_iter().skip(keep).chain(launches.into_iter().skip(keep)) {
             if Some(&old.id) != spare.as_ref() {
-                let _ = fs::remove_dir_all(self.snapshots_root().join(&old.id));
+                let _ = self.discard(&old.id);
             }
         }
         // copies that were never finished
@@ -334,6 +334,16 @@ impl Backend {
                 let _ = fs::remove_dir_all(e.path());
             }
         }
+    }
+
+    /// Deletes a copy whole or not at all: it leaves the list first, in one step, which fails while something has one of its files
+    /// open. What is left of it after that, or after a crash, goes with the copies that were never finished.
+    fn discard(&self, id: &str) -> std::io::Result<()> {
+        let tmp = self.snapshots_root().join(format!("{id}.tmp"));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::rename(self.snapshots_root().join(id), &tmp)?;
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
     }
 
     /// Chooses the folder and copies it at once, so there is a copy before the first mod is ever on.
@@ -545,7 +555,7 @@ impl Backend {
         if !path.join("meta.json").is_file() {
             return Err(invalid("No such copy."));
         }
-        fs::remove_dir_all(&path).map_err(|e| io("Could not delete the copy", e))?;
+        self.discard(id).map_err(|e| io("Could not delete the copy", e))?;
         self.saves_get()
     }
 
@@ -559,6 +569,10 @@ impl Backend {
             return Err(invalid("No such copy."));
         }
         let dir = self.saves_dir().ok_or_else(|| invalid("Choose the save folder first."))?;
+        let (there, listed) = (scan(&data)?.files.len(), self.snapshot_list().into_iter().find(|s| s.id == id).map_or(0, |s| s.files as usize));
+        if there < listed {
+            return Err(invalid(format!("Nothing was changed: this copy is damaged, {} of its {listed} files are gone. Put another copy back.", listed - there)));
+        }
         self.require_game_stopped()?;
         if dir.is_dir() {
             self.take_snapshot(BEFORE_RESTORE, false).map_err(|e| invalid(format!("Nothing was changed: the current saves could not be copied first. {}", e.message)))?;
