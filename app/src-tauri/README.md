@@ -31,6 +31,10 @@ src/core/          all logic, no Tauri types, tested without a window
 | `builds/` | packs built by the Workshop |
 | `atlas.json` | last verified Atlas |
 
+On Linux an AppImage also writes entries into the home folder: for the menu, for `horizon://` links and, when switched on, for
+starting with the computer. A `.deb` or `.rpm` started later takes the links and the start with the computer over from it
+(`take_over_from_appimage` in `src/background.rs`).
+
 ## Run
 ```sh
 # requires pnpm 12.25.1 (see packageManager in package.json)
