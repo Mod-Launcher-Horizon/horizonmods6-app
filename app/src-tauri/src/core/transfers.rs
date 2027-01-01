@@ -17,6 +17,13 @@ const REPLACED: &str = ".old-";
 /// Marks the row of an interrupted download that a new one took over.
 const CONTINUED: &str = "continued";
 
+/// Takes what an earlier try at the same version left in the list out of it: one row says what happened to it last.
+fn drop_earlier(book: &mut Book, ident: &str, rev: &str) -> Vec<i64> {
+    let (gone, kept) = std::mem::take(&mut book.items).into_iter().partition::<Vec<_>, _>(|x| x.ident == ident && x.rev == rev);
+    book.items = kept;
+    gone.into_iter().map(|x| x.vault_id).collect()
+}
+
 fn replaced_path(dir: &std::path::Path) -> std::path::PathBuf {
     dir.with_file_name(format!("{REPLACED}{}", dir.file_name().unwrap_or_default().to_string_lossy()))
 }
@@ -39,6 +46,10 @@ pub struct Xfer {
     speed: u64,
     error: Option<String>,
     sample: Option<(u64, Instant)>,
+    /// The person cancelled it, and the worker has not let go of the file yet: that can take as long as a silent server is waited for.
+    cancelled: bool,
+    /// Asked for again in that time: started as soon as the worker has let go.
+    again: Option<Spec>,
 }
 
 #[derive(Default)]
@@ -49,14 +60,19 @@ pub struct Book {
 
 impl Xfer {
     fn dto(&self) -> Transfer {
+        let state = match (self.cancelled, &self.again) {
+            (true, None) => Ui::Cancelled,
+            (true, Some(_)) => Ui::Queued,
+            _ => self.state,
+        };
         Transfer {
             id: self.vault_id.to_string(),
             ident: self.ident.clone(),
             rev: self.rev.clone(),
-            state: self.state,
+            state,
             bytes_done: self.done,
             bytes_total: self.total,
-            bytes_per_sec: if self.state == Ui::Active { self.speed } else { 0 },
+            bytes_per_sec: if state == Ui::Active { self.speed } else { 0 },
             error: self.error.clone(),
         }
     }
@@ -98,6 +114,7 @@ impl Backend {
                 continue; // the download that took over has a row of its own
             }
             let rev = std::path::Path::new(&r.dest).file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit_once('@')).map(|(_, rev)| rev.to_owned()).unwrap_or_default();
+            drop_earlier(&mut book, r.ident.as_deref().unwrap_or_default(), &rev);
             let mut state = ui_state(r.state);
             let mut error = r.error.clone();
             if matches!(state, Ui::Queued | Ui::Active)
@@ -122,7 +139,31 @@ impl Backend {
                 speed: 0,
                 error,
                 sample: None,
+                cancelled: false,
+                again: None,
             });
+        }
+        self.tidy_downloads(&book);
+    }
+
+    fn pack_file(&self, ident: &str, rev: &str) -> std::path::PathBuf {
+        self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")))
+    }
+
+    /// At start: of the files in the downloads folder only those stay that "Try again" goes on from. One that had arrived whole
+    /// when the app closed is among them, and is not downloaded a second time.
+    fn tidy_downloads(&self, book: &Book) {
+        let wanted: Vec<_> = book.items.iter().filter(|x| x.state == Ui::Failed).map(|x| self.pack_file(&x.ident, &x.rev)).collect();
+        for file in std::fs::read_dir(&self.dirs.downloads).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()) {
+            let whole = file.extension().is_some_and(|e| e == "hzpack");
+            let pack = if whole { file.clone() } else { file.with_extension("") };
+            if pack.extension().is_none_or(|e| e != "hzpack") {
+                continue; // not one of ours
+            }
+            let kept = wanted.contains(&pack) && (!whole || std::fs::rename(&file, format!("{}.part", file.display())).is_ok());
+            if !kept {
+                let _ = std::fs::remove_file(&file);
+            }
         }
     }
 
@@ -173,7 +214,7 @@ impl Backend {
             return;
         }
         // the same file name a download would have: the version is read back from it at the next start
-        let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
+        let dest = self.pack_file(ident, rev);
         let Ok(row) = self.vault().add_transfer("", &dest.display().to_string(), Some(ident), self.now()) else { return };
         let _ = self.vault().update_transfer(row.id, Db::Failed, 0, Some(0), Some(why));
         book.items.push(Xfer {
@@ -188,6 +229,8 @@ impl Backend {
             speed: 0,
             error: Some(why.to_owned()),
             sample: None,
+            cancelled: false,
+            again: None,
         });
         self.emit_transfers(&mut book, true);
     }
@@ -196,10 +239,17 @@ impl Backend {
         // Held until the transfer is in the book: two clicks at once must not download to one file, and a worker starts at once
         // while on_wire_event drops an event whose transfer is not in the book yet.
         let mut book = lock(&self.book);
-        if let Some(open) = book.items.iter().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
-            return Ok(open.dto());
+        let dest = self.pack_file(ident, rev);
+        let spec = Spec { url: url.to_owned(), dest: dest.clone(), size, sha256: sha256.to_owned() };
+        if let Some(open) = book.items.iter_mut().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
+            if open.cancelled {
+                open.again = Some(spec);
+                let _ = self.vault().update_transfer(open.vault_id, Db::Queued, 0, Some(size), None);
+            }
+            let dto = open.dto();
+            self.emit_transfers(&mut book, true);
+            return Ok(dto);
         }
-        let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
         // said before the download rather than in the middle of it; a disk that can't be asked is not held against anyone
         let have = std::fs::metadata(format!("{}.part", dest.display())).map_or(0, |m| m.len());
         // what the downloads already queued will still take is not free for this one
@@ -208,7 +258,10 @@ impl Backend {
             return Err(invalid(why));
         }
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
-        let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
+        for earlier in drop_earlier(&mut book, ident, rev) {
+            let _ = self.vault().update_transfer(earlier, Db::Cancelled, 0, None, Some(CONTINUED));
+        }
+        let wire = self.queue.submit(spec);
         #[cfg(test)]
         std::thread::sleep(AFTER_SUBMIT.get());
         let x = Xfer {
@@ -223,6 +276,8 @@ impl Backend {
             speed: 0,
             error: None,
             sample: None,
+            cancelled: false,
+            again: None,
         };
         let dto = x.dto();
         book.items.push(x);
@@ -249,6 +304,19 @@ impl Backend {
                 Wire::Cancelled => Ui::Cancelled,
             };
             x.error = st.error.clone();
+            if x.cancelled && x.again.is_none() && x.state == Ui::Verifying {
+                // finished before it could stop: the person does not want it all the same
+                let _ = std::fs::remove_file(self.pack_file(&x.ident, &x.rev));
+                x.state = Ui::Cancelled;
+            }
+            if !x.is_open() || x.state == Ui::Verifying {
+                x.cancelled = false; // it stopped, or is wanted again
+                if let Some(spec) = x.again.take().filter(|_| !x.is_open()) {
+                    (x.state, x.done, x.total, x.error, x.sample) = (Ui::Queued, 0, spec.size, None, None);
+                    x.sha256 = spec.sha256.clone();
+                    x.wire = Some(self.queue.submit(spec));
+                }
+            }
             let now = Instant::now();
             if let Some((d0, t0)) = x.sample {
                 let dt = now.duration_since(t0).as_secs_f64();
@@ -261,7 +329,7 @@ impl Backend {
                 x.sample = Some((x.done, now));
             }
             let changed = before != x.state;
-            if changed {
+            if changed && !x.cancelled {
                 let _ = self.vault().update_transfer(x.vault_id, db_state(x.state), x.done, Some(x.total), x.error.as_deref());
             }
             if changed && x.state == Ui::Verifying {
@@ -377,6 +445,9 @@ impl Backend {
     }
 
     pub fn transfer_pause(&self, id: &str) -> Res<()> {
+        if lock(&self.book).items.iter().any(|x| x.vault_id.to_string() == id && x.again.is_some()) {
+            return Err(invalid("This download starts again in a moment. Pause it once it runs."));
+        }
         self.with_transfer(id, |q, w| q.pause(w))
     }
 
@@ -385,7 +456,27 @@ impl Backend {
     }
 
     pub fn transfer_cancel(&self, id: &str) -> Res<()> {
-        self.with_transfer(id, |q, w| q.cancel(w))
+        if lock(&self.book).items.iter().any(|x| x.vault_id.to_string() == id && x.state == Ui::Verifying) {
+            return Err(invalid("This mod has arrived and is being put in your library right now, so it can't be cancelled. Uninstall it in a moment if you don't want it."));
+        }
+        self.with_transfer(id, |q, w| q.cancel(w))?;
+        // Said at once, and written down: closed before the worker notices, the app must not go on with it at the next start.
+        let mut book = lock(&self.book);
+        if let Some(x) = book.items.iter_mut().find(|x| x.vault_id.to_string() == id && matches!(x.state, Ui::Queued | Ui::Active | Ui::Paused)) {
+            (x.cancelled, x.again) = (true, None);
+            let _ = self.vault().update_transfer(x.vault_id, Db::Cancelled, x.done, Some(x.total), None);
+            self.emit_transfers(&mut book, true);
+        }
+        Ok(())
+    }
+
+    /// For a mod that is being uninstalled: an update still on its way would bring it back.
+    pub(crate) fn stop_downloads_of(&self, ident: &str) -> Res<()> {
+        let running: Vec<(String, Ui)> = lock(&self.book).items.iter().filter(|x| x.ident == ident && matches!(x.state, Ui::Queued | Ui::Active | Ui::Paused | Ui::Verifying)).map(|x| (x.vault_id.to_string(), x.state)).collect();
+        if running.iter().any(|(_, state)| *state == Ui::Verifying) {
+            return Err(invalid(format!("A new version of {ident} is being unpacked right now. Uninstall it again in a moment.")));
+        }
+        running.iter().try_for_each(|(id, _)| self.transfer_cancel(id))
     }
 }
 
