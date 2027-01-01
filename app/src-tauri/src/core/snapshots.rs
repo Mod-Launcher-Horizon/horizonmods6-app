@@ -6,6 +6,7 @@ use crate::error::invalid;
 use hz_kernel::AppError;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const DIR_KEY: &str = "saves.dir";
@@ -25,6 +26,10 @@ pub struct Snapshot {
     pub files: u32,
     #[serde(default)]
     fingerprint: u64,
+    /// One more than the newest copy had when this one was made: the order of the copies, whatever the clock said. 0 in copies
+    /// from before this was written down, which are ordered by their time.
+    #[serde(default)]
+    nth: u64,
 }
 
 /// The label of a copy the person asked for. Only they delete those.
@@ -39,10 +44,12 @@ const BROUGHT: &str = "Brought in by you";
 const CHOSEN: &str = "When you chose this folder";
 const LAUNCH: &str = "Before a launch with mods";
 const BEFORE_RESTORE: &str = "Before putting a copy back";
+/// A copy whose `meta.json` cannot be read: who made it is not known, so it is never pruned.
+const NO_DETAILS: &str = "A copy whose details were lost";
 
 impl Snapshot {
     fn by_hand(&self) -> bool {
-        [BY_HAND, FIRST, BROUGHT, CHOSEN].contains(&self.label.as_str())
+        [BY_HAND, FIRST, BROUGHT, CHOSEN, NO_DETAILS].contains(&self.label.as_str())
     }
 }
 
@@ -66,6 +73,12 @@ struct Scan {
 
 fn io(what: &str, e: std::io::Error) -> AppError {
     AppError::new(hz_kernel::ErrorCode::Io, format!("{what}: {}", hz_kernel::io_message(&e)))
+}
+
+/// Windows moves no folder while another program has a file in it open. A virus scanner opens every file that was just copied, and
+/// a backup or a sync program the saves, for a moment: that is waited for.
+fn move_folder(from: &Path, to: &Path) -> Res<()> {
+    hz_kernel::when_free(|| fs::rename(from, to)).map_err(|e| io("The folder could not be moved", e))
 }
 
 /// Walks `root` without following links; they are kept as links. Errors out on a folder that is too big to be a save folder.
@@ -134,6 +147,22 @@ fn copy_into(s: &Scan, from: &Path, to: &Path) -> Res<()> {
         // On the disk before anything relies on it. A copy of a read-only file cannot be opened for writing: then the system decides when.
         if let Ok(file) = fs::OpenOptions::new().write(true).open(to.join(f)) {
             file.sync_all().map_err(|e| io(&format!("Could not copy {}", f.display()), e))?;
+        }
+    }
+    Ok(())
+}
+
+/// On Windows a copy holds no links (making one can need administrator rights), so those of the folder that is replaced move
+/// into the new one. What is there already stays.
+fn carry_links(from: &Path, to: &Path) -> Res<()> {
+    if cfg!(windows) {
+        for l in scan(from)?.links {
+            let there = to.join(&l);
+            if fs::symlink_metadata(&there).is_err() {
+                let failed = |e| io(&format!("Could not keep the link {}", l.display()), e);
+                there.parent().map_or(Ok(()), fs::create_dir_all).map_err(failed)?;
+                fs::rename(from.join(&l), &there).map_err(failed)?;
+            }
         }
     }
     Ok(())
@@ -229,11 +258,15 @@ impl Backend {
             .flatten()
             .filter_map(|e| {
                 let id = e.file_name().to_string_lossy().into_owned();
-                let s: Snapshot = serde_json::from_slice(&fs::read(e.path().join("meta.json")).ok()?).ok()?;
+                let details = fs::read(e.path().join("meta.json")).ok()?;
+                let s = serde_json::from_slice(&details).ok().or_else(|| {
+                    let s = scan(&e.path().join("data")).ok()?;
+                    Some(Snapshot { id: id.clone(), at: id.split('-').next()?.parse().ok()?, label: NO_DETAILS.to_owned(), bytes: s.bytes, files: s.files.len() as u32, fingerprint: 0, nth: 0 })
+                })?;
                 (valid_id(&id) && s.id == id).then_some(s)
             })
             .collect();
-        out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| seq(&b.id).cmp(&seq(&a.id))));
+        out.sort_by_key(|s| std::cmp::Reverse((s.nth, s.at, seq(&s.id))));
         out
     }
 
@@ -279,17 +312,20 @@ impl Backend {
         let root = self.snapshots_root();
         fs::create_dir_all(&root).map_err(|e| io("Could not create the snapshot folder", e))?;
         let at = self.now();
-        // the counter only grows within one second, so a newer copy always sorts after an older one, even when old ones were pruned
-        let next = self.snapshot_list().iter().filter(|x| x.at == at).map(|x| seq(&x.id) + 1).max().unwrap_or(0);
+        let all = self.snapshot_list();
+        let nth = all.iter().map(|x| x.nth).max().unwrap_or(0) + 1;
+        // the counter keeps two copies of one second apart
+        let next = all.iter().filter(|x| x.at == at).map(|x| seq(&x.id) + 1).max().unwrap_or(0);
         if next > 999 {
             return Err(invalid("Too many copies in one second."));
         }
         let id = format!("{at}-{next}");
         let tmp = root.join(format!("{id}.tmp"));
         let _ = fs::remove_dir_all(&tmp);
-        let made = Snapshot { id: id.clone(), at, label: label.to_owned(), bytes: s.bytes, files: s.files.len() as u32, fingerprint: print };
+        let made = Snapshot { id: id.clone(), at, label: label.to_owned(), bytes: s.bytes, files: s.files.len() as u32, fingerprint: print, nth };
         let built = copy_into(s, from, &tmp.join("data")).and_then(|()| {
-            fs::write(tmp.join("meta.json"), serde_json::to_vec(&made).map_err(|e| invalid(e.to_string()))?).map_err(|e| io("Could not write the copy", e))
+            let details = serde_json::to_vec(&made).map_err(|e| invalid(e.to_string()))?;
+            fs::File::create(tmp.join("meta.json")).and_then(|mut f| f.write_all(&details).and_then(|()| f.sync_all())).map_err(|e| io("Could not write the copy", e))
         });
         if let Err(e) = built.and_then(|()| fs::rename(&tmp, root.join(&id)).map_err(|e| io("Could not finish the copy", e))) {
             let _ = fs::remove_dir_all(&tmp);
@@ -325,6 +361,9 @@ impl Backend {
         }
         self.saves_set(dir, self.saves_keep())?;
         self.first_copy()?;
+        if let Some(l) = self.saves_dir().filter(|_| cfg!(windows)).and_then(|d| scan(&d).ok()).and_then(|s| s.links.into_iter().next()) {
+            self.notice("saves", &format!("{} in your save folder is a link to another place. What is behind it is not copied; putting a copy back leaves it as it is.", l.display()));
+        }
         self.saves_get()
     }
 
@@ -508,14 +547,15 @@ impl Backend {
             (None, Some(o)) => (o, "Putting a copy of your saves back was interrupted. Your saves are as they were before."),
             _ => return, // no folder was there before; the copy may not be complete, and it can be put back again
         };
-        match fs::rename(from, &dir) {
+        let carried = if new.first() == Some(from) { carry_links(&old[0], from) } else { Ok(()) };
+        match carried.and_then(|()| fs::rename(from, &dir).map_err(|e| io("The folder could not be moved", e))) {
             Ok(()) => {
                 if new.first() == Some(from) {
                     old.iter().for_each(|p| drop(fs::remove_dir_all(p)));
                 }
                 self.notice("saves", text);
             }
-            Err(e) => self.notice("saves", &format!("Putting a copy of your saves back was interrupted, and it could not be finished ({e}). Your saves are in {}.", from.display())),
+            Err(e) => self.notice("saves", &format!("Putting a copy of your saves back was interrupted, and it could not be finished ({}). Your saves are in {}.", e.message, from.display())),
         }
     }
 
@@ -556,17 +596,19 @@ impl Backend {
         let had = dir.is_dir();
         if had {
             let _ = fs::remove_dir_all(&old);
-            if let Err(e) = fs::rename(&dir, &old) {
+            if let Err(e) = move_folder(&dir, &old) {
                 let _ = fs::remove_dir_all(&staging);
-                return Err(invalid(format!("Nothing was changed: the save folder could not be moved ({e}). Close anything that uses it.")));
+                return Err(invalid(format!("Nothing was changed. {}. Close anything that uses the save folder, then try again.", e.message)));
             }
         }
-        if let Err(e) = fs::rename(&staging, &dir) {
+        let carried = if had { carry_links(&old, &staging) } else { Ok(()) };
+        if let Err(e) = carried.and_then(|()| move_folder(&staging, &dir)) {
             if had {
-                let _ = fs::rename(&old, &dir);
+                let _ = carry_links(&staging, &old);
+                let _ = move_folder(&old, &dir);
             }
             let _ = fs::remove_dir_all(&staging);
-            return Err(invalid(format!("Nothing was changed: the copy could not be put in place ({e}).")));
+            return Err(invalid(format!("Nothing was changed: the copy could not be put in place ({}).", e.message)));
         }
         if had {
             let _ = fs::remove_dir_all(&old);

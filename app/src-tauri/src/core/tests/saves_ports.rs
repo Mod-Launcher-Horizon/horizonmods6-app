@@ -75,6 +75,33 @@ fn unasked_the_shared_saves_stay_in_the_folder_and_the_old_ones_beside_them() {
     assert_eq!(std::fs::read(aside.join("slot1.sav")).unwrap(), b"my own, newer");
 }
 
+/// A virus scanner, a backup or a sync program has a save open at the moment a copy is put back.
+#[cfg(windows)]
+#[test]
+fn a_copy_is_put_back_although_another_program_has_a_save_open_for_a_moment() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let file = dir.join("slot1/save.dat");
+    e.b.saves_set(dir.to_str().unwrap(), 5).unwrap();
+    std::fs::write(&file, b"good").unwrap();
+    let id = e.b.snapshot_now().unwrap().snapshots[0].id.clone();
+    std::fs::write(&file, b"bad").unwrap();
+    let open = || std::fs::File::options().read(true).share_mode(3).open(&file).unwrap();
+
+    let held = open();
+    let said = e.b.snapshot_restore(&id).unwrap_err().message;
+    assert!(said.starts_with("Nothing was changed. The folder could not be moved: ") && said.contains("(error "), "{said}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"bad");
+    let scanner = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        drop(held);
+    });
+    e.b.snapshot_restore(&id).unwrap();
+    scanner.join().unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"good");
+}
+
 #[test]
 fn saves_inside_a_port_that_is_deleted_are_moved_out_first() {
     let e = Env::new();

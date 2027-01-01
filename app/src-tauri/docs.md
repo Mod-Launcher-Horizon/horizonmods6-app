@@ -44,7 +44,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - **Deep links** (`horizon://mod|install|bundle|auth`) are parsed strictly in `deeplink.rs` and only focus the window and emit an
   event. Nothing is installed or opened from a link; `catalog_install` is the only way to queue a download and it is a user action.
 - **Downloads**: the ticket URL must have the gateway's origin; size and SHA-256 come from the gateway and are verified by
-  hz-wire and again by stage; the unpacked manifest must be exactly the requested `ident@rev`.
+  hz-wire and again by stage; the unpacked manifest must be exactly the requested `ident@rev`. A new file that a virus scanner
+  holds is waited for up to five seconds (`hz_kernel::when_free`); one that is gone after unpacking is said to be taken away on this PC.
 - **Gateway URL**: https, or http only for localhost, no credentials. Search/detail inputs are validated before they reach the URL.
 - **Atlas** is verified (ed25519) before it is stored or used; a bad one leaves the previous copy in place. The embedded key is
   the DEV key (see hz-atlas); a release build must replace it.
@@ -87,6 +88,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program). `hz_ports_detect` and `hz_ports_use_existing` find a PengVIn the person installed themselves (`~/.local/share/PengVIn/current/pengvin`). No other Radicle address is ever installed.
 - `pengvin-core` (crate `hz-pengvin`, built by `build.rs` and carried in the app like the plugin loader) is the core that runs the game through PengVIn. It is written to `<data>/cores/pengvin` when the port is added and renewed before a launch. It gives PengVIn a mods folder of its own (`<data>/cores/pengvin/mods`), with the switched-on `.so` plugins copied in; mods' settings stay in its `.pengvin`.
 - A core's check may name its save folder: snapshots then copy that one, unless the person ever chose a folder or switched copies off.
+- On Windows a save copy holds no links. Putting a copy back moves the links of the folder it replaces into the new one (`carry_links`), and choosing such a folder says that what is behind them is not copied. A copy with an unreadable `meta.json` is still listed and never pruned. A folder in which another program has a file open cannot be moved on Windows: that is waited for (`move_folder`).
+- Copies of the saves are listed and pruned in the order they were made (`nth` in `meta.json`), not by their time: the clock may be wrong.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org APIs (no token) and the UI shows
   "Port update is ready". Other hosts are refused. Any commit counts as an update.

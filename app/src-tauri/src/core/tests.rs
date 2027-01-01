@@ -2400,6 +2400,53 @@ fn saves_folder(e: &Env) -> PathBuf {
     dir
 }
 
+/// A person can keep one slot on another drive, with a junction in the save folder. A copy does not follow it, so putting one
+/// back must leave it where it is, also when that was cut off in the middle.
+#[cfg(windows)]
+#[test]
+fn a_link_in_the_save_folder_is_said_and_stays_when_a_copy_is_put_back() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let far = e.scratch.path().join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    std::fs::write(far.join("save.dat"), b"far away").unwrap();
+    std::fs::create_dir_all(dir.join("more")).unwrap();
+    hz_apply::make_junction(&dir.join("more/slot2"), &far).unwrap();
+    let id = e.b.saves_protect(dir.to_str().unwrap()).unwrap().snapshots[0].id.clone();
+    let told = e.b.notices_unread().unwrap();
+    assert!(told.iter().any(|n| n.body.contains("slot2") && n.body.contains("not copied")), "{told:?}");
+    std::fs::write(dir.join("profile.cfg"), b"later").unwrap();
+    e.b.snapshot_restore(&id).unwrap();
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p1");
+    assert_eq!(std::fs::read(dir.join("more/slot2/save.dat")).unwrap(), b"far away");
+
+    // cut off between the two renames
+    let (new, old) = (dir.with_file_name("the-saves.hz-new-170-0"), dir.with_file_name("the-saves.hz-old-170-0"));
+    std::fs::rename(&dir, &old).unwrap();
+    std::fs::create_dir_all(&new).unwrap();
+    std::fs::write(new.join("profile.cfg"), b"p2").unwrap();
+    e.b.recover_saves();
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p2");
+    assert_eq!(std::fs::read(dir.join("more/slot2/save.dat")).unwrap(), b"far away");
+    assert!(!new.exists() && !old.exists() && far.join("save.dat").exists());
+}
+
+/// A power cut can leave the small file beside a copy empty. The saves in the copy are still good.
+#[test]
+fn a_copy_whose_details_were_lost_is_still_listed_and_in_nobodys_way() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let id = e.b.saves_protect(dir.to_str().unwrap()).unwrap().snapshots[0].id.clone();
+    std::fs::write(e.root.join("snapshots").join(&id).join("meta.json"), b"").unwrap();
+    let all = e.b.saves_get().unwrap().snapshots;
+    assert_eq!((all.len(), all[0].id.as_str(), all[0].files), (1, id.as_str(), 2));
+    std::fs::write(dir.join("profile.cfg"), b"later").unwrap();
+    assert_eq!(e.b.snapshot_now().unwrap().snapshots.len(), 2);
+    e.b.snapshot_restore(&id).unwrap();
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p1");
+    e.b.snapshot_delete(&id).unwrap();
+}
+
 #[test]
 fn a_launch_with_mods_copies_the_saves_first_once_per_change_and_a_stock_launch_does_not() {
     let e = Env::new();
@@ -2454,6 +2501,43 @@ fn putting_a_copy_back_restores_it_exactly_keeps_the_current_saves_as_a_copy_and
     assert_eq!(std::fs::read(e.root.join("snapshots").join(&safety.id).join("data/slot1/save.dat")).unwrap(), b"broken by a mod");
     let leftovers: Vec<_> = std::fs::read_dir(e.scratch.path()).unwrap().flatten().filter(|d| d.file_name().to_string_lossy().contains(".hz-")).collect();
     assert!(leftovers.is_empty(), "no staging or old folder is left behind");
+}
+
+/// A clock that was ahead and is put right (or a computer that starts in 1970) must not make new copies look like the oldest.
+#[test]
+fn copies_are_kept_and_listed_in_the_order_they_were_made_when_the_clock_goes_back() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    e.b.saves_set(dir.to_str().unwrap(), 2).unwrap();
+    let play = |text: &str| {
+        std::fs::write(dir.join("slot1/save.dat"), text).unwrap();
+        e.b.snapshot_before_launch();
+    };
+    let newest = || {
+        let list = e.b.saves_get().unwrap().snapshots;
+        let text = std::fs::read_to_string(e.root.join("snapshots").join(&list[0].id).join("data/slot1/save.dat")).unwrap();
+        (text, list.len())
+    };
+    play("day one");
+    e.clock.advance(60);
+    play("day two, longer");
+    // copies from before the order was written down
+    for s in e.b.saves_get().unwrap().snapshots {
+        let meta = e.root.join("snapshots").join(&s.id).join("meta.json");
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("nth");
+        std::fs::write(&meta, v.to_string()).unwrap();
+    }
+    assert_eq!(newest(), ("day two, longer".into(), 2));
+
+    e.clock.advance(-365 * 86_400);
+    for text in ["day three, longer still", "day four"] {
+        play(text);
+        assert_eq!(newest(), (text.into(), 2), "the copy just made is the newest, and the oldest went");
+        e.clock.advance(60);
+    }
+    e.b.snapshot_before_launch();
+    assert_eq!(newest(), ("day four".into(), 2), "nothing new was saved: not copied again");
 }
 
 #[test]
@@ -2572,6 +2656,73 @@ fn reviewed(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) {
 }
 
 const LIVE: &str = "2027-01-29T00:00:00Z";
+
+/// Every file below a folder.
+#[cfg(windows)]
+fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let all = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    all.flat_map(|p| if p.is_dir() { files_below(&p) } else { vec![p] }).collect()
+}
+
+/// A virus scanner opens each new file for a moment, without letting others move it.
+#[cfg(windows)]
+#[test]
+fn a_mod_arrives_although_a_scanner_holds_its_files_for_a_moment() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::new();
+    // no pattern in it, or it counts as a zip bomb; and long enough to be caught while it is written
+    let noise: Vec<u8> = (0..20_000u32).flat_map(|n| <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(n.to_le_bytes()))).collect();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", &noise).place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    for dir in [e.b.dirs.downloads.clone(), e.b.dirs.staging.clone()] {
+        let watched = dir.clone();
+        let scanner = std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let open = |p: &std::path::PathBuf| std::fs::OpenOptions::new().read(true).share_mode(3).open(p).ok();
+            while std::time::Instant::now() < until {
+                if let Some(held) = files_below(&watched).iter().find_map(open) {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    drop(held);
+                    return true;
+                }
+            }
+            false
+        });
+        // a file is there for a moment only, and a busy PC may look too late: again until one was held
+        loop {
+            let id = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap().id;
+            let row = || e.b.transfers_list().into_iter().find(|t| t.id == id).unwrap();
+            wait_until("the end", || matches!(row().state, TransferState::Done | TransferState::Failed));
+            assert_eq!((row().state, row().error), (TransferState::Done, None));
+            if scanner.is_finished() || !files_below(&dir).is_empty() {
+                break;
+            }
+            e.b.library_uninstall("ann/one").unwrap();
+        }
+        assert!(scanner.join().unwrap());
+        e.b.library_uninstall("ann/one").unwrap();
+    }
+}
+
+#[test]
+fn a_file_taken_away_while_unpacking_is_not_called_a_wrong_pack() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("native/one.dll", b"MZ").place("native/one.dll", Some("game:/horizon/one.dll")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    let release = e.b.index_release("ann/one", "1.0.0").unwrap().unwrap();
+    let refusal = |change: &dyn Fn(&std::path::Path)| {
+        let dir = hz_apply::stage(&pack, &e.b.dirs.staging, None).unwrap().dir;
+        change(&dir.join("native/one.dll"));
+        let said = e.b.check_staged_against_index(&dir, &release).unwrap_err();
+        assert!(!dir.exists());
+        said
+    };
+    let gone = refusal(&|f| std::fs::remove_file(f).unwrap());
+    assert!(gone.code == hz_kernel::ErrorCode::Io && gone.message.starts_with("one.dll disappeared") && gone.message.contains("security program"), "{gone}");
+    let changed = refusal(&|f| std::fs::write(f, b"MZ!").unwrap());
+    assert!(changed.message.contains("does not match the release moderators reviewed"), "{changed}");
+}
 
 mod revoked;
 
