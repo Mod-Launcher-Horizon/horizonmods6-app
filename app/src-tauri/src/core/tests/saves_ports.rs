@@ -164,9 +164,11 @@ fn saves_loadout_and_game_folder_stay_as_they_are_while_the_game_is_being_starte
             e.b.select_install(&second).map(drop),
             e.b.remove_install(&second).map(drop),
             e.b.add_game_folder(&exe).map(drop),
+            e.b.reset_to_stock().map(drop),
         ] {
             assert!(said.unwrap_err().message.contains("The game is being started"), "{phase:?}");
         }
+        assert!(matches!(e.b.launch(LaunchMode::Stock), Err(e) if e.message.contains("already in progress")), "the launch on its way is still the only one");
     }
     assert_eq!((snapshot(&dir), e.b.saves_get().unwrap().snapshots.len()), (saves, kept));
     assert!(e.b.loadouts_list().unwrap().iter().all(|l| l.id != other || !l.active));
@@ -184,6 +186,7 @@ fn saves_loadout_and_game_folder_stay_as_they_are_while_the_game_is_being_starte
     wait_idle(&e.b);
     assert_eq!(lock(&e.spawner.started).len(), 1);
     e.b.snapshot_restore(&copy).unwrap();
+    e.b.reset_to_stock().unwrap();
 }
 
 #[test]

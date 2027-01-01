@@ -186,6 +186,7 @@ impl Backend {
         if self.is_game_running() {
             return Err(invalid("Close the game first, then reset to stock."));
         }
+        let _hold = self.hold_launch()?; // a launch on its way would put the mods in again, and go on unseen
         let (undone, missing) = self.undo_everywhere().map_err(|e| match e {
             hz_apply::ApplyError::GameRunning => invalid("Close the game first, then reset to stock."),
             other => AppError::from(other),

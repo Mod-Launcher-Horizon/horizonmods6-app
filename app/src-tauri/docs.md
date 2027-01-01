@@ -23,7 +23,7 @@
 - Background thread: Atlas refresh + game scan at start, then every 30 s: retry the Atlas when offline (this is how the online
   flag recovers) and refresh Workshop status while a version is in review.
 
-While a launch is being prepared, the saves, the switched-on loadout and the chosen game folder stay as they are (`hold_launch`): putting a copy back or choosing another one is refused until the game runs, and a launch waits for saves that are being put back.
+While a launch is being prepared, the saves, the switched-on loadout and the chosen game folder stay as they are (`hold_launch`): putting a copy back, choosing another one or Reset to stock is refused until the game runs, and a launch waits for saves that are being put back.
 
 ### Safe launch
 `bisect.rs` is a pure state machine. Suspects start as all enabled mods in planned (dependency) order. Each launch enables
