@@ -136,7 +136,7 @@ fn own_manifest(folder: &Path) -> Res<Option<Value>> {
     if bytes.len() >= 1024 * 1024 {
         return Err(invalid(format!("The pack.json in this folder is over 1 MB, so it can't be a mod's. {KEEP}")));
     }
-    let utf16 = |unit: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].chunks_exact(2).map(|c| unit([c[0], c[1]])).collect::<Vec<_>>()).into_bytes();
+    let utf16 = |unit: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].as_chunks::<2>().0.iter().map(|c| unit(*c)).collect::<Vec<_>>()).into_bytes();
     let text = match bytes.as_slice() {
         [0xFF, 0xFE, ..] => utf16(u16::from_le_bytes),
         [0xFE, 0xFF, ..] => utf16(u16::from_be_bytes),
