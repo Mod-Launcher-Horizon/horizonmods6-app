@@ -213,7 +213,7 @@ export function Shell() {
       else if (l.kind === "bundle" && l.code) navigate(`/bundle/${l.code}`); // the same: it only opens the page
     };
     const off = backend.on("deeplink", go);
-    // the link that started the app arrived before this page was listening
+    // a link may have come before this page was listening: the one that started the app, or one opened while it was starting
     void backend.system.pendingLink().then((l) => l && go(l), () => undefined);
     return off;
   }, [backend, navigate]);

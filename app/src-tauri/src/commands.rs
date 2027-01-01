@@ -229,10 +229,10 @@ async fn newer_app_version(app: &AppHandle) -> Result<Option<String>, ()> {
     }
 }
 
-/// The link the app was started with, once (see `PendingLink`).
+/// The link that came before the page was listening, once (see `PendingLink`).
 #[tauri::command]
-pub fn hz_system_pending_link(pending: State<'_, crate::PendingLink>) -> Option<crate::core::deeplink::DeepLink> {
-    pending.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+pub fn hz_system_pending_link(pending: State<'_, crate::core::deeplink::PendingLink>) -> Option<crate::core::deeplink::DeepLink> {
+    pending.ask()
 }
 
 #[tauri::command]

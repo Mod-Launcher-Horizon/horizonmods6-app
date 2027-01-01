@@ -17,9 +17,6 @@ use tauri_plugin_dialog::DialogExt;
 // switched it on in hz-index directly.
 const _: () = assert!(cfg!(debug_assertions) || cfg!(feature = "dev-index-key") || hz_index::keys::EMBEDDED.is_empty());
 
-/// The page a `horizon://` link asked for when the app was started by that link: the window is not listening yet, so the page asks for it once it is.
-pub struct PendingLink(pub std::sync::Mutex<Option<deeplink::DeepLink>>);
-
 struct TauriNotifier(AppHandle);
 
 impl Notifier for TauriNotifier {
@@ -53,7 +50,9 @@ fn handle_link(app: &AppHandle, raw: &str) {
             }
         }
         Ok(link) => {
-            let _ = app.emit("hz://deeplink", link);
+            if let Some(link) = app.try_state::<deeplink::PendingLink>().and_then(|p| p.arrived(link)) {
+                let _ = app.emit("hz://deeplink", link);
+            }
         }
         Err(e) => {
             if let Some(b) = app.try_state::<Arc<Backend>>() {
@@ -151,7 +150,7 @@ pub fn run() {
         // Must be first: a second launch (also the one a horizon:// link starts) hands over its arguments and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
                     focus_main(app);
-            argv.iter().filter(|a| a.starts_with("horizon://")).for_each(|a| handle_link(app, a));
+            argv.iter().filter(|a| deeplink::is_link(a)).for_each(|a| handle_link(app, a));
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
@@ -173,20 +172,13 @@ pub fn run() {
             backend.start_background();
             background::start(app, Arc::clone(&backend));
             app.manage(backend);
-            app.manage(PendingLink(std::sync::Mutex::new(None)));
+            app.manage(deeplink::PendingLink::default());
             // Started by a link (the browser's "Open in HorizonMods"): keep it for the page. Sign-in links are completed right away.
             let mut cold: Vec<String> = app.deep_link().get_current().ok().flatten().map(|u| u.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
             cold.extend(std::env::args().filter(|a| a.starts_with("horizon://")));
             cold.dedup();
             for raw in cold {
-                match deeplink::parse(&raw) {
-                    Ok(deeplink::DeepLink::Auth { .. }) | Err(_) => handle_link(app.handle(), &raw),
-                    Ok(link) => {
-                        if let Some(p) = app.try_state::<PendingLink>() {
-                            *p.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
-                        }
-                    }
-                }
+                handle_link(app.handle(), &raw);
             }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |e| e.urls().iter().for_each(|u| handle_link(&handle, u.as_str())));
