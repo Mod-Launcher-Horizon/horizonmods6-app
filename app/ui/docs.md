@@ -104,7 +104,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | updates | `hz_index_status` | → `IndexStatus` (the signed index of reviewed releases: `off`, `missing`, `fresh`, `stale` or `expired`) |
 | updates | `hz_index_refresh` | → `IndexStatus` (fetches the signed index; a bad or older one is refused; revoked installed mods are switched off) |
 | updates | `hz_updates_apply_app` | |
-| updates | `hz_updates_set_policy` | `{ ident, policy }`. An automatic update leaves the switched-on mods working with each other (`hold_what_stops_the_launch`): a version another one does not accept, or one that needs a mod that is not on, is only offered, and that is said once. Updates that fit together are done together |
+| updates | `hz_updates_set_policy` | `{ ident, policy }`. An automatic update leaves the switched-on mods working with each other (`hold_what_stops_the_launch`): a version another one does not accept, or one that needs a mod that is not on, is only offered, and that is said once. The mods that are on in the other loadouts count too. Updates that fit together are done together |
 | settings | `hz_settings_get` | |
 | settings | `hz_settings_update` | `{ patch }` |
 | account | `hz_account_get` | |

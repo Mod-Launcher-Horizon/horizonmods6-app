@@ -138,3 +138,37 @@ fn an_automatic_update_that_needs_something_new_is_only_offered() {
     s.on("bob/lib");
     assert_eq!(s.hour().0, ["ann/app 1.1.0", "bob/lib 1.0.0"]);
 }
+
+#[cfg(windows)]
+#[test]
+fn an_automatic_update_leaves_the_other_loadouts_working_too() {
+    let mut s = Shop::new();
+    s.offer("bob/lib", "1.0.0", &[]);
+    s.offer("ann/app", "1.0.0", &[("bob/lib", "^1.0.0")]);
+    s.on("bob/lib");
+    s.on("ann/app");
+    let first = s.e.b.loadouts_list().unwrap()[0].id.clone();
+    let second = s.e.b.loadouts_duplicate(&first).unwrap().id;
+    s.e.b.loadouts_rename(&first, "Races").unwrap();
+    s.e.b.loadouts_activate(&second).unwrap();
+    s.e.b.library_set_enabled("ann/app", false).unwrap();
+
+    s.offer("bob/lib", "2.0.0", &[]);
+    let said = vec!["bob/lib 2.0.0 was not installed by itself: ann/app needs it in version ^1.0.0 in your loadout \"Races\", so the game would not start. You can still choose it in Updates.".to_owned()];
+    assert_eq!(s.hour(), (vec!["ann/app 1.0.0".into(), "bob/lib 1.0.0".into()], said));
+    s.e.b.loadouts_activate(&first).unwrap();
+    s.e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&s.e.b);
+    s.e.b.loadouts_activate(&second).unwrap();
+
+    // both come once they fit together, and a loadout that is pinned to the old version holds nothing up
+    s.offer("ann/app", "2.0.0", &[("bob/lib", "^2.0.0")]);
+    assert_eq!(s.hour().0, ["ann/app 2.0.0", "bob/lib 2.0.0"]);
+    s.e.b.loadouts_activate(&first).unwrap();
+    for (ident, rev) in [("bob/lib", "2.0.0"), ("ann/app", "2.0.0")] {
+        s.e.b.library_pin_version(ident, Some(rev)).unwrap();
+    }
+    s.e.b.loadouts_activate(&second).unwrap();
+    s.offer("bob/lib", "3.0.0", &[]);
+    assert_eq!(s.hour().0, ["ann/app 2.0.0", "bob/lib 3.0.0"]);
+}

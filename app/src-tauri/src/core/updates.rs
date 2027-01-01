@@ -153,6 +153,7 @@ impl Backend {
 
     /// An automatic update must leave the switched-on mods working with each other. One that another mod does not accept, or that
     /// needs something that is not on, is only offered, and that is said once. Updates that fit together are done together.
+    /// The library is shared, so the same goes for the mods that are on in every other loadout.
     fn hold_what_stops_the_launch(&self, report: &mut UpdateReport) -> Res<()> {
         type Needs = Vec<(String, String)>;
         // one that only another mod minds is weighed here: that mod may get an update too
@@ -164,13 +165,28 @@ impl Backend {
             }
         }
         let installed = self.installed_revs()?;
-        let on = self.active_entries()?.1.into_iter().filter(|e| e.enabled);
-        // each switched-on mod with its version and what that needs
-        let now: std::collections::BTreeMap<String, (String, Needs)> = on
-            .filter_map(|e| {
-                let rev = Self::effective_rev(&e, installed.get(&e.ident)?)?;
-                let needs = self.manifest_of(&e.ident, &rev)?.needs.into_iter().map(|n| (n.ident, n.range)).collect();
-                Some((e.ident, (rev, needs)))
+        // each switched-on mod with its version, what that needs, and whether it stays at it: first of the loadout in use, then of the others
+        type Now = std::collections::BTreeMap<String, ((String, Needs), bool)>;
+        let (active, entries) = self.active_entries()?;
+        let mut loadouts = vec![(None, entries)];
+        {
+            let v = self.vault();
+            for game in v.games()? {
+                for lo in v.loadouts(game.id)?.into_iter().filter(|lo| lo.id != active.id) {
+                    loadouts.push((Some(lo.name), v.entries(lo.id)?));
+                }
+            }
+        }
+        let sets: Vec<(Option<String>, Now)> = loadouts
+            .into_iter()
+            .map(|(name, entries)| {
+                let on = entries.into_iter().filter(|e| e.enabled).filter_map(|e| {
+                    let rev = Self::effective_rev(&e, installed.get(&e.ident)?)?;
+                    let needs = self.manifest_of(&e.ident, &rev)?.needs.into_iter().map(|n| (n.ident, n.range)).collect();
+                    let pinned = e.pinned_rev.as_ref() == Some(&rev);
+                    Some((e.ident, ((rev, needs), pinned)))
+                });
+                (name, on.collect())
             })
             .collect();
         let mut next: std::collections::BTreeMap<String, (String, Needs)> = auto_targets(report)
@@ -180,32 +196,36 @@ impl Backend {
                 let page = self.gateway_get_json(&format!("mods/{ident}")).unwrap_or_default();
                 let version = page["versions"].as_array().and_then(|all| all.iter().find(|v| v["rev"] == to.as_str()));
                 let said = version.and_then(|v| v["requires"]["needs"].as_array()).map(|n| n.iter().filter_map(|n| Some((n["ident"].as_str()?.to_owned(), n["range"].as_str()?.to_owned()))).collect());
-                let needs = said.unwrap_or(now.get(&ident)?.1.clone());
+                let needs = said.or_else(|| sets.iter().find_map(|(_, now)| Some(now.get(&ident)?.0.1.clone())))?;
                 Some((ident, (to, needs)))
             })
             .collect();
         let fits = |range: &str, have: Option<&(String, Needs)>| have.is_some_and(|(rev, _)| super::sequence::accepts(range, rev));
         loop {
-            let after = |ident: &str| next.get(ident).or_else(|| now.get(ident));
-            let stops = now.keys().find_map(|m| {
-                let (_, needs) = after(m)?;
-                let (need, range) = needs.iter().find(|(n, range)| !fits(range, after(n)) && !now[m].1.iter().any(|(was, range)| was == n && !fits(range, now.get(n))))?;
-                // the needed mod's update is to blame, unless it is the other's new version that asks for something else
-                let own = !next.contains_key(need) || next.contains_key(m) && !now[m].1.iter().any(|(was, range)| was == need && !fits(range, after(need)));
-                Some((if own { m } else { need }.clone(), m.clone(), need.clone(), range.clone()))
+            let stops = sets.iter().find_map(|(loadout, now)| {
+                let before = |ident: &str| now.get(ident).map(|(have, _)| have);
+                let after = |ident: &str| now.get(ident).and_then(|(have, pinned)| if *pinned { Some(have) } else { next.get(ident).or(Some(have)) });
+                now.iter().find_map(|(m, ((_, needs_now), pinned))| {
+                    let (_, needs) = after(m)?;
+                    let (need, range) = needs.iter().find(|(n, range)| !fits(range, after(n)) && !needs_now.iter().any(|(was, range)| was == n && !fits(range, before(n))))?;
+                    // the needed mod's update is to blame, unless it is the other's new version that asks for something else
+                    let own = after(need) == before(need) || !pinned && next.contains_key(m) && !needs_now.iter().any(|(was, range)| was == need && !fits(range, after(need)));
+                    Some((if own { m } else { need }.clone(), m.clone(), need.clone(), range.clone(), loadout.clone()))
+                })
             });
-            let Some((held, by, need, range)) = stops else { return Ok(()) };
+            let Some((held, by, need, range, loadout)) = stops else { return Ok(()) };
             let Some((to, _)) = next.remove(&held) else { return Ok(()) };
             if let Some(m) = report.mods.iter_mut().find(|m| m.ident == held) {
                 m.policy = UpdatePolicy::Notify;
             }
+            let (here, there) = loadout.map_or_else(|| ("here".to_owned(), String::new()), |name| (format!("in your loadout \"{name}\""), format!(" in your loadout \"{name}\"")));
             let (key, in_range) = (format!("update.left.{held}"), if range == "*" { String::new() } else { format!(" in version {range}") });
             if self.kv(&key).as_deref() != Some(to.as_str()) {
                 self.set_kv(&key, &to)?;
                 self.notice("updates", &if held == by {
-                    format!("{held} {to} was not installed by itself: it needs {need}{in_range}, which is not switched on here. You can still choose it in Updates.")
+                    format!("{held} {to} was not installed by itself: it needs {need}{in_range}, which is not switched on {here}. You can still choose it in Updates.")
                 } else {
-                    format!("{held} {to} was not installed by itself: {by} needs it{in_range}, so the game would not start. You can still choose it in Updates.")
+                    format!("{held} {to} was not installed by itself: {by} needs it{in_range}{there}, so the game would not start. You can still choose it in Updates.")
                 });
             }
         }
