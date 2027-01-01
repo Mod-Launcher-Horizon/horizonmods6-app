@@ -23,6 +23,13 @@ fn collect(dir: &Path, prefix: &str, exclude: &[String], out: &mut Vec<(String, 
         if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue;
         }
+        // a folder too deep to hold anything that fits is not gone into
+        if let Some(why) = hz_kernel::entry_path::path_too_long(&if ty.is_dir() { format!("{rel}/") } else { rel.clone() }) {
+            if is_excluded(&rel, exclude) {
+                continue;
+            }
+            return Err(AppError::new(ErrorCode::Invalid, why).with("path", rel));
+        }
         if ty.is_symlink() {
             if is_excluded(&rel, exclude) {
                 continue;
@@ -108,6 +115,9 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
     files.sort();
     let under = |set: &[(String, std::path::PathBuf)], src: &str| set.iter().any(|(n, _)| n == src || n.strip_prefix(src.trim_end_matches('/')).is_some_and(|r| r.starts_with('/')));
     for p in &parsed.place {
+        if let Some(why) = p.dest.as_ref().and_then(|d| hz_kernel::entry_path::name_too_long(d)) {
+            return Err(AppError::new(ErrorCode::Invalid, why).with("path", p.src.clone()));
+        }
         if !under(&left_out, &p.src) && !under(&files, &p.src) {
             return Err(AppError::new(ErrorCode::Invalid, format!("pack.json installs {}, but there is no such file or folder here", p.src)).with("path", p.src.clone()));
         }

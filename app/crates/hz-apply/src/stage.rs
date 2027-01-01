@@ -200,6 +200,9 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
     for i in 0..zip.len() {
         let f = zip.by_index_raw(i).map_err(zip_err)?;
         let name = f.name().map_err(zip_err)?.into_owned();
+        if let Some(why) = hz_kernel::entry_path::path_too_long(&name) {
+            return Err(ApplyError::Invalid(why));
+        }
         let path = SafePath::parse(&name)?;
         if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err(ApplyError::UnsafeContent(format!("{name} is a link, which a pack may not contain")));
@@ -233,6 +236,10 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
         let (s, prefix) = (rule.src.as_str(), format!("{}/", rule.src.as_str()));
         if !names.iter().any(|(_, p, _)| p.as_str() == s || p.as_str().starts_with(&prefix)) {
             return Err(ApplyError::Invalid(format!("place source {s} is not in the pack")));
+        }
+        // found here, and not by every launch from now on
+        if let Some(why) = rule.dest.as_ref().and_then(|d| hz_kernel::entry_path::name_too_long(d.as_str())) {
+            return Err(ApplyError::Invalid(why));
         }
     }
 

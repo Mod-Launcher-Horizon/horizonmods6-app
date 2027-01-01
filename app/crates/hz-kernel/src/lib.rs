@@ -1,4 +1,5 @@
 //! Shared primitives for the HorizonMods core crates.
+pub mod entry_path;
 pub mod error;
 pub mod graph;
 pub mod runtime;
