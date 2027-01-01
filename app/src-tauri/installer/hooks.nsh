@@ -35,12 +35,16 @@
     ${EndIf}
     ${If} $0 <> 0
       ${If} $LANGUAGE = 1045
-        MessageBox MB_ABORTRETRYIGNORE|MB_ICONEXCLAMATION "Nie wszystkie pliki modów udało się usunąć z gry.$\n$\nPrzerwij: HorizonMods zostaje. Uruchom go i użyj Reset to stock na ekranie Home, zobaczysz tam powód.$\nPonów: zamknij najpierw grę.$\nZignoruj: usuń HorizonMods, a pliki modów zostaną w grze." /SD IDIGNORE IDRETRY hz_again IDIGNORE hz_go_on
+        MessageBox MB_ABORTRETRYIGNORE|MB_ICONEXCLAMATION "Nie wszystkie pliki modów udało się usunąć z gry.$\n$\nPrzerwij: HorizonMods zostaje. Uruchom go i użyj Reset to stock na ekranie Home, zobaczysz tam powód.$\nPonów: zamknij najpierw grę.$\nZignoruj: usuń HorizonMods, a pliki modów zostaną w grze. Dane aplikacji też zostaną: z nimi HorizonMods może później przywrócić grę." /SD IDIGNORE IDRETRY hz_again IDIGNORE hz_go_on
       ${Else}
-        MessageBox MB_ABORTRETRYIGNORE|MB_ICONEXCLAMATION "Some mod files could not be taken out of the game.$\n$\nAbort: keep HorizonMods. Start it and use Reset to stock on Home, which says why.$\nRetry: close the game first.$\nIgnore: remove HorizonMods and leave the mod files in the game." /SD IDIGNORE IDRETRY hz_again IDIGNORE hz_go_on
+        MessageBox MB_ABORTRETRYIGNORE|MB_ICONEXCLAMATION "Some mod files could not be taken out of the game.$\n$\nAbort: keep HorizonMods. Start it and use Reset to stock on Home, which says why.$\nRetry: close the game first.$\nIgnore: remove HorizonMods and leave the mod files in the game. The app data stays too: with it HorizonMods can put the game back later." /SD IDIGNORE IDRETRY hz_again IDIGNORE hz_go_on
       ${EndIf}
       Abort
     ${EndIf}
     hz_go_on:
+    ; The app data says which files are the mods' and which are the game's own. Without it nothing could ever put the game back.
+    ${If} $0 <> 0
+      StrCpy $DeleteAppDataCheckboxState 0
+    ${EndIf}
   ${EndIf}
 !macroend
