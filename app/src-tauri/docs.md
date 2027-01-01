@@ -61,6 +61,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - **Removing HorizonMods on Windows** runs `hz-app.exe --reset-to-stock` first (`installer/hooks.nsh`): no window, exit code 0 when the game is stock, 1 when it did not work (the game runs), 2 when files are left. Not on an update. CI installs, places a mod, uninstalls and looks (`windows-installer`).
 - Copies made when the folder is chosen (`hz_saves_protect`), dropped on the app (`hz_saves_import`, never written into the game's folder) or made by hand are never pruned; neither is the newest one made before putting a copy back.
 - `hz-app --export-saves <dir>` is what the Windows uninstaller runs when the person asks to keep them.
+- A copy of the saves is of one moment: when something in the folder changed while it was copied, it is copied again (at most five times).
 - `hz_saves_find` (`saves_find.rs`) reads names and times only, in the usual places, the game folder and the port's folder.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
