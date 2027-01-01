@@ -21,7 +21,8 @@ fn fit_name(base: &str, suffix: &str) -> String {
     let cut: String = base.trim().chars().take(room).collect();
     format!("{}{suffix}", cut.trim_end())
 }
-const PLACEHOLDER_GAME: &str = "(no game)";
+/// Stands for the game while there is none; the first game folder takes its row over (`game.rs`).
+pub(crate) const PLACEHOLDER_GAME: &str = "(no game)";
 
 fn name_taken(e: VaultError) -> hz_kernel::AppError {
     match e {

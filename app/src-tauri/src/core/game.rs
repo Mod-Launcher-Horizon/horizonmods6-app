@@ -1,5 +1,6 @@
 //! Game detection, build identification against the Atlas, and the running-game probe.
 use super::dto::{AtlasState, GameInstall, GameStatus};
+use super::loadouts::PLACEHOLDER_GAME;
 use super::{Backend, Res, lock};
 use crate::error::{invalid, not_found};
 use hz_apply::{Deployer, LedgerState, PlanMod, RunningProbe};
@@ -50,6 +51,18 @@ fn identified<'a>(a: &'a Atlas, active: Option<&Install>) -> Option<&'a AtlasBui
 pub(crate) fn install_id(store: &str, root: &str) -> String {
     let h = Sha256::digest(root.as_bytes());
     format!("{store}-{}", hex::encode(&h[..4]))
+}
+
+/// A game folder that is new here. The first one of all takes over the loadouts made before there was any.
+fn add_game_row(v: &hz_vault::Vault, root: &str, store: &str, build: Option<&str>) -> Res<i64> {
+    if let [only] = v.games()?.as_slice()
+        && only.root == PLACEHOLDER_GAME
+    {
+        v.move_game(only.id, root, store)?;
+        v.set_game_build(only.id, build)?;
+        return Ok(only.id);
+    }
+    Ok(v.add_game(root, store, build)?.id)
 }
 
 impl Backend {
@@ -138,7 +151,7 @@ impl Backend {
                         v.set_game_build(row.id, build.as_deref())?;
                         row.id
                     }
-                    None => v.add_game(&root, &store, build.as_deref())?.id,
+                    None => add_game_row(&v, &root, &store, build.as_deref())?,
                 }
             };
             // Store builds of the game often have no icon in the exe; their folder holds square logo PNGs instead.
@@ -246,7 +259,7 @@ impl Backend {
         self.follow_moved_game(root, "manual")?; // before the folder is listed as a new game
         let already = self.vault().games()?.iter().any(|g| &g.root == folder);
         if !already && !hz_locate::find_installs(self.deps.probe.as_ref(), &self.spec).iter().any(|f| f.root == root) {
-            self.vault().add_game(folder, "manual", None)?;
+            add_game_row(&self.vault(), folder, "manual", None)?;
         }
         self.rescan()?;
         let id = lock(&self.game).installs.iter().find(|i| std::path::Path::new(&i.dto.path) == root).map(|i| i.dto.id.clone());

@@ -9,6 +9,7 @@
   apart (`cache.discover.18`, `cache.detail.18.<ident>`), and every `cache.*` key goes at sign-out and when the session ends.
 - **GameCache**: installs from the last scan (with exe identity), the active id, the Atlas (disk copy or fetched this session).
   Scanning hashes the exe, so it runs in the background thread at start and on `rescan`, never in `status`.
+  Loadouts made before any game folder is known belong to a stand-in game; the first folder takes them over.
 - **Active loadout** = vault loadout chosen per game. Its entries are the library state (enabled, pinned rev, options) and the
   Sequence (order). `active_entries` reconciles entries with installed mods on every read: new mods are appended switched off,
   uninstalled ones dropped. The UI therefore always sees every installed mod.
