@@ -172,7 +172,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | system | `hz_system_file_hash` | `{ path }` (SHA-256 and size of any file) |
 | system | `hz_system_defender_scan` | `{ path }` (local Windows Defender scan of one file, nothing is uploaded or removed) |
 | ports | `hz_ports_list` | |
-| ports | `hz_ports_installed` | |
+| ports | `hz_ports_installed` | (when it fails, Settings says that the ports could not be read, never that none is installed; the list of ports and the saves do the same) |
 | ports | `hz_ports_activate` | `{ id }` (switch the port in use; saves carry over, needs the game closed) |
 | ports | `hz_ports_uninstall` | `{ id, removeShaders, ownSaves }` (saves always stay; shaders only when asked; `ownSaves` puts back the saves set aside when it was added) |
 | ports | `hz_ports_use_folder` | `{ name, folder }` (a core as a folder or .zip: any with a `horizon-core.json`, see `core_api.rs`, or larp and its forks, started through their `bin\launch.ps1`; `name` may be empty) |
