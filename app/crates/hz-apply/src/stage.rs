@@ -245,7 +245,10 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
         return StagedPack::open(&final_dir);
     }
     fs::create_dir_all(staging_root).ctx(|| format!("create {}", staging_root.display()))?;
-    let tmp_name = format!("{UNPACKING}{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    // The clock alone is too coarse: two packs unpacked at the same moment would get one folder.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let tmp_name = format!("{UNPACKING}{}-{now}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let tmp = staging_root.join(&tmp_name);
     fs::create_dir(&tmp).ctx(|| format!("create {}", tmp.display()))?;
     if let Err(e) = extract(&mut zip, &names, &tmp) {
@@ -385,6 +388,26 @@ mod tests {
         let err = stage(&pack, &staging, None).unwrap_err().to_string();
         assert!(err.starts_with("the pack expands to") && err.contains("zip bomb"), "{err}");
         assert!(!staging.join("ann__bomb@1.0.0").exists());
+    }
+
+    #[test]
+    fn one_file_staged_by_many_at_the_same_moment_is_staged_once() {
+        let t = TempGame::new();
+        let file = t.staging.join("in/a.hzpack");
+        pack().build_hzpack(&file);
+        for round in 0..30 {
+            let staging = t.staging.join(round.to_string());
+            let go = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|| {
+                        go.wait();
+                        stage(&file, &staging, None).unwrap();
+                    });
+                }
+            });
+            assert_eq!(fs::read_dir(&staging).unwrap().count(), 1, "nothing half-made is left");
+        }
     }
 
     #[test]
