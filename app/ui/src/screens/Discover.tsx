@@ -188,7 +188,8 @@ export function Discover() {
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState<string | null>(params.get("mod"));
   const linked = params.get("mod");
-  useEffect(() => { if (linked) setOpen(linked); }, [linked]);
+  // going back to the address without a mod closes the one a link opened
+  useEffect(() => setOpen(linked), [linked]);
   // the address lets go of the mod too, or following the same link again would change nothing
   const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); p.delete("tab"); return p; }, { replace: true }); };
   const [retry, setRetry] = useState(0);
