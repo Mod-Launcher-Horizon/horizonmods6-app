@@ -345,3 +345,25 @@ fn a_withdrawn_file_leaves_nothing_behind_and_an_expired_link_keeps_the_part() {
         assert_eq!(part.exists(), stays, "{status}");
     }
 }
+
+/// Recorded starts of secure connections, each with one certificate: run out, not valid yet, and made by somebody unknown.
+#[test]
+fn a_certificate_that_is_not_accepted_ends_the_download_at_once_and_says_what_to_do() {
+    for (answer, word) in [(&include_bytes!("tls/past.bin")[..], "date and time"), (include_bytes!("tls/future.bin"), "date and time"), (include_bytes!("tls/stranger.bin"), "security program")] {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/f.hzpack", server.local_addr().unwrap());
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for mut c in server.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                let _ = c.read(&mut [0; 4096]).and_then(|_| c.write_all(answer)).and_then(|()| c.read(&mut [0; 64]));
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let spec = Spec { url, dest: dir.path().join("f.hzpack"), size: 5, sha256: "a".repeat(64) };
+        let e = fetch(&ReqwestClient::new().unwrap(), &spec, &Config::default(), &Control::default(), &|_| ()).unwrap_err();
+        assert!(matches!(e, WireError::NotSecure(_)) && e.to_string().contains(word), "{e}");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+    }
+}

@@ -20,6 +20,11 @@ const NOT_KEPT: &str = "Can't reach the HorizonMods server, and this was not loa
 /// The server can't be reached, and something was typed into the search: only what was browsed earlier is kept.
 const SEARCH_OFFLINE: &str = "Searching needs the HorizonMods server, which can't be reached right now. Clear the search to see what Discover loaded earlier.";
 
+/// `said` in place of an error that only tells there is no connection; one that tells what to do about it stays.
+fn unless_told(e: hz_kernel::AppError, said: &str) -> hz_kernel::AppError {
+    if e.context.contains_key(super::api::NOT_SECURE) { e } else { offline(said) }
+}
+
 const SUSPENDED: &str = "This account is suspended"; // how the message for the server's "suspended" begins (api.rs)
 
 /// The server's wording when it no longer accepts the saved session: it ran out, it was ended from another device, the account moved to
@@ -214,7 +219,7 @@ impl Backend {
                 }
                 Ok(v)
             }
-            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| offline(NOT_KEPT)),
+            Err(e) if is_offline(&e) => self.kv(cache_key).and_then(|s| serde_json::from_str(&s).ok()).ok_or_else(|| unless_told(e, NOT_KEPT)),
             Err(e) => Err(e),
         }
     }
@@ -242,7 +247,7 @@ impl Backend {
         if q.q.as_deref().is_none_or(|t| t.trim().is_empty()) {
             return self.cached_get(&format!("mods?{params}"), &format!("cache.search.{params}"), nsfw);
         }
-        self.gateway_get_json(&format!("mods?{params}")).map_err(|e| if is_offline(&e) { offline(SEARCH_OFFLINE) } else { e })
+        self.gateway_get_json(&format!("mods?{params}")).map_err(|e| if is_offline(&e) { unless_told(e, SEARCH_OFFLINE) } else { e })
     }
 
     pub fn catalog_detail(&self, ident: &str) -> Res<Value> {

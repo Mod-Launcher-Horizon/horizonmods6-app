@@ -89,7 +89,10 @@ impl Api for ReqwestApi {
             r = r.header(reqwest::header::CONTENT_TYPE, ctype).body(body);
         }
         // reqwest's own text holds the whole request address and its error chain: not for the player
-        let resp = r.send().map_err(|_| offline(UNREACHABLE))?;
+        let resp = r.send().map_err(|e| match hz_wire::not_secure(&e) {
+            Some(why) => offline(why).with(NOT_SECURE, 1),
+            None => offline(UNREACHABLE),
+        })?;
         let status = resp.status();
         let wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
         let text = resp.text().map_err(|_| offline(DROPPED))?;
@@ -100,6 +103,9 @@ impl Api for ReqwestApi {
         Err(if let (429, Some(wait)) = (status.as_u16(), wait) { e.with(RETRY_AFTER, wait) } else { e })
     }
 }
+
+/// In the context of an error: the server was there, but the connection was not private. The message says what to do about it.
+pub(crate) const NOT_SECURE: &str = "notSecure";
 
 /// In the context of an error: the seconds after which the server takes requests again.
 pub(crate) const RETRY_AFTER: &str = "retryAfter";
@@ -163,6 +169,29 @@ mod tests {
         let e = ReqwestApi::new().unwrap().call(ApiRequest::get("http://127.0.0.1:9/v1/mods?sort=trending&page=1".into())).unwrap_err();
         assert!(crate::error::is_offline(&e));
         assert_eq!(crate::error::user_message(&e), UNREACHABLE);
+    }
+
+    #[test]
+    fn a_wrong_date_or_a_program_that_opens_connections_is_not_a_missing_internet_connection() {
+        for (answer, word) in [("past", "date and time"), ("future", "date and time"), ("stranger", "security program")] {
+            let e = ReqwestApi::new().unwrap().call(ApiRequest::get(format!("https://127.0.0.1:{}/v1/mods", tls_server(answer)))).unwrap_err();
+            let said = crate::error::user_message(&e);
+            assert!(crate::error::is_offline(&e) && e.context.contains_key(NOT_SECURE) && said.contains(word) && !said.contains("internet connection"), "{answer}: {said}");
+        }
+    }
+
+    /// Answers the start of a secure connection with a recorded certificate (crates/hz-wire/tests/tls), and nothing after it.
+    fn tls_server(answer: &str) -> u16 {
+        use std::io::{Read, Write};
+        let bytes = std::fs::read(format!("{}/../crates/hz-wire/tests/tls/{answer}.bin", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut c in server.incoming().flatten() {
+                let _ = c.read(&mut [0; 4096]).and_then(|_| c.write_all(&bytes)).and_then(|()| c.read(&mut [0; 64]));
+            }
+        });
+        port
     }
 
     #[test]

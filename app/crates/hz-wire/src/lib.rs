@@ -3,7 +3,7 @@ mod client;
 mod fetch;
 mod queue;
 
-pub use client::{HttpClient, HttpResponse, ReqwestClient};
+pub use client::{HttpClient, HttpResponse, ReqwestClient, not_secure};
 pub use fetch::{Config, Control, Outcome, Spec, backoff_delay, fetch};
 pub use queue::{Event, Queue, TransferId, TransferState, TransferStatus};
 
@@ -21,6 +21,9 @@ pub enum WireError {
     /// Connection or body-read failure: worth retrying.
     #[error("The connection was lost. Check your internet connection, then try again: the download goes on where it stopped. ({0})")]
     Network(String),
+    /// The certificate of the server was not accepted (see `not_secure`). The next try would end the same way.
+    #[error("{0}")]
+    NotSecure(&'static str),
     #[error("{}", status_text(*.0))]
     Status(u16),
     /// The server has too much to do and says when to come back.
@@ -58,7 +61,7 @@ impl From<WireError> for hz_kernel::AppError {
             WireError::HashMismatch | WireError::SizeMismatch { .. } => C::Invalid,
             WireError::Invalid(_) => C::Invalid,
             WireError::Cancelled => C::Cancelled,
-            WireError::Network(_) | WireError::Status(_) | WireError::Busy(_) => C::Io,
+            WireError::Network(_) | WireError::NotSecure(_) | WireError::Status(_) | WireError::Busy(_) => C::Io,
         };
         Self::new(code, e.to_string())
     }

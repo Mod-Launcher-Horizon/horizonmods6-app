@@ -27,6 +27,17 @@ fn https_only_redirects() -> reqwest::redirect::Policy {
     })
 }
 
+const WRONG_DATE: &str = "The secure connection was refused because of the date. Check that this computer's date and time are right, then try again.";
+const OPENED: &str = "The connection was not private, so HorizonMods refused it. Something on the way opens secure connections, such as a security program on this computer, or the sign-in page or filter of a hotel, school or company network. Let HorizonMods through there, or use another network.";
+
+/// When no secure connection came about because of the other side's certificate: what the person can do about it. Their internet
+/// works, so being told to check it helps nobody. reqwest gives the cause only as text.
+pub fn not_secure(e: &reqwest::Error) -> Option<&'static str> {
+    let all = format!("{e:?}");
+    let (_, why) = all.split_once("InvalidCertificate(")?;
+    Some(if ["Expired", "NotValidYet"].iter().any(|w| why.starts_with(w)) { WRONG_DATE } else { OPENED })
+}
+
 const STALL: Duration = Duration::from_secs(30);
 /// How long a server may take to begin its answer, redirects included.
 const ANSWER: Duration = Duration::from_secs(60);
@@ -112,7 +123,10 @@ impl HttpClient for ReqwestClient {
         std::thread::spawn(move || {
             let _ = tx.send(req.send());
         });
-        let resp = rx.recv_timeout(self.answer).map_err(|_| WireError::Network("the server did not answer".into()))?.map_err(|e| WireError::Network(e.without_url().to_string()))?;
+        let resp = rx.recv_timeout(self.answer).map_err(|_| WireError::Network("the server did not answer".into()))?.map_err(|e| match not_secure(&e) {
+            Some(why) => WireError::NotSecure(why),
+            None => WireError::Network(e.without_url().to_string()),
+        })?;
         // only seconds: the servers a pack comes from do not send the other form, a date
         let wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse().ok());
         if let (429 | 503, Some(seconds)) = (resp.status().as_u16(), wait) {
