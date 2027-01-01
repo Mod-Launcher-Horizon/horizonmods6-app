@@ -39,6 +39,10 @@ pub struct Xfer {
     speed: u64,
     error: Option<String>,
     sample: Option<(u64, Instant)>,
+    /// The person cancelled it, and the worker has not let go of the file yet: that can take as long as a silent server is waited for.
+    cancelled: bool,
+    /// Asked for again in that time: started as soon as the worker has let go.
+    again: Option<Spec>,
 }
 
 #[derive(Default)]
@@ -49,14 +53,19 @@ pub struct Book {
 
 impl Xfer {
     fn dto(&self) -> Transfer {
+        let state = match (self.cancelled, &self.again) {
+            (true, None) => Ui::Cancelled,
+            (true, Some(_)) => Ui::Queued,
+            _ => self.state,
+        };
         Transfer {
             id: self.vault_id.to_string(),
             ident: self.ident.clone(),
             rev: self.rev.clone(),
-            state: self.state,
+            state,
             bytes_done: self.done,
             bytes_total: self.total,
-            bytes_per_sec: if self.state == Ui::Active { self.speed } else { 0 },
+            bytes_per_sec: if state == Ui::Active { self.speed } else { 0 },
             error: self.error.clone(),
         }
     }
@@ -122,6 +131,8 @@ impl Backend {
                 speed: 0,
                 error,
                 sample: None,
+                cancelled: false,
+                again: None,
             });
         }
     }
@@ -188,6 +199,8 @@ impl Backend {
             speed: 0,
             error: Some(why.to_owned()),
             sample: None,
+            cancelled: false,
+            again: None,
         });
         self.emit_transfers(&mut book, true);
     }
@@ -196,10 +209,17 @@ impl Backend {
         // Held until the transfer is in the book: two clicks at once must not download to one file, and a worker starts at once
         // while on_wire_event drops an event whose transfer is not in the book yet.
         let mut book = lock(&self.book);
-        if let Some(open) = book.items.iter().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
-            return Ok(open.dto());
-        }
         let dest = self.dirs.downloads.join(format!("{}@{rev}.hzpack", ident.replace('/', "__")));
+        let spec = Spec { url: url.to_owned(), dest: dest.clone(), size, sha256: sha256.to_owned() };
+        if let Some(open) = book.items.iter_mut().find(|x| x.ident == ident && x.rev == rev && x.is_open()) {
+            if open.cancelled {
+                open.again = Some(spec);
+                let _ = self.vault().update_transfer(open.vault_id, Db::Queued, 0, Some(size), None);
+            }
+            let dto = open.dto();
+            self.emit_transfers(&mut book, true);
+            return Ok(dto);
+        }
         // said before the download rather than in the middle of it; a disk that can't be asked is not held against anyone
         let have = std::fs::metadata(format!("{}.part", dest.display())).map_or(0, |m| m.len());
         // what the downloads already queued will still take is not free for this one
@@ -208,7 +228,7 @@ impl Backend {
             return Err(invalid(why));
         }
         let row = self.vault().add_transfer(url, &dest.display().to_string(), Some(ident), self.now())?;
-        let wire = self.queue.submit(Spec { url: url.to_owned(), dest, size, sha256: sha256.to_owned() });
+        let wire = self.queue.submit(spec);
         #[cfg(test)]
         std::thread::sleep(AFTER_SUBMIT.get());
         let x = Xfer {
@@ -223,6 +243,8 @@ impl Backend {
             speed: 0,
             error: None,
             sample: None,
+            cancelled: false,
+            again: None,
         };
         let dto = x.dto();
         book.items.push(x);
@@ -249,6 +271,14 @@ impl Backend {
                 Wire::Cancelled => Ui::Cancelled,
             };
             x.error = st.error.clone();
+            if !x.is_open() || x.state == Ui::Verifying {
+                x.cancelled = false; // it stopped, or was finished before it could
+                if let Some(spec) = x.again.take().filter(|_| !x.is_open()) {
+                    (x.state, x.done, x.total, x.error, x.sample) = (Ui::Queued, 0, spec.size, None, None);
+                    x.sha256 = spec.sha256.clone();
+                    x.wire = Some(self.queue.submit(spec));
+                }
+            }
             let now = Instant::now();
             if let Some((d0, t0)) = x.sample {
                 let dt = now.duration_since(t0).as_secs_f64();
@@ -261,7 +291,7 @@ impl Backend {
                 x.sample = Some((x.done, now));
             }
             let changed = before != x.state;
-            if changed {
+            if changed && !x.cancelled {
                 let _ = self.vault().update_transfer(x.vault_id, db_state(x.state), x.done, Some(x.total), x.error.as_deref());
             }
             if changed && x.state == Ui::Verifying {
@@ -377,6 +407,9 @@ impl Backend {
     }
 
     pub fn transfer_pause(&self, id: &str) -> Res<()> {
+        if lock(&self.book).items.iter().any(|x| x.vault_id.to_string() == id && x.again.is_some()) {
+            return Err(invalid("This download starts again in a moment. Pause it once it runs."));
+        }
         self.with_transfer(id, |q, w| q.pause(w))
     }
 
@@ -385,7 +418,15 @@ impl Backend {
     }
 
     pub fn transfer_cancel(&self, id: &str) -> Res<()> {
-        self.with_transfer(id, |q, w| q.cancel(w))
+        self.with_transfer(id, |q, w| q.cancel(w))?;
+        // Said at once, and written down: closed before the worker notices, the app must not go on with it at the next start.
+        let mut book = lock(&self.book);
+        if let Some(x) = book.items.iter_mut().find(|x| x.vault_id.to_string() == id && matches!(x.state, Ui::Queued | Ui::Active | Ui::Paused)) {
+            (x.cancelled, x.again) = (true, None);
+            let _ = self.vault().update_transfer(x.vault_id, Db::Cancelled, x.done, Some(x.total), None);
+            self.emit_transfers(&mut book, true);
+        }
+        Ok(())
     }
 }
 

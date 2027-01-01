@@ -48,10 +48,14 @@ impl Api for FakeApi {
 }
 
 #[derive(Default)]
-struct FakeHttp(Mutex<HashMap<String, Vec<u8>>>);
+struct FakeHttp(Mutex<HashMap<String, Vec<u8>>>, /** The next answer comes once something is sent here. */ Mutex<Option<std::sync::mpsc::Receiver<()>>>);
 
 impl HttpClient for FakeHttp {
     fn get(&self, url: &str, range_from: u64) -> hz_wire::Result<HttpResponse> {
+        let silent = lock(&self.1).take();
+        if let Some(until) = silent {
+            let _ = until.recv();
+        }
         let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
         let from = range_from as usize;
         Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
@@ -1308,6 +1312,32 @@ fn a_download_that_finishes_at_once_is_not_left_waiting() {
     super::transfers::AFTER_SUBMIT.set(std::time::Duration::from_millis(100));
     e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
     wait_until("the transfer", || e.b.transfers_list().iter().all(|t| t.state == TransferState::Done));
+    assert_eq!(e.b.library_list().unwrap().len(), 1);
+}
+
+/// A worker waiting for a silent server notices a cancel late. Until then the download must not look as if it still ran, and
+/// installing again must not be swallowed by the one that is ending.
+#[test]
+fn a_cancelled_download_is_over_at_once_and_can_be_started_again() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "dl.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    ticket_for(&e, "ann/one", "1.0.0", &pack);
+    let (answer, silent) = std::sync::mpsc::channel();
+    *lock(&e.http.1) = Some(silent);
+    let t = e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the request", || lock(&e.http.1).is_none());
+    e.b.transfer_cancel(&t.id).unwrap();
+    let states = || e.b.transfers_list().iter().map(|t| t.state).collect::<Vec<_>>();
+    assert_eq!(states(), [TransferState::Cancelled]);
+    let row = e.b.vault().transfers().unwrap().remove(0);
+    assert_eq!(row.state, hz_vault::TransferState::Cancelled, "closing the app now does not bring it back");
+    assert_eq!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap().state, TransferState::Queued);
+    e.b.transfer_cancel(&t.id).unwrap();
+    assert_eq!(states(), [TransferState::Cancelled], "changed their mind again");
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    answer.send(()).unwrap();
+    wait_until("the second download", || states() == [TransferState::Done]);
     assert_eq!(e.b.library_list().unwrap().len(), 1);
 }
 
