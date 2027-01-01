@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Saves } from "../ipc/contract";
 import { formatBytes } from "../lib/status";
+import { otherYear } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
 import { FindSaves } from "./FindSaves";
 import { SavesDrop } from "./SaveFound";
 
-const when = (at: number) => new Date(at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const when = (at: number) => new Date(at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", ...otherYear(at * 1000), hour: "2-digit", minute: "2-digit" });
 
 /** Copies of the save folder: taken before a launch with mods, put back with one click. Off until a folder is chosen. */
 export function SavesSetting() {
@@ -60,7 +61,7 @@ export function SavesSetting() {
             <ul className="sv-list" aria-label="Copies of your saves">
               {saves.snapshots.map((c) => (
                 <li key={c.id}>
-                  <span><strong>{when(c.at)}</strong> <span className="muted small">{c.label} · {c.files} files · {formatBytes(c.bytes)}</span></span>
+                  <span><strong>{when(c.at)}</strong> <span className="muted small">{c.label} · {c.files} {c.files === 1 ? "file" : "files"} · {formatBytes(c.bytes)}</span></span>
                   {sure === c.id ? (
                     <span className="sv-sure">
                       <span className="small">Replace your saves with this copy?</span>

@@ -885,7 +885,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
             {files.length > 0 && <FilePicker files={files} out={out} onChange={(next) => { setOut(next); setBuilt(null); }} />}
             {files.length > 0 && (
               <p className="ws-files small">
-                <strong>{files.length} files found</strong>
+                <strong>{files.length} {files.length === 1 ? "file" : "files"} found</strong>
                 <span className="mono">{files.slice(0, 6).join("  ·  ")}{files.length > 6 ? `  ·  +${files.length - 6} more` : ""}</span>
               </p>
             )}
@@ -1051,7 +1051,7 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
             </ul>
             <div className="toolbar">
               <button type="button" className="btn btn-primary" disabled={!folder || stop} onClick={() => void build()}>Build pack</button>
-              {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} files</span>}
+              {built && <span className="status-ok small">Built · {formatBytes(built.size)} · {built.fileCount} {built.fileCount === 1 ? "file" : "files"}</span>}
             </div>
             {appeared.length > 0 && <div className="note note-warn" role="alert"><strong>New files in the folder, so nothing was built</strong> {appeared.slice(0, 8).join(", ")}{appeared.length > 8 ? ` and ${appeared.length - 8} more` : ""}. Untick in step 1 what players should not get, then press Build pack again.</div>}
             {built && <p className="mono muted small ws-path">{built.path}</p>}
@@ -1438,7 +1438,7 @@ export function Workshop() {
                       <div className="ws-ver"><strong className="mono">{v.rev}</strong><span className="pill">{v.channel}</span><span className={`status status-${TONE[v.status]}`}><span aria-hidden="true">●</span> {STATUS_LABEL[v.status]}</span>{v.revoked && <span className="status status-bad">Revoked</span>}</div>
                       <JustLive ident={project.ident} rev={v.rev} status={v.status} />
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
-                      <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</span>
+                      <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} ${v.downloads === 1 ? "download" : "downloads"}` : ""].filter(Boolean).join(" · ")}</span>
                       {v.status !== "published" && v.status !== "rejected" && stuckAt(v) && <PublishLine bare label={`Progress of ${v.rev}`} stuck={stuckAt(v)!} />}
                       <p className="small muted">{hint(v, project.hidden)}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}

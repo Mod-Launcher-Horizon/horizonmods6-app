@@ -16,13 +16,16 @@ export function ago(iso: string, now = Date.now()): string {
 /** True when something has waited more than a day. */
 export const isLate = (iso: string, now = Date.now()) => now - Date.parse(iso) > 24 * 3600 * 1000;
 
+/** The year, for a date that is not in this one. */
+export const otherYear = (t: number, now = Date.now()) => (new Date(t).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" as const });
+
 /** "Today", "Yesterday" or a long date, for grouping a timeline. */
 export function dayLabel(iso: string, now = Date.now()): string {
   const day = (t: number) => new Date(t).setHours(0, 0, 0, 0);
   const diff = Math.round((day(now) - day(Date.parse(iso))) / 86_400_000);
   if (diff <= 0) return "Today";
   if (diff === 1) return "Yesterday";
-  return new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  return new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...otherYear(Date.parse(iso), now) });
 }
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

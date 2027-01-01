@@ -29,13 +29,21 @@ export function cover(ident: string): { sky: string; sun: string } {
 }
 
 export function formatBytes(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
+  // a little under the full unit: "1.0 GB", never "1000.0 MB"
+  if (n >= 999.95e6) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 999.5e3) return `${(n / 1e6).toFixed(1)} MB`;
   return n <= 0 ? "0 kB" : `${Math.max(1, Math.round(n / 1e3))} kB`;
 }
 
 export function eta(done: number, total: number, perSec: number): string {
-  if (perSec <= 0) return "";
+  if (perSec <= 0 || total <= done) return ""; // nothing came yet, or the size is not known
   const s = Math.ceil((total - done) / perSec);
-  return s >= 60 ? `${Math.ceil(s / 60)} min left` : `${s} s left`;
+  const min = Math.ceil(s / 60);
+  return s < 60 ? `${s} s left` : min < 120 ? `${min} min left` : `${Math.round(min / 60)} h left`;
+}
+
+/** What a running download says under its bar: how fast, how long still, how much of it is here. What is not known is left out. */
+export function progressText(t: { bytesDone: number; bytesTotal: number; bytesPerSec: number }, active: boolean): string {
+  const speed = active && t.bytesPerSec > 0 ? [`${formatBytes(t.bytesPerSec)}/s`, eta(t.bytesDone, t.bytesTotal, t.bytesPerSec)] : [];
+  return [...speed, t.bytesTotal > 0 ? `${formatBytes(t.bytesDone)} of ${formatBytes(t.bytesTotal)}` : t.bytesDone > 0 ? formatBytes(t.bytesDone) : ""].filter(Boolean).join(" · ");
 }

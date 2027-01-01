@@ -92,7 +92,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | apply | `hz_apply_launch` | `{ mode }` (`modded`, `stock`, `safe`) |
 | apply | `hz_apply_reset_to_stock` | |
 | apply | `hz_apply_launch_state` | |
-| transfers | `hz_transfers_list` | |
+| transfers | `hz_transfers_list` | (the screen leaves out what is not known yet: no speed and time left before bytes arrive, no total without a size) |
 | transfers | `hz_transfers_pause` | `{ id }` |
 | transfers | `hz_transfers_resume` | `{ id }` |
 | transfers | `hz_transfers_cancel` | `{ id }` |

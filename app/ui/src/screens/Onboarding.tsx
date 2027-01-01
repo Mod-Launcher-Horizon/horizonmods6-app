@@ -74,7 +74,7 @@ export function Onboarding() {
             <p>Your progress stays where it is: the game reads the same folder whether you play with mods or without. A mod can break a save, so HorizonMods makes a copy now and before every launch with mods.</p>
             {saves?.dir ? (
               <p className="status-ok" role="status">Copies are on for <span className="mono small">{saves.dir}</span>
-                {saves.snapshots[0] && <><br /><span className="small">Latest copy: {saves.snapshots[0].files} files, {formatBytes(saves.snapshots[0].bytes)}.</span></>}</p>
+                {saves.snapshots[0] && <><br /><span className="small">Latest copy: {saves.snapshots[0].files} {saves.snapshots[0].files === 1 ? "file" : "files"}, {formatBytes(saves.snapshots[0].bytes)}.</span></>}</p>
             ) : <><SavesFound onProtect={(d) => void chooseSaves(d)} /><FindSaves onChoose={chooseSaves} /></>}
             <div className="row-end start"><button type="button" className="btn" onClick={() => void chooseSaves()}>{saves?.dir ? "Choose another folder" : "Choose save folder"}</button></div>
             <SavesDrop onSaves={setSaves} onUseFolder={(d) => void chooseSaves(d)} />

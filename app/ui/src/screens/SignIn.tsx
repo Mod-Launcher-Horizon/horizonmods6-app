@@ -144,7 +144,7 @@ function Profile({ handle, onSignOut, onSignOutEverywhere }: { handle: string; o
         </form>
       )}
       <ul className="profile-stats" aria-label="Statistics">
-        {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> installs</li></>}
+        {can && me && <><li><b>{compact(me.followers)}</b> {me.followers === 1 ? "follower" : "followers"}</li><li><b>{me.modCount}</b> {me.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(me.installs)}</b> {me.installs === 1 ? "install" : "installs"}</li></>}
         {me && <li>Joined {joinedOn(me.joined)}</li>}
       </ul>
       {pending && <ConfirmBanner site={SITE} onRetry={() => void run(pending.fn, pending.done)} onCancel={() => setPending(null)} />}

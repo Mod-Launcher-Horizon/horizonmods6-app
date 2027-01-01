@@ -11,7 +11,11 @@ import type { ExternalNeed } from "../lib/externalNeeds";
 import { useApp, useBackend } from "../state/store";
 import { Cover } from "./ui";
 
-export const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n));
+/** "1 install", "2 installs", "1.2K installs". */
+export const counted = (n: number, one: string) => `${compact(n)} ${n === 1 ? one : `${one}s`}`;
+
+/** "950", "1.2K", "12K", "3.4M": the next unit as soon as rounding reaches it. */
+export const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact" }).format(n);
 
 /** What a mod looks like to players. Discover and the Workshop preview both draw it, so a creator sees the real thing. */
 export type ModLook = {
@@ -65,7 +69,7 @@ export function ModTile({ mod, open, flag, foot, flip }: { mod: ModLook; open?: 
         {mod.owner && <span className="muted small card-owner" title={mod.owner}>by {mod.owner}</span>}
         <p className="card-blurb">{mod.blurb}</p>
         <div className="row-between card-foot">
-          <span className="muted small">{mod.installs === undefined ? "" : `${compact(mod.installs)} installs`}</span>
+          <span className="muted small">{mod.installs === undefined ? "" : counted(mod.installs, "install")}</span>
           {foot}
         </div>
       </div>
