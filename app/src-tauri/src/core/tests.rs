@@ -1610,8 +1610,10 @@ fn the_play_time_of_many_mods_is_sent_in_turn() {
         let m = e.b.library_install_from_file(p.to_str().unwrap()).unwrap();
         e.b.library_set_enabled(&m.ident, true).unwrap();
     }
+    lock(&e.rec.0).clear();
     e.b.launch(LaunchMode::Modded).unwrap();
-    wait_idle(&e.b);
+    // the last thing after a game: until then the end of this launch could send play time of its own
+    wait_until("the launch to be over", || !e.events("game").is_empty());
     sign_in_as(&e, "bob");
     e.api.on("playtime", Ok("{}".into()));
     *lock(&e.procs.0) = vec!["Game.exe".into()];
