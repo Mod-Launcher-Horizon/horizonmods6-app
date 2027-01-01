@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { counted } from "./components/ModView";
 import { MockBackend } from "./ipc/mock";
 import { hzpackPaths } from "./lib/files";
 import { THEMES, applyTheme, getTheme } from "./lib/theme";
@@ -19,6 +20,12 @@ describe("cover art", () => {
       expect(planet.y).toBeGreaterThanOrEqual(44);
       expect(planet.y).toBeLessThanOrEqual(56);
     }
+  });
+});
+
+describe("counts", () => {
+  it("say one install and two installs", () => {
+    expect([0, 1, 2, 1000, 12_345].map((n) => counted(n, "install"))).toEqual(["0 installs", "1 install", "2 installs", "1.0K installs", "12K installs"]);
   });
 });
 

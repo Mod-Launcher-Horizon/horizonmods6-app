@@ -37,6 +37,13 @@ export function stuckAt(v: WorkshopVersion): Stuck | null {
   }
 }
 
+/** The version that says how a project stands (newest first): taking a newer one back leaves the one before it as it was. */
+export const newestStanding = (versions: WorkshopVersion[]) => versions.find((v) => v.status !== "withdrawn") ?? versions[0];
+
+/** Changes were asked for in this version, and a newer one has come since: its note is history, not something to do. */
+export const answered = (versions: WorkshopVersion[], v: WorkshopVersion) =>
+  v.status === "changes_requested" && !v.revoked && versions.slice(0, versions.indexOf(v)).some((n) => n.status !== "withdrawn");
+
 /** A project nothing was sent from yet: how far the builder below has got. */
 export function draftAt({ folder, built, verified }: { folder: boolean; built: boolean; verified: boolean }): Stuck {
   if (!folder) return { at: "Folder", tone: "warn", now: "Not started.", next: "Choose your mod's folder below." };
