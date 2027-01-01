@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router";
 import { useEffect, useId, useState, useRef, type KeyboardEvent } from "react";
-import type { BugState, ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
+import type { Backend, BugState, ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
 import { ago } from "../lib/time";
 import { useApp, useAppStore, useBackend } from "../state/store";
 import type { PageTab, TalkInfo } from "./ModView";
@@ -11,6 +11,26 @@ const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or
 const MAX = 500;
 const MAX_LOG = 4000;
 const STATES: [BugState, string][] = [["", "Open"], ["need_info", "More information needed"], ["wontfix", "Won’t be fixed"], ["duplicate", "Duplicate"]];
+
+/** One call at a time: a second click or Ctrl+Enter while the first is on its way does nothing. */
+function useOnce(): [boolean, (run: () => Promise<void>) => Promise<void>] {
+  const on = useRef(false);
+  const [busy, setBusy] = useState(false);
+  return [busy, async (run) => {
+    if (on.current) return;
+    on.current = true;
+    setBusy(true);
+    try { await run(); } finally { on.current = false; setBusy(false); }
+  }];
+}
+
+/** Comments and bug reports typed and not sent yet, per person and mod: closing the mod page does not throw them away. They live as long as the running app. */
+const allUnsent = new WeakMap<Backend, Map<string, string[]>>();
+function unsentIn(backend: Backend) {
+  const kept = allUnsent.get(backend) ?? new Map<string, string[]>();
+  allUnsent.set(backend, kept);
+  return kept;
+}
 
 /** Characters that turn the reading direction around, which can make a file name look like another one. */
 const TURNING = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -98,15 +118,16 @@ export function ReportModal({ kind, id, title, about, onClose }: { kind: "commen
   const act = useApp((s) => s.act);
   const [reason, setReason] = useState<ReportReason>("spam");
   const [detail, setDetail] = useState("");
-  const report = async () => {
+  const [busy, once] = useOnce();
+  const report = () => once(async () => {
     if (await act(async () => { await backend.catalog.report(kind, id, reason, detail); return true; }, "Thanks, a moderator will look at it")) onClose();
-  };
+  });
   return (
     <Modal title={title} onClose={onClose}>
       <p className="muted small">{about}</p>
       <label className="field">Reason<select className="input" value={reason} onChange={(e) => setReason(e.target.value as ReportReason)}>{REASONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <label className="field">Details (optional)<textarea className="input" rows={3} maxLength={1000} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
-      <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void report()}>Send report</button></div>
+      <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void report()}>Send report</button></div>
     </Modal>
   );
 }
@@ -122,7 +143,13 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const [comments, setComments] = useState<ModComment[] | null>(null);
   /** The page with older comments, if there are any. */
   const [next, setNext] = useState<number | null>(null);
-  const [drafts, setDrafts] = useState(["", ""]);
+  const unsent = unsentIn(backend);
+  const draftsOf = `${me} ${ident}`;
+  const [drafts, setDrafts] = useState(() => unsent.get(draftsOf) ?? ["", ""]);
+  const [draftsFor, setDraftsFor] = useState(draftsOf);
+  if (draftsFor !== draftsOf) { setDraftsFor(draftsOf); setDrafts(unsent.get(draftsOf) ?? ["", ""]); } // another mod or person in the same place
+  useEffect(() => { if (drafts.some((t) => t.trim())) unsent.set(draftsOf, drafts); else unsent.delete(draftsOf); }, [unsent, draftsOf, drafts]);
+  const [busy, once] = useOnce();
   /** The creator closed comments: what was written stays, nothing new is taken. */
   const [closed, setClosed] = useState(false);
   /** Bug reports are read and written apart from comments, and stay open when comments are closed. */
@@ -194,16 +221,17 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
     const walk = (c: ModComment): ModComment => (c.id === id ? to(c) : { ...c, replies: c.replies?.map(walk) });
     setComments((l) => (l ?? []).map(walk));
   };
-  const reply = async () => {
+  const reply = () => once(async () => {
     if (!replying) return;
     const c = await act(() => backend.catalog.addComment(ident, replying.text, replying.id), "Reply posted");
     if (!c) return;
     setComments((l) => (l ?? []).map((p) => (p.id === replying.id || p.replies?.some((r) => r.id === replying.id) ? { ...p, replies: [...(p.replies ?? []), c] } : p)));
-    typed.current.delete(replying.id);
-    setReplying(null);
+    // what was typed since, here or in another reply box, stays
+    if (typed.current.get(replying.id) === replying.text) typed.current.delete(replying.id);
+    setReplying((r) => (r?.id === replying.id && r.text === replying.text ? null : r));
     setFresh(c.id);
     if (!bugs) setCounts((n) => n && { ...n, comments: n.comments + 1 });
-  };
+  });
   const like = async (c: ModComment) => {
     const r = await act(() => backend.catalog.likeComment(c.id, !c.liked));
     if (r) change(c.id, (x) => ({ ...x, likes: r.likes, liked: r.liked }));
@@ -212,11 +240,18 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
     const r = await act(() => backend.catalog.recommend(ident, !recommended?.mine));
     if (r) setRecommended(r);
   };
-  const post = async () => {
+  const post = () => once(async () => {
     const body = bugs && context ? `${text.trim()}\n\n[${context}]` : text;
     const c = await act(() => backend.catalog.addComment(ident, body, undefined, bugs, ...(bugs && log.trim() ? [log.trim()] as const : [])), bugs ? "Bug report sent" : "Comment posted");
-    if (c) { if (bugs) setLog(""); setComments((l) => [c, ...(l ?? [])]); setText(""); setFresh(c.id); setCounts((n) => n && (bugs ? { ...n, openBugs: n.openBugs + 1 } : { ...n, comments: n.comments + 1 })); }
-  };
+    if (!c) return;
+    // what was typed since stays, and the other list may be on screen by now
+    if (bugs) setLog((l) => (l === log ? "" : l));
+    const without = (d: string[]) => d.map((old, i) => (i === Number(bugs) && old === text ? "" : old));
+    setDrafts(without);
+    unsent.set(draftsOf, without(unsent.get(draftsOf) ?? ["", ""])); // also when the page was closed meanwhile
+    if (shownList.current === bugs) { setComments((l) => [c, ...(l ?? [])]); setFresh(c.id); }
+    setCounts((n) => n && (bugs ? { ...n, openBugs: n.openBugs + 1 } : { ...n, comments: n.comments + 1 }));
+  });
   const remove = async (id: string) => {
     const top = comments?.find((c) => c.id === id);
     if (!(await act(async () => { await backend.catalog.deleteComment(id); return true; }, "Comment deleted"))) return;
@@ -228,11 +263,11 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       return replies?.length ? [{ ...c, replies, author: "", body: "This comment was removed.", removed: true, mentions: [] }] : [];
     }));
   };
-  const save = async () => {
+  const save = () => once(async () => {
     if (!editing) return;
     const r = await act(() => backend.catalog.editComment(editing.id, editing.text), "Comment changed");
-    if (r) { change(r.id, (c) => ({ ...c, body: r.body, editedAt: r.editedAt })); setEditing(null); }
-  };
+    if (r) { change(r.id, (c) => ({ ...c, body: r.body, editedAt: r.editedAt })); setEditing((e) => (e?.id === editing.id && e.text === editing.text ? null : e)); }
+  });
 
   // the creator or a co-author has this mod's comments in front of them: the Workshop stops counting them as new
   const reading = canSolve && !bugs && comments !== null && (!part || part === "comments");
@@ -280,7 +315,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {editing?.id === c.id ? (
         <div className="fb-form">
           <Write focus label="Edit your comment" people={people} onSend={() => { if (editing.text.trim() && editing.text.trim() !== c.body) void save(); }} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
-          <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
+          <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={busy || !editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
         </div>
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
       {c.details && !c.removed && <details className="mv-more"><summary>Log</summary><pre className="fb-log">{c.details}</pre></details>}
@@ -304,7 +339,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {replying?.id === c.id && (
         <div className="fb-form">
           <Write focus label="Your reply" rows={2} people={people} onSend={() => { if (replying.text.trim()) void reply(); }} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
-          <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={!replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
+          <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={busy || !replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
     </div>
@@ -354,7 +389,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
             <label className="field">Log<textarea className="input mono" rows={4} maxLength={MAX_LOG} value={log} onChange={(e) => setLog(e.target.value)} /></label>
             <span className="muted small">Only you and the mod’s creator and co-authors see it. Logs can hold names from your computer: read it before you send it.</span>
           </details>}
-          <div className="row-between"><span className="muted small">{text ? `${text.length}/${max}` : "Ctrl+Enter sends"}</span><button type="button" className="btn btn-primary btn-s" disabled={!text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
+          <div className="row-between"><span className="muted small">{text ? `${text.length}/${max}` : "Ctrl+Enter sends"}</span><button type="button" className="btn btn-primary btn-s" disabled={busy || !text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
         </div>
       )}
       {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{unread ? "Could not load this list. Open the mod again to retry." : bugs ? "No bug reports." : shut ? "No comments." : "No comments yet."}</p> : (
