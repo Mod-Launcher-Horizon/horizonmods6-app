@@ -96,7 +96,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | transfers | `hz_transfers_pause` | `{ id }` |
 | transfers | `hz_transfers_resume` | `{ id }` |
 | transfers | `hz_transfers_cancel` | `{ id }` |
-| updates | `hz_updates_check` | |
+| updates | `hz_updates_check` | The launcher asks a few seconds after start, every 6 hours while it stays open, and every 10 minutes until the server has answered once |
 | updates | `hz_updates_apply_mod` | `{ ident }` (refused for an update `hz_updates_held` lists) |
 | updates | `hz_updates_held` | → `HeldUpdate[]` (updates that wait for the person's word: the first one with code, or a pinned mod) |
 | updates | `hz_updates_apply_held` | `{ ident }` (after they said yes; unpins the mod) |
@@ -185,7 +185,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_use_existing` | `{ name, url, path }` (uses that copy in place: its own settings, shaders and saves are left alone) |
 | ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
 | ports | `hz_ports_cancel` | |
-| ports | `hz_ports_check` | |
+| ports | `hz_ports_check` | Asked as often as `hz_updates_check` |
 | launcher | `hz_launcher_get` | |
 | launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
 | saves | `hz_saves_get` | |
