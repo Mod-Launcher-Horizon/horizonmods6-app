@@ -3578,6 +3578,51 @@ fn a_damaged_library_comes_back_from_the_copy_without_the_sign_in() {
     assert!(b.vault().notices(false).unwrap().iter().any(|n| n.body.contains("Your library is back")));
 }
 
+/// A power cut or a cleaning tool can leave the library file empty or gone. SQLite takes that for a new library.
+#[test]
+fn an_empty_or_missing_library_comes_back_from_the_copy_too() {
+    for gone in [false, true] {
+        let e = Env::new();
+        e.mod_on("ann/one", "1.0.0", "a.cfg");
+        let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = e;
+        let start = || open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+        let stop = |b: Arc<Backend>| wait_until("background threads", || Arc::strong_count(&b) == 1);
+        stop(b);
+        stop(start()); // a start writes the copy
+        for ext in ["db-wal", "db-shm"] {
+            let _ = std::fs::remove_file(root.join("vault").with_extension(ext));
+        }
+        if gone { std::fs::remove_file(root.join("vault.db")).unwrap() } else { std::fs::write(root.join("vault.db"), b"").unwrap() }
+        let b = start();
+        assert_eq!(b.library_list().unwrap().len(), 1, "gone: {gone}");
+        let told: Vec<_> = b.vault().notices(false).unwrap().into_iter().filter(|n| n.body.contains("Your library is back")).collect();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].body.contains("The old file is kept"), !gone);
+        stop(b);
+        assert_eq!(start().library_list().unwrap().len(), 1, "and it stays");
+    }
+}
+
+/// A library put back from a backup or a disc can carry the read-only mark: it opened, and then no change was kept.
+#[cfg(windows)]
+#[test]
+fn a_library_marked_read_only_can_be_changed_again() {
+    let e = Env::new();
+    let Env { root, scratch, rec, api, http, procs, spawner, b, .. } = e;
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let db = root.join("vault.db");
+    let mut marked = std::fs::metadata(&db).unwrap().permissions();
+    marked.set_readonly(true);
+    std::fs::set_permissions(&db, marked).unwrap();
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    b.set_kv("mine", "kept").unwrap();
+    wait_until("background threads", || Arc::strong_count(&b) == 1);
+    drop(b);
+    let b = open(&root, scratch.path(), &rec, &api, &http, &procs, &spawner);
+    assert_eq!(b.kv("mine").as_deref(), Some("kept"));
+}
+
 #[test]
 fn a_game_this_system_cannot_start_is_refused_before_its_folder_is_changed() {
     let e = Env::new();

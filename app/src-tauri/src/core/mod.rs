@@ -207,7 +207,23 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Opens the database; a damaged file (not one that is only out of reach now) is moved aside so the app (and Reset to stock) keeps working.
 fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
     let copy = path.with_extension("copy.db");
-    Ok(match Vault::open(path) {
+    #[cfg(windows)]
+    if let Ok(m) = std::fs::metadata(path)
+        && m.permissions().readonly()
+    {
+        let mut writable = m.permissions();
+        #[allow(clippy::permissions_set_readonly_false)] // Windows only: there it is nothing but the mark
+        writable.set_readonly(false);
+        let _ = std::fs::set_permissions(path, writable);
+    }
+    // SQLite makes a new library of a file that is empty or gone, and the copy would be replaced by that one
+    let lost = match std::fs::metadata(path) {
+        Ok(m) if m.len() == 0 => Some("the file was empty"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some("the file was gone"),
+        _ => None,
+    }
+    .filter(|_| copy.is_file());
+    Ok(match lost.map_or_else(|| Vault::open(path), |why| Err(VaultError::Invalid(why.into()))) {
         Ok(v) => {
             // the library as it was at the last start, for the day this file is damaged
             let _ = v.copy_to(&copy, &[account::TOKEN_KEY]);
@@ -217,7 +233,10 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
         Err(e) if e.is_out_of_reach() => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Nothing in it was changed. Using a temporary library for this session: close HorizonMods, make sure the disk is not full and nothing else uses the file, then start it again."))),
         Err(e) => {
             let aside = path.with_extension(format!("corrupt-{now}.db"));
-            let moved = std::fs::rename(path, &aside).is_ok();
+            let renamed = std::fs::rename(path, &aside).is_ok();
+            let moved = renamed || !path.exists();
+            let e = lost.map_or_else(|| e.to_string(), str::to_owned);
+            let kept = if renamed { format!(" The old file is kept as {}.", aside.display()) } else { String::new() };
             for ext in ["db-wal", "db-shm"] {
                 // what was written last may be in these, so they stay with the old file
                 let _ = std::fs::rename(path.with_extension(ext), aside.with_extension(ext));
@@ -225,12 +244,12 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
             let had_copy = moved && copy.is_file() && std::fs::copy(&copy, path).is_ok();
             if had_copy {
                 if let Ok(v) = Vault::open(path) {
-                    return Ok((v, Some(format!("The library database was damaged ({e}). Your library is back as it was when HorizonMods last started; sign in again if you had an account. The old file is kept as {}.", aside.display()))));
+                    return Ok((v, Some(format!("The library database was damaged ({e}). Your library is back as it was when HorizonMods last started; sign in again if you had an account.{kept}"))));
                 }
                 let _ = std::fs::remove_file(path);
             }
             match (moved, Vault::open(path)) {
-                (true, Ok(v)) => (v, Some(format!("The library database was damaged ({e}); a fresh one was created and the old file kept as {}.", aside.display()))),
+                (true, Ok(v)) => (v, Some(format!("The library database was damaged ({e}); a fresh one was created.{kept}"))),
                 _ => (Vault::open_in_memory()?, Some(format!("The library database could not be opened ({e}). Using a temporary library for this session."))),
             }
         }
