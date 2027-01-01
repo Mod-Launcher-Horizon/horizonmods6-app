@@ -21,3 +21,14 @@ fn a_path_the_server_would_refuse_is_refused_here() {
     let out = format!("d/{}", "e/".repeat(64));
     assert!(build_pack_excluding(t.path(), &[out]).is_ok(), "left out, it is in nobody's way");
 }
+
+#[test]
+fn a_file_installed_under_a_name_no_disk_can_store_is_refused_here() {
+    let t = tempfile::tempdir().unwrap();
+    fs::create_dir(t.path().join("d")).unwrap();
+    fs::write(t.path().join("d/f"), "x").unwrap();
+    for (len, ok) in [(255, true), (256, false)] {
+        fs::write(t.path().join("pack.json"), MANIFEST.replace("horizon/d/", &format!("horizon/{}/", "n".repeat(len)))).unwrap();
+        assert_eq!(build_pack(t.path()).map(|_| ()).map_err(|e| e.message.contains("255 letters")), if ok { Ok(()) } else { Err(true) }, "{len}");
+    }
+}

@@ -237,6 +237,10 @@ fn stage_inner(pack: &Path, staging_root: &Path, expect_sha256: Option<&str>, ex
         if !names.iter().any(|(_, p, _)| p.as_str() == s || p.as_str().starts_with(&prefix)) {
             return Err(ApplyError::Invalid(format!("place source {s} is not in the pack")));
         }
+        // found here, and not by every launch from now on
+        if let Some(why) = rule.dest.as_ref().and_then(|d| hz_kernel::entry_path::name_too_long(d.as_str())) {
+            return Err(ApplyError::Invalid(why));
+        }
     }
 
     let final_dir = staging_root.join(format!("{}@{}", manifest.ident.replace('/', "__"), manifest.rev));
