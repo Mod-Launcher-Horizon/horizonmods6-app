@@ -86,6 +86,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
   with the feature `plugins` gets the plugins it can load (`plugin_types`) in the request; for every other port the `xinput1_4.dll` proxy goes beside the engine.
 - PengVIn (Linux only, Radicle id fixed in `port_pengvin.rs`): `hz_ports_install` checks the tools, runs `rad clone` and the author's `install.sh` (no DISPLAY, so it does not open the program). `hz_ports_detect` and `hz_ports_use_existing` find a PengVIn the person installed themselves (`~/.local/share/PengVIn/current/pengvin`). No other Radicle address is ever installed.
 - `pengvin-core` (crate `hz-pengvin`, built by `build.rs` and carried in the app like the plugin loader) is the core that runs the game through PengVIn. It is written to `<data>/cores/pengvin` when the port is added and renewed before a launch. It gives PengVIn a mods folder of its own (`<data>/cores/pengvin/mods`), with the switched-on `.so` plugins copied in; mods' settings stay in its `.pengvin`.
+- The end of a launch is the end of the game. A launcher that stays open (a store in the tray) does not keep it going: the game gone for 10 seconds is enough.
 - A core's check may name its save folder: snapshots then copy that one, unless the person ever chose a folder or switched copies off.
 - Followed ports (`hz_ports_follow` and friends, kv `ports.followed`): the newest commit of the repository is stored as what the person has;
   `hz_ports_check` (run by the UI a few seconds after start) compares it with GitHub / codeberg.org APIs (no token) and the UI shows

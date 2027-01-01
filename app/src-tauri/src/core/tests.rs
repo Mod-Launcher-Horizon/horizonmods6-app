@@ -1219,6 +1219,7 @@ fn nothing_changes_while_the_game_runs() {
     assert_eq!(e.b.launch_state().phase, LaunchPhase::Failed);
 }
 
+mod handoff;
 mod safe_launch;
 
 #[test]
