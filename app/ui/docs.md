@@ -185,7 +185,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | ports | `hz_ports_use_existing` | `{ name, url, path }` (uses that copy in place: its own settings, shaders and saves are left alone) |
 | ports | `hz_ports_install` | `{ name, url, allowUnverified }` |
 | ports | `hz_ports_cancel` | |
-| ports | `hz_ports_check` | |
+| ports | `hz_ports_check` | Asked as often as `hz_updates_check` |
 | launcher | `hz_launcher_get` | |
 | launcher | `hz_launcher_set` | `{ exe, args, standalone }` |
 | saves | `hz_saves_get` | |

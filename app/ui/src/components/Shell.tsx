@@ -96,6 +96,19 @@ function useShortcuts() {
 /** How long an answer about updates holds while the window stays open. */
 const CHECK_EVERY = 6 * 3600_000;
 
+/** Runs `look` in `first` ms and again whenever its last answer is that old, every ten minutes until there is one. Returns what stops it. */
+function keepLooking(look: () => Promise<void>, first: number): () => void {
+  let last = 0, asking = false;
+  const go = () => {
+    if (asking) return;
+    asking = true;
+    look().then(() => { last = Date.now(); }, () => undefined).finally(() => { asking = false; });
+  };
+  const t = setTimeout(go, first);
+  const every = window.setInterval(() => { if (Date.now() - last > CHECK_EVERY) go(); }, 10 * 60_000);
+  return () => { clearTimeout(t); window.clearInterval(every); };
+}
+
 export function Shell() {
   useShortcuts();
   const [tour, setTour] = useState(false);
@@ -115,20 +128,12 @@ export function Shell() {
   // Shortly after start: are there newer mods, and a newer signed build of the app? Nothing is downloaded until the person says so.
   // Asked again every few hours, as the window can stay open for days, and once the server answers when it did not at first.
   useEffect(() => {
-    let last = 0, asking = false;
     let told: string | null = null; // the build already offered: putting it off holds until there is another one
-    const look = () => {
-      if (asking) return;
-      asking = true;
-      backend.updates.check().then((r) => {
-        last = Date.now();
-        store.setState(updatesFound(r));
-        if (r.app.available && r.app.available !== told) { told = r.app.available; setAppUpdate({ available: r.app.available, current: r.app.current }); }
-      }, () => undefined).finally(() => { asking = false; });
-    };
-    const t = setTimeout(look, 6000);
-    const every = window.setInterval(() => { if (Date.now() - last > CHECK_EVERY) look(); }, 10 * 60_000);
-    return () => { clearTimeout(t); window.clearInterval(every); };
+    return keepLooking(async () => {
+      const r = await backend.updates.check();
+      store.setState(updatesFound(r));
+      if (r.app.available && r.app.available !== told) { told = r.app.available; setAppUpdate({ available: r.app.available, current: r.app.current }); }
+    }, 6000);
   }, [backend, store]);
   // The signed index of reviewed releases: when it could not be refreshed for its whole lifetime, installs and updates pause.
   // When the list was fetched lately and is still too old, HorizonMods did not renew it: that is not the player's connection.
@@ -145,10 +150,14 @@ export function Shell() {
     return () => { clearTimeout(t); window.clearInterval(every); off(); };
   }, [backend, seeIndex]);
   const [portUpdates, setPortUpdates] = useState<PortUpdate[]>([]);
-  // at start: have the ports the person follows changed? (a few seconds in, so start-up is not slowed)
+  // have the ports the person follows changed? (a few seconds in, so start-up is not slowed) One that was put off is not offered again
   useEffect(() => {
-    const t = setTimeout(() => void backend.ports.check().then((u) => u.length && setPortUpdates(u), () => undefined), 4000);
-    return () => clearTimeout(t);
+    const told = new Set<string>();
+    return keepLooking(async () => {
+      const found = (await backend.ports.check()).filter((p) => !told.has(p.url));
+      found.forEach((p) => told.add(p.url));
+      if (found.length) setPortUpdates((open) => [...open, ...found]);
+    }, 4000);
   }, [backend]);
   // the setup asked for a port choice: show it once; Home and Settings can open it again
   useEffect(() => {

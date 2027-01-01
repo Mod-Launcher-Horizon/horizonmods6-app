@@ -1,5 +1,5 @@
 import { MemoryRouter } from "react-router";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -123,6 +123,24 @@ describe("a window that stays open", () => {
     await act(() => vi.advanceTimersByTimeAsync(2 * 3600_000));
     expect(check).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/9\.9\.9 is ready/)).toBeNull();
+  });
+
+  it("looks at the followed ports again too, and offers each one once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const backend = new MockBackend({ simulate: false });
+    const port = (name: string) => ({ name, url: `https://example.com/${name}`, installable: false });
+    const check = vi.spyOn(backend.ports, "check").mockResolvedValueOnce([]).mockResolvedValueOnce([port("PortOne")]).mockResolvedValue([port("PortOne"), port("PortTwo")]);
+    open(backend);
+    await act(() => vi.advanceTimersByTimeAsync(7000));
+    expect(check).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(7 * 3600_000));
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog")).toHaveTextContent("PortOne");
+    act(() => within(screen.getByRole("dialog")).getByRole("button", { name: "Later" }).click());
+    expect(screen.queryByText("PortOne")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(7 * 3600_000));
+    expect(screen.getByRole("dialog")).toHaveTextContent("PortTwo");
+    expect(screen.queryByText("PortOne")).toBeNull();
   });
 
   it("asks again when the server did not answer at start", async () => {
