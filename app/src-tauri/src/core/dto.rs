@@ -119,6 +119,8 @@ pub struct LibraryMod {
     /// When the newest version kept here was added (Unix seconds); 0 when that is not known.
     pub added_at: i64,
     pub other_revs: Vec<String>,
+    /// The installed version that runs without a pin: the newest one that is neither revoked nor withdrawn, if there is one.
+    pub latest_rev: String,
     /// Installed versions that were revoked, so they cannot be chosen.
     pub revoked_revs: Vec<String>,
     pub pinned_rev: Option<String>,

@@ -1267,7 +1267,8 @@ fn pins_options_and_other_revisions() {
     let m = &e.b.library_list().unwrap()[0];
     assert_eq!((m.rev.as_str(), m.other_revs.clone()), ("2.0.0", vec!["1.0.0".to_owned()]));
     e.b.library_pin_version("ann/one", Some("1.0.0")).unwrap();
-    assert_eq!(e.b.library_list().unwrap()[0].rev, "1.0.0");
+    let pinned = e.b.library_list().unwrap().remove(0);
+    assert_eq!((pinned.rev.as_str(), pinned.latest_rev.as_str()), ("1.0.0", "2.0.0"), "what unpinning gives");
     assert!(e.b.library_pin_version("ann/one", Some("9.9.9")).is_err());
     e.b.library_pin_version("ann/one", None).unwrap();
     assert!(e.b.library_set_tunable("ann/one", "nope", json!(1)).is_err());
@@ -3140,7 +3141,7 @@ fn an_older_offered_version_runs_instead_of_a_withdrawn_or_revoked_newer_one() {
     e.b.index_refresh().unwrap();
     let m = e.b.library_list().unwrap().remove(0);
     assert_eq!((m.rev.as_str(), m.revoked.clone(), m.enabled), ("1.2.0", None, true));
-    assert_eq!(m.other_revs, vec!["1.4.0".to_owned()]);
+    assert_eq!((m.other_revs, m.latest_rev), (vec!["1.4.0".to_owned()], "1.2.0".to_owned()));
 }
 
 #[test]

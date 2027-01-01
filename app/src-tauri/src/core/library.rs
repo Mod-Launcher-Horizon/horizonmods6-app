@@ -183,6 +183,7 @@ impl Backend {
             rev: rev.clone(),
             added_at: 0,
             other_revs,
+            latest_rev: revs.first().cloned().unwrap_or_default(),
             revoked_revs: self.revoked_revs(&e.ident, revs),
             pinned_rev: e.pinned_rev.clone(),
             enabled: e.enabled,

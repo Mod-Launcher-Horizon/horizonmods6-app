@@ -8,6 +8,7 @@ import { ChooseGameFolder, Confirm, Cover, GameIcon, OrbitRing, Status, Switch }
 import { formatBytes, modStatus, revokedReason } from "../lib/status";
 import { useModUpdate } from "../lib/installState";
 import { lacks } from "../lib/needs";
+import { compareRev } from "../lib/version";
 import { ExternalNeeds } from "./ExternalNeeds";
 import { useOpenClashes } from "../lib/settled";
 import { useGameHero } from "../lib/hero";
@@ -64,7 +65,8 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
   const why = lacks(mod, mods);
   const st = modStatus(mod, mine.length > 0, why.length > 0);
   const missing = mod.needs.filter((n) => !mods.some((m) => m.ident === n && m.enabled));
-  const revs = [mod.rev, ...mod.otherRevs];
+  // `rev` is the version in use, which a pin makes an older one
+  const revs = [mod.rev, ...mod.otherRevs].sort((a, b) => compareRev(b, a));
 
   return (
     <PanelSlot><aside key={mod.ident} aria-label="Selected mod" className="panel-side">
@@ -104,7 +106,7 @@ export function ModPanel({ mod, detailed = false }: { mod: LibraryMod | undefine
         <>
           <label className="field">Version
             <select value={mod.pinnedRev ?? ""} onChange={(e) => void pin(mod.ident, e.target.value || null)}>
-              <option value="">Latest installed ({mod.rev})</option>
+              <option value="">Latest installed ({mod.latestRev ?? mod.rev})</option>
               {revs.map((r) => { const out = mod.revokedRevs?.includes(r) ?? false; return <option key={r} value={r} disabled={out}>Pin {r}{out ? " (revoked)" : ""}</option>; })}
             </select>
           </label>
