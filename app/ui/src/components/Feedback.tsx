@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import { useEffect, useId, useState, useRef, type KeyboardEvent } from "react";
 import type { Backend, BugState, ModComment, Person, RatingState, Recommendation, ReportReason } from "../ipc/contract";
+import { useOnce } from "../lib/once";
 import { ago } from "../lib/time";
 import { useApp, useAppStore, useBackend } from "../state/store";
 import type { PageTab, TalkInfo } from "./ModView";
@@ -11,18 +12,6 @@ const REASONS: [ReportReason, string][] = [["spam", "Spam"], ["abuse", "Abuse or
 const MAX = 500;
 const MAX_LOG = 4000;
 const STATES: [BugState, string][] = [["", "Open"], ["need_info", "More information needed"], ["wontfix", "Won’t be fixed"], ["duplicate", "Duplicate"]];
-
-/** One call at a time: a second click or Ctrl+Enter while the first is on its way does nothing. */
-function useOnce(): [boolean, (run: () => Promise<void>) => Promise<void>] {
-  const on = useRef(false);
-  const [busy, setBusy] = useState(false);
-  return [busy, async (run) => {
-    if (on.current) return;
-    on.current = true;
-    setBusy(true);
-    try { await run(); } finally { on.current = false; setBusy(false); }
-  }];
-}
 
 /** Comments and bug reports typed and not sent yet, per person and mod: closing the mod page does not throw them away. They live as long as the running app. */
 const allUnsent = new WeakMap<Backend, Map<string, string[]>>();

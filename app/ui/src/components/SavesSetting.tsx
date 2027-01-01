@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Saves } from "../ipc/contract";
+import { useOnce } from "../lib/once";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 import { FindSaves } from "./FindSaves";
@@ -17,11 +18,12 @@ export function SavesSetting() {
   const [sure, setSure] = useState<string | null>(null);
   useEffect(() => { backend.saves.get().then(setSaves, () => undefined); }, [backend]);
 
-  const run = async (job: () => Promise<Saves>, ok: string) => {
+  const [, once] = useOnce();
+  const run = (job: () => Promise<Saves>, ok: string) => once(async () => {
     const s = await act(job, ok);
     if (s) setSaves(s);
     setSure(null); setGone(null);
-  };
+  }, ok);
   const choose = async () => {
     const dir = await backend.system.pickFolder();
     if (dir) await run(() => backend.saves.protect(dir), "Save folder chosen");
