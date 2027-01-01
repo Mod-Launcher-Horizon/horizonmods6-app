@@ -27,8 +27,10 @@
 `bisect.rs` is a pure state machine. Suspects start as all enabled mods in planned (dependency) order. Each launch enables
 everything cleared so far plus the first half of the suspects, so every trial is closed under dependencies. A non-zero exit of the
 game process counts as a crash: the trial becomes the suspect list; a clean exit clears the trial. One suspect left and crashing =
-culprit. The session is dropped when the enabled set changes, a modded launch happens, or a verdict is reached. A pair of mods
+culprit. The session is dropped when the enabled set or the version of a mod in it changes, a modded launch happens, or a verdict is reached. A pair of mods
 that only crash together is blamed on the later one (stated in the message when nothing is isolated).
+An unfinished session is kept in the vault (`launch.safe`) after every round and goes on after a restart of the launcher, for an update
+or because the crash took the computer with it. A round that was cut off is played again.
 
 ## Error mapping
 Core returns `hz_kernel::AppError`. `error::user_message` turns it into the single string the UI toasts

@@ -281,6 +281,7 @@ impl Backend {
         me.recover_replaced();
         me.recover_saves();
         me.load_transfer_history();
+        me.recover_search();
         spawn_pump(Arc::downgrade(&me), rx);
         Ok(me)
     }

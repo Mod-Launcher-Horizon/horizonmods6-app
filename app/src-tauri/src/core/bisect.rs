@@ -5,18 +5,21 @@
 //!
 //! The first launch is made without any mod: when the game crashes then too, no mod is to blame. A single suspect left over
 //! is launched once more with nothing but what it needs before it is named, because it may only crash next to another mod.
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Step {
     NoMods,
     Halves,
     Alone,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bisect {
     all: Vec<String>,
+    /// The version of each mod when the session began.
+    revs: BTreeMap<String, String>,
     needs: BTreeMap<String, Vec<String>>,
     cleared: Vec<String>,
     suspects: Vec<String>,
@@ -44,12 +47,17 @@ pub enum Outcome {
 
 impl Bisect {
     pub fn new(order: Vec<String>, needs: BTreeMap<String, Vec<String>>) -> Self {
-        Self { suspects: order.clone(), all: order, needs, cleared: Vec::new(), trial: Vec::new(), step: Step::NoMods, round: 0 }
+        Self { suspects: order.clone(), all: order, revs: BTreeMap::new(), needs, cleared: Vec::new(), trial: Vec::new(), step: Step::NoMods, round: 0 }
     }
 
-    /// A session only continues while the set of enabled mods is the same as when it began.
-    pub fn is_for(&self, order: &[String]) -> bool {
-        self.all == order
+    pub fn with_revs(self, revs: BTreeMap<String, String>) -> Self {
+        Self { revs, ..self }
+    }
+
+    /// A session only continues while the enabled mods and their versions are the same as when it began: what ran fine in one
+    /// version says nothing about the next.
+    pub fn is_for(&self, order: &[String], revs: &BTreeMap<String, String>) -> bool {
+        self.all == order && self.revs == *revs
     }
 
     pub fn round(&self) -> u32 {
@@ -224,7 +232,7 @@ mod tests {
     #[test]
     fn session_is_tied_to_the_mod_set() {
         let b = session(3);
-        assert!(b.is_for(&names(3)));
-        assert!(!b.is_for(&names(4)));
+        assert!(b.is_for(&names(3), &BTreeMap::new()));
+        assert!(!b.is_for(&names(4), &BTreeMap::new()));
     }
 }
