@@ -326,7 +326,8 @@ impl Backend {
     /// The version, the system and the end of the log, to paste into a report.
     pub fn report_text(&self) -> String {
         const LINES: usize = 60;
-        let log = std::fs::read_to_string(self.log_file()).unwrap_or_default();
+        // one odd byte (a crash in the middle of a write) must not lose the rest
+        let log = std::fs::read(self.log_file()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         let lines: Vec<&str> = log.lines().collect();
         let tail = lines[lines.len().saturating_sub(LINES)..].join("\n");
         let build = self.active_install().ok().and_then(|i| i.dto.build).unwrap_or_else(|| "unknown".into());
