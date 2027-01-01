@@ -8,6 +8,7 @@ import { LAUNCHER_EVENT } from "../components/LauncherSetting";
 import { ChooseGameFolder, Cover, Modal, OrbitRing, Segmented, Status, Switch } from "../components/ui";
 import type { ApplyPreview, LaunchMode } from "../ipc/contract";
 import { SinceLastVisit } from "../components/SinceLastVisit";
+import { useOnce } from "../lib/once";
 import { horizonSegments } from "../lib/sequence";
 import { lacks } from "../lib/needs";
 import { useOpenClashes } from "../lib/settled";
@@ -161,7 +162,10 @@ export function Home() {
   const nothingOn = !!install && !running && on === 0 && mode !== "stock";
   const title = running ? "Game is running" : !install ? "No game found" : ((waiting.length > 0 || mods.some((m) => m.enabled && (m.codeChanged || m.damaged))) && mode !== "stock") || needsPort ? "Not ready yet" : nothingOn ? "No mods on" : toCheck.length > 0 ? "Ready, with warnings" : "Ready to drive";
 
-  const trouble = <TroubleActions disabled={busy || running || !install} findBroken={() => { setAsking(null); setMode("safe"); void launchGame("safe"); }} playStock={() => { setAsking(null); setMode("stock"); void launchGame("stock"); }} />;
+  // the button is switched off by the first word from the launch, which takes a moment to come
+  const [, once] = useOnce();
+  const start = (m: LaunchMode) => void once(() => launchGame(m));
+  const trouble = <TroubleActions disabled={busy || running || !install} findBroken={() => { setAsking(null); setMode("safe"); start("safe"); }} playStock={() => { setAsking(null); setMode("stock"); start("stock"); }} />;
 
   return (
     <div className="home">
@@ -187,7 +191,7 @@ export function Home() {
             {nothingOn && <span className="small">{mods.length > 0 ? <>No mods are on. Turn one on below, </> : <>You have no mods yet. </>}<Link to="/discover">{mods.length > 0 ? "find one in Discover" : "Find one in Discover"}</Link>, or choose Stock.</span>}
           </div>
           <div className="hero-actions">
-            <button type="button" className={`btn btn-launch btn-lg${started > 0 ? " done" : ""}`} disabled={busy || running || !install || nothingOn} onClick={() => void launchGame(mode)}>{busy && <span className="btn-fill" style={{ width: `${LAUNCH_AT[launch.phase] ?? 0}%` }} aria-hidden="true" />}{started > 0 ? <><span className="copied-mark" aria-hidden="true">✓</span> Running</> : busy ? launch.message : LAUNCH_LABEL[mode]}</button>
+            <button type="button" className={`btn btn-launch btn-lg${started > 0 ? " done" : ""}`} disabled={busy || running || !install || nothingOn} onClick={() => start(mode)}>{busy && <span className="btn-fill" style={{ width: `${LAUNCH_AT[launch.phase] ?? 0}%` }} aria-hidden="true" />}{started > 0 ? <><span className="copied-mark" aria-hidden="true">✓</span> Running</> : busy ? launch.message : LAUNCH_LABEL[mode]}</button>
             <Segmented<LaunchMode> label="Launch mode" value={mode} onChange={setMode} options={[{ id: "modded", label: "Modded" }, { id: "stock", label: "Stock" }, { id: "safe", label: "Safe" }]} />
             <span className="break" /><button type="button" className="btn" onClick={() => void act(() => backend.apply.preview(mode)).then((p) => p && setPreview(p))}>Preview changes</button>
             <button type="button" className="btn" disabled={running} onClick={() => void resetToStock()}>Reset to stock</button>

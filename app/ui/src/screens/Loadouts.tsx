@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Confirm, Empty, Modal } from "../components/ui";
 import type { Loadout, SharedCode, SharedLoadout } from "../ipc/contract";
+import { useOnce } from "../lib/once";
 import { webLink } from "../lib/share";
 import { useApp, useBackend } from "../state/store";
 
@@ -33,14 +34,16 @@ export function Loadouts() {
     setAfter(null); // once: a later reload leaves the focus where the person has it
   }, [after]);
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
-  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+  const [, once] = useOnce();
+  /** `key` names the button, so that a double click does it once. */
+  const run = async (fn: () => Promise<unknown>, ok: string, key: string) => (await once(async () => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
     if (done) await refresh();
     return done;
-  };
+  }, key)) === true;
   const exportOne = async (l: Loadout) => {
     const dir = await backend.system.pickFolder();
-    if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported");
+    if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported", `export ${l.id}`);
   };
   const shareOne = async (l: Loadout) => {
     if (!member) return setAskSignIn(true);
@@ -73,7 +76,7 @@ export function Loadouts() {
     <div className="page wide">
       <div className="row-between"><h1>Loadouts</h1><button type="button" className="btn" onClick={() => void importOne()}>Import loadout</button></div>
       <p className="muted small">A loadout remembers which mods are on, their order, options and pinned versions.</p>
-      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.create(name), "Loadout created").then((ok) => { if (ok) setName(""); }); }}>
+      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.create(name), "Loadout created", "create").then((ok) => { if (ok) setName(""); }); }}>
         <label className="grow"><span className="sr-only">New loadout name</span><input className="input" placeholder="New loadout name" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <button type="submit" className="btn btn-primary" disabled={!name.trim()}>Create</button>
       </form>
@@ -82,7 +85,7 @@ export function Loadouts() {
           {loadouts.map((l) => (
             <li key={l.id} className={`row-card${l.active ? " is-active" : ""}`}>
               <div className="grow">{edit?.id === l.id ? (
-                <form className="ws-row" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.rename(l.id, edit.name), "Loadout renamed").then((ok) => { if (ok) setEdit(null); }); }} onKeyDown={(e) => { if (e.key === "Escape") setEdit(null); }}>
+                <form className="ws-row" onSubmit={(e) => { e.preventDefault(); void run(() => backend.loadouts.rename(l.id, edit.name), "Loadout renamed", "rename").then((ok) => { if (ok) setEdit(null); }); }} onKeyDown={(e) => { if (e.key === "Escape") setEdit(null); }}>
                   <label><span className="sr-only">New name for {l.name}</span><input className="input" autoFocus maxLength={60} value={edit.name} onChange={(e) => setEdit({ id: l.id, name: e.target.value })} /></label>
                   <button type="submit" className="btn btn-s btn-primary" disabled={!edit.name.trim()}>Save</button>
                   <button type="button" className="btn btn-s btn-ghost" onClick={() => setEdit(null)}>Cancel</button>
@@ -93,7 +96,7 @@ export function Loadouts() {
               </div>
               <button type="button" className="btn btn-s btn-primary" disabled={l.active} aria-label={`Activate ${l.name}`} onClick={() => void activate(l.id)}>Activate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Rename ${l.name}`} onClick={() => setEdit({ id: l.id, name: l.name })}>Rename</button>
-              <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated")}>Duplicate</button>
+              <button type="button" className="btn btn-s btn-ghost" aria-label={`Duplicate ${l.name}`} onClick={() => void run(() => backend.loadouts.duplicate(l.id), "Loadout duplicated", `duplicate ${l.id}`)}>Duplicate</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Export ${l.name}`} onClick={() => void exportOne(l)}>Export</button>
               <button type="button" className="btn btn-s btn-ghost" aria-label={`Share ${l.name}`} disabled={sharing} onClick={() => void shareOne(l)}>Share</button>
               <button type="button" className="btn btn-s btn-ghost btn-danger" aria-label={`Delete ${l.name}`} onClick={() => setDel(l)}>Delete</button>
@@ -146,7 +149,7 @@ export function Loadouts() {
           <button type="button" className="btn btn-s btn-ghost btn-danger" onClick={() => { setStopping(shared.code); setShared(null); }}>Stop sharing</button>
         </Modal>
       )}
-      {del && <Confirm title={`Delete “${del.name}”?`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={() => void run(() => backend.loadouts.remove(del.id), "Loadout deleted")}><p>Your installed mods are not touched.</p></Confirm>}
+      {del && <Confirm title={`Delete “${del.name}”?`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={() => void run(() => backend.loadouts.remove(del.id), "Loadout deleted", "delete")}><p>Your installed mods are not touched.</p></Confirm>}
     </div>
   );
 }

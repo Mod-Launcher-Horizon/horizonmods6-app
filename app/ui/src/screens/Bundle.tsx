@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router";
 import { ReportModal } from "../components/Feedback";
 import { ModTile, modLook } from "../components/ModView";
 import { useInstallState } from "../lib/installState";
+import { useOnce } from "../lib/once";
 import type { Bundle as Shared } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
 
@@ -30,6 +31,7 @@ export function Bundle() {
   const act = useApp((s) => s.act);
   /** The loadout made from this set, once it was. */
   const [kept, setKept] = useState<string | null>(null);
+  const [, once] = useOnce();
   useEffect(() => {
     let live = true;
     setB(null); setMods(null); setErr(null);
@@ -65,7 +67,7 @@ export function Bundle() {
           </div>
           <div className="profile-actions">
             <button type="button" className="btn btn-primary" disabled={busy || left.length === 0} onClick={() => void all()}>{busy ? "Adding" : left.length > 0 ? `Get ${left.length === 1 ? "1 mod" : `all ${left.length} mods`}` : here ? "All installed" : (mods ?? []).some((m) => stateOf(m.ident) === "queued") ? "In Transfers" : "Nothing to add"}</button>
-            <button type="button" className="btn" disabled={kept !== null || b.idents.length === 0} onClick={() => void act(() => backend.loadouts.from(b.title, b.idents)).then((l) => { if (l) { setKept(l.name); void refresh(); } })}>Save as a loadout</button>
+            <button type="button" className="btn" disabled={kept !== null || b.idents.length === 0} onClick={() => void once(() => act(() => backend.loadouts.from(b.title, b.idents))).then((l) => { if (l) { setKept(l.name); void refresh(); } })}>Save as a loadout</button>
             {account.kind === "member" && account.handle !== b.curator && <button type="button" className="btn btn-ghost" onClick={() => setReporting(true)}>Report</button>}
           </div>
         </div>

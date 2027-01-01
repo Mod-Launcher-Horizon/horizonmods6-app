@@ -11,6 +11,7 @@ import { WhatItDoes } from "../components/WhatItDoes";
 import { checkPack } from "@horizon/contracts";
 import { CodeFields, hasCode, withOutputs } from "../components/CodeFields";
 import { tabKeys } from "../lib/tabs";
+import { useOnce } from "../lib/once";
 import { compareRev } from "../lib/version";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ChangelogEdit } from "../components/ChangelogEdit";
@@ -1122,9 +1123,10 @@ function NewProject({ owner, first, onDone }: { owner: string; first: boolean; o
   const adultAccount = useAdultAccount();
   const shown = touched ? ident : title.trim() ? `${owner}/${slug(title)}` : "";
   const ok = IDENT.test(shown) && title.trim().length > 0;
+  const [, once] = useOnce();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.workshop.createProject(title, shown, adult), "Project created").then((p) => {
+    void once(() => act(() => backend.workshop.createProject(title, shown, adult), "Project created")).then((p) => {
       if (p) { setTitle(""); setIdent(""); setTouched(false); setAdult(false); onDone(p.id); }
       return refresh();
     });
@@ -1233,9 +1235,10 @@ function CreatorApply({ status, onChange }: { status: CreatorStatus; onChange(s:
     window.addEventListener("focus", tick);
     return () => { clearInterval(timer); window.removeEventListener("focus", tick); };
   }, [waiting, backend]);
+  const [, once] = useOnce();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(() => backend.workshop.applyCreator(about, link), "Application sent").then((s) => s && onChange(s));
+    void once(() => act(() => backend.workshop.applyCreator(about, link), "Application sent")).then((s) => s && onChange(s));
   };
   const recheck = () => void act(() => backend.workshop.creatorStatus()).then((s) => s && onChange(s));
   return (
