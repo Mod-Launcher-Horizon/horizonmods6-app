@@ -272,6 +272,14 @@ impl Backend {
         }
     }
 
+    /// Before an install or an update: a copy that expired may have been renewed since, and the hourly refresh is no reason to
+    /// refuse. Offline this is one failed fetch, and the refusal stays.
+    pub(crate) fn index_renew_if_expired(&self) {
+        if self.index_cached().is_some_and(|c| c.state == IndexState::Expired) {
+            self.index_refresh_unless_fresh();
+        }
+    }
+
     /// Why the newest index could not be taken, when the person can be told something better than "try again".
     fn index_refused_why(&self) -> Option<&'static str> {
         super::lock(&self.index_refused).as_ref().and_then(|r| r.why)
@@ -305,6 +313,7 @@ impl Backend {
 
     /// The reviewed release to install, when the index is in use. Revoked, withdrawn and unknown releases are refused.
     pub(crate) fn index_release(&self, ident: &str, rev: &str) -> Res<Option<Release>> {
+        self.index_renew_if_expired();
         let Some(mut index) = self.index_for_install()? else { return Ok(None) };
         if index.find(ident, rev).is_none() {
             // Approved since the last refresh? The cached copy may simply be older than the release.
@@ -328,6 +337,7 @@ impl Backend {
 
     /// The newest reviewed release of a mod on the release channel, when the index is in use.
     pub(crate) fn index_latest(&self, ident: &str) -> Res<Option<Release>> {
+        self.index_renew_if_expired();
         let Some(index) = self.index_for_install()? else { return Ok(None) };
         if index.find_mod(ident).is_some() {
             return Ok(index.latest(ident, "release").cloned());

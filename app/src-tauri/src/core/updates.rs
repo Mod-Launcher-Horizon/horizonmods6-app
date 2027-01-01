@@ -173,6 +173,7 @@ impl Backend {
         require_ident(ident)?;
         let have = self.vault().installed()?.into_iter().filter(|i| i.ident == ident).filter_map(|i| Version::parse(&i.rev).ok()).max().ok_or_else(|| invalid("That mod is not installed."))?;
         let build = self.active_install().ok().and_then(|i| i.dto.build);
+        self.index_renew_if_expired();
         let found = match self.index_for_install()? {
             Some(index) => Self::newer_in_index(&index, ident, &have, build.as_deref()),
             None => Self::newer_version(&self.gateway_get_json(&format!("mods/{ident}"))?, &have, build.as_deref()),
