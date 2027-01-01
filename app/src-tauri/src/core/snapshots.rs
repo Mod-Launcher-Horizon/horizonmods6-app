@@ -25,6 +25,10 @@ pub struct Snapshot {
     pub files: u32,
     #[serde(default)]
     fingerprint: u64,
+    /// One more than the newest copy had when this one was made: the order of the copies, whatever the clock said. 0 in copies
+    /// from before this was written down, which are ordered by their time.
+    #[serde(default)]
+    nth: u64,
 }
 
 /// The label of a copy the person asked for. Only they delete those.
@@ -233,7 +237,7 @@ impl Backend {
                 (valid_id(&id) && s.id == id).then_some(s)
             })
             .collect();
-        out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| seq(&b.id).cmp(&seq(&a.id))));
+        out.sort_by_key(|s| std::cmp::Reverse((s.nth, s.at, seq(&s.id))));
         out
     }
 
@@ -279,15 +283,17 @@ impl Backend {
         let root = self.snapshots_root();
         fs::create_dir_all(&root).map_err(|e| io("Could not create the snapshot folder", e))?;
         let at = self.now();
-        // the counter only grows within one second, so a newer copy always sorts after an older one, even when old ones were pruned
-        let next = self.snapshot_list().iter().filter(|x| x.at == at).map(|x| seq(&x.id) + 1).max().unwrap_or(0);
+        let all = self.snapshot_list();
+        let nth = all.iter().map(|x| x.nth).max().unwrap_or(0) + 1;
+        // the counter keeps two copies of one second apart
+        let next = all.iter().filter(|x| x.at == at).map(|x| seq(&x.id) + 1).max().unwrap_or(0);
         if next > 999 {
             return Err(invalid("Too many copies in one second."));
         }
         let id = format!("{at}-{next}");
         let tmp = root.join(format!("{id}.tmp"));
         let _ = fs::remove_dir_all(&tmp);
-        let made = Snapshot { id: id.clone(), at, label: label.to_owned(), bytes: s.bytes, files: s.files.len() as u32, fingerprint: print };
+        let made = Snapshot { id: id.clone(), at, label: label.to_owned(), bytes: s.bytes, files: s.files.len() as u32, fingerprint: print, nth };
         let built = copy_into(s, from, &tmp.join("data")).and_then(|()| {
             fs::write(tmp.join("meta.json"), serde_json::to_vec(&made).map_err(|e| invalid(e.to_string()))?).map_err(|e| io("Could not write the copy", e))
         });
