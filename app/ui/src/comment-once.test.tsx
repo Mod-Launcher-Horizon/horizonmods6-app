@@ -78,3 +78,29 @@ it("a report to the moderators is sent once", async () => {
   await userEvent.dblClick(screen.getByRole("button", { name: "Send report" }));
   expect(report).toHaveBeenCalledTimes(1);
 });
+
+describe("a text that is too long", () => {
+  it("is kept, and the form says by how much instead of sending a cut one", async () => {
+    const { add } = await shown();
+    await userEvent.click(await box());
+    await userEvent.paste("x".repeat(620));
+    expect(await box()).toHaveValue("x".repeat(620));
+    expect(screen.getByText(/Too long by 120 characters/)).toBeInTheDocument();
+    fireEvent.keyDown(await box(), { key: "Enter", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Post" })).toBeDisabled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it("a whole log keeps its end, where the error is", async () => {
+    const { rerender, page, add } = await shown();
+    rerender(page("bugs"));
+    await userEvent.type(await screen.findByLabelText("Report a bug"), "It stops");
+    fireEvent.change(screen.getByLabelText("Log"), { target: { value: `${"start\n".repeat(2000)}the error` } });
+    expect(screen.getByRole("button", { name: "Send report" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Keep only the end" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    const sent = (add.mock.calls[0] as unknown[])[4] as string;
+    expect(sent.length).toBeLessThanOrEqual(4000);
+    expect(sent.endsWith("the error")).toBe(true);
+  });
+});

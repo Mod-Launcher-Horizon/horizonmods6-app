@@ -58,6 +58,9 @@ function useOffered(at: string | undefined, people: Person[]): Person[] {
   return all.filter((p, n) => all.findIndex((x) => x.handle === p.handle) === n).slice(0, OFFERED);
 }
 
+/** A text that does not fit is not cut without a word: this says by how much, and the button to send waits. */
+const TooLong = ({ text, max }: { text: string; max: number }) => (text.length > max ? <p className="small field-error" role="status">Too long by {(text.length - max).toLocaleString("en-US")} {text.length - max === 1 ? "character" : "characters"}. Keep the part that matters.</p> : null);
+
 /** A comment field. Typing "@" offers names to pick with the mouse or the arrows; Ctrl+Enter sends. */
 function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, max = MAX, focus = false }: { /** Opened by a button: typing starts at once. */ focus?: boolean; max?: number; label: string; value: string; onChange(v: string): void; onSend(): void; people: Person[]; rows?: number; placeholder?: string }) {
   const at = /(?:^|\s)@([a-z0-9_]*)$/i.exec(value)?.[1]?.toLowerCase();
@@ -75,7 +78,7 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter that only finishes a character being composed belongs to the input method
     if (e.nativeEvent.isComposing) return;
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSend(); return; }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (value.length <= max) onSend(); return; }
     if (!open) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((current + (e.key === "ArrowDown" ? 1 : offered.length - 1)) % offered.length); }
     else if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); pick(offered[current]!.handle); }
@@ -85,7 +88,7 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
   return (
     <>
       <div className="fb-write-box">
-        <label className="field">{label}<textarea ref={box} className="input" rows={rows} maxLength={max} value={value} onChange={(e) => { setActive(0); onChange(e.target.value); }} onKeyDown={keys} placeholder={placeholder}
+        <label className="field">{label}<textarea ref={box} className="input" rows={rows} value={value} onChange={(e) => { setActive(0); onChange(e.target.value); }} onKeyDown={keys} placeholder={placeholder}
           aria-autocomplete="list" aria-controls={open ? list : undefined} aria-activedescendant={open ? `${list}-${current}` : undefined} /></label>
         {open && (
           <ul id={list} className="fb-people" role="listbox" aria-label="People to mention">
@@ -97,6 +100,7 @@ function Write({ label, value, onChange, onSend, people, rows = 3, placeholder, 
           </ul>
         )}
       </div>
+      <TooLong text={value} max={max} />
     </>
   );
 }
@@ -304,7 +308,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {editing?.id === c.id ? (
         <div className="fb-form">
           <Write focus label="Edit your comment" people={people} onSend={() => { if (editing.text.trim() && editing.text.trim() !== c.body) void save(); }} value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
-          <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={busy || !editing.text.trim() || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
+          <div className="row-end"><button type="button" className="btn btn-s btn-ghost" onClick={() => setEditing(null)}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={busy || !editing.text.trim() || editing.text.length > MAX || editing.text.trim() === c.body} onClick={() => void save()}>Save</button></div>
         </div>
       ) : <CommentBody text={c.body} mentions={c.mentions} />}
       {c.details && !c.removed && <details className="mv-more"><summary>Log</summary><pre className="fb-log">{c.details}</pre></details>}
@@ -328,7 +332,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {replying?.id === c.id && (
         <div className="fb-form">
           <Write focus label="Your reply" rows={2} people={people} onSend={() => { if (replying.text.trim()) void reply(); }} value={replying.text} onChange={(text) => setReplying({ id: c.id, text })} />
-          <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={busy || !replying.text.trim()} onClick={() => void reply()}>Send reply</button></span></div>
+          <div className="row-between"><span className="muted small">{replying.text ? `${replying.text.length}/${MAX}` : ""}</span><span className="fb-actions"><button type="button" className="btn btn-s btn-ghost" onClick={() => { typed.current.delete(c.id); setReplying(null); }}>Cancel</button><button type="button" className="btn btn-s btn-primary" disabled={busy || !replying.text.trim() || replying.text.length > MAX} onClick={() => void reply()}>Send reply</button></span></div>
         </div>
       )}
     </div>
@@ -372,13 +376,15 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {part && me === null && !shut && <p className="small"><a href="#/sign-in">{bugs ? "Sign in to report a bug" : "Sign in to comment"}</a></p>}
       {me !== null && !shut && (
         <div className="fb-form">
-          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} onSend={() => { if (text.trim() && text.length <= max) void post(); }} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
+          <Write label={bugs ? "Report a bug" : "Write a comment"} people={people} onSend={() => { if (text.trim() && text.length <= max && !(bugs && log.trim().length > MAX_LOG)) void post(); }} value={text} onChange={setText} max={max} placeholder={bugs ? (context ? "What happens, and what you did before it." : "What happens, what you did before it, and your game version.") : "What worked, what did not. Be kind."} />
           {bugs && context && <span className="muted small">Added to your report: {context}.</span>}
           {bugs && <details className="mv-more"><summary>Add a log (optional)</summary>
-            <label className="field">Log<textarea className="input mono" rows={4} maxLength={MAX_LOG} value={log} onChange={(e) => setLog(e.target.value)} /></label>
+            <label className="field">Log<textarea className="input mono" rows={4} value={log} onChange={(e) => setLog(e.target.value)} /></label>
+            <TooLong text={log.trim()} max={MAX_LOG} />
+            {log.trim().length > MAX_LOG && <button type="button" className="btn btn-s" onClick={() => setLog(log.trim().slice(-MAX_LOG))}>Keep only the end</button>}
             <span className="muted small">Only you and the mod’s creator and co-authors see it. Logs can hold names from your computer: read it before you send it.</span>
           </details>}
-          <div className="row-between"><span className="muted small">{text ? `${text.length}/${max}` : "Ctrl+Enter sends"}</span><button type="button" className="btn btn-primary btn-s" disabled={busy || !text.trim() || text.length > max} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
+          <div className="row-between"><span className="muted small">{text ? `${text.length}/${max}` : "Ctrl+Enter sends"}</span><button type="button" className="btn btn-primary btn-s" disabled={busy || !text.trim() || text.length > max || (bugs && log.trim().length > MAX_LOG)} onClick={() => void post()}>{bugs ? "Send report" : "Post"}</button></div>
         </div>
       )}
       {comments === null ? <p className="muted small">Loading</p> : comments.length === 0 ? <p className="muted small">{unread ? "Could not load this list. Open the mod again to retry." : bugs ? "No bug reports." : shut ? "No comments." : "No comments yet."}</p> : (
