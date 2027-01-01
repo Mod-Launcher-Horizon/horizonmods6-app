@@ -118,7 +118,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | account | `hz_account_confirm_code` | (a one-time code the website's confirm page uses to check a passkey for this app's sign-in) |
 | account | `hz_account_age` | |
 | account | `hz_account_set_birth` | `{ year, month }` |
-| workshop | `hz_workshop_projects` | |
+| workshop | `hz_workshop_projects` | (until it answers, the Workshop shows that it is loading, not the page for a first project) |
 | workshop | `hz_workshop_create_project` | `{ title, ident, adult }` |
 | workshop | `hz_workshop_mark_adult` | `{ ident }` |
 | workshop | `hz_workshop_delete_project` | `{ ident, reason }` → `true` while a moderator still has to decide (a mod that was published once; anything else is deleted at once). Deleted mods can be restored by the team for 30 days, then they are erased |
@@ -126,7 +126,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_withdraw_version` | `{ ident, rev, reason }` (withdraws one of your versions, published or in review: it stops downloading at once; players see the reason) |
 | workshop | `hz_workshop_delete_version` | `{ ident, rev }` (deletes one of your versions that is in review or was sent back for changes: the server removes it and its stored pack, and the version number is free again) |
 | workshop | `hz_workshop_set_hidden` | `{ ident, hidden }` (hides your mod from the site or shows it again; installed copies are not affected) |
-| workshop | `hz_workshop_gallery` | `{ ident }` |
+| workshop | `hz_workshop_gallery` | `{ ident }` (one that fails, like a mod's rating, is said to have failed and can be asked for again; only an answer says "none yet") |
 | workshop | `hz_workshop_set_gallery` | `{ ident, paths, repo, pairs }` (repo optional: which verified repository the images are read from; pairs: `[before, after]` positions in paths) |
 | workshop | `hz_workshop_clear_gallery` | `{ ident }` takes every screenshot of your mod down, published and waiting |
 | workshop | `hz_workshop_scan_folder` | `{ folder }` |

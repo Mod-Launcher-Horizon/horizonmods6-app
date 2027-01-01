@@ -80,10 +80,12 @@ function Screenshots({ ident, onEdit }: { ident: string; onEdit(): void }) {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const [state, setState] = useState<GalleryState | null>(null);
+  const [unread, setUnread] = useState(false);
   const [shown, setShown] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   const load = useCallback(() => {
-    void backend.workshop.gallery(ident).then(setState, () => undefined);
+    setUnread(false);
+    void backend.workshop.gallery(ident).then(setState, () => setUnread(true));
     void backend.catalog.gallery(ident).then(setShown, () => undefined);
   }, [backend, ident]);
   useEffect(load, [load]);
@@ -93,7 +95,8 @@ function Screenshots({ ident, onEdit }: { ident: string; onEdit(): void }) {
       <h3>Screenshots</h3>
       {shown.length > 0 && <div className="ws-row">{shown.map((src) => <img key={src} src={src} alt="Published screenshot" width={160} />)}</div>}
       {state?.decision && <p className="note note-warn small" role="note">A reviewer {state.decision.action === "rejected" ? "did not accept your screenshots" : "took your screenshots off the page"} on {state.decision.at.slice(0, 10)}: {state.decision.message}</p>}
-      {items.length === 0 ? <p className="muted small">None yet.</p>
+      {unread && <p className="small" role="alert">Could not read which screenshots you sent. <button type="button" className="btn btn-s" onClick={load}>Try again</button></p>}
+      {items.length === 0 ? state && <p className="muted small">None yet.</p>
         : <ul className="small">{items.map((i) => <li key={`${i.status}${i.position}`}><span className="mono">{i.path}</span> <span className="pill">{i.status === "published" ? "On the page" : "Waiting for review"}</span></li>)}</ul>}
       <p className="muted small">What you send replaces the whole set. No new version is needed.</p>
       <div><button type="button" className="btn btn-s" onClick={onEdit}>Add, replace or reorder</button></div>
@@ -1356,7 +1359,7 @@ export function Workshop() {
       {creatorFailed && <div className="note note-warn" role="alert">Your creator account could not be loaded, so your repositories are not shown. <button type="button" className="btn btn-s" onClick={() => setAgain((n) => n + 1)}>Try again</button></div>}
       {creator?.role === "user" && <CreatorApply status={creator} onChange={(s) => { setCreator(s); if (s.role !== "user") void refresh(); }} />}
       {member && <SharedMods />}
-      {creator?.role === "user" && !former ? null : projects.length === 0 ? (
+      {creator?.role === "user" && !former ? null : projects.length === 0 && !asked ? <div className="skel-row" role="status" aria-label="Loading your mods" /> : projects.length === 0 ? (
         <section className="ws-first" aria-label="First project">
           <Cover ident="horizonmods/workshop" size="panel" />
           <div className="ws-first-body">

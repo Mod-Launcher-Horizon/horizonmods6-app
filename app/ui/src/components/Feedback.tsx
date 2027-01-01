@@ -119,6 +119,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const account = useApp((s) => s.account);
   const me = account.kind === "member" ? account.handle : null;
   const [rating, setRating] = useState<RatingState | null>(null);
+  const [unrated, setUnrated] = useState(false); // the rating could not be read
   const [comments, setComments] = useState<ModComment[] | null>(null);
   /** The page with older comments, if there are any. */
   const [next, setNext] = useState<number | null>(null);
@@ -154,8 +155,9 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
   const [replying, setReplying] = useState<{ id: string; text: string } | null>(null);
   /** Null on a server that does not take recommendations yet. */
   const [recommended, setRecommended] = useState<Recommendation | null>(null);
+  const loadRating = () => { setUnrated(false); backend.catalog.rating(ident).then(setRating, () => { setRating(null); setUnrated(true); }); };
   const load = () => {
-    backend.catalog.rating(ident).then(setRating, () => setRating(null));
+    loadRating();
     backend.catalog.recommend(ident).then(setRecommended, () => setRecommended(null));
     backend.catalog.comments(ident, 1, bugs).then(
       (r) => { if (shownList.current !== bugs) return; setUnread(false); setComments(r.items); setNext(r.next); setClosed(!!r.closed); setCanSolve(!!r.canSolve); setHasBugs(r.canSolve !== undefined); if (r.counts) setCounts(r.counts);
@@ -315,7 +317,7 @@ export function Feedback({ ident, part, onInfo, versions = [], rev }: { ident: s
       {(!part || part === "about") && <>
       <h4>Rating</h4>
       <div className="fb-rate">
-        <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : <span className="muted">Not rated yet</span>}</span>
+        <span className="fb-avg">{rating?.average != null ? <><strong>{rating.average.toFixed(1)}</strong> <span className="muted small">from {rating.count} {rating.count === 1 ? "player" : "players"}</span></> : rating ? <span className="muted">Not rated yet</span> : unrated && <span role="alert">Could not load the rating. <button type="button" className="btn btn-s" onClick={loadRating}>Try again</button></span>}</span>
         {!own && (
           <div className="fb-stars" role="radiogroup" aria-label="Your rating">
             <span className="muted small" aria-hidden="true">Your rating</span>
