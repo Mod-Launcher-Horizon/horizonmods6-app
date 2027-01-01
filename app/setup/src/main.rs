@@ -82,7 +82,7 @@ fn start_install(app: AppHandle, location: String, loader: bool) -> Result<(), S
             let started = Instant::now();
             loop {
                 if let Some(status) = child.try_wait().map_err(|_| "Lost track of the installer.".to_owned())? {
-                    return if status.success() { Ok(()) } else { Err("The installer stopped before it finished. Nothing was changed on your game.".to_owned()) };
+                    return if status.success() { Ok(()) } else { Err(stopped(status.code(), &dir)) };
                 }
                 // eases toward 90% so the bar keeps moving without promising a time
                 let t = started.elapsed().as_secs_f32();
@@ -115,6 +115,34 @@ fn launch(location: String) -> Result<(), String> {
         return Err("HorizonMods was installed, but its program file was not found.".into());
     }
     Command::new(exe).spawn().map(|_| ()).map_err(|_| "Could not start HorizonMods.".to_owned())
+}
+
+/// Why the installer ended without installing, in words that say what to do. It runs without a window, so its own message is not
+/// seen; its exit code is 2 when it gave up itself, which it does when a file can't be written.
+fn stopped(code: Option<i32>, dir: &std::path::Path) -> String {
+    if code == Some(2) {
+        return format!(
+            "The files could not be written to {}. Most often the disk is full, or another program (a virus scanner, a backup) is using HorizonMods right now. Make room or wait a moment, then try again. Nothing was changed on your game.",
+            dir.display()
+        );
+    }
+    let code = code.map_or(String::new(), |c| format!(" (code {c})"));
+    format!("The installer was stopped before it finished{code}. A virus scanner can do that. Nothing was changed on your game.")
+}
+
+#[cfg(test)]
+mod stopped_tests {
+    use super::stopped;
+    use std::path::Path;
+
+    #[test]
+    fn a_failed_installation_says_what_to_do() {
+        let held = stopped(Some(2), Path::new("D:/Games/HorizonMods"));
+        assert!(held.contains("D:/Games/HorizonMods") && held.contains("disk is full") && held.contains("virus scanner"), "{held}");
+        let ended = stopped(Some(5), Path::new("D:/Games/HorizonMods"));
+        assert!(ended.contains("code 5") && !ended.contains("disk is full"), "{ended}");
+        assert!(stopped(None, Path::new("D:/")).contains("was stopped"));
+    }
 }
 
 /// NSIS takes `/D=` as everything after it, unquoted, and only as the last thing on the line. An ordinary argument with a
