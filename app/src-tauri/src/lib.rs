@@ -201,8 +201,12 @@ pub fn run() {
                 eprintln!("HorizonMods could not be added to the application menu: {e}");
             }
             #[cfg(target_os = "linux")]
-            if let Some(file) = app.env().appimage.as_ref().filter(|_| app.config().identifier == "app.horizonmods.launcher") {
-                background::follow_appimage(app, file.as_ref());
+            if app.config().identifier == "app.horizonmods.launcher" {
+                match app.env().appimage.as_ref() {
+                    Some(file) => background::follow_program(app, file.as_ref()),
+                    None if cfg!(debug_assertions) => {}
+                    None => background::take_over_from_appimage(app),
+                }
             }
             // an AppImage has no installer
             #[cfg(all(target_os = "linux", not(debug_assertions)))]
