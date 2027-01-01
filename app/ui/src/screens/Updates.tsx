@@ -68,6 +68,7 @@ export function Updates() {
                 <span key={h.to} className="small">
                   {h.addsCode && <span className="status-warn">This version contains code for the first time. </span>}
                   {h.pinnedRev && <>Pinned to {h.pinnedRev}. </>}
+                  {h.refusedBy?.map((r) => <span key={r.ident} className="status-warn">{title(r.ident)} works only with version {r.range}. </span>)}
                   It is left out of Update all and automatic updates.
                 </span>
               ))}
@@ -82,9 +83,10 @@ export function Updates() {
         ))}
       </ul>
       {asking && (
-        <Confirm title={`Update ${title(asking.ident)} to ${asking.to}?`} confirmLabel={asking.pinnedRev ? "Unpin and update" : "Update"} danger={asking.addsCode} onClose={() => setAsking(null)} onConfirm={() => { const { ident } = asking; setAsking(null); void act(() => backend.updates.applyHeld(ident), "Added to Transfers"); }}>
+        <Confirm title={`Update ${title(asking.ident)} to ${asking.to}?`} confirmLabel={asking.pinnedRev ? "Unpin and update" : "Update"} danger={asking.addsCode || !!asking.refusedBy?.length} onClose={() => setAsking(null)} onConfirm={() => { const { ident } = asking; setAsking(null); void act(() => backend.updates.applyHeld(ident), "Added to Transfers"); }}>
           {asking.addsCode && <p><strong>This version contains a DLL or program, and the one you have does not.</strong> Code runs with the game and can do more than textures or data. Update only if you expected that from this mod; its page says what changed.</p>}
           {asking.pinnedRev && <p>You pinned version {asking.pinnedRev}. Updating removes the pin, so the game uses {asking.to} from the next launch. You can pin a version again in the Garage.</p>}
+          {asking.refusedBy?.map((r) => <p key={r.ident}><strong>{title(r.ident)} works only with version {r.range}.</strong> With {asking.to} the game does not start until you update {title(r.ident)} too, switch it off, or go back to the version you have now.</p>)}
         </Confirm>
       )}
     </div>

@@ -141,7 +141,7 @@ export type Transfer = {
 export type UpdatePolicy = "auto" | "notify" | "never";
 export type ModUpdate = { ident: string; from: string; to: string; policy: UpdatePolicy; compatible: boolean };
 /** An update that waits for the person's word: it brings code for the first time, or the mod is pinned to a version. */
-export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null };
+export type HeldUpdate = { ident: string; to: string; addsCode: boolean; pinnedRev: string | null; /** Switched-on mods that do not accept the new version. */ refusedBy?: { ident: string; range: string }[] };
 export type UpdateReport = { checkedAt: string; mods: ModUpdate[]; app: { current: string; available: string | null; forced: boolean; /** The update server could not be asked. */ failed?: boolean } };
 
 // ---- settings / account ----
