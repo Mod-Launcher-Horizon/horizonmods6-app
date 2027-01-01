@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FollowedPort, Port, PortInstalled, PortList, PortPlan } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { useHidden } from "../lib/paths";
 import { InstalledPorts } from "./InstalledPorts";
 import { Installing } from "./Installing";
 import { LAUNCHER_EVENT, LauncherSetting } from "./LauncherSetting";
@@ -16,6 +17,7 @@ export function GamePorts() {
   const backend = useBackend();
   const act = useApp((s) => s.act);
   const toast = useApp((s) => s.toast);
+  const [hide] = useHidden();
   const [ports, setPorts] = useState<PortList | null>(null);
   const [all, setAll] = useState(false);
   const [followed, setFollowed] = useState<FollowedPort[]>([]);
@@ -56,7 +58,7 @@ export function GamePorts() {
   return (
     <div className="stack">
       <InstalledPorts version={version} onList={(l) => { setInstalledNames(l.map((p) => p.name)); window.dispatchEvent(new Event(LAUNCHER_EVENT)); }} />
-      {ownLauncher && <p className="note note-info" role="note"><span>You have set your own launcher (<code>{ownLauncher.split(/[\\/]/).pop()}</code>). A port you add here takes its place, and your own comes back when you remove the port.</span></p>}
+      {ownLauncher && <p className="note note-info" role="note"><span>You have set your own launcher{!hide && <> (<code>{ownLauncher.split(/[\\/]/).pop()}</code>)</>}. A port you add here takes its place, and your own comes back when you remove the port.</span></p>}
       {ports && <PortsSection found={found} useMine={useMine} installed={installedNames} ports={ports} all={all} onAll={setAll} open={(u) => void act(() => backend.system.openUrl(u).then(() => true))} busy={busy} useCopy={(p, kind) => useCopy(p.name, kind)} install={(p) => { setBusy(p.url); void act(() => backend.ports.plan(p.url)).then((plan) => { if (plan) setAsking({ port: p, plan }); }).finally(() => setBusy(null)); }} followed={followed.map((f) => f.url)} toggle={async (p, on) => { const l = await act(() => (on ? backend.ports.follow(p.name, p.url) : backend.ports.unfollow(p.url)), on ? `Following ${p.name}` : `Stopped following ${p.name}`); if (l) setFollowed(l); }} />}
       {asking && (
         <Confirm title={`Install ${asking.port.name}?`} confirmLabel={asking.plan.verified ? "Install" : "Install without a check"} danger={!asking.plan.verified} onClose={() => setAsking(null)} onConfirm={() => {
@@ -120,6 +122,7 @@ export function GamePortsModal({ onClose }: { onClose(): void }) {
 /** The game's PC ports as other people publish them. We show which cards each supports; opening one is the person's own choice. */
 function PortsSection({ found, useMine, installed, ports, all, onAll, open, followed, toggle, install, useCopy, busy }: { found: Record<string, string>; useMine(p: Port, path: string | null): void; installed: string[]; useCopy(p: Port, kind: "zip" | "folder"): void; ports: PortList; all: boolean; onAll(v: boolean): void; open(url: string): void; followed: string[]; toggle(p: { name: string; url: string }, on: boolean): void; install(p: Port): void; busy: string | null }) {
   const { gpu } = ports;
+  const [hide] = useHidden();
   const canFollow = (url: string) => /^https:\/\/(github\.com|codeberg\.org)\//.test(url);
   const known = gpu.nvidia || gpu.amd;
   const fits = (p: { nvidia: boolean; amd: boolean }) => (gpu.nvidia && p.nvidia) || (gpu.amd && p.amd);
@@ -155,7 +158,7 @@ function PortsSection({ found, useMine, installed, ports, all, onAll, open, foll
               </div>
               {found[p.url] && !installed.includes(p.name) && (
                 <p className="small" style={{ margin: "6px 0 0" }}>
-                  Found your own copy: <code>{found[p.url]}</code>. Use it where it is, so its settings, shaders and saves stay, instead of installing a second one.{" "}
+                  Found your own copy{!hide && <>: <code>{found[p.url]}</code></>}. Use it where it is, so its settings, shaders and saves stay, instead of installing a second one.{" "}
                   <button type="button" className="btn btn-s btn-primary" disabled={busy !== null} aria-label={`Use my copy of ${p.name}`} onClick={() => useMine(p, found[p.url]!)}>Use it</button>
                 </p>
               )}

@@ -105,7 +105,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | updates | `hz_updates_apply_app` | |
 | updates | `hz_updates_set_policy` | `{ ident, policy }` |
 | settings | `hz_settings_get` | |
-| settings | `hz_settings_update` | `{ patch }` |
+| settings | `hz_settings_update` | `{ patch }` (with `streamerMode` on, a screen shows no path of this PC: `useHidden` in `lib/paths.ts`; the names of a mod's own files stay, as the pack is built from them) |
 | account | `hz_account_get` | |
 | account | `hz_account_sign_in` | |
 | account | `hz_account_sign_out` | |
