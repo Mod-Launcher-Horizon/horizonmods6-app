@@ -1370,6 +1370,30 @@ reviewed(&e, "ann/one", "1.0.0", &pack);
     assert!(e.b.transfers_list()[0].error.as_deref().unwrap_or_default().contains("ann/other"));
 }
 
+/// A creator, or someone who got a test version from one, has a newer version than the catalogue.
+#[test]
+fn a_newer_version_from_a_file_is_not_offered_an_older_one_as_an_update() {
+    let e = Env::new();
+    let pack = |rev: &str| e.pack(PackFolder::new("ann/one", rev).file("f", rev.as_bytes()).place("f", Some("game:/horizon/f")), &format!("own-{rev}.hzpack"));
+    let [old, fix, test, next] = ["1.0.0", "1.0.5", "1.1.0", "1.2.0"].map(pack);
+    let serve = |seq, releases: Value| {
+        serve_index(&e, seq, json!([{"ident": "ann/one", "releases": releases}]), LIVE);
+        e.b.index_refresh().unwrap();
+    };
+    let offered = || e.b.updates_check().unwrap().mods.into_iter().map(|m| (m.from, m.to)).collect::<Vec<_>>();
+    serve(1, json!([release(&e, "1.0.5", &fix), release(&e, "1.0.0", &old)]));
+    ticket_for(&e, "ann/one", "1.0.0", &old);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the install", || e.b.transfers_list().iter().any(|t| t.state == TransferState::Done));
+    assert_eq!(offered(), [("1.0.0".to_owned(), "1.0.5".to_owned())]);
+
+    e.b.library_install_from_file(test.to_str().unwrap()).unwrap();
+    assert_eq!(e.b.library_list().unwrap()[0].rev, "1.1.0");
+    assert_eq!(offered(), [], "pressing Update would say that the mod is up to date");
+    serve(2, json!([release(&e, "1.2.0", &next), release(&e, "1.0.5", &fix), release(&e, "1.0.0", &old)]));
+    assert_eq!(offered(), [("1.1.0".to_owned(), "1.2.0".to_owned())]);
+}
+
 #[test]
 fn download_tickets_must_point_at_our_server() {
     let e = Env::new();

@@ -48,7 +48,8 @@ On Windows, `aws-lc-sys` (the crypto behind `sigstore-verify`) is built with its
 - In use once a verified copy is cached; before that (no keys in this build, or never fetched) everything works as before.
 - Installs: the release must be in the index (not revoked, not withdrawn); the download ticket must name the reviewed
   archive (sha256 and size), and after staging every file must match (`check_files`). The newest install is the index's.
-- Updates come from the index only.
+- Updates come from the index only, and only for mods of which a version was downloaded. A newer version from a file counts as the
+  one that is here.
 - Revoked releases that are installed are switched off and cannot be switched on again; a revoked file is not installed.
 - A file installed from disk counts as reviewed when its archive hash is the reviewed one.
 - Before a launch, the DLLs, ASI plugins and programs of reviewed releases are hashed again; the launch preview warns about
