@@ -61,15 +61,16 @@ pub fn rewrite(path: &Path, records: &[Record]) -> Result<()> {
 /// Reads all records. A torn final line (crash mid-write) is ignored: its change never started.
 /// Garbage anywhere else is an error, because dropping a `Backup` record could lose a user's file.
 pub fn read(path: &Path) -> Result<Vec<Record>> {
-    let text = match std::fs::read_to_string(path) {
+    // bytes, not text: a line can be torn in the middle of a letter
+    let bytes = match std::fs::read(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(source) => return Err(ApplyError::Io { what: format!("read ledger {}", path.display()), source }),
     };
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').filter(|l| !l.trim_ascii().is_empty()).collect();
     let mut out = Vec::with_capacity(lines.len());
     for (i, line) in lines.iter().enumerate() {
-        match serde_json::from_str::<Record>(line) {
+        match serde_json::from_slice::<Record>(line) {
             Ok(r) => out.push(r),
             Err(_) if i + 1 == lines.len() => {}
             Err(e) => return Err(ApplyError::LedgerCorrupt(format!("line {}: {e}", i + 1))),
@@ -104,6 +105,24 @@ mod tests {
         // the next append drops the torn fragment, so the file stays fully readable
         append(&RealFs, &p, &Record::Mkdir { path: sp("c") }, true).unwrap();
         assert_eq!(read(&p).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_line_torn_in_the_middle_of_a_letter_is_dropped_like_any_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = path_in(dir.path());
+        append(&RealFs, &p, &Record::Mkdir { path: sp("a") }, true).unwrap();
+        append(&RealFs, &p, &Record::Mkdir { path: sp("\u{fc}") }, true).unwrap();
+        let bytes = std::fs::read(&p).unwrap();
+        let inside = bytes.iter().rposition(|b| *b == 0xC3).unwrap() + 1;
+        std::fs::write(&p, &bytes[..inside]).unwrap();
+        assert_eq!(read(&p).unwrap(), [Record::Mkdir { path: sp("a") }]);
+        append(&RealFs, &p, &Record::Mkdir { path: sp("c") }, true).unwrap();
+        assert_eq!(read(&p).unwrap().len(), 2);
+
+        // anywhere else such bytes are damage, not a torn end
+        std::fs::write(&p, [&bytes[..inside], b"\n{\"t\":\"mkdir\",\"path\":\"c\"}\n"].concat()).unwrap();
+        assert!(matches!(read(&p), Err(ApplyError::LedgerCorrupt(_))));
     }
 
     #[test]
