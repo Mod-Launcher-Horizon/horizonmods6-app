@@ -11,7 +11,9 @@
   Scanning hashes the exe, so it runs in the background thread at start and on `rescan`, never in `status`.
 - **Active loadout** = vault loadout chosen per game. Its entries are the library state (enabled, pinned rev, options) and the
   Sequence (order). `active_entries` reconciles entries with installed mods on every read: new mods are appended switched off,
-  uninstalled ones dropped. The UI therefore always sees every installed mod.
+  ones that are not installed are left out. The UI therefore always sees every installed mod. Entries of mods that are not
+  installed (a shared or imported loadout) stay stored in their place, so such a mod is on as soon as it is installed;
+  uninstalling a mod takes it out of every loadout.
 - **LaunchCtl**: the `LaunchState` the UI shows plus the Safe-launch `Bisect` session. A launch goes
   applying -> verifying -> starting -> running; a watcher thread waits for the process and settles the state.
 - **Book** (transfers): session list; rows from earlier sessions are loaded from the vault (unfinished ones become `failed`

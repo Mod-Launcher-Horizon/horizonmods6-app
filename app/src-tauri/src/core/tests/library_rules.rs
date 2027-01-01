@@ -142,3 +142,33 @@ fn a_new_loadout_does_not_inherit_the_locks_of_a_deleted_one() {
     e.b.loadouts_activate(&copy.id).unwrap();
     assert_eq!(e.b.sequence_get().unwrap().locked, ["ann/one"]);
 }
+
+#[test]
+fn a_shared_loadout_keeps_its_missing_mods_until_they_are_installed() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    e.mod_on("ann/four", "1.0.0", "d.cfg");
+    let own = e.b.loadouts_list().unwrap()[0].id.clone();
+    let l = e.b.loadouts_from("From a friend", &["ann/one", "bob/two", "bob/three", "ann/four"].map(str::to_owned)).unwrap();
+    assert_eq!(l.missing, ["bob/two", "bob/three"]);
+
+    e.b.loadouts_activate(&l.id).unwrap();
+    let listed = || e.b.loadouts_list().unwrap().into_iter().find(|x| x.id == l.id).unwrap().missing;
+    assert_eq!(listed(), ["bob/two", "bob/three"], "switching to it does not drop them");
+    e.b.library_set_enabled("ann/one", false).unwrap();
+    e.b.sequence_set(&["ann/four".into(), "ann/one".into()], &[]).unwrap();
+    assert_eq!(listed(), ["bob/two", "bob/three"], "nor does a change in the Garage");
+    assert_eq!(e.b.enabled_plan_mods().unwrap().len(), 1, "a launch goes on without them");
+
+    let p = PackFolder::new("bob/two", "1.0.0").file("f.bin", b"two").place("f.bin", Some("game:/horizon/b.cfg"));
+    e.b.library_install_from_file(e.pack(p, "two.hzpack").to_str().unwrap()).unwrap();
+    assert!(e.b.library_list().unwrap().iter().any(|m| m.ident == "bob/two" && m.enabled), "installed: now it is on");
+    assert_eq!(e.b.sequence_get().unwrap().order, ["ann/four", "ann/one", "bob/two"], "where the friend had it: behind ann/one");
+    assert_eq!(listed(), ["bob/three"]);
+
+    // uninstalled by the person: gone from every loadout
+    e.b.library_uninstall("bob/two").unwrap();
+    assert_eq!(listed(), ["bob/three"]);
+    e.b.loadouts_activate(&own).unwrap();
+    assert_eq!(e.b.loadouts_list().unwrap().iter().flat_map(|x| x.missing.clone()).collect::<Vec<_>>(), ["bob/three"]);
+}

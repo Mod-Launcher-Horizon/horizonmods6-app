@@ -114,7 +114,7 @@ impl Backend {
         }
         let mut by: BTreeMap<String, Entry> = entries.into_iter().map(|e| (e.ident.clone(), e)).collect();
         let reordered: Vec<Entry> = order.iter().filter_map(|i| by.remove(i)).collect();
-        self.vault().set_entries(lo.id, &reordered)?;
+        super::library::save_entries(&self.vault(), lo.id, &reordered)?;
         self.set_kv_json(&Self::locked_key(lo.id), &locked)?;
         self.touch_loadout(lo.id)?;
         self.sequence_get()

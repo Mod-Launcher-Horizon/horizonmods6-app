@@ -7,7 +7,7 @@ use hz_apply::StagedPack;
 use hz_atlas::Compat as AtlasCompat;
 use hz_pack::PackManifest;
 use hz_pack::manifest::{PackClass, TunableKind};
-use hz_vault::{Entry, InstalledMod, Loadout, Source};
+use hz_vault::{Entry, InstalledMod, Loadout, Source, Vault};
 use semver::Version;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,6 +53,24 @@ pub(crate) fn check_tunable(m: &PackManifest, key: &str, value: Value) -> Res<Va
             _ => Err(bad()),
         },
     }
+}
+
+/// Stores the entries `active_entries` gave out. What the loadout holds besides them, its mods that are not installed, stays in it,
+/// each behind the entry it stood behind.
+pub(crate) fn save_entries(v: &Vault, loadout: i64, entries: &[Entry]) -> Res<()> {
+    let stored = v.entries(loadout)?;
+    let mut out = entries.to_vec();
+    for (n, e) in stored.iter().enumerate() {
+        let at = |ident: &str| out.iter().position(|o| o.ident == ident);
+        if at(&e.ident).is_none() {
+            let behind = n.checked_sub(1).and_then(|before| at(&stored[before].ident)).map_or(0, |i| i + 1);
+            out.insert(behind, e.clone());
+        }
+    }
+    if out != stored {
+        v.set_entries(loadout, &out)?;
+    }
+    Ok(())
 }
 
 impl Backend {
@@ -124,8 +142,9 @@ impl Backend {
         entry.pinned_rev.iter().find(|p| revs.contains(p)).or(revs.first()).cloned()
     }
 
-    /// The active loadout's entries, brought in line with what is installed (new mods appended
-    /// switched off, uninstalled ones dropped) and saved when that changed anything.
+    /// The active loadout's entries, brought in line with what is installed: new mods are appended switched off and saved, and
+    /// those that are not installed are left out here. Their stored entries stay, so that a mod of a shared loadout is on once
+    /// it is installed.
     pub(crate) fn active_entries(&self) -> Res<(Loadout, Vec<Entry>)> {
         let lo = self.active_loadout()?;
         let installed = self.installed_revs()?;
@@ -134,9 +153,7 @@ impl Backend {
         let mut entries: Vec<Entry> = stored.iter().filter(|e| installed.contains_key(&e.ident)).cloned().collect();
         let known: BTreeSet<String> = entries.iter().map(|e| e.ident.clone()).collect();
         entries.extend(installed.keys().filter(|i| !known.contains(*i)).map(|i| Entry { ident: i.clone(), enabled: false, pinned_rev: None, tunables: json!({}) }));
-        if entries != stored {
-            v.set_entries(lo.id, &entries)?;
-        }
+        save_entries(&v, lo.id, &entries)?;
         Ok((lo, entries))
     }
 
@@ -144,7 +161,7 @@ impl Backend {
         let (lo, mut entries) = self.active_entries()?;
         let installed = self.installed_revs()?;
         let out = f(&mut entries, &installed)?;
-        self.vault().set_entries(lo.id, &entries)?;
+        save_entries(&self.vault(), lo.id, &entries)?;
         self.touch_loadout(lo.id)?;
         Ok(out)
     }
@@ -354,15 +371,17 @@ impl Backend {
         self.require_game_stopped()?;
         self.refuse_if_needed(ident, &format!("uninstall {ident}"))?;
         let revs = self.installed_revs()?.remove(ident).ok_or_else(|| not_found("That mod is not installed."))?;
-        let game_id = self.game_row_id()?;
         self.take_out_uninstalled(ident);
         let v = self.vault();
         for rev in &revs {
             v.remove_installed(ident, rev)?;
         }
-        for lo in v.loadouts(game_id)? {
-            let kept: Vec<Entry> = v.entries(lo.id)?.into_iter().filter(|e| e.ident != ident).collect();
-            v.set_entries(lo.id, &kept)?;
+        // the library is shared by every game folder, so it leaves the loadouts of all of them
+        for game in v.games()? {
+            for lo in v.loadouts(game.id)? {
+                let kept: Vec<Entry> = v.entries(lo.id)?.into_iter().filter(|e| e.ident != ident).collect();
+                v.set_entries(lo.id, &kept)?;
+            }
         }
         drop(v);
         // Staged copies are only a cache of what the vault knows; a leftover folder is harmless.
