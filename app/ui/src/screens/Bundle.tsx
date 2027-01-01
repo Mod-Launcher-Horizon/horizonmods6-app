@@ -1,5 +1,5 @@
 import type { ModDetail } from "@horizon/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ReportModal } from "../components/Feedback";
 import { ModTile, modLook } from "../components/ModView";
@@ -25,6 +25,8 @@ export function Bundle() {
   const [b, setB] = useState<Shared | null>(null);
   const [mods, setMods] = useState<ModDetail[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
+  const online = useApp((s) => s.online);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
   const act = useApp((s) => s.act);
@@ -41,9 +43,13 @@ export function Bundle() {
       if (live) setMods(all.filter((m) => m !== null));
     }, (e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
-  }, [backend, code]);
+  }, [backend, code, again]);
+  // the connection is back: one that could not be opened is asked for again, one that is open stays as it is
+  const failed = useRef(false);
+  failed.current = err !== null;
+  useEffect(() => { if (online && failed.current) setAgain((n) => n + 1); }, [online]);
 
-  if (err) return <div className="signin"><div className="note signin-note"><h2>Can&apos;t open this bundle</h2><p className="small">{err}</p><button type="button" className="btn" onClick={() => navigate("/discover")}>Go to Discover</button></div></div>;
+  if (err) return <div className="signin"><div className="note signin-note"><h2>Can&apos;t open this bundle</h2><p className="small">{err}</p><div className="row-end start"><button type="button" className="btn" onClick={() => navigate("/discover")}>Go to Discover</button><button type="button" className="btn btn-primary" onClick={() => setAgain((n) => n + 1)}>Try again</button></div></div></div>;
   if (!b) return <div className="signin"><div className="signin-card profile" aria-busy="true"><div className="skel-row" /></div></div>;
   const fits = (m: ModDetail) => !build || m.builds.length === 0 || m.builds.includes(build);
   const left = (mods ?? []).filter((m) => stateOf(m.ident) === "available" && fits(m));
