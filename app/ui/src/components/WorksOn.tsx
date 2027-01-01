@@ -1,4 +1,5 @@
 import type { WorkshopVersion } from "../ipc/contract";
+import { madeFor } from "../lib/builds";
 import { useApp, useBackend } from "../state/store";
 
 /** After a game update: the creator says a released version still works, without sending a new one. */
@@ -7,7 +8,7 @@ export function WorksOn({ ident, version, onChange }: { ident: string; version: 
   const act = useApp((s) => s.act);
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
   if (!build || !version.builds?.length) return null;
-  const listed = version.builds.includes(build);
+  const listed = madeFor(version.builds, build);
   const set = (on: string, works: boolean) => void act(async () => { await backend.workshop.setWorks(ident, version.rev, on, works); return true; }, works ? "Players on this build now see it as compatible" : "Taken back").then((ok) => { if (ok) onChange(); });
   return (
     <div className="small muted">

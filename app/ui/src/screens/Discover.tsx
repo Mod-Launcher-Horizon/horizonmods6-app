@@ -10,6 +10,7 @@ import { ModTile, ModView, compact, modLook as look } from "../components/ModVie
 import { Feedback } from "../components/Feedback";
 import { useInstallState, useModUpdate } from "../lib/installState";
 import { SITE, typedBundleCode } from "../lib/share";
+import { madeFor } from "../lib/builds";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
@@ -42,7 +43,7 @@ function shelve(sections: DiscoverData["sections"], total: number) {
 function Card({ mod, build, onOpen }: { mod: ModSummary; build: string | null; onOpen(): void }) {
   const install = useApp((s) => s.installFromCatalog);
   const state = useInstallState()(mod.ident);
-  const fits = build && mod.builds.length ? mod.builds.includes(build) : null; // a mod that lists no builds is not "another build"
+  const fits = build && mod.builds.length ? madeFor(mod.builds, build) : null; // a mod that lists no builds is not "another build"
   return (
     <ModTile flip={mod.ident} mod={look(mod)} open={onOpen} flag={fits === false ? "Other build" : undefined}
       foot={<button type="button" className={state === "available" ? "btn btn-primary btn-s" : "btn btn-s"} disabled={state !== "available" || fits === false} title={fits === false ? "This mod is not for your game build" : undefined} onClick={() => void install(mod.ident)}>
@@ -76,7 +77,7 @@ const OTHER_BUILD = "This mod is not for your game build";
 /** True when the mod names the game builds it works with and the player's is not one of them. */
 function useOtherBuild(builds: string[] | undefined): boolean {
   const build = useApp((s) => s.game?.installs.find((i) => i.id === s.game?.activeId)?.build ?? null);
-  return !!build && !!builds?.length && !builds.includes(build);
+  return !!build && !!builds?.length && !madeFor(builds, build);
 }
 
 /** Following one mod: its new versions show up in the notifications. Signed-in people only, and not on their own mods. */
