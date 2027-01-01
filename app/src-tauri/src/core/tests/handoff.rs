@@ -120,3 +120,29 @@ fn a_game_that_was_seen_is_not_said_to_have_never_shown_up() {
     let (phase, said) = p.over();
     assert!(matches!(phase, LaunchPhase::Idle) && said == "The game was closed.", "{said}");
 }
+
+#[test]
+fn a_game_that_its_store_starts_again_is_followed_and_its_first_end_is_no_crash() {
+    for (mode, ok) in [(LaunchMode::Modded, true), (LaunchMode::Modded, false), (LaunchMode::Safe, false)] {
+        let p = Play::new(false);
+        p.b.launch(mode).unwrap();
+        // the store ends the game it did not start itself, often with an error, and starts it again
+        lock(&p.shown.0).0 = vec!["Game.exe".into()];
+        p.end(ok);
+        p.game_starts();
+        assert!(matches!(p.b.launch_state().phase, LaunchPhase::Running), "{mode:?} {ok}");
+        assert!(p.b.launch(LaunchMode::Stock).is_err(), "the game is there, nothing else starts");
+        p.game_ends();
+        let (_, said) = p.over();
+        assert!(said.starts_with(if mode == LaunchMode::Safe { "The game ran and closed normally without mods" } else { "The game was closed." }), "{mode:?} {ok} {said}");
+    }
+}
+
+#[test]
+fn a_game_that_ends_at_once_and_is_not_started_again_crashed() {
+    let p = Play::new(false);
+    p.b.launch(LaunchMode::Modded).unwrap();
+    p.end(false);
+    let (phase, said) = p.over();
+    assert!(matches!(phase, LaunchPhase::Failed) && said.contains("stopped with an error"), "{said}");
+}
