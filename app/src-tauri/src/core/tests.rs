@@ -28,6 +28,8 @@ struct FakeApi {
     seen: Mutex<Vec<String>>,
     /// The body of every request that had one, as text, in order.
     bodies: Mutex<Vec<String>>,
+    /// Happens once, while the next request is on its way.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl FakeApi {
@@ -42,6 +44,10 @@ impl Api for FakeApi {
         lock(&self.seen).push(format!("{} {}", req.method, req.url));
         if let Some((_, body)) = &req.body {
             lock(&self.bodies).push(String::from_utf8_lossy(body).into_owned());
+        }
+        let meanwhile = lock(&self.meanwhile).take();
+        if let Some(f) = meanwhile {
+            f();
         }
         lock(&self.routes).iter().rev().find(|(n, _)| n.strip_prefix("guest ").map_or(req.url.contains(n.as_str()), |n| req.token.is_none() && req.url.contains(n))).map(|(_, r)| r.clone()).unwrap_or_else(|| Err(offline("no route")))
     }
@@ -2069,6 +2075,40 @@ fn a_session_ended_elsewhere_or_needing_a_passkey_also_signs_the_account_out() {
         assert!(e.b.account_security().is_err());
         assert!(matches!(e.b.account_get(), super::dto::Account::Guest), "{msg}");
     }
+}
+
+#[test]
+fn an_answer_to_the_account_before_changes_nothing_for_the_one_signed_in_now() {
+    use super::dto::Account;
+    for msg in ["this session was ended, sign in again", "This account is suspended, so the server refuses its requests."] {
+        let e = Env::new();
+        sign_in_as(&e, "ann");
+        e.api.on("me/security", Err(crate::error::invalid(msg)));
+        let b = e.b.clone();
+        *lock(&e.api.meanwhile) = Some(Box::new(move || {
+            b.account_sign_out().unwrap();
+            for (k, v) in [("account.token", "tok-bob"), ("account.handle", "bob"), ("account.verified", "1800000000")] {
+                b.set_kv(k, v).unwrap();
+            }
+        }));
+        assert!(e.b.account_security().is_err());
+        assert!(matches!(e.b.account_get(), Account::Member { handle, suspended: false, .. } if handle == "bob"), "{msg}");
+        assert!(e.b.notices_unread().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_page_that_arrives_after_signing_out_is_not_kept() {
+    let e = Env::new();
+    sign_in_as(&e, "ann");
+    e.b.settings_update(super::dto::SettingsPatch { nsfw: Some(true), ..Default::default() }).unwrap();
+    e.api.on("discover", Ok(json!({"sections": []}).to_string()));
+    let b = e.b.clone();
+    *lock(&e.api.meanwhile) = Some(Box::new(move || drop(b.account_sign_out().unwrap())));
+    e.b.catalog_discover().unwrap();
+    assert_eq!(e.b.kv("cache.discover.18"), None);
+    e.b.catalog_discover().unwrap();
+    assert!(e.b.kv("cache.discover").is_some(), "the next one is kept as before");
 }
 
 #[test]
