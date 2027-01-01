@@ -479,6 +479,89 @@ fn a_changed_setting_stays_through_later_applies_until_it_is_undone_or_the_mod_i
     assert_eq!(read(), b"B-CFG");
 }
 
+/// The same after the data folder was moved, with the mods in the game or not.
+#[test]
+fn a_changed_setting_is_found_again_when_the_data_folder_was_moved() {
+    let rel = "horizon/cfg/same.cfg";
+    for mods_in in [false, true] {
+        let f = fixture();
+        let (at, base) = (f.t.root.join(rel), f.t.state.parent().unwrap().to_path_buf());
+        apply(&deployer(&f, None), &f).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::fs::write(&at, b"mine").unwrap();
+        if !mods_in {
+            deployer(&f, None).reset_to_stock().unwrap();
+        }
+        let to = base.join("moved");
+        std::fs::create_dir(&to).unwrap();
+        for d in [&f.t.state, &f.t.staging] {
+            std::fs::rename(d, to.join(d.file_name().unwrap())).unwrap();
+        }
+        let mut again = f.plan.clone();
+        for p in &mut again.files {
+            p.src = to.join(p.src.strip_prefix(&base).unwrap());
+        }
+        let d = Deployer::new(&f.t.root, &to.join("state"), Box::new(Probe(false)), Arc::new(FakeClock::new(9)));
+        assert!(d.apply(&again, &Quiet, &CancelToken::new()).unwrap().kept.is_empty(), "mods in: {mods_in}");
+        assert_eq!(std::fs::read(&at).unwrap(), b"mine", "mods in: {mods_in}");
+    }
+}
+
+/// A change that an older version stored, under the whole path of the mod's file, is not lost with the update.
+#[test]
+fn a_changed_setting_stored_by_an_older_version_goes_back_in() {
+    use sha2::Digest;
+    let f = fixture();
+    let rel = "horizon/cfg/same.cfg";
+    let src = &f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src;
+    let time = std::fs::metadata(src).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    let key = hex::encode(&sha2::Sha256::digest(format!("{}\0{rel}\0{time}", src.display()))[..12]);
+    let old = f.t.state.join("edits").join(key);
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("same.cfg"), b"mine").unwrap();
+    apply(&deployer(&f, None), &f).unwrap();
+    assert_eq!(f.t.read(rel).unwrap(), b"mine");
+}
+
+/// Which directory the Ledger of a game folder is in depends on the other game folders, and that changes.
+#[test]
+fn a_changed_setting_of_a_second_game_folder_goes_back_in_when_the_first_one_is_stock_again() {
+    let f = fixture();
+    let rel = "horizon/cfg/same.cfg";
+    let two = f.t.root.with_file_name("two");
+    std::fs::create_dir(&two).unwrap();
+    let second = || Deployer::new(&two, &f.t.state, Box::new(Probe(false)), Arc::new(FakeClock::new(3)));
+    let play = || second().apply(&f.plan, &Quiet, &CancelToken::new()).unwrap();
+    apply(&deployer(&f, None), &f).unwrap();
+    play();
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(two.join(rel), b"mine").unwrap();
+    second().reset_to_stock().unwrap();
+    deployer(&f, None).reset_to_stock().unwrap();
+    play();
+    assert_eq!(std::fs::read(two.join(rel)).unwrap(), b"mine");
+}
+
+/// A mod that was installed again, the same version, and then started: a change made after that is one of its settings.
+#[test]
+fn a_setting_changed_after_a_repair_and_a_start_goes_back_in() {
+    let f = fixture();
+    let d = deployer(&f, None);
+    let rel = "horizon/cfg/same.cfg";
+    let at = f.t.root.join(rel);
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(15));
+    apply(&d, &f).unwrap();
+    pause();
+    let src = &f.plan.files.iter().find(|p| p.dest.as_str() == rel).unwrap().src;
+    std::fs::remove_file(src).unwrap();
+    std::fs::write(src, b"B-CFG").unwrap();
+    apply(&d, &f).unwrap();
+    pause();
+    std::fs::write(&at, b"mine").unwrap();
+    apply(&d, &f).unwrap();
+    assert_eq!(std::fs::read(&at).unwrap(), b"mine");
+}
+
 /// Whatever step fails, a changed setting is in the game folder or in the store afterwards.
 #[test]
 fn a_changed_setting_survives_a_failure_at_every_step() {

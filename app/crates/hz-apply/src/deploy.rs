@@ -170,17 +170,53 @@ fn plain_parents(game_root: &Path, path: &SafePath) -> Result<()> {
 
 /// Where the changed copy of a settings file is stored. The time of the mod's stored file is part of the name, so a mod that
 /// was installed again (or a file the launcher wrote anew) starts from its own settings. `None` when there is no such file.
+/// One place for all game folders, because a Ledger is not always in the same directory, and named after the path in the data
+/// folder, which can be moved.
 fn edit_slot(state_dir: &Path, src: &Path, dest: &SafePath) -> Option<PathBuf> {
     let time = meta_mtime_ms(&fs::metadata(src).ok()?);
-    let key: String = Sha256::digest(format!("{}\0{}\0{time}", src.display(), dest.as_str().to_lowercase())).iter().take(12).map(|b| format!("{b:02x}")).collect();
-    Some(state_dir.join(EDITS_DIR).join(key).join(dest.file_name()))
+    let slot = |dir: &Path, src: &Path| {
+        let key: String = Sha256::digest(format!("{}\0{}\0{time}", src.display(), dest.as_str().to_lowercase())).iter().take(12).map(|b| format!("{b:02x}")).collect();
+        dir.join(EDITS_DIR).join(key).join(dest.file_name())
+    };
+    let at = slot(first_dir(state_dir), src.strip_prefix(data_dir(state_dir)).unwrap_or(src));
+    // Older versions kept it beside each Ledger, under the whole path.
+    let before = slot(state_dir, src);
+    if before != at && before.is_file() && !at.exists() {
+        let moved = at.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) && fs::rename(&before, &at).is_ok();
+        return Some(if moved { at } else { before });
+    }
+    Some(at)
+}
+
+/// The directory of the first Ledger, for the directory of any of them (see `dir_for`).
+fn first_dir(state_dir: &Path) -> &Path {
+    let hashed = state_dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()));
+    state_dir.parent().filter(|p| hashed && p.ends_with(GAMES_DIR)).and_then(Path::parent).unwrap_or(state_dir)
+}
+
+/// The data folder: the stored mods and the Ledgers are in it.
+fn data_dir(state_dir: &Path) -> &Path {
+    let first = first_dir(state_dir);
+    first.parent().unwrap_or(first)
+}
+
+/// The stored file a Ledger names, also when the data folder was moved since: then it is at the same place in the new one.
+fn stored_file(state_dir: &Path, src: &Path) -> PathBuf {
+    if src.is_file() {
+        return src.to_path_buf();
+    }
+    let parts: Vec<_> = src.components().collect();
+    // the folder of the stored mods, the mod's own and the file are the least there is
+    let moved = (1..parts.len().saturating_sub(2)).map(|n| data_dir(state_dir).join(parts[n..].iter().collect::<PathBuf>())).find(|p| p.is_file());
+    moved.unwrap_or_else(|| src.to_path_buf())
 }
 
 /// The slot for a changed file, when it is one the next apply may use: a settings file whose stored original is still the one
 /// that was placed.
 fn edit_slot_of(state_dir: &Path, dest: &SafePath, placed: &PlacedAs<'_>) -> Option<PathBuf> {
-    let same = fs::metadata(placed.src).is_ok_and(|m| meta_mtime_ms(&m) <= placed.mtime_ms);
-    (people_edit(dest) && same).then(|| edit_slot(state_dir, placed.src, dest)).flatten()
+    let src = stored_file(state_dir, placed.src);
+    let same = fs::metadata(&src).is_ok_and(|m| meta_mtime_ms(&m) <= placed.mtime_ms);
+    (people_edit(dest) && same).then(|| edit_slot(state_dir, &src, dest)).flatten()
 }
 
 /// Stores the changed file at `p` in `slot`, complete or not at all, and then takes it out of the game folder.
@@ -545,7 +581,12 @@ impl Deployer {
             let Some(w) = placed.get(&f.dest).filter(|w| w.src == f.src) else { return Ok(None) };
             let target = f.dest.join_to(&self.game_root);
             // the stored file is the one that was placed, or one with the same bytes (the launcher writes some anew each time)
-            let unchanged = fs::metadata(&f.src).is_ok_and(|m| meta_mtime_ms(&m) <= w.mtime_ms) || matches!((sha256_of(&target), sha256_of(&f.src)), (Ok(a), Ok(b)) if a == b);
+            let as_placed = fs::metadata(&f.src).is_ok_and(|m| meta_mtime_ms(&m) <= w.mtime_ms);
+            // A mod that was installed again is placed again, so that a change made to its settings from now on counts for it.
+            if !as_placed && people_edit(&f.dest) && f.ident.contains('/') {
+                return Ok(None);
+            }
+            let unchanged = as_placed || matches!((sha256_of(&target), sha256_of(&f.src)), (Ok(a), Ok(b)) if a == b);
             if !same_stat(&target, w) || !unchanged || plain_parents(&self.game_root, &f.dest).is_err() {
                 return Ok(None);
             }
