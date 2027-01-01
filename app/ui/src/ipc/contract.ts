@@ -360,6 +360,8 @@ export interface Backend {
     notesRead(ids?: string[]): Promise<void>;
     search(query: Partial<SearchQuery>): Promise<SearchResult>;
     detail(ident: string): Promise<ModDetail>;
+    /** The newest offered version of a needed mod that lies in all these ranges and, if it can, in what the switched-on mods accept; null when there is none. */
+    fitting(ident: string, ranges: string[]): Promise<string | null>;
     /** Screenshot sources of a mod, ready for an image tag. Empty when it has none. */
     /** `limit` is for a tile, which only needs the first picture. */
     gallery(ident: string, limit?: number): Promise<string[]>;

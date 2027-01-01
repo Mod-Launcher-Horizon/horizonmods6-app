@@ -234,6 +234,7 @@ pub fn run() {
             commands::hz_catalog_discover,
             commands::hz_catalog_search,
             commands::hz_catalog_detail,
+            commands::hz_catalog_fitting,
             commands::hz_catalog_install,
             commands::hz_loadouts_list,
             commands::hz_loadouts_create,

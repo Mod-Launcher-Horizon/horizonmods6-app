@@ -72,6 +72,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | catalog | `hz_catalog_comment_edit` | `{ id, body }` |
 | catalog | `hz_catalog_comment_delete` | `{ id }` |
 | catalog | `hz_catalog_report` | `{ kind, target, reason, detail }` |
+| catalog | `hz_catalog_fitting` | `{ ident, ranges }` → the newest offered version in all the ranges, or null (what a mod needs is installed in that one) |
 | catalog | `hz_catalog_install` | `{ ident, rev }` |
 | loadouts | `hz_loadouts_list` | |
 | loadouts | `hz_loadouts_create` | `{ name }` |

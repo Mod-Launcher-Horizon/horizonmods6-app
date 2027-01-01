@@ -13,7 +13,7 @@ async function setup(extra: object = { externalNeeds: [VISE] }) {
   const detail = vi.spyOn(backend.catalog, "detail").mockImplementation(async (id) => ({ ...(await real(id)), needs: [], ...extra }));
   const install = vi.spyOn(backend.catalog, "install").mockResolvedValue({ id: "t", ident: "x", rev: "1.0.0", state: "queued" } as never);
   const first = () => store.getState().installAsks[0]!;
-  return { store, install, detail, first, one: a!.ident, two: b!.ident };
+  return { backend, store, install, detail, first, one: a!.ident, two: b!.ident };
 }
 
 describe("installing a mod with something to know", () => {
@@ -100,7 +100,47 @@ describe("installing a mod with something to know", () => {
     const chain: Record<string, string> = { "a/a": "b/b", "b/b": "c/c" };
     detail.mockImplementation(async (id) => ({ ...page, title: `T ${id}`, externalNeeds: [], needs: chain[id] ? [{ ident: chain[id]!, range: "*" }] : [] }));
     await store.getState().installFromCatalog("a/a");
-    expect(first().needs).toEqual([{ ident: "b/b", title: "T b/b" }, { ident: "c/c", title: "T c/c" }]);
+    expect(first().needs).toMatchObject([{ ident: "b/b", title: "T b/b" }, { ident: "c/c", title: "T c/c" }]);
+  });
+
+  /** Mods with these needs; `offered` are the versions of a/lib, newest first. Ranges are only "^1" and the like here. */
+  async function needing(needs: Record<string, { ident: string; range: string }[]>, offered: string[]) {
+    const all = await setup({});
+    const page = await all.detail.getMockImplementation()!(all.one);
+    all.detail.mockImplementation(async (id) => ({ ...page, ident: id, title: `T ${id}`, externalNeeds: [], needs: needs[id] ?? [] }));
+    vi.spyOn(all.backend.catalog, "fitting").mockImplementation(async (_, ranges) => offered.find((v) => ranges.every((r) => r === "*" || v[0] === r[1])) ?? null);
+    return { ...all, text: () => all.store.getState().toasts.at(-1)?.text };
+  }
+
+  it("brings a needed mod in the version that is accepted, also when two need it or it was asked for too", async () => {
+    const LIB = (range: string) => [{ ident: "a/lib", range }];
+    const one = await needing({ "a/a": LIB("*"), "a/b": LIB("^1") }, ["2.0.0", "1.4.0"]);
+    await one.store.getState().installMany(["a/a", "a/b"]);
+    expect(one.first().needs).toMatchObject([{ ident: "a/lib", rev: "1.4.0" }]);
+    one.store.getState().answerInstall(one.first().key, true);
+    await vi.waitFor(() => expect(one.install.mock.calls).toEqual([["a/a"], ["a/b"], ["a/lib", "1.4.0"]]));
+
+    const both = await needing({ "a/b": LIB("^1") }, ["2.0.0", "1.4.0"]);
+    await both.store.getState().installMany(["a/lib", "a/b"]);
+    expect(both.install.mock.calls).toEqual([["a/lib", "1.4.0"], ["a/b"]]);
+  });
+
+  it("installs nothing, and says why, when a needed mod is not there in a version that is accepted", async () => {
+    const { store, install, detail, text } = await needing({ "a/a": [{ ident: "a/lib", range: "^3" }], "a/b": [{ ident: "a/lib", range: "*" }] }, ["2.0.0"]);
+    await store.getState().installFromCatalog("a/a");
+    expect(text()).toBe("T a/a needs a/lib in version ^3, and no such version is offered.");
+    const real = detail.getMockImplementation()!;
+    detail.mockImplementation((id) => (id === "a/lib" ? Promise.reject(new Error("no such mod")) : real(id)));
+    await store.getState().installFromCatalog("a/b");
+    expect(text()).toBe("T a/b needs a/lib, and its page could not be opened: no such mod");
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("says that a mod for adults is needed to somebody who is not shown it", async () => {
+    const { store, install, first, one } = await setup({ adultNeeds: 1 });
+    await store.getState().installFromCatalog(one);
+    expect(first().adult).toBe(1);
+    expect(install).not.toHaveBeenCalled();
   });
 
   it("leaves out only the mod of a bundle whose page can't be read", async () => {

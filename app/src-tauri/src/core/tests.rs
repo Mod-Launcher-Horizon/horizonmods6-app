@@ -1522,6 +1522,7 @@ fn loadouts_lifecycle_and_files() {
 }
 
 mod library_rules;
+mod needs;
 
 #[test]
 fn sequence_validation_auto_sort_and_clashes() {
