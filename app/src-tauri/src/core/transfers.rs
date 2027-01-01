@@ -340,7 +340,12 @@ impl Backend {
         let row = self.vault().transfer(vault_id)?;
         let path = std::path::PathBuf::from(&row.dest);
         let result = (|| {
-            let manifest = read_accepted_manifest(&path)?;
+            let manifest = read_accepted_manifest(&path).inspect_err(|e| {
+                // a file that could not be opened may open the next time
+                if e.code != hz_kernel::ErrorCode::Io {
+                    self.note_refused(&ident, &rev);
+                }
+            })?;
             if manifest.ident != ident || manifest.rev != rev {
                 return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
             }

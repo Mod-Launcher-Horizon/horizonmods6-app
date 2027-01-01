@@ -22,10 +22,24 @@ pub(crate) fn works_key(ident: &str, rev: &str, build: &str) -> String {
     format!("works:{ident}:{rev}:{build}")
 }
 
+/// The version of a mod whose pack this launcher could not read, with the launcher's own version: (rev, app version).
+pub(crate) fn refused_key(ident: &str) -> String {
+    format!("update.refused.{ident}")
+}
+
 impl Backend {
+    /// A downloaded pack this launcher cannot read stays so until one of the two changes.
+    pub(crate) fn note_refused(&self, ident: &str, rev: &str) {
+        let _ = self.set_kv_json(&refused_key(ident), &(rev, env!("CARGO_PKG_VERSION")));
+    }
+
+    fn was_refused(&self, ident: &str, rev: &str) -> bool {
+        self.kv_json::<(String, String)>(&refused_key(ident)).is_some_and(|(r, app)| r == rev && app == env!("CARGO_PKG_VERSION"))
+    }
+
     /// Called on every background tick: about once an hour, queues the newest compatible reviewed release of each mod set
-    /// to "Update automatically". Not while the game runs or offline; a failure waits for the next run. Installing only
-    /// adds the version to the library; the next modded launch uses it.
+    /// to "Update automatically". Not while the game runs or offline; a failure waits for the next run, and a pack this
+    /// launcher cannot read is not downloaded again by itself. Installing only adds the version to the library; the next modded launch uses it.
     pub(crate) fn auto_update_if_due(&self) {
         let now = self.deps.clock.now_unix();
         let last: i64 = self.kv_json(AUTO_KEY).unwrap_or(0);
@@ -33,7 +47,8 @@ impl Backend {
             return;
         }
         let _ = self.set_kv_json(AUTO_KEY, &now);
-        let Ok(report) = self.updates_check() else { return };
+        let Ok(mut report) = self.updates_check() else { return };
+        report.mods.retain(|m| !self.was_refused(&m.ident, &m.to));
         for (ident, to) in auto_targets(&report) {
             if let Err(e) = self.catalog_install(&ident, Some(&to)) {
                 self.note_no_space(&ident, &to, &e.message);

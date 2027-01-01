@@ -4,7 +4,7 @@
 `Backend` (one per app, `Arc`, managed by Tauri) owns everything; commands are `fn(&Backend, args) -> Result<T, AppError>`.
 
 - **Vault** (`Mutex<Vault>`): the only database. Settings and small caches are JSON strings in its `settings` table
-  (`settings`, `game.active`, `loadout.active.<game>`, `sequence.locked.<loadout>`, `update.policy.<ident>`,
+  (`settings`, `game.active`, `loadout.active.<game>`, `sequence.locked.<loadout>`, `update.policy.<ident>`, `update.refused.<ident>` (the version whose pack this launcher could not read: no automatic update downloads it again),
   `cache.discover`, `cache.detail.<ident>`, `cache.workshop`, `account.*`, `gateway.url`, `game.spec`). 18+ catalog pages are cached
   apart (`cache.discover.18`, `cache.detail.18.<ident>`), and every `cache.*` key goes at sign-out and when the session ends.
 - **GameCache**: installs from the last scan (with exe identity), the active id, the Atlas (disk copy or fetched this session).
