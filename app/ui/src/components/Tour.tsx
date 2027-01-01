@@ -67,6 +67,8 @@ export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      // the search and the settings open at once, not unseen beneath the tour (its last step names Ctrl+K)
+      else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key === ",")) onClose();
       else if (e.key === "Tab") {
         // the page behind is dimmed and out of reach until the tour is closed
         const f = [...(card.current?.querySelectorAll<HTMLElement>("button") ?? [])];

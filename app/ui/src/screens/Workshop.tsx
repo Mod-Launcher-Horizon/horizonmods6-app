@@ -1,4 +1,5 @@
 import { WorksOn } from "../components/WorksOn";
+import { disk } from "../lib/storage";
 import { moves } from "../lib/motion";
 import { JustLive } from "../components/JustLive";
 import { CopyButton } from "../components/CopyButton";
@@ -443,12 +444,12 @@ const FOLDER_UPLOAD = false;
 const draftKey = (project: string, folder: string) => `hz.draft.${project}.${folder}`;
 function readDraft(project: string, folder: string): Draft | null {
   try {
-    const d = JSON.parse(globalThis.localStorage?.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
+    const d = JSON.parse(disk.getItem(draftKey(project, folder)) ?? "null") as Draft | null;
     return d && typeof d.text === "string" && typeof d.description === "string" ? { ...d, out: Array.isArray(d.out) ? listOf(d.out, isText) : undefined, files: Array.isArray(d.files) ? listOf(d.files, isText) : undefined, shots: listOf(d.shots, isText), changelog: typeof d.changelog === "string" ? d.changelog : "" } : null;
   } catch { return null; }
 }
 function writeDraft(project: string, folder: string, d: Draft) {
-  try { globalThis.localStorage?.setItem(draftKey(project, folder), JSON.stringify(d)); } catch { /* storage full or blocked: the draft is only a convenience */ }
+  try { disk.setItem(draftKey(project, folder), JSON.stringify(d)); } catch { /* storage full or blocked: the draft is only a convenience */ }
 }
 
 /** Where the builder was, for as long as the app is open: publishing means leaving to commit and push, then coming back. */
@@ -740,12 +741,12 @@ function PackBuilder({ toShots, onShots, onStage, projectId, ident, adult, repos
   useEffect(() => { if (folder && !kept.current) writeDraft(projectId, folder, { text, description, out: [...out], files, base: base.current, shots, pairs, changelog }); }, [projectId, folder, files, text, description, out, shots, pairs, changelog]);
   useEffect(() => { if (folder) places.set(projectId, { folder, step, built, repoPath, channel }); }, [projectId, folder, step, built, repoPath, channel]);
   const lastKey = `hz.folder.${projectId}`;
-  const [last, setLast] = useState<string | null>(() => globalThis.localStorage?.getItem(lastKey) ?? null);
+  const [last, setLast] = useState<string | null>(() => disk.getItem(lastKey) ?? null);
   const open = async (dir: string) => {
     const scan = await act(() => backend.workshop.scanFolder(dir));
     if (!scan) return;
     load({ ...scan, folder: dir });
-    try { globalThis.localStorage?.setItem(lastKey, dir); setLast(dir); } catch { /* remembering the folder is only a convenience */ }
+    try { disk.setItem(lastKey, dir); setLast(dir); } catch { /* remembering the folder is only a convenience */ }
   };
   // back from another screen: the same folder, step and built pack
   useEffect(() => {
@@ -1328,7 +1329,7 @@ export function Workshop() {
     if (!guided) return;
     const open = () => setTour(true);
     window.addEventListener(WORKSHOP_TOUR_EVENT, open);
-    const t = globalThis.localStorage?.getItem(WORKSHOP_TOUR_KEY) ? undefined : setTimeout(open, 600);
+    const t = disk.getItem(WORKSHOP_TOUR_KEY) ? undefined : setTimeout(open, 600);
     return () => { clearTimeout(t); window.removeEventListener(WORKSHOP_TOUR_EVENT, open); };
   }, [guided]);
   if (account.kind === "guest") return <SignInPanel reason="Publishing needs an account so your mods carry your name. Everything else in HorizonMods works without one." />;
@@ -1496,7 +1497,7 @@ export function Workshop() {
         </div>
         </>
       )}
-      {tour && <Tour steps={WORKSHOP_STEPS} onStep={(s) => { if (s.tab) { before.current ??= part; setPart(s.tab); } }} onClose={() => { if (before.current) setPart(before.current); before.current = null; globalThis.localStorage?.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
+      {tour && <Tour steps={WORKSHOP_STEPS} onStep={(s) => { if (s.tab) { before.current ??= part; setPart(s.tab); } }} onClose={() => { if (before.current) setPart(before.current); before.current = null; disk.setItem(WORKSHOP_TOUR_KEY, "1"); setTour(false); }} />}
     </div>
   );
 }

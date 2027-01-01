@@ -1,4 +1,5 @@
 import { TroubleActions } from "../components/LaunchTrouble";
+import { disk } from "../lib/storage";
 import { useChanged } from "../lib/motion";
 import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
@@ -31,7 +32,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
   useEffect(() => {
     let live = true;
     void (async () => {
-      const dismissed: string[] = JSON.parse(localStorage.getItem(OFFER_KEY) ?? "[]");
+      const dismissed: string[] = JSON.parse(disk.getItem(OFFER_KEY) ?? "[]");
       for (const p of (await backend.ports.list()).items.filter((i) => i.installable && !dismissed.includes(i.url))) {
         const path = await backend.ports.detect(p.url);
         if (path) { if (live) { setFound({ name: p.name, url: p.url, path }); onShown(true); } return; }
@@ -40,7 +41,7 @@ function FoundPort({ onUsed, onShown }: { onUsed(): void; onShown(shown: boolean
     return () => { live = false; };
   }, [backend, onShown]);
   if (!found) return null;
-  const later = () => { localStorage.setItem(OFFER_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(OFFER_KEY) ?? "[]"), found.url])); setFound(null); onShown(false); };
+  const later = () => { disk.setItem(OFFER_KEY, JSON.stringify([...JSON.parse(disk.getItem(OFFER_KEY) ?? "[]"), found.url])); setFound(null); onShown(false); };
   return (
     <section className="notice" aria-label="Port found">
       <strong>Found {found.name} on this PC</strong>
@@ -66,7 +67,7 @@ function SavesReminder() {
     if (dir && (await act(() => backend.saves.protect(dir), "Save folder chosen"))) setOff(false);
   };
   useEffect(() => {
-    if (globalThis.localStorage?.getItem(SAVES_KEY)) return;
+    if (disk.getItem(SAVES_KEY)) return;
     let live = true;
     backend.saves.get().then((s) => { if (live) setOff(s.dir === ""); }, () => undefined);
     return () => { live = false; };
@@ -78,7 +79,7 @@ function SavesReminder() {
         lead={<><strong>Your saves are not copied yet.</strong>
           <p className="muted small">A mod can break a save. Choose your save folder and HorizonMods copies it before every launch with mods.</p></>}
         actions={<><button type="button" className="btn btn-s" onClick={() => void choose()}>Choose save folder</button>
-          <button type="button" className="btn btn-s btn-ghost" onClick={() => { globalThis.localStorage?.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></>} />
+          <button type="button" className="btn btn-s btn-ghost" onClick={() => { disk.setItem(SAVES_KEY, "1"); setOff(false); }}>No, thanks</button></>} />
     </section>
   );
 }
@@ -107,8 +108,8 @@ export function Home() {
   const empty = useApp((s) => s.mods.length === 0);
   // development builds start with demo mods once, so the lists are never blank while designing
   useEffect(() => {
-    if (!import.meta.env.DEV || !empty || localStorage.getItem("hz.demoSeeded")) return;
-    localStorage.setItem("hz.demoSeeded", "1");
+    if (!import.meta.env.DEV || !empty || disk.getItem("hz.demoSeeded")) return;
+    disk.setItem("hz.demoSeeded", "1");
     void backend.library.demoSeed().then(refresh);
   }, [backend, empty, refresh]);
   const { game, mods, sequence, loadouts, launch, selected, select, launchGame, setEnabled, resetToStock } = {
