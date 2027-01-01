@@ -2,16 +2,46 @@
 use semver::{Version, VersionReq};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Parses an npm-style range ("^1.0.0", ">=1 <2", "*", "") into a `VersionReq`.
-/// `||` unions are not supported by the semver crate and are rejected.
-pub fn parse_range(raw: &str) -> Result<VersionReq, semver::Error> {
+/// A range of versions as npm writes them. A version lies in it when one of its alternatives (`||`) takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Range(Vec<VersionReq>);
+
+impl Range {
+    pub fn any() -> Self {
+        Self(vec![VersionReq::STAR])
+    }
+
+    pub fn matches(&self, rev: &Version) -> bool {
+        self.0.iter().any(|r| r.matches(rev))
+    }
+}
+
+impl std::fmt::Display for Range {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, r) in self.0.iter().enumerate() {
+            write!(f, "{}{r}", if i == 0 { "" } else { " || " })?;
+        }
+        Ok(())
+    }
+}
+
+/// Parses an npm-style range: "^1.0.0", ">=1 <2", "1.0.0 - 2.0.0", "^1 || ^2", "v1.2.0", "*", "". The checks on the server take
+/// these (the `semver` package), so a pack that got that far must be read here too. A bare "1.2.0" means "^1.2.0".
+pub fn parse_range(raw: &str) -> Result<Range, semver::Error> {
+    raw.split("||").map(alternative).collect::<Result<_, _>>().map(Range)
+}
+
+fn alternative(raw: &str) -> Result<VersionReq, semver::Error> {
+    if let [from, "-", to] = raw.split_whitespace().collect::<Vec<_>>()[..] {
+        return VersionReq::parse(&format!("{}, {}", comparator(&format!(">={from}")), comparator(&format!("<={to}"))));
+    }
     let mut parts: Vec<String> = Vec::new();
     let mut pending_op = String::new();
     for tok in raw.split_whitespace() {
-        if tok.chars().all(|c| matches!(c, '<' | '>' | '=' | '^' | '~')) {
+        if tok.chars().all(is_op) {
             pending_op.push_str(tok);
         } else {
-            parts.push(format!("{pending_op}{tok}"));
+            parts.push(comparator(&format!("{pending_op}{tok}")));
             pending_op.clear();
         }
     }
@@ -24,10 +54,27 @@ pub fn parse_range(raw: &str) -> Result<VersionReq, semver::Error> {
     VersionReq::parse(&parts.join(", "))
 }
 
+fn is_op(c: char) -> bool {
+    matches!(c, '<' | '>' | '=' | '^' | '~')
+}
+
+/// One comparator in the spelling the `semver` crate knows: no "v" before the number, "~" for "~>", and nothing before a "*" that
+/// takes every version anyway.
+fn comparator(tok: &str) -> String {
+    let (op, version) = tok.split_at(tok.find(|c| !is_op(c)).unwrap_or(tok.len()));
+    let version = version.strip_prefix('v').filter(|v| v.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(version);
+    match (op, version) {
+        ("^" | "~" | ">=" | "<=" | "=", "*" | "x" | "X") => "*".to_owned(),
+        ("~>", _) => format!("~{version}"),
+        ("==", _) => format!("={version}"),
+        _ => format!("{op}{version}"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Need {
     pub ident: String,
-    pub range: VersionReq,
+    pub range: Range,
 }
 
 /// One installable version of a pack as known to the catalog.
@@ -63,9 +110,9 @@ const REQUESTED: &str = "(requested)";
 // reported as Unsatisfiable. Upgrade if real catalogs show such conflicts.
 pub fn resolve(roots: &[String], catalog: &[Candidate]) -> Result<Plan, GraphError> {
     let mut chosen: BTreeMap<String, &Candidate> = BTreeMap::new();
-    let mut ranges: BTreeMap<String, Vec<VersionReq>> = BTreeMap::new();
-    let mut queue: Vec<(String, VersionReq, String)> =
-        roots.iter().rev().map(|r| (r.clone(), VersionReq::STAR, REQUESTED.to_owned())).collect();
+    let mut ranges: BTreeMap<String, Vec<Range>> = BTreeMap::new();
+    let mut queue: Vec<(String, Range, String)> =
+        roots.iter().rev().map(|r| (r.clone(), Range::any(), REQUESTED.to_owned())).collect();
 
     while let Some((ident, range, by)) = queue.pop() {
         let seen = ranges.entry(ident.clone()).or_default();
@@ -211,6 +258,26 @@ mod tests {
         assert!(parse_range("").is_ok());
         assert!(parse_range("*").is_ok());
         assert!(parse_range("not a range").is_err());
+    }
+
+    #[test]
+    fn every_way_npm_writes_a_range_is_read() {
+        for (range, yes, no) in [
+            ("^1.0.0 || ^3.0.0", "3.2.0", "2.0.0"),
+            ("^1||>=3 <4", "1.9.0", "4.0.0"),
+            ("1.0.0 - 2.1.0", "2.1.0", "2.1.1"),
+            ("1.0 - 2", "2.9.9", "3.0.0"),
+            ("v1.2.0", "1.2.0", "2.0.0"),
+            ("^v1.2.0", "1.3.0", "1.1.0"),
+            ("~>1.2.0", "1.2.9", "1.3.0"),
+            ("== 1.2.0", "1.2.0", "1.2.1"),
+            ("^ 1.2.0", "1.3.0", "2.0.0"),
+        ] {
+            let r = parse_range(range).unwrap();
+            assert!(r.matches(&yes.parse().unwrap()) && !r.matches(&no.parse().unwrap()), "{range}");
+        }
+        assert!(["||", ">=*", "~x", "^*", "1 || *"].iter().all(|r| parse_range(r).unwrap().matches(&"7.0.0".parse().unwrap())));
+        assert!(["1 || latest", "^1 | ^2", "version 1", "-", "1 - ", "^"].iter().all(|r| parse_range(r).is_err()));
     }
 
     #[test]
