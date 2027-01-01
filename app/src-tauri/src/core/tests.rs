@@ -595,6 +595,42 @@ fn an_update_of_a_core_that_is_in_use_changes_nothing_and_works_once_it_is_close
 }
 
 #[test]
+fn a_core_that_is_updated_or_removed_while_the_game_runs_does_not_hide_the_game() {
+    for how in ["removed", "half written", "with another engine"] {
+        let e = Env::new();
+        let dir = core_package(&e, "");
+        e.b.ports_use_folder("", dir.to_str().unwrap()).unwrap();
+        e.mod_on("ann/one", "1.0.0", "a.cfg");
+        *lock(&e.spawner.core) = (r#"{"api":1,"ok":true}"#.into(), String::new());
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        *lock(&e.procs.0) = vec!["other.exe".into()];
+        let file = dir.join("horizon-core.json");
+        match how {
+            "removed" => std::fs::remove_file(&file).unwrap(),
+            "half written" => std::fs::write(&file, "{\"api\":1,").unwrap(),
+            _ => {
+                std::fs::write(dir.join("bin/new.exe"), b"engine").unwrap();
+                std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace("other.exe", "new.exe")).unwrap();
+            }
+        }
+        assert!(e.b.is_game_running() && e.b.reset_to_stock().is_err() && e.b.library_uninstall("ann/one").is_err(), "{how}");
+        assert!(e.game.join("horizon/a.cfg").is_file(), "{how}");
+        let again = open(&e.root, e.scratch.path(), &e.rec, &e.api, &e.http, &e.procs, &e.spawner);
+        assert!(again.is_game_running(), "{how}: also after the launcher was started again");
+        lock(&e.procs.0).clear();
+        assert!(!e.b.is_game_running());
+        e.b.reset_to_stock().unwrap();
+        // started without the core since, that program is nothing to do with the game
+        e.b.launcher_set("", "", false).unwrap();
+        e.b.launch(LaunchMode::Stock).unwrap();
+        wait_idle(&e.b);
+        *lock(&e.procs.0) = vec!["other.exe".into()];
+        assert!(!e.b.is_game_running(), "{how}");
+    }
+}
+
+#[test]
 fn a_second_install_waits_for_the_first_so_no_saves_are_lost() {
     let e = Env::new();
     let live = played_core(&e);

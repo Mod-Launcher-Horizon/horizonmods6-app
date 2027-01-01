@@ -32,13 +32,16 @@ pub struct GameCache {
 pub struct RunningGame {
     procs: Arc<dyn hz_locate::ProcessList + Send + Sync>,
     exe: String,
-    /// The program of the chosen core or CNF port that runs the game inside its own process.
-    engine: Option<String>,
+    /// The programs of the chosen core or CNF port, and of the core last started, that run the game inside their own process.
+    engines: Vec<String>,
 }
+
+/// The engine of the core the game was last started with, kept over a restart of the launcher; empty after a start without one.
+pub(crate) const STARTED_ENGINE: &str = "core.started_engine";
 
 impl RunningProbe for RunningGame {
     fn is_running(&self) -> bool {
-        hz_locate::is_game_running(self.procs.as_ref(), &self.exe) || self.engine.as_ref().is_some_and(|e| hz_locate::is_game_running(self.procs.as_ref(), e))
+        hz_locate::is_game_running(self.procs.as_ref(), &self.exe) || self.engines.iter().any(|e| hz_locate::is_game_running(self.procs.as_ref(), e))
     }
 }
 
@@ -61,7 +64,9 @@ impl Backend {
         };
         let launcher = self.launcher_get();
         let engine = super::core_api::of(&launcher).map(|c| c.engine_name()).or_else(|| super::cnf::is_cnf(&launcher).then(|| super::cnf::ENGINE.to_owned()));
-        RunningGame { procs: Arc::clone(&self.deps.procs), exe: exe.unwrap_or_else(|| self.spec.exe_name.clone()), engine }
+        // a core can be updated, moved or removed while the game it started goes on
+        let engines = engine.into_iter().chain(self.kv(STARTED_ENGINE).filter(|e| !e.is_empty())).collect();
+        RunningGame { procs: Arc::clone(&self.deps.procs), exe: exe.unwrap_or_else(|| self.spec.exe_name.clone()), engines }
     }
 
     pub fn is_game_running(&self) -> bool {

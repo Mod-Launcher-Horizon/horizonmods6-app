@@ -241,6 +241,8 @@ impl Backend {
         self.pengvin_core_renew()?;
         let custom = self.chosen_launcher()?;
         let core = custom.as_ref().map(|_| super::core_api::find(&self.launcher_get())).transpose()?.flatten();
+        // the game is closed here, so the engine before this one is of no interest any more
+        self.set_kv(super::game::STARTED_ENGINE, &core.as_ref().map(super::core_api::Core::engine_name).unwrap_or_default())?;
         if let Some(core) = &core {
             step(LaunchPhase::Applying, &format!("Asking {} whether it can run the game", core.name));
             let ready = self.core_check(core, &self.core_request(&install.raw, &[])?)?;
