@@ -179,6 +179,14 @@ pub(crate) struct Report {
 }
 
 impl Report {
+    /// What the launch says while the core is at work: what it is doing until the game starts, then `message` and how the mods loaded.
+    pub(crate) fn now(&self, core: &str, message: &str) -> String {
+        match &self.status {
+            Some(status) if self.started.is_none() => status.clone(),
+            _ => format!("{message} {}", self.summary(core)).trim_end().to_owned(),
+        }
+    }
+
     /// How the mods went, in one or two sentences; empty when the core said nothing about any.
     pub(crate) fn summary(&self, core: &str) -> String {
         // a mod with several plugins counts once, and as failed when one of them failed
@@ -282,12 +290,13 @@ impl Backend {
         read_report(&read_up_to(&self.core_dir().join("events.jsonl"), MAX_EVENTS).unwrap_or_default())
     }
 
-    /// Tells the person what the core reported. Returns why the game never started, if the core said so.
-    pub(crate) fn core_tell(&self, core: &Core, report: &Report) -> Option<String> {
-        for (id, why) in &report.failed {
+    /// Tells the person what the core reported beyond `told`, an earlier report of the same launch. Returns why the game never
+    /// started, if the core said so.
+    pub(crate) fn core_tell(&self, core: &Core, report: &Report, told: &Report) -> Option<String> {
+        for (id, why) in report.failed.iter().skip(told.failed.len()) {
             self.notice("loader", &format!("{} could not load the plugin of {id}: {why}", core.name));
         }
-        if let (Some(ran), Ok(install)) = (&report.started, self.active_install())
+        if let (Some(ran), Ok(install)) = (report.started.as_ref().filter(|ran| told.started.as_ref() != Some(*ran)), self.active_install())
             && !same_file(ran, &install.raw.exe)
         {
             self.notice("loader", &format!("{} ran the game from {}, but your mods are in {}. Choose the same folder in both.", core.name, ran.display(), install.raw.root.display()));
