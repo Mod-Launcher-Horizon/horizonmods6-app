@@ -40,7 +40,8 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 ## Security decisions
 - **Paths from the UI are untrusted**: `paths::existing_file/existing_dir/new_file` canonicalize (resolving links), require the
   right type and extension, and write via temp file + rename. Pack contents go through `hz_apply::stage` / `hz_pack` (zip-slip,
-  symlinks, size and ratio limits, reserved names).
+  symlinks, size and ratio limits, reserved names). A pack.json with something unknown in it is refused with the advice to update
+  HorizonMods. On Windows two versions that differ only in capitals share a folder, so only the last one installed stays listed.
 - **Deep links** (`horizon://mod|install|bundle|auth`) are parsed strictly in `deeplink.rs` and only focus the window and emit an
   event. Nothing is installed or opened from a link; `catalog_install` is the only way to queue a download and it is a user action.
 - **Downloads**: the ticket URL must have the gateway's origin; size and SHA-256 come from the gateway and are verified by
