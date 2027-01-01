@@ -58,6 +58,15 @@ impl Launcher {
     }
 }
 
+/// Whether arguments can be stored with a launcher.
+pub(crate) fn args_fit(args: &str) -> Res<()> {
+    let parts = split_args(args);
+    if parts.len() > 16 || parts.iter().any(|a| a.chars().count() > 200) {
+        return Err(invalid("At most 16 arguments of up to 200 characters."));
+    }
+    Ok(())
+}
+
 impl Backend {
     pub fn launcher_get(&self) -> Launcher {
         let raw: Option<serde_json::Value> = self.kv_json(KEY);
@@ -84,10 +93,7 @@ impl Backend {
             if !is_exe && std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(path)?.permissions()) & 0o111 == 0 {
                 return Err(invalid("That file is not allowed to run as a program. Allow it in the file's properties (or with chmod +x), then choose it again."));
             }
-            let parts = split_args(args);
-            if parts.len() > 16 || parts.iter().any(|a| a.chars().count() > 200) {
-                return Err(invalid("At most 16 arguments of up to 200 characters."));
-            }
+            args_fit(args)?;
             Launcher { exe: exe.to_owned(), args: args.trim().to_owned(), standalone }
         };
         if l != self.launcher_get() {
