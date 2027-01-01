@@ -165,7 +165,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | workshop | `hz_workshop_publish` | `{ req }` |
 | workshop | `hz_workshop_publish_repo` | `{ req }` |
 | workshop | `hz_workshop_capabilities` | none |
-| system | `hz_system_pick_folder` | |
+| system | `hz_system_pick_folder` | (this and the next: one window at a time; asked again while it is open, the answer is null) |
 | system | `hz_system_pick_file` | `{ filters }` (extensions without dot; empty = any file) |
 | workshop | `hz_workshop_pack_pushed` | `{ folder, commit, path, built }`: whether the pushed pack is the one just built (`null`: cannot tell) |
 | system | `hz_system_report` | version, system and the end of the log as text |

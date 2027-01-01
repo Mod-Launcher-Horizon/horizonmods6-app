@@ -7,9 +7,9 @@ use crate::core::Backend;
 use crate::error::{invalid, user_message};
 use hz_kernel::AppError;
 use serde_json::Value;
-use std::sync::Arc;
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
+use std::sync::{Arc, Mutex, TryLockError};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use tauri_plugin_updater::UpdaterExt;
 
 type Shared<'a> = State<'a, Arc<Backend>>;
@@ -271,9 +271,30 @@ pub async fn hz_updates_apply_app(app: AppHandle, state: Shared<'_>) -> CmdResul
     app.restart();
 }
 
+/// The window to choose a file or folder in belongs to the launcher's: it stands over it, and the launcher waits for it.
+fn file_window(app: &AppHandle) -> FileDialogBuilder<tauri::Wry> {
+    let dialog = app.dialog().file();
+    match app.get_webview_window("main") {
+        Some(main) => dialog.set_parent(&main),
+        None => dialog,
+    }
+}
+
+static CHOOSING: Mutex<()> = Mutex::new(());
+
+/// One of these windows at a time. It takes a moment to open, and a second click until then counts as nothing chosen.
+fn choose_once<T>(choosing: &Mutex<()>, choose: impl FnOnce() -> Option<T>) -> Option<T> {
+    let _this_one = match choosing.try_lock() {
+        Ok(free) => free,
+        Err(TryLockError::Poisoned(free)) => free.into_inner(),
+        Err(TryLockError::WouldBlock) => return None,
+    };
+    choose()
+}
+
 #[tauri::command]
 pub async fn hz_system_pick_folder(app: AppHandle) -> CmdResult<Option<String>> {
-    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder()).await.map_err(|e| e.to_string())?;
+    let picked = tauri::async_runtime::spawn_blocking(move || choose_once(&CHOOSING, || file_window(&app).blocking_pick_folder())).await.map_err(|e| e.to_string())?;
     Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
@@ -287,8 +308,10 @@ pub async fn hz_system_pick_file(app: AppHandle, filters: Vec<String>) -> CmdRes
         let upper: Vec<String> = filters.iter().map(|f| f.to_uppercase()).filter(|_| cfg!(target_os = "linux")).collect();
         let exts: Vec<&str> = filters.iter().chain(&upper).map(String::as_str).collect();
         // no filter means any file
-        let dialog = app.dialog().file();
-        if exts.is_empty() { dialog } else { dialog.add_filter("Files", &exts) }.blocking_pick_file()
+        choose_once(&CHOOSING, || {
+            let dialog = file_window(&app);
+            if exts.is_empty() { dialog } else { dialog.add_filter("Files", &exts) }.blocking_pick_file()
+        })
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -298,6 +321,17 @@ pub async fn hz_system_pick_file(app: AppHandle, filters: Vec<String>) -> CmdRes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_click_opens_no_second_file_window() {
+        let choosing = Mutex::new(());
+        let first = choose_once(&choosing, || {
+            assert_eq!(choose_once(&choosing, || Some("second")), None, "the first one is still open");
+            Some("first")
+        });
+        assert_eq!(first, Some("first"));
+        assert_eq!(choose_once(&choosing, || Some("later")), Some("later"), "closed, so the next one opens");
+    }
 
     #[test]
     fn filter_extensions_are_plain() {
