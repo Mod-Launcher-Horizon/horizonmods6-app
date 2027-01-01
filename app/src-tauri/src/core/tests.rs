@@ -2869,6 +2869,62 @@ fn a_wrong_clock_is_said_and_holds_nothing_up_once_it_is_right() {
     assert_eq!(e.b.kv_json::<i64>("update.auto.last"), Some(e.b.now()), "automatic updates go on");
 }
 
+/// With a copy from before, an index that is refused showed nowhere: the mods it adds were "not in the list yet, try again in a few
+/// minutes" for as long as the reason lasted, and the whole list was downloaded again every 30 seconds.
+#[test]
+fn an_index_that_is_refused_says_why_and_is_not_downloaded_all_the_time() {
+    let e = Env::new();
+    let pack = |ident: &str| e.pack(PackFolder::new(ident, "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), &format!("{}.hzpack", ident.replace('/', "_")));
+    let (one, two) = (pack("ann/one"), pack("ann/two"));
+    let listed = |ident: &str, pack: &std::path::Path| json!({"ident": ident, "releases": [release(&e, "1.0.0", pack)]});
+    ticket_for(&e, "ann/two", "1.0.0", &two);
+    let asked = || lock(&e.api.seen).iter().filter(|s| s.ends_with("/v1/index")).count();
+    let ten_minutes = || {
+        let before = asked();
+        for _ in 0..20 {
+            e.b.index_refresh_if_due();
+            e.clock.advance(30);
+        }
+        asked() - before
+    };
+    let install = || e.b.catalog_install("ann/two", Some("1.0.0")).unwrap_err().message;
+    let told = || e.b.notices_unread().unwrap().iter().filter(|n| n.kind == "index").count();
+    let (hour, day) = (3600, 86_400);
+
+    // the clock falls three hours back, and the next index is newer than that
+    serve_index(&e, 1, json!([listed("ann/one", &one)]), "2027-01-28T00:00:00Z");
+    e.b.index_refresh().unwrap();
+    assert!(install().contains("Try again in a few minutes"), "{}", install());
+    serve_index(&e, 2, json!([listed("ann/one", &one), listed("ann/two", &two)]), LIVE);
+    e.clock.advance(-day - 3 * hour);
+    assert_eq!(ten_minutes(), 1);
+    assert!(install().contains("date and time of this PC are behind"), "{}", install());
+    assert_eq!((e.b.index_status().seq, told()), (Some(1), 1), "said once");
+    // right again: nothing waits
+    e.clock.advance(day + 3 * hour);
+    e.b.index_refresh_if_due();
+    assert_eq!(e.b.index_status().seq, Some(2));
+    e.b.catalog_install("ann/two", Some("1.0.0")).unwrap();
+    e.b.library_uninstall("ann/one").ok();
+
+    // a server that is a moment behind hands out an older one: that passes
+    let missing = || e.b.catalog_install("ann/three", Some("1.0.0")).unwrap_err().message;
+    serve_index(&e, 1, json!([listed("ann/one", &one)]), "2027-01-28T00:00:00Z");
+    e.clock.advance(2 * hour);
+    assert!(missing().contains("Try again in a few minutes"), "{}", missing());
+
+    // signed in a way this version does not know, until the copy here is too old
+    e.api.on("/v1/index", Ok(json!({"index": {"kind": "horizon.index", "seq": 3}, "keyId": "next", "signature": "AAAA"}).to_string()));
+    assert!(missing().contains("Install a newer HorizonMods"), "{}", missing());
+    e.clock.advance(20 * day);
+    assert_eq!(ten_minutes(), 1);
+    assert!(missing().starts_with("This version of HorizonMods can't check"), "{}", missing());
+    // the sign-in page of a network is no index at all
+    e.api.on("/v1/index", Ok("<html>".into()));
+    let _ = e.b.index_refresh();
+    assert!(missing().contains("Connect to the internet"), "{}", missing());
+}
+
 #[test]
 fn an_emergency_revocation_reaches_the_next_launch_not_the_next_refresh() {
     let e = Env::new();
