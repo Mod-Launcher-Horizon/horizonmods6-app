@@ -15,6 +15,7 @@ serde.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_LibraryLoader"] }
+winreg.workspace = true
 
 [features]
 default = ["custom-protocol"]
