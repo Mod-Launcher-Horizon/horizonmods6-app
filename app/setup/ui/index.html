@@ -20,6 +20,7 @@
   .bar button { width: 34px; height: 26px; border: 0; background: transparent; color: var(--muted); font-size: 15px; border-radius: 6px; cursor: pointer; }
   .bar button:hover { background: #ffffff14; color: #fff; }
   .bar .x:hover { background: #c4314b; }
+  .bar button:disabled { visibility: hidden; }
   .drag { position: absolute; inset: 0 90px auto 0; height: 30px; }
   section { display: none; flex: 1; flex-direction: column; justify-content: center; gap: 12px; }
   section.on { display: flex; }
@@ -80,7 +81,7 @@
 
     <section id="error" class="err">
       <div class="check">!</div>
-      <h1 data-t="errorTitle"></h1>
+      <h1 id="errtitle"></h1>
       <p id="errmsg"></p>
       <div class="row"><button class="btn primary" id="retry" data-t="retry"></button><button class="btn" id="quit" data-t="close"></button></div>
     </section>
@@ -97,6 +98,7 @@ const T = {
 };
 const lang = (navigator.language || "en").toLowerCase().startsWith("pl") ? "pl" : "en";
 const t = T[lang];
+const openTitle = lang === "pl" ? "HorizonMods jest zainstalowany, ale nie udało się go otworzyć" : "HorizonMods is installed but could not be opened";
 document.documentElement.lang = lang;
 document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t[el.dataset.t]; });
 
@@ -106,7 +108,9 @@ const win = window.__TAURI__.window.getCurrentWindow();
 const $ = (id) => document.getElementById(id);
 const show = (id) => document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === id));
 let location_ = "";
-let installing = false;
+let installed = false; // from then on only opening it can fail
+// Setup waits for the installer, so the window can't be closed meanwhile (main.rs refuses it too, for Alt+F4).
+const busy = (on) => { $("close").disabled = on; };
 
 (async () => {
   location_ = await invoke("default_location");
@@ -124,10 +128,11 @@ $("change").onclick = async () => { const p = await invoke("choose_location"); i
 async function begin() {
   $("fill").style.width = "0%"; $("pct").textContent = "0%"; $("stage").textContent = t.stages[0];
   show("progress");
-  installing = true;
+  installed = false;
+  busy(true);
   try { await invoke("start_install", { location: location_, loader: $("loader").checked }); } catch (e) { showError(String(e)); }
 }
-function showError(msg) { installing = false; $("errmsg").textContent = msg; show("error"); }
+function showError(msg) { busy(false); $("errtitle").textContent = installed ? openTitle : t.errorTitle; $("errmsg").textContent = msg; show("error"); }
 $("install").onclick = begin;
 $("retry").onclick = begin;
 $("launch").onclick = async () => { try { await invoke("launch", { location: location_ }); win.close(); } catch (e) { showError(String(e)); } };
@@ -138,7 +143,7 @@ listen("setup://progress", (e) => {
   const pct = Math.round(p.fraction * 100);
   $("fill").style.width = pct + "%"; $("pct").textContent = pct + "%";
   $("stage").textContent = t.stages[Math.min(3, Math.floor(p.fraction * 4))];
-  if (p.done) { installing = false; setTimeout(() => show("done"), 350); }
+  if (p.done) { installed = true; busy(false); setTimeout(() => show("done"), 350); }
 });
 </script>
 </body>
