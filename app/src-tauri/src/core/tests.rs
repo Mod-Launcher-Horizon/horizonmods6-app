@@ -2400,6 +2400,53 @@ fn saves_folder(e: &Env) -> PathBuf {
     dir
 }
 
+/// A person can keep one slot on another drive, with a junction in the save folder. A copy does not follow it, so putting one
+/// back must leave it where it is, also when that was cut off in the middle.
+#[cfg(windows)]
+#[test]
+fn a_link_in_the_save_folder_is_said_and_stays_when_a_copy_is_put_back() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let far = e.scratch.path().join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    std::fs::write(far.join("save.dat"), b"far away").unwrap();
+    std::fs::create_dir_all(dir.join("more")).unwrap();
+    hz_apply::make_junction(&dir.join("more/slot2"), &far).unwrap();
+    let id = e.b.saves_protect(dir.to_str().unwrap()).unwrap().snapshots[0].id.clone();
+    let told = e.b.notices_unread().unwrap();
+    assert!(told.iter().any(|n| n.body.contains("slot2") && n.body.contains("not copied")), "{told:?}");
+    std::fs::write(dir.join("profile.cfg"), b"later").unwrap();
+    e.b.snapshot_restore(&id).unwrap();
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p1");
+    assert_eq!(std::fs::read(dir.join("more/slot2/save.dat")).unwrap(), b"far away");
+
+    // cut off between the two renames
+    let (new, old) = (dir.with_file_name("the-saves.hz-new-170-0"), dir.with_file_name("the-saves.hz-old-170-0"));
+    std::fs::rename(&dir, &old).unwrap();
+    std::fs::create_dir_all(&new).unwrap();
+    std::fs::write(new.join("profile.cfg"), b"p2").unwrap();
+    e.b.recover_saves();
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p2");
+    assert_eq!(std::fs::read(dir.join("more/slot2/save.dat")).unwrap(), b"far away");
+    assert!(!new.exists() && !old.exists() && far.join("save.dat").exists());
+}
+
+/// A power cut can leave the small file beside a copy empty. The saves in the copy are still good.
+#[test]
+fn a_copy_whose_details_were_lost_is_still_listed_and_in_nobodys_way() {
+    let e = Env::new();
+    let dir = saves_folder(&e);
+    let id = e.b.saves_protect(dir.to_str().unwrap()).unwrap().snapshots[0].id.clone();
+    std::fs::write(e.root.join("snapshots").join(&id).join("meta.json"), b"").unwrap();
+    let all = e.b.saves_get().unwrap().snapshots;
+    assert_eq!((all.len(), all[0].id.as_str(), all[0].files), (1, id.as_str(), 2));
+    std::fs::write(dir.join("profile.cfg"), b"later").unwrap();
+    assert_eq!(e.b.snapshot_now().unwrap().snapshots.len(), 2);
+    e.b.snapshot_restore(&id).unwrap();
+    assert_eq!(std::fs::read(dir.join("profile.cfg")).unwrap(), b"p1");
+    e.b.snapshot_delete(&id).unwrap();
+}
+
 #[test]
 fn a_launch_with_mods_copies_the_saves_first_once_per_change_and_a_stock_launch_does_not() {
     let e = Env::new();
