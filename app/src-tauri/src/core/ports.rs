@@ -1,9 +1,9 @@
 //! Community "ports" that let the game run on a PC, chosen by hand (see `curated`). HorizonMods only lists them and
 //! opens their repository page; a port with an install recipe can also be installed (see `port_install`). Nothing is started
 //! by HorizonMods itself, and no account data goes to that site.
-use super::api::ApiRequest;
+use super::api::{ApiRequest, STATUS, UNREACHABLE};
 use super::{Backend, Res};
-use crate::error::invalid;
+use crate::error::{invalid, not_found, offline};
 use hz_pack::manifest::Requires;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -200,9 +200,21 @@ pub(crate) fn latest_release_url(repo: &str) -> Option<String> {
 }
 
 impl Backend {
+    /// What the site a port lives on answers. It is not the HorizonMods server, and its "no" is about the repository.
+    pub(super) fn ask_host(&self, address: String) -> Res<String> {
+        let host = if address.starts_with("https://api.github.com/") { "GitHub" } else { "Codeberg" };
+        self.deps.api.call(ApiRequest::get(address)).map_err(|e| match e.context.get(STATUS).map(String::as_str) {
+            Some("404") => not_found(format!("This port's repository is no longer on {host}: it was deleted or made private. A copy that is installed keeps working.")),
+            Some("403" | "429") => invalid(format!("{host} answers only so many questions an hour from one internet connection, and refuses more for now. Try again in an hour.")),
+            Some(n) => invalid(format!("{host} could not answer ({n}). Try again later.")),
+            None if e.message == UNREACHABLE => offline(format!("Can't reach {host}. Check your internet connection and try again.")),
+            None => e,
+        })
+    }
+
     /// The latest release tag, when the repository publishes releases. Any failure means "no tag": the caller falls back to commits.
     fn latest_release_tag(&self, repo: &str) -> Option<String> {
-        let body = self.deps.api.call(ApiRequest::get(latest_release_url(repo)?)).ok()?;
+        let body = self.ask_host(latest_release_url(repo)?).ok()?;
         let v: Value = serde_json::from_str(&body).ok()?;
         v["tag_name"].as_str().filter(|t| !t.is_empty() && t.len() <= 100).map(|t| format!("tag:{t}"))
     }
@@ -217,7 +229,7 @@ impl Backend {
 
     fn newest_commit(&self, repo: &str) -> Res<String> {
         let api = newest_commit_url(repo).ok_or_else(|| invalid("HorizonMods cannot check this host for updates. Open the repository yourself now and then."))?;
-        let body = self.deps.api.call(ApiRequest::get(api))?;
+        let body = self.ask_host(api)?;
         let v: Value = serde_json::from_str(&body).map_err(|_| invalid("The repository host sent something unexpected."))?;
         v[0]["sha"].as_str().filter(|s| !s.is_empty() && s.len() <= 64).map(str::to_owned).ok_or_else(|| invalid("That repository has no commits to follow."))
     }

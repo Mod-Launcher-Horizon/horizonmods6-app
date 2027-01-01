@@ -54,7 +54,7 @@ impl HttpClient for FakeHttp {
     fn get(&self, url: &str, range_from: u64) -> hz_wire::Result<HttpResponse> {
         let bytes = lock(&self.0).get(url).cloned().ok_or(hz_wire::WireError::Status(404))?;
         let from = range_from as usize;
-        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
+        Ok(HttpResponse { status: if from == 0 { 200 } else { 206 }, length: None, body: Box::new(Cursor::new(bytes[from..].to_vec())) })
     }
 }
 
@@ -842,6 +842,41 @@ fn a_release_without_a_checksum_installs_only_when_the_person_says_so() {
     assert!(e.b.ports_install("Ann Port", &url, true).unwrap().launcher.exe.ends_with("port.exe"));
 }
 
+/// What the real client makes of an answer with this status line and body.
+fn answered(status: &'static str, body: &'static str) -> AppError {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut c, _) = server.accept().unwrap();
+        let _ = c.read(&mut [0; 4096]);
+        let _ = c.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+    });
+    ReqwestApi::new().unwrap().call(ApiRequest::get(format!("http://127.0.0.1:{port}/repos/ann/port"))).unwrap_err()
+}
+
+#[test]
+fn what_a_ports_site_refuses_is_said_about_that_site_and_not_about_the_horizonmods_server() {
+    let gone = r#"{"message":"Not Found","status":"404"}"#;
+    let limit = r#"{"message":"API rate limit exceeded for 192.0.2.1."}"#;
+    let unreachable = ReqwestApi::new().unwrap().call(ApiRequest::get("http://127.0.0.1:9/repos".into())).unwrap_err();
+    for (answer, url, words) in [
+        (answered("404 Not Found", gone), "https://github.com/ann/port", ["no longer on GitHub", "deleted or made private"]),
+        (answered("404 Not Found", gone), "https://codeberg.org/ann/port", ["no longer on Codeberg", "keeps working"]),
+        (answered("403 rate limit exceeded", limit), "https://github.com/ann/port", ["GitHub answers only so many", "in an hour"]),
+        (answered("429 Too Many Requests", limit), "https://github.com/ann/port", ["GitHub answers only so many", "in an hour"]),
+        (answered("502 Bad Gateway", "<html>"), "https://github.com/ann/port", ["GitHub could not answer", "Try again later"]),
+        (unreachable, "https://codeberg.org/ann/port", ["Can't reach Codeberg", "internet connection"]),
+    ] {
+        let e = Env::new();
+        e.api.on("repos/ann/port", Err(answer));
+        for err in [e.b.ports_plan(url).unwrap_err(), e.b.ports_install("Ann Port", url, true).unwrap_err(), e.b.ports_follow("Ann Port", url).unwrap_err()] {
+            let said = crate::error::user_message(&err);
+            assert!(words.iter().all(|w| said.contains(w)) && !said.contains("server"), "{said}");
+        }
+    }
+}
+
 #[test]
 fn the_checksum_file_of_the_release_is_used_when_github_shows_none() {
     let e = Env::new();
@@ -1280,6 +1315,24 @@ fn ticket_for(e: &Env, ident: &str, rev: &str, pack: &std::path::Path) -> (Strin
     let t = json!({"url": url, "sha256": hz_pack::hash::sha256_hex(&bytes), "size": bytes.len(), "expiresAt": "x"});
     e.api.on(&format!("mods/{ident}/versions/{rev}/download"), Ok(t.to_string()));
     (url, hz_pack::hash::sha256_hex(&bytes))
+}
+
+/// "Update all" with hundreds of mods asks for more tickets than the server hands out in a minute.
+#[test]
+fn a_ticket_is_asked_for_again_when_the_server_says_when() {
+    let e = Env::new();
+    let pack = e.pack(PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f")), "busy.hzpack");
+    reviewed(&e, "ann/one", "1.0.0", &pack);
+    for (wait, asked) in [("0", 4), ("3600", 1), ("Fri, 01 Jan 2027 00:00:00 GMT", 1)] {
+        e.api.on("/download", Err(crate::error::invalid("Too many requests.").with(super::api::RETRY_AFTER, wait)));
+        lock(&e.api.seen).clear();
+        assert!(e.b.catalog_install("ann/one", Some("1.0.0")).unwrap_err().message.contains("Too many"));
+        assert_eq!(lock(&e.api.seen).len(), asked, "{wait}");
+    }
+    e.api.on("/download", Err(crate::error::invalid("Too many requests.").with(super::api::RETRY_AFTER, "0")));
+    lock(&e.api.seen).clear();
+    e.b.install_from_server("ann/one", Some("1.0.0"), false).unwrap_err();
+    assert_eq!(lock(&e.api.seen).len(), 1, "the background loop does not wait");
 }
 
 #[test]

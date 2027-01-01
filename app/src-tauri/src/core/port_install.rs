@@ -2,7 +2,6 @@
 //! for it, or the checksum file the release carries; a release with neither is installed only when the person says so. That
 //! check finds a damaged or swapped file, not a malicious author: the person confirms they trust the port first. HorizonMods
 //! never starts the program while installing; it starts only when the person launches the game.
-use super::api::ApiRequest;
 use super::launcher::Launcher;
 use super::ports::{segment_ok, Gpu};
 use super::paths::write_atomic;
@@ -185,7 +184,7 @@ struct Found {
 impl Backend {
     fn find_release(&self, url: &str) -> Res<Found> {
         let repo = parse_repo(url).ok_or_else(|| invalid("HorizonMods can install ports from GitHub and Codeberg only. Open the repository and install it yourself."))?;
-        let body = self.deps.api.call(ApiRequest::get(releases_url(&repo)))?;
+        let body = self.ask_host(releases_url(&repo))?;
         let list: Value = serde_json::from_str(&body).map_err(|_| invalid("The host sent something unexpected."))?;
         let gpu = super::ports::host_gpu();
         for rel in list.as_array().map(Vec::as_slice).unwrap_or_default().iter().filter(|r| r["draft"].as_bool() != Some(true)) {

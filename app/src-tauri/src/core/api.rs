@@ -40,6 +40,9 @@ pub trait Api: Send + Sync {
 pub(crate) const UNREACHABLE: &str = "Can't reach the HorizonMods server. Check your internet connection and try again.";
 const DROPPED: &str = "The connection to the HorizonMods server dropped. Try again.";
 
+/// In the context of an error: the number the answer came with. None when there was no answer.
+pub(crate) const STATUS: &str = "status";
+
 pub struct ReqwestApi {
     client: reqwest::blocking::Client,
 }
@@ -91,13 +94,18 @@ impl Api for ReqwestApi {
         // reqwest's own text holds the whole request address and its error chain: not for the player
         let resp = r.send().map_err(|_| offline(UNREACHABLE))?;
         let status = resp.status();
+        let wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
         let text = resp.text().map_err(|_| offline(DROPPED))?;
         if status.is_success() {
             return Ok(text);
         }
-        Err(server_error(status, &text))
+        let e = server_error(status, &text).with(STATUS, status.as_u16());
+        Err(if let (429, Some(wait)) = (status.as_u16(), wait) { e.with(RETRY_AFTER, wait) } else { e })
     }
 }
+
+/// In the context of an error: the seconds after which the server takes requests again.
+pub(crate) const RETRY_AFTER: &str = "retryAfter";
 
 /// All there is to say to someone who is signed in and gave their date of birth.
 pub(crate) const ADULT_ONLY: &str = "This mod is for people aged 18 and over.";
