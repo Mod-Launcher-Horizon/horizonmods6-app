@@ -10,6 +10,26 @@ fn add(e: &Env, p: PackFolder, name: &str) {
     e.b.library_install_from_file(e.pack(p, name).to_str().unwrap()).unwrap();
 }
 
+/// A loadout from another PC can be pinned to a version that is not on this one.
+#[test]
+fn a_pin_to_a_version_that_is_not_installed_is_said_before_the_launch() {
+    let (theirs, mine) = (Env::new(), Env::new());
+    theirs.mod_on("ann/one", "1.0.0", "a.cfg");
+    theirs.mod_on("ann/one", "2.0.0", "a.cfg");
+    theirs.b.library_pin_version("ann/one", Some("1.0.0")).unwrap();
+    let file = theirs.scratch.path().join("theirs.hzloadout");
+    let id = theirs.b.loadouts_list().unwrap()[0].id.clone();
+    theirs.b.loadouts_export(&id, file.to_str().unwrap()).unwrap();
+
+    mine.mod_on("ann/one", "2.0.0", "a.cfg");
+    let l = mine.b.loadouts_import(file.to_str().unwrap()).unwrap();
+    mine.b.loadouts_activate(&l.id).unwrap();
+    let said = || mine.b.apply_preview(LaunchMode::Modded).unwrap().warnings.into_iter().filter(|w| w.contains("pinned")).collect::<Vec<_>>();
+    assert!(said().len() == 1 && said()[0].contains("pinned to 1.0.0") && said()[0].contains("2.0.0 is used"), "{:?}", said());
+    mine.mod_on("ann/one", "1.0.0", "a.cfg");
+    assert!(said().is_empty(), "{:?}", said());
+}
+
 #[test]
 fn mods_that_need_each_other_can_be_switched_off_and_removed() {
     let e = Env::new();

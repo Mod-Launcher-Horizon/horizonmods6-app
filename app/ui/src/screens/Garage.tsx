@@ -102,7 +102,7 @@ export function Garage() {
                   <tr key={m.ident} className={`${selected === m.ident ? "sel" : ""}${fresh.includes(m.ident) ? " just-updated" : ""}`}>
                     <td><input type="checkbox" aria-label={`Select ${m.title}`} checked={checked.includes(m.ident)} onChange={() => toggle(m.ident)} /></td>
                     <td><button type="button" className="row-link" aria-pressed={selected === m.ident} onClick={() => select(m.ident)}><Cover ident={m.ident} size="thumb" /><span><strong>{m.title}</strong><span className="muted small">{m.owner}{m.review === "unreviewed" ? " · not a reviewed release" : ""}</span></span></button></td>
-                    <td className="col-type">{m.topic}</td><td className="mono muted">{m.pinnedRev ? `${m.rev} (pinned)` : m.rev}{waiting(m) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
+                    <td className="col-type">{m.topic}</td><td className="mono muted">{!m.pinnedRev ? m.rev : m.pinnedRev === m.rev ? `${m.rev} (pinned)` : `${m.rev} (pinned to ${m.pinnedRev}, not installed)`}{waiting(m) && <span className="pill pill-warn up-badge">Update</span>}</td><td className="mono muted col-size">{formatBytes(m.size)}</td><td><Status tone={st.tone}>{st.label}</Status></td>
                     <td><Switch label={`${m.title} on`} checked={m.enabled} disabled={running} onChange={(v) => void setEnabled(m.ident, v)} /></td>
                   </tr>
                 );
