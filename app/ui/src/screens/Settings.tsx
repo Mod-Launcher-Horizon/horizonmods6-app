@@ -14,7 +14,7 @@ import { BirthGate } from "../components/BirthGate";
 
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
 
-const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
+const SHORTCUTS = [["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["F5 / Ctrl+R", "Refresh"], ["Alt+Left / Alt+Right", "Back / forward"], ["Alt+Up / Alt+Down", "Move a row in Sequence"]];
 
 export function Settings() {
   const settings = useApp((s) => s.settings);

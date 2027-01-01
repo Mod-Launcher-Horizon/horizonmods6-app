@@ -5,6 +5,7 @@ import { useSeen } from "../lib/motion";
 import { noticeTarget } from "../lib/notices";
 import { ago } from "../lib/time";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 const VISIT_KEY = "hz.visit";
 const visits = new WeakMap<Backend, string | null>();
@@ -53,6 +54,7 @@ export function SinceLastVisit() {
     void backend.catalog.notes().then((r) => live && setNotes(r), () => live && setNotes(null));
     return () => { live = false; };
   }, [member, backend]);
+  useAgain(() => { if (member) void backend.catalog.notes().then(setNotes, () => undefined); });
 
   const fresh = <T extends { read: boolean; createdAt: string }>(list: T[]) => list.filter((n) => !n.read || (since !== null && n.createdAt > since)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const seen = (id: string) => {

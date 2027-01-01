@@ -6,6 +6,7 @@ import { Cover } from "../components/ui";
 import { ReportModal } from "../components/Feedback";
 import type { CreatorProfile } from "../ipc/contract";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 const SITE = "https://horizonmods.horizon-gateway.workers.dev";
 const LABEL: Record<CreatorProfile["role"], string> = { user: "Player", creator: "Creator", moderator: "Moderator", admin: "Admin", host: "Host" };
@@ -25,6 +26,11 @@ export function Creator() {
   const [tab, setTab] = useState<"mods" | "about">("mods");
   const [reporting, setReporting] = useState(false);
   const [badAvatar, setBadAvatar] = useState(false);
+  // the profile stays while it is asked for again, and with it a report someone is writing
+  useAgain(() => {
+    if (!p || p === "missing") setRetry((n) => n + 1);
+    else void backend.catalog.creator(handle).then((x) => setP((now) => (now && now !== "missing" && now.handle === x.handle ? x : now)), () => undefined);
+  });
   const me = account.kind === "member" ? account.handle : null;
 
   useEffect(() => {

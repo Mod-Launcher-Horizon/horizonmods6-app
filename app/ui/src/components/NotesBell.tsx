@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import type { Note, Notice } from "../ipc/contract";
 import { noticeTarget } from "../lib/notices";
 import { useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 function ago(iso: string) {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
@@ -42,6 +43,7 @@ export function NotesBell() {
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open, load]);
+  useAgain(load);
   const read = (ids?: string[]) => {
     setItems((l) => l.map((n) => (!ids || ids.includes(n.id) ? { ...n, read: true } : n)));
     void backend.catalog.notesRead(ids).catch(() => undefined);

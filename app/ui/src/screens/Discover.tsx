@@ -12,6 +12,7 @@ import { useInstallState, useModUpdate } from "../lib/installState";
 import { SITE, typedBundleCode } from "../lib/share";
 import { formatBytes } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 
 
@@ -192,6 +193,7 @@ export function Discover() {
   // the address lets go of the mod too, or following the same link again would change nothing
   const close = () => { setOpen(null); if (linked) setParams((p) => { p.delete("mod"); p.delete("tab"); return p; }, { replace: true }); };
   const [retry, setRetry] = useState(0);
+  useAgain(() => setRetry((n) => n + 1));
   const navigate = useNavigate();
   const shared = typedBundleCode(q);
 

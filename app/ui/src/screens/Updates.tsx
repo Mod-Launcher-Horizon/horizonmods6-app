@@ -4,6 +4,7 @@ import { UpdateApp } from "../components/UpdateApp";
 import { Icon } from "../components/icons";
 import type { HeldUpdate, UpdatePolicy, UpdateReport } from "../ipc/contract";
 import { updatesFound, useApp, useAppStore, useBackend } from "../state/store";
+import { useAgain } from "../lib/again";
 
 /** Falls back to the mod's name when it is not in the Garage (its title is not known here). */
 const nice = (ident: string) => { const s = ident.split("/")[1] ?? ident; return s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()); };
@@ -26,6 +27,7 @@ export function Updates() {
   const transfers = useApp((s) => s.transfers);
   const working = transfers.some((t) => ["queued", "active", "paused", "verifying"].includes(t.state));
   const was = useRef(false);
+  useAgain(check);
   useEffect(() => { if (was.current && !working) check(); was.current = working; }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = report?.mods.filter((m) => m.compatible) ?? [];

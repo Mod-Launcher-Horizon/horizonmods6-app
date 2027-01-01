@@ -18,6 +18,8 @@
 
 Global: Ctrl+K palette, Ctrl+, settings, F5 refresh, Alt+Left/Right history. Toasts live in a polite live region; an offline banner shows when `system.isOnline()` / the `online` event says so. Layout holds down to 960x600 (shell min size, narrower nav and panels under 1240 px). `prefers-reduced-motion` disables all transitions.
 
+F5 and Ctrl+R ask for everything again, in the first steps too: the store's lists (`refresh()`), and what Home (the news), Discover (the list), Bundles, Loadouts, Updates, Settings (the saves) and the account and creator pages asked for themselves (`lib/again.ts`). What is typed stays, and a refresh that fails says so. The web view never loads the window anew: what was typed would be gone.
+
 ## State
 `src/state/store.ts` is one zustand store created per `Backend` (`createAppStore`), provided through `StoreContext`. It holds game, library, sequence (+clashes), loadouts, transfers, settings, account, launch state, Workshop projects, toasts, selection, palette flag. `refresh()` loads everything; `act(fn, okText)` turns a failed call into an error toast. The backend `on(...)` events keep transfers, game, launch, Workshop and online state live. Pure logic (reorder, auto-sort, clash explanations, load horizon) is in `src/lib/sequence.ts`.
 
