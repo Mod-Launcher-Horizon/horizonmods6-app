@@ -1132,5 +1132,17 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
   .list .cover-thumb, .list .cover-thumb.cover-img { width: 34px; height: 34px; }
 }
 .ws-first-steps .ws-starter { list-style: none; }
+/* a name can be one long word, as mod names often are: it breaks there, instead of lying under the buttons beside it or making a window wider than it is */
+.row-card > .grow, .seq-row > .grow, .list td .row-link, .dialog-head h2 { overflow-wrap: anywhere; }
+/* not `anywhere` here: that lets a short word or a number beside something else shrink to one letter per line */
+.panel-side, .dialog-body { overflow-wrap: break-word; }
+.list td:has(> .row-link) strong { white-space: normal; overflow-wrap: anywhere; }
+.dialog-head { gap: 12px; } .dialog-head h2 { min-width: 0; }
+/* renaming a loadout: the field has the row to itself, and the buttons go below it */
+.row-card:has(form.ws-row) { flex-wrap: wrap; } .row-card > .grow:has(form.ws-row) { flex-basis: 100%; }
+.row-card form.ws-row { display: flex; align-items: center; gap: 8px; } .row-card form.ws-row > label { flex: 1; min-width: 0; } .row-card form.ws-row .input { width: 100%; }
+/* the smallest window with larger text: the six buttons of a loadout go below its name, and a row of Sequence leaves out the picture */
+@media (max-width: 900px) { .row-card:has(> .btn:nth-of-type(6)) { flex-wrap: wrap; } .row-card:has(> .btn:nth-of-type(6)) > .grow { flex-basis: 100%; } .seq-row > .cover { display: none; } }
+
 /* the smallest window at 115%: a narrower details panel, so the table keeps every column (the panel sits outside .home) */
 @media (max-width: 900px) { .body:has(table.list) .panel-side { width: 168px; padding: 12px; } .main:has(table.list) { padding-left: 12px; padding-right: 12px; } }

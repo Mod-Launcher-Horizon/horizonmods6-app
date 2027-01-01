@@ -22,3 +22,5 @@ src/screens/     one file per route
 ```
 
 Screens, state and the full command list: [docs.md](docs.md). Tokens come from `@horizon/ui/tokens.css` (shared submodule).
+
+Names of mods and loadouts can be one long word: where one stands beside buttons or in a window, the sheet lets it break (`overflow-wrap: anywhere`, and `break-word` in the details panel and in dialogs). The smallest space is a 960x600 window with 115 % text, about 834x521 CSS pixels.
