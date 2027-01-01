@@ -144,7 +144,7 @@ function Detail({ ident, onClose }: { ident: string; onClose(): void }) {
             community={(tab, tell) => <Feedback ident={d.ident} part={tab} onInfo={tell} rev={installed} versions={d.versions.map((v) => v.rev)} />} />
           {other && state === "available" && <p className="note note-info small" role="note">This mod is made for game build {d.builds.join(", ")}, and your copy is {build}. It can be installed once its author adds your build.</p>}
           <div className="mv-action">
-            <span className="muted small mono">{installed ? `You have ${installed} · newest ${d.latestRev}` : d.latestRev}{size !== undefined ? ` · ${formatBytes(size)}` : ""} · {compact(d.installs)} installs</span>
+            <span className="muted small mono">{installed ? `You have ${installed} · newest ${d.latestRev}` : d.latestRev}{size !== undefined ? ` · ${formatBytes(size)}` : ""} · {counted(d.installs, "install")}</span>
             <span className="mv-actions">
             <FollowMod ident={d.ident} owner={d.owner} />
             <button type="button" className="btn btn-ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(`${SITE}/mods/${d.ident}`); return true; }, "Link copied")}>Copy link</button>

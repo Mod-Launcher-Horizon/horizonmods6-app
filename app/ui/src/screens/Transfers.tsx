@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { Icon } from "../components/icons";
 import type { Transfer, TransferState } from "../ipc/contract";
-import { eta, formatBytes } from "../lib/status";
+import { formatBytes, progressText } from "../lib/status";
 import { useApp, useBackend } from "../state/store";
 
 const LABEL: Record<TransferState, string> = {
@@ -30,8 +30,7 @@ export function Transfers() {
           </div>
           {running && <progress max={100} value={t.state === "verifying" ? 100 : pct} aria-label={`${nice(t.ident)} progress`} />}
           <span className="muted small">
-            {t.state === "active" ? `${formatBytes(t.bytesPerSec)}/s · ${eta(t.bytesDone, t.bytesTotal, t.bytesPerSec)} · ` : ""}
-            {running ? `${formatBytes(t.bytesDone)} of ${formatBytes(t.bytesTotal)}` : t.state === "done" ? formatBytes(t.bytesTotal) : ""}
+            {running ? progressText(t, t.state === "active") : t.state === "done" ? formatBytes(t.bytesTotal) : ""}
           </span>
           {t.error && <span role="alert" className="status-bad small"> {t.error}</span>}
         </div>
