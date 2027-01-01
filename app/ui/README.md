@@ -17,7 +17,7 @@ Outside Tauri the app uses `MockBackend` (in memory, with timers that advance tr
 src/ipc/    contract.ts (Backend interface), mock.ts, tauri.ts (invoke map), index.ts (picks one)
 src/state/  zustand store, one per backend
 src/lib/    pure logic: sequence/clash/auto-sort, status helpers
-src/components/  Shell (nav, banner), Toasts, Palette, ModPanel, ui primitives
+src/components/  Shell (nav, banner), Toasts (a lasting message said again stands once; the newest is scrolled into view), Palette, ModPanel, ui primitives
 src/screens/     one file per route
 ```
 

@@ -46,6 +46,9 @@ export function Toasts() {
     watch.observe(toastRow);
     return () => { watch.disconnect(); root.removeProperty("--toasts-h"); };
   }, [toastRow]);
+  // the newest is the last one: with several lasting messages above it, it would start out of sight
+  const newest = toasts.at(-1)?.id;
+  useEffect(() => { if (toastRow && newest !== undefined) toastRow.scrollTop = toastRow.scrollHeight; }, [toastRow, newest]);
   return (
     <div ref={setToastRow} className="toasts" role="region" aria-label="Notifications" aria-live="polite">
       {toasts.map((t) => <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />)}
