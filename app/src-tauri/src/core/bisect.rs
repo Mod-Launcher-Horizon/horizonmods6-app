@@ -5,16 +5,17 @@
 //!
 //! The first launch is made without any mod: when the game crashes then too, no mod is to blame. A single suspect left over
 //! is launched once more with nothing but what it needs before it is named, because it may only crash next to another mod.
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Step {
     NoMods,
     Halves,
     Alone,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bisect {
     all: Vec<String>,
     /// The version of each mod when the session began.

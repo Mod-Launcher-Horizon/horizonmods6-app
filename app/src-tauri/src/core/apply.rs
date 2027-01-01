@@ -19,6 +19,9 @@ const HANDOFF_POLL: std::time::Duration = if cfg!(test) { std::time::Duration::f
 /// inside itself looks the same, but stays open while the player plays.
 const LAUNCHER_QUICK: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(200) } else { std::time::Duration::from_secs(30) };
 
+/// Where the unfinished search of Safe launch is kept.
+const SEARCH: &str = "launch.safe";
+
 fn is_exe(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".exe")
 }
@@ -190,7 +193,7 @@ impl Backend {
         }
         self.remove_loader_logs(0); // before the next line, which forgets where the port is
         self.runner_proxy_remove();
-        lock(&self.launch).bisect = None;
+        self.set_search(None);
         self.set_launch(LaunchState::idle(format!("Back to stock ({} restored).", count(restored, "file"))));
         let status = self.game_status();
         self.emit("game", &status);
@@ -303,7 +306,7 @@ impl Backend {
                     mods.retain(|m| keep.contains(&m.ident) || Some(m.ident.as_str()) == loader_id);
                     round = Some(r);
                 } else {
-                    lock(&self.launch).bisect = None;
+                    self.set_search(None);
                 }
                 // the plugin loader goes in after the Safe trial has picked its mods, so it never counts as a suspect
                 let loader_files = self.loader_for(&install.raw.root, core.as_ref(), &mods)?;
@@ -498,6 +501,23 @@ impl Backend {
         true
     }
 
+    /// A Safe launch search takes many launches of a game that crashes, and that may take the computer with it: what was found
+    /// out so far is kept on disk after every round.
+    fn set_search(&self, search: Option<Bisect>) {
+        if search.is_some() || self.kv(SEARCH).is_some_and(|kept| kept != "null") {
+            let _ = self.set_kv_json(SEARCH, &search);
+        }
+        lock(&self.launch).bisect = search;
+    }
+
+    /// At start: a search that was not finished goes on with the next Safe launch.
+    pub(super) fn recover_search(&self) {
+        let Some(search) = self.kv_json::<Option<Bisect>>(SEARCH).flatten() else { return };
+        let mut lc = lock(&self.launch);
+        lc.bisect = Some(search);
+        lc.state = LaunchState { phase: LaunchPhase::Bisecting, mode: Some(LaunchMode::Safe), message: "Safe launch has not found the mod that crashes the game yet. Launch Safe again to go on where it stopped.".into(), suspect: None };
+    }
+
     /// The launcher (or mod loader) came and went and no game followed: say that, not that the game was closed.
     fn launcher_did_nothing(&self, mode: LaunchMode) {
         let own = std::path::PathBuf::from(self.launcher_get().exe);
@@ -510,14 +530,16 @@ impl Backend {
 
     /// The game ended while a plugin was being loaded. That names the mod, so a Safe launch has nothing left to look for.
     fn plugin_ended_the_game(&self, mode: LaunchMode, id: &str) {
-        lock(&self.launch).bisect = None;
+        self.set_search(None);
         self.launch_came_to_nothing(mode, format!("The game stopped while the plugin of {id} was loading, so {id} most likely made it crash. Switch it off in the Garage, or check whether an update is available."));
     }
 
     /// The game never ran: in Safe launch, this trial says nothing about its mods.
     fn launch_came_to_nothing(&self, mode: LaunchMode, message: String) {
-        if let Some(b) = lock(&self.launch).bisect.as_mut().filter(|_| mode == LaunchMode::Safe) {
+        let search = lock(&self.launch).bisect.clone(); // on a line of its own: set_search takes the same lock
+        if mode == LaunchMode::Safe && let Some(mut b) = search {
             b.undo_trial();
+            self.set_search(Some(b));
         }
         self.notice("launch", &message);
         self.set_launch(LaunchState { phase: LaunchPhase::Failed, mode: Some(mode), message, suspect: None });
@@ -528,8 +550,7 @@ impl Backend {
     fn safe_verdict(&self, crashed: bool) -> LaunchState {
         let titles: std::collections::HashMap<String, String> = self.library_list().unwrap_or_default().into_iter().map(|m| (m.ident, m.title)).collect();
         let name = |id: &str| titles.get(id).cloned().unwrap_or_else(|| id.to_owned());
-        let mut lc = lock(&self.launch);
-        let Some(b) = lc.bisect.as_mut() else { return LaunchState::idle("The game was closed.") };
+        let Some(mut b) = lock(&self.launch).bisect.clone() else { return LaunchState::idle("The game was closed.") };
         let how = if crashed { "crashed" } else { "ran and closed normally" };
         let trial = b.trial_len();
         let outcome = b.report(crashed);
@@ -543,9 +564,7 @@ impl Backend {
             Outcome::Found(id) => (format!("Found it: {} makes the game crash. Turn it off, or check whether an update is available.", name(&id)), Some(id)),
             Outcome::Inconclusive => ("The game ran fine with every group, so no single mod explains the problem. It may need a specific combination.".to_owned(), None),
         };
-        if done {
-            lc.bisect = None;
-        }
+        self.set_search((!done).then_some(b));
         LaunchState { phase: LaunchPhase::Bisecting, mode: Some(LaunchMode::Safe), message, suspect }
     }
 }

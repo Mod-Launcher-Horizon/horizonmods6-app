@@ -51,6 +51,38 @@ fn a_mod_updated_between_two_safe_launches_is_a_suspect_again() {
 }
 
 #[test]
+fn a_search_goes_on_after_the_launcher_was_closed() {
+    let mut e = Env::new();
+    for (i, name) in ["one", "two", "three", "four"].into_iter().enumerate() {
+        e.mod_on(&format!("ann/{name}"), "1.0.0", &format!("{i}.cfg"));
+    }
+    *lock(&e.spawner.crash_when_exists) = Some("horizon/2.cfg".into());
+    let again = |e: &mut Env| {
+        e.b = open(&e.root, e.scratch.path(), &e.rec, &e.api, &e.http, &e.procs, &e.spawner);
+        e.b.rescan().unwrap();
+    };
+    again(&mut e);
+    assert_eq!((e.b.launch_state().phase, e.b.launch_state().message.as_str()), (LaunchPhase::Idle, ""), "nothing was looked for");
+    // closed after every round: without mods, one and two, three, three alone
+    let mut named = None;
+    for rounds in 1..=4 {
+        named = round(&e).suspect;
+        again(&mut e);
+        let s = e.b.launch_state();
+        assert_eq!((s.phase == LaunchPhase::Bisecting, s.message.contains("aunch Safe again")), (rounds < 4, rounds < 4), "{rounds}: {}", s.message);
+    }
+    assert_eq!(named.as_deref(), Some("ann/three"));
+
+    // given up: a launch with mods, or a reset, ends the search for good
+    for end in [|e: &Env| { let _ = e.b.launch(LaunchMode::Modded); wait_idle(&e.b) }, |e: &Env| { e.b.reset_to_stock().unwrap(); }] {
+        round(&e);
+        end(&e);
+        again(&mut e);
+        assert_eq!(e.b.launch_state().phase, LaunchPhase::Idle);
+    }
+}
+
+#[test]
 fn a_launcher_that_never_starts_the_game_is_named_and_counts_for_nothing() {
     let e = Env::new();
     let tool = e.scratch.path().join("own-launcher.exe");
