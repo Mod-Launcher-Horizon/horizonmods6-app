@@ -57,7 +57,7 @@ All commands are implemented (E = tested in `core/tests.rs`; S = partly stubbed,
 | game | status, rescan, select_install | E |
 | library | list, install_from_file, uninstall, set_enabled, pin_version, set_tunable | E (tunables are written to `horizon/options/` at every launch with mods) |
 | catalog | discover, search, detail, install | E (gateway faked) |
-| loadouts | list, create, duplicate, remove, activate, export, import | E |
+| loadouts | list, create, duplicate, remove, activate, export, import, share | E (gateway faked; a shared name goes without the invisible characters the server refuses) |
 | sequence | get, set, auto_sort | E |
 | apply | preview, launch (modded/stock/safe), reset_to_stock, launch_state | E (store-specific start methods: direct exe only) |
 | transfers | list, pause, resume, cancel | E (pause/resume/cancel run through hz-wire, covered there) |

@@ -3706,6 +3706,28 @@ fn a_shared_loadout_sends_what_is_on_and_names_what_is_left_out() {
 }
 
 #[test]
+fn a_loadout_whose_name_holds_invisible_characters_can_be_shared() {
+    let e = Env::new();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    let installed = e.b.vault().installed().unwrap(); // the lock is let go before the loop writes
+    for mut m in installed {
+        m.source = hz_vault::Source::Platform;
+        e.b.vault().upsert_installed(&m).unwrap();
+    }
+    for (k, v) in [("account.token", "tok"), ("account.handle", "ann"), ("account.verified", &e.b.now().to_string())] {
+        e.b.set_kv(k, v).unwrap();
+    }
+    e.api.on("bundles", Ok(json!({"code": "DUSK23", "idents": ["ann/one"], "skipped": [], "over": []}).to_string()));
+    let id = e.b.loadouts_list().unwrap()[0].id.clone();
+    // a soft hyphen and a zero-width space, as copied from a web page; the joiner inside an emoji is part of it
+    for (name, sent) in [("Night\u{ad}drive\u{200b} set", "Nightdrive set"), ("Us \u{1f469}\u{200d}\u{1f680}", "Us \u{1f469}\u{200d}\u{1f680}")] {
+        e.b.loadouts_rename(&id, name).unwrap();
+        e.b.loadouts_share(&id).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(lock(&e.api.bodies).last().unwrap()).unwrap()["title"], sent);
+    }
+}
+
+#[test]
 fn choosing_the_folder_to_protect_copies_it_at_once_and_that_copy_is_never_pruned() {
     let e = Env::new();
     let dir = saves_folder(&e);

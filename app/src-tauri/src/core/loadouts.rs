@@ -236,7 +236,11 @@ impl Backend {
             let why = left_out.iter().map(|m| format!("{}: {}", m.title, m.why)).collect::<Vec<_>>().join("; ");
             return Err(invalid(if why.is_empty() { "Nothing to share: this loadout has no mod switched on.".into() } else { format!("Nothing to share. {why}.") }));
         }
-        let body = json!({ "title": l.name, "idents": idents, "unlisted": true });
+        // The server takes no title with a character nobody sees, such as the soft hyphen in a name copied from a web page. Joiners stay:
+        // emoji and some scripts are written with them.
+        let unseen = |c: char| matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+        let title: String = l.name.chars().filter(|c| !unseen(*c)).collect();
+        let body = json!({ "title": title, "idents": idents, "unlisted": true });
         let text = self.gateway(ApiRequest::json("POST", String::new(), &body).with_token(Some(token)), "bundles")?;
         let answer: Value = serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))?;
         let list = |key: &str| answer[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(|i| titles.get(i).cloned().unwrap_or_else(|| i.to_owned())).collect::<Vec<_>>();
