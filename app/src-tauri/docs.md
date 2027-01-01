@@ -21,7 +21,7 @@
 - Events emitted (`hz://<name>`): `transfers`, `game`, `launch`, `workshop`, `online` as in `contract.ts`, plus `deeplink`
   (validated `horizon://` request; the UI may show a confirmation, nothing installs from it).
 - Background thread: Atlas refresh + game scan at start, then every 30 s: retry the Atlas when offline (this is how the online
-  flag recovers) and refresh Workshop status while a version is in review.
+  flag recovers) and refresh Workshop status while a version is in review. A withdrawn version does not decide how its project stands, and a request for changes counts as answered once a newer version was sent.
 
 ### Safe launch
 `bisect.rs` is a pure state machine. Suspects start as all enabled mods in planned (dependency) order. Each launch enables

@@ -483,6 +483,35 @@ describe("Workshop freshness", () => {
     await user.click(await screen.findByRole("link", { name: "Workshop" }));
     expect(await screen.findByText("List the textures you reused")).toBeInTheDocument();
   });
+
+  const versions = async (backend: MockBackend, list: [string, "published" | "changes_requested" | "withdrawn"][]) => {
+    const [first] = await backend.workshop.projects();
+    vi.spyOn(backend.workshop, "projects").mockResolvedValue([{ ...first!, versions: list.map(([rev, status]) => ({ ...first!.versions[0]!, rev, status, note: status === "changes_requested" ? "Name the textures" : null })) }]);
+  };
+
+  it("asks for nothing more in a version that a newer one has answered", async () => {
+    const { backend, user } = setup("/workshop");
+    await versions(backend, [["1.0.2", "published"], ["1.0.1", "changes_requested"]]);
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    await user.click(await screen.findByRole("tab", { name: "Versions (2)" }));
+    expect(screen.getByText("Name the textures")).toBeVisible();
+    expect(screen.getByText(/You have sent a newer version since/)).toBeVisible();
+    expect(screen.queryByText(/fix it and publish a new version/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Progress of 1.0.1" })).toBeNull();
+  });
+
+  it("still says what to do when the newer version was taken back, and shows a live mod as live", async () => {
+    const { backend, user } = setup("/workshop");
+    await versions(backend, [["1.1.0", "withdrawn"], ["1.0.1", "changes_requested"]]);
+    await user.click(await screen.findByRole("button", { name: "Sign in with Fluxer" }));
+    expect(await screen.findByRole("list", { name: "Where 1.0.1 is" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "Versions (changes asked)" }));
+    expect(screen.getByText(/fix it and publish a new version/)).toBeVisible();
+    await versions(backend, [["1.1.0", "withdrawn"], ["1.0.2", "published"]]);
+    await user.click(screen.getByRole("link", { name: "Garage" }));
+    await user.click(await screen.findByRole("link", { name: "Workshop" }));
+    await waitFor(() => expect(within(screen.getByRole("complementary", { name: "Projects" })).getByTitle("Published")).toBeInTheDocument());
+  });
 });
 
 describe("Workshop mod page text", () => {

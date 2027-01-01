@@ -14,7 +14,7 @@ import { tabKeys } from "../lib/tabs";
 import { compareRev } from "../lib/version";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { ChangelogEdit } from "../components/ChangelogEdit";
-import { PublishLine, draftAt, stuckAt } from "../components/PublishLine";
+import { answered, draftAt, newestStanding, PublishLine, stuckAt } from "../components/PublishLine";
 import { CreatorStats } from "../components/CreatorStats";
 import { ModTile, ModView, type ModLook } from "../components/ModView";
 import { PageEditor } from "../components/PageEditor";
@@ -45,8 +45,9 @@ const STATUS_HINT: Record<WorkshopStatus, string> = {
   withdrawn: "No longer offered. Copies people already have keep working.",
 };
 /** What to say under a version: a revoked one is switched off everywhere, and a hidden mod is not in Discover. */
-const hint = (v: WorkshopVersion, hidden: boolean) =>
-  v.revoked ? "Moderators revoked this version: it is switched off on every PC that has it."
+const hint = (v: WorkshopVersion, hidden: boolean, answered = false) =>
+  answered ? "You have sent a newer version since, so there is nothing to do here."
+    : v.revoked ? "Moderators revoked this version: it is switched off on every PC that has it."
     : v.status === "published" && v.channel !== "release" ? "Out as a test version. Players can get it under Versions on the mod's page."
     : hidden && v.status === "published" ? "Not in Discover while the mod is hidden." : STATUS_HINT[v.status];
 
@@ -1339,7 +1340,7 @@ export function Workshop() {
   // a project never published has nothing under the last two
   const shownPart: Part = (part === "talk" || part === "team" || part === "tokens" || part === "stats") && !project?.versions.length ? "version" : part;
   const owner = account.handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "me";
-  const lastStatus = (p: WorkshopProject) => p.versions[0]?.status;
+  const lastStatus = (p: WorkshopProject) => newestStanding(p.versions)?.status;
 
   return (
     <div className="ws">
@@ -1422,13 +1423,13 @@ export function Workshop() {
                   <div><dt>Live version</dt><dd className="mono">{(project.versions.find((v) => v.status === "published" && v.channel === "release") ?? project.versions.find((v) => v.status === "published"))?.rev ?? "none yet"}</dd></div>
                 </dl>
                 {!former && shownPart !== "versions" && (() => {
-                  const v = project.versions[0];
+                  const v = newestStanding(project.versions);
                   if (!v) return <PublishLine label="Progress of your first version" stuck={draftAt({ folder: stage?.id === project.id && stage.folder, built: stage?.id === project.id && stage.built, verified: (creator?.repos.length ?? 0) > 0 })} />;
                   const stuck = v.status === "published" ? null : stuckAt(v);
                   return stuck && <><h3 className="ws-line-head">Version <span className="mono">{v.rev}</span></h3><PublishLine label={`Where ${v.rev} is`} stuck={stuck} /></>;
                 })()}
                 {!former && project.versions.length === 0 && <FirstSteps verified={(creator?.repos.length ?? 0) > 0} />}
-                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : project.versions[0]?.status === "changes_requested" ? "Versions (changes asked)" : project.versions[0]?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges key={project.id} mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
+                {!former && <Tabs<Part> id="ws" panel={(t) => `ws-panel-${t}`} label="What to work on" value={shownPart} onChange={setPart} tabs={[["version", "New version"], ["versions", project.versions.some((v) => v.pendingChangelog) ? "Versions (text waiting)" : newestStanding(project.versions)?.status === "changes_requested" ? "Versions (changes asked)" : newestStanding(project.versions)?.status === "rejected" ? "Versions (rejected)" : project.versions.length ? `Versions (${project.versions.length})` : "Versions"], ["text", project.pendingDescription ? "Page text (waiting)" : project.descriptionRejected ? "Page text (turned down)" : "Page text"], ...(project.versions.length > 0 ? [["talk", <>Comments <Badges key={project.id} mod={project} /></>], ["team", "Co-authors"], ["stats", "Statistics"], ["tokens", "Automation"]] as const : [])]} />}
                 <div {...(former ? {} : { id: "ws-panel-versions", role: "tabpanel", "aria-labelledby": "ws-tab-versions", hidden: shownPart !== "versions" })}>
                 {project.versions.length === 0 ? (
                   former ? null : <p className="muted small">No versions yet.</p>
@@ -1439,8 +1440,8 @@ export function Workshop() {
                       <JustLive ident={project.ident} rev={v.rev} status={v.status} />
                       {v.status === "in_review" && v.checks && v.checks !== "none" && <p className={`small status status-${CHECKS_TONE[v.checks]}`}>{CHECKS_TEXT[v.checks]}</p>}
                       <span className="small muted">{[v.size > 0 ? formatBytes(v.size) : "", when(v.at), v.status === "published" ? `${count(v.downloads)} ${v.downloads === 1 ? "download" : "downloads"}` : ""].filter(Boolean).join(" · ")}</span>
-                      {v.status !== "published" && v.status !== "rejected" && stuckAt(v) && <PublishLine bare label={`Progress of ${v.rev}`} stuck={stuckAt(v)!} />}
-                      <p className="small muted">{hint(v, project.hidden)}</p>
+                      {v.status !== "published" && v.status !== "rejected" && !answered(project.versions, v) && stuckAt(v) && <PublishLine bare label={`Progress of ${v.rev}`} stuck={stuckAt(v)!} />}
+                      <p className="small muted">{hint(v, project.hidden, answered(project.versions, v))}</p>
                       {v.note && <p className="ws-note small">{v.note}</p>}
                       {!former && v.status === "published" && !v.revoked && <WorksOn ident={project.ident} version={v} onChange={() => refresh()} />}
                       {!former && v.status === "published" && !v.revoked && typeof v.changelog === "string" && <ChangelogEdit key={`${project.id}@${v.rev}`} ident={project.ident} version={v} />}
