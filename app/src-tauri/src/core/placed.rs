@@ -207,6 +207,7 @@ impl Backend {
             self.move_game_row(row, &to, store)?;
         }
         self.notice("files", &format!("The game moved from {from} to {to}. HorizonMods found its mods there and goes on from there."));
+        self.recover_ledgers(); // what stopped halfway in the old folder can be finished here
         Ok(())
     }
 

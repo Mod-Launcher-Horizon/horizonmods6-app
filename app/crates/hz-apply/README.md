@@ -7,6 +7,7 @@ Stage -> Plan -> Apply for a game folder, with a crash-safe Ledger.
 - `plan(&[PlanMod])`: orders by Sequence (kernel `sequence`, `needs` as prerequisites), expands `place` rules, later mod wins; `Plan::conflicts` lists file -> winner + losers (case-insensitive).
 - `Deployer::{apply, recover, reset_to_stock, verify, state}` and the free `reset_to_stock(state_dir, ..)`.
 - `Fs` trait (all mutations; `RealFs`) and `RunningProbe` are the seams for tests and the shell.
+- `adopt_moved(state_dir, game_root)`: the Ledger of a game folder that is gone goes on in the folder the game is in now, when the placed files or the waiting originals are there. That holds for an unfinished apply or undo too, which `recover` then finishes.
 
 **Ledger** (`<state_dir>/ledger.jsonl`, JSON lines): `Begin`, then intent records `Mkdir`/`Backup`/`Place` that are fsynced BEFORE the matching change, `Placed` (size/mtime for `verify`), `Commit`. Originals are moved into `<game>/.hz-backup/`.
 

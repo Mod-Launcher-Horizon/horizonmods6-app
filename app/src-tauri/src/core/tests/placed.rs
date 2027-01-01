@@ -175,6 +175,41 @@ fn a_moved_game_keeps_its_loadout_and_its_mods_can_be_taken_out() {
     assert_eq!(snapshot(&moved), stock);
 }
 
+/// The drive was unplugged while mods went in or came out, and got another letter when it came back.
+#[test]
+fn a_launch_or_a_reset_that_stopped_halfway_is_finished_where_the_game_is_now() {
+    for reset in [false, true] {
+        let e = Env::new();
+        std::fs::create_dir_all(e.game.join("horizon")).unwrap();
+        std::fs::write(e.game.join("horizon/own.cfg"), b"original").unwrap();
+        let stock = e.snapshot();
+        e.mod_on("ann/one", "1.0.0", "new.cfg");
+        e.mod_on("ann/two", "1.0.0", "own.cfg");
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        let record = hz_apply::ledgers(&e.root.join("state"))[0].0.join(hz_apply::LEDGER_FILE);
+        let text = std::fs::read_to_string(&record).unwrap();
+        if reset {
+            std::fs::write(&record, text + "{\"t\":\"reset_begin\",\"ts\":1}\n").unwrap();
+            std::fs::remove_file(e.game.join("horizon/new.cfg")).unwrap();
+        } else {
+            let (before, _) = text.trim_end().rsplit_once('\n').unwrap();
+            std::fs::write(&record, format!("{before}\n")).unwrap();
+        }
+        let moved = e.scratch.path().join("other-letter");
+        std::fs::rename(&e.game, &moved).unwrap();
+
+        e.b.add_game_folder(moved.to_str().unwrap()).unwrap();
+        assert_eq!(snapshot(&moved), stock, "{reset}: {:?}", notices(&e, "files"));
+        assert!(notices(&e, "recovery")[0].contains(if reset { "was finished" } else { "was interrupted" }), "{:?}", notices(&e, "recovery"));
+        e.b.launch(LaunchMode::Modded).unwrap();
+        wait_idle(&e.b);
+        assert_eq!(std::fs::read(moved.join("horizon/own.cfg")).unwrap(), b"ann/two");
+        assert!(e.b.reset_to_stock().unwrap().is_empty());
+        assert_eq!(snapshot(&moved), stock);
+    }
+}
+
 /// A store, or the person, moves the game to another drive while no mods are in it; what a store does not know may stay behind.
 #[test]
 fn a_game_moved_without_mods_in_it_keeps_its_loadouts() {

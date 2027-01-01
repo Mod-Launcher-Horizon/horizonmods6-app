@@ -389,7 +389,8 @@ pub fn ledgers(state_dir: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
 
 /// When the game was moved to `game_root` with its mods still in place: takes over the Ledger of the old folder, so they can
 /// be undone in the new one, and returns the old folder. Only when that folder is gone, and most of the files the Ledger
-/// placed are in the new one exactly as they were placed.
+/// placed are in the new one exactly as they were placed. Of an apply or an undo that stopped halfway (the drive was unplugged, and came
+/// back under another letter) only some are there: then one of them is enough, or an original that waits in the backup folder.
 pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>> {
     if ledger::path_in(&dir_for(state_dir, game_root)).is_file() && game_root_of(&dir_for(state_dir, game_root)).as_deref() == Some(game_root) {
         return Ok(None);
@@ -398,9 +399,13 @@ pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>
         let Some(old) = root.filter(|r| r != game_root && !r.is_dir()) else { continue };
         let _lock = InstallLock::acquire(&dir)?;
         let mut records = ledger::read(&ledger::path_in(&dir))?;
-        if !matches!(state_of(&records), LedgerState::Applied { .. }) {
-            continue;
-        }
+        let whole = match state_of(&records) {
+            LedgerState::Applied { .. } => true,
+            LedgerState::Interrupted { .. } | LedgerState::ResetInProgress => false,
+            LedgerState::Stock => continue,
+        };
+        let waits = |r: &Record| matches!(r, Record::Backup { backup, size, .. } if fs::symlink_metadata(backup.join_to(game_root)).is_ok_and(|m| m.len() == *size));
+        let original = !whole && records.iter().any(waits);
         let (mut same, mut all) = (0usize, 0usize);
         for r in &records {
             if let Record::Placed { dest, src, size, mtime_ms, .. } = r {
@@ -408,7 +413,7 @@ pub fn adopt_moved(state_dir: &Path, game_root: &Path) -> Result<Option<PathBuf>
                 same += usize::from(still_ours(&dest.join_to(game_root), &PlacedAs { src, size: *size, mtime_ms: *mtime_ms }));
             }
         }
-        if same == 0 || same * 2 < all {
+        if !original && (same == 0 || whole && same * 2 < all) {
             continue;
         }
         for r in &mut records {
