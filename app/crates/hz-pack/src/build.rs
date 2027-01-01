@@ -101,6 +101,8 @@ pub fn build_pack_excluding(folder: &Path, exclude: &[String]) -> Result<Vec<u8>
         let codes: Vec<&str> = issues.iter().map(|i| i.code).collect();
         AppError::new(ErrorCode::Invalid, "pack.json failed validation").with("issues", codes.join(","))
     })?;
+    // `Value` keeps the last of two fields with one name; the launcher refuses such a file, so nobody could install the pack.
+    serde_json::from_str::<crate::PackManifest>(&manifest).map_err(|e| AppError::new(ErrorCode::Invalid, format!("pack.json: {e}")))?;
 
     let mut all = Vec::new();
     collect(folder, "", exclude, &mut all)?;
@@ -164,6 +166,16 @@ mod tests {
         fs::write(t.path().join("d/b.txt"), "bbb").unwrap();
         fs::write(t.path().join("d/a.txt"), "aaa").unwrap();
         t
+    }
+
+    #[test]
+    fn a_field_written_twice_is_refused() {
+        let t = folder();
+        for (old, new) in [(r#""rev":"1.0.0""#, r#""rev":"1.0.0","rev":"1.0.0""#), (r#""src":"d/""#, r#""src":"x/","src":"d/""#)] {
+            fs::write(t.path().join("pack.json"), MANIFEST.replace(old, new)).unwrap();
+            let e = build_pack(t.path()).unwrap_err();
+            assert!(e.message.contains("duplicate field"), "{e}");
+        }
     }
 
     #[test]
