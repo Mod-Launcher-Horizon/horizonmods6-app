@@ -17,6 +17,33 @@ pub trait Fs: Send + Sync {
 
 pub struct RealFs;
 
+/// Takes the read-only mark off a file and returns it, so that it can be put back. `None` when there is no such file or mark.
+#[cfg(windows)]
+fn unmark(path: &Path) -> io::Result<Option<fs::Permissions>> {
+    let Some(marked) = fs::symlink_metadata(path).ok().filter(|m| m.is_file() && m.permissions().readonly()).map(|m| m.permissions()) else { return Ok(None) };
+    let mut writable = marked.clone();
+    writable.set_readonly(false);
+    fs::set_permissions(path, writable)?;
+    Ok(Some(marked))
+}
+
+/// Waits until the file is on disk. Windows only does that through a writable handle, and a copy of a read-only file is
+/// read-only itself, so the mark is taken off for that moment.
+#[cfg(windows)]
+fn flush(path: &Path) -> io::Result<()> {
+    let marked = unmark(path)?;
+    let flushed = OpenOptions::new().write(true).open(path).and_then(|f| f.sync_all());
+    if let Some(marked) = marked {
+        fs::set_permissions(path, marked)?;
+    }
+    flushed
+}
+
+#[cfg(not(windows))]
+fn flush(path: &Path) -> io::Result<()> {
+    fs::File::open(path)?.sync_all()
+}
+
 impl Fs for RealFs {
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         fs::create_dir(path)
@@ -24,6 +51,17 @@ impl Fs for RealFs {
     fn remove_dir(&self, path: &Path) -> io::Result<()> {
         fs::remove_dir(path)
     }
+    #[cfg(windows)]
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        // Windows does not replace a read-only file
+        let marked = unmark(to)?;
+        fs::rename(from, to).inspect_err(|_| {
+            if let Some(marked) = marked {
+                let _ = fs::set_permissions(to, marked);
+            }
+        })
+    }
+    #[cfg(not(windows))]
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         fs::rename(from, to)
     }
@@ -31,8 +69,12 @@ impl Fs for RealFs {
         fs::hard_link(from, to)
     }
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        // a read-only copy that an interrupted try left behind
+        if fs::symlink_metadata(to).is_ok_and(|m| m.is_file() && m.permissions().readonly()) {
+            fs::remove_file(to)?;
+        }
         fs::copy(from, to)?;
-        OpenOptions::new().write(true).open(to)?.sync_all()
+        flush(to)
     }
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
