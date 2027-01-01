@@ -1296,6 +1296,7 @@ export function Workshop() {
   const [deleting, setDeleting] = useState(false);
   const [whyDelete, setWhyDelete] = useState("");
   const toast = useApp((s) => s.toast);
+  // "owner/mod@1.0.0": another mod may have a version with the same number
   const [withdrawing, setWithdrawing] = useState<string | null>(null);
   const [deletingRev, setDeletingRev] = useState<string | null>(null);
   const [why, setWhy] = useState("");
@@ -1448,13 +1449,13 @@ export function Workshop() {
                       {v.note && <p className="ws-note small">{v.note}</p>}
                       {!former && v.status === "published" && !v.revoked && <WorksOn ident={project.ident} version={v} onChange={() => refresh()} />}
                       {!former && v.status === "published" && !v.revoked && typeof v.changelog === "string" && <ChangelogEdit key={`${project.id}@${v.rev}`} ident={project.ident} version={v} />}
-                      {(v.status === "published" || v.status === "in_review") && withdrawing !== v.rev && (
-                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(v.rev); setWhy(""); }}>Withdraw {v.rev}…</button></div>
+                      {(v.status === "published" || v.status === "in_review") && withdrawing !== `${project.ident}@${v.rev}` && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => { setWithdrawing(`${project.ident}@${v.rev}`); setWhy(""); }}>Withdraw {v.rev}…</button></div>
                       )}
-                      {(v.status === "in_review" || v.status === "changes_requested") && deletingRev !== v.rev && withdrawing !== v.rev && (
-                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(v.rev)}>Delete {v.rev}…</button></div>
+                      {(v.status === "in_review" || v.status === "changes_requested") && deletingRev !== `${project.ident}@${v.rev}` && withdrawing !== `${project.ident}@${v.rev}` && (
+                        <div><button type="button" className="btn btn-s btn-ghost" onClick={() => setDeletingRev(`${project.ident}@${v.rev}`)}>Delete {v.rev}…</button></div>
                       )}
-                      {deletingRev === v.rev && (
+                      {deletingRev === `${project.ident}@${v.rev}` && (
                         <div className="ws-new" role="group" aria-label={`Delete ${v.rev}`}>
                           <span className="ws-hint">Deletes {v.rev} and the pack you uploaded for it from the server, for example if a private file went in by mistake. The version number can be used again. This can't be undone.</span>
                           <div className="toolbar">
@@ -1463,7 +1464,7 @@ export function Workshop() {
                           </div>
                         </div>
                       )}
-                      {withdrawing === v.rev && (
+                      {withdrawing === `${project.ident}@${v.rev}` && (
                         <form className="ws-new" onSubmit={(e) => {
                           e.preventDefault();
                           void act(() => backend.workshop.withdrawVersion(project.ident, v.rev, why.trim()).then(() => true), `${v.rev} withdrawn`).then((ok) => { if (ok) { setWithdrawing(null); refresh(); } });
