@@ -300,7 +300,8 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (left?.length) get().toast("error", `Not everything is back to stock. ${left.join(" ")}`, true);
         else if (left) get().toast("ok", "Reset to stock. The game files are original again.");
         await reload(); },
-      activateLoadout: async (id) => { await act(() => backend.loadouts.activate(id), "Loadout switched"); await reload();
+      activateLoadout: async (id) => { const done = await act(() => backend.loadouts.activate(id).then(() => true), "Loadout switched"); await reload();
+        if (!done) return; // what is on is still the person's own choice
         // a loadout may come from somebody else and have a program on that was never agreed to here
         const on = unagreedCode(get().mods.filter((m) => m.enabled));
         set({ codeAsk: on.map((m) => ({ ident: m.ident, title: m.title, code: [m.title], isOn: true })) });
