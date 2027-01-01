@@ -238,9 +238,54 @@ fn open_vault(path: &Path, now: i64) -> Res<(Vault, Option<String>)> {
 }
 
 fn without_home(line: &str) -> String {
-    let Some(home) = std::env::home_dir() else { return line.to_owned() };
+    let Some(home) = std::env::home_dir() else { return hide_names(line) };
     let names = [Some(home.display().to_string()), hz_locate::short_name(&home)];
-    names.into_iter().flatten().filter(|h| h.len() > 3).fold(line.to_owned(), |line, h| hide_home(&line, &h, cfg!(windows)))
+    hide_names(&names.into_iter().flatten().filter(|h| h.len() > 3).fold(line.to_owned(), |line, h| hide_home(&line, &h, cfg!(windows))))
+}
+
+fn is_slash(c: char) -> bool {
+    c == '/' || c == '\\'
+}
+
+/// What is left of `at` after this path, or None when it does not start with it: either slash, any number of them, any letter case.
+fn after_path<'a>(mut at: &'a str, path: &str) -> Option<&'a str> {
+    for h in path.chars() {
+        let c = at.chars().next()?;
+        if is_slash(h) && is_slash(c) {
+            at = at.trim_start_matches(is_slash);
+        } else if c.to_lowercase().eq(h.to_lowercase()) {
+            at = &at[c.len_utf8()..];
+        } else {
+            return None;
+        }
+    }
+    Some(at)
+}
+
+/// `line` without the names of other people in paths: someone else's user folder, an old one on another drive, a USB disk on Linux.
+fn hide_names(line: &str) -> String {
+    let (mut out, mut rest, mut before) = (String::with_capacity(line.len()), line, ' ');
+    while let Some(c) = rest.chars().next() {
+        let marks: &[&str] = match before {
+            ':' => &["/users/"],
+            b if b.is_alphanumeric() || is_slash(b) || "~.-_".contains(b) => &[],
+            _ => &["/home/", "/run/media/", "/media/"],
+        };
+        let Some(left) = is_slash(c).then(|| marks.iter().find_map(|m| after_path(rest, m))).flatten() else {
+            out.push(c);
+            before = c;
+            rest = &rest[c.len_utf8()..];
+            continue;
+        };
+        // a name can hold spaces, so it goes on to the next slash; with none in this path it ends at the first space
+        let end = left.find(|c| is_slash(c) || "\"<>|:*?\n\r".contains(c)).filter(|&i| left[i..].starts_with(is_slash));
+        let end = end.or_else(|| left.find(|c: char| c.is_whitespace() || "\"'<>|:*?,;".contains(c))).unwrap_or(left.len());
+        let name = &left[..end];
+        out.push_str(&rest[..rest.len() - left.len()]);
+        out.push_str(if name.is_empty() || ["public", "default", "all users"].contains(&name.to_lowercase().as_str()) { name } else { "(name)" });
+        (before, rest) = (')', &left[end..]);
+    }
+    out
 }
 
 /// `line` with every spelling of the home folder as ~. On Windows git and cores write the same folder with other slashes,
@@ -249,24 +294,9 @@ fn hide_home(line: &str, home: &str, windows: bool) -> String {
     if !windows {
         return line.replace(home, "~");
     }
-    let slash = |c: char| c == '/' || c == '\\';
-    /// What is left of `at` after the home folder, or None when it does not start with it.
-    fn after<'a>(mut at: &'a str, home: &str, slash: impl Fn(char) -> bool + Copy) -> Option<&'a str> {
-        for h in home.chars() {
-            let c = at.chars().next()?;
-            if slash(h) && slash(c) {
-                at = at.trim_start_matches(slash);
-            } else if c.to_lowercase().eq(h.to_lowercase()) {
-                at = &at[c.len_utf8()..];
-            } else {
-                return None;
-            }
-        }
-        Some(at)
-    }
     let (mut out, mut rest) = (String::with_capacity(line.len()), line);
     while let Some(c) = rest.chars().next() {
-        if let Some(left) = after(rest, home, slash) {
+        if let Some(left) = after_path(rest, home) {
             out.push('~');
             rest = left;
         } else {
@@ -342,7 +372,8 @@ impl Backend {
         self.dirs.root.join("logs").join("horizonmods.log")
     }
 
-    /// One line in a small log of what went wrong, for a report. The home folder, which holds the person's name, is written as ~.
+    /// One line in a small log of what went wrong, for a report. The home folder, which holds the person's name, is written as ~,
+    /// and the names of other user folders as (name).
     pub(crate) fn log(&self, line: &str) {
         use std::io::Write;
         const MAX: u64 = 256 * 1024;

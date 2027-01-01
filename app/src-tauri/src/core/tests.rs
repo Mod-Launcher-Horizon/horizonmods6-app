@@ -3551,6 +3551,24 @@ fn the_home_folder_is_hidden_however_a_program_writes_it() {
     assert_eq!(super::hide_home("/home/ann/x /HOME/ann", "/home/ann", false), "~/x /HOME/ann", "capitals count outside Windows");
 }
 
+#[test]
+fn the_names_of_other_people_in_paths_stay_out_of_a_report() {
+    let e = Env::new();
+    for (line, want) in [
+        (r"no access to C:\Users\Jane Doe\Games\x.exe, D:\Users\jdoe\a", r"no access to C:\Users\(name)\Games\x.exe, D:\Users\(name)\a"),
+        ("git: 'd:/users/Jane O'Doe/mod' is not yours", "git: 'd:/users/(name)/mod' is not yours"),
+        (r#"{"game":"E:\\Users\\jane\\games"}"#, r#"{"game":"E:\\Users\\(name)\\games"}"#),
+        (r"E:\Users\jdoe is gone, E:\Users\jdoe", r"E:\Users\(name) is gone, E:\Users\(name)"),
+        ("could not read /home/jane/x and /run/media/jane/disk/y", "could not read /home/(name)/x and /run/media/(name)/disk/y"),
+        (r"C:\Users\Public\Games\x, D:\Games\home\a\users\b\media\c", r"C:\Users\Public\Games\x, D:\Games\home\a\users\b\media\c"),
+        ("https://example.org/home/a/media/b/users/c: 404", "https://example.org/home/a/media/b/users/c: 404"),
+    ] {
+        e.b.log(line);
+        let text = e.b.report_text();
+        assert!(text.ends_with(&format!(" {want}")), "{want}\n{text}");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn the_short_name_of_the_home_folder_is_hidden_too() {
