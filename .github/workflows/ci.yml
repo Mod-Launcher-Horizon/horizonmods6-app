@@ -88,6 +88,11 @@ jobs:
           if ((Get-ItemProperty $run).HorizonMods -ne "`"$moved\hz-app.exe`" --hidden") { throw "HorizonMods still starts from its old folder" }
           Start-Process $setup -ArgumentList "/S", "/D=$($app.Replace('/', '\'))" -Wait
           if (!(Test-Path "$app/hz-app.exe") -or (Test-Path $moved)) { throw "HorizonMods did not move back" }
+          # the same when the old folder was deleted by hand
+          Remove-Item $app -Recurse -Force
+          Start-Process $setup -ArgumentList "/S", "/D=$moved" -Wait
+          if ((Get-ItemProperty $run).HorizonMods -ne "`"$moved\hz-app.exe`" --hidden") { throw "HorizonMods still starts from a folder that is gone" }
+          Start-Process $setup -ArgumentList "/S", "/D=$($app.Replace('/', '\'))" -Wait
           cargo run -q -p hz-apply --example modded_game -- place "$data/state" $game
           Remove-App
           cargo run -q -p hz-apply --example modded_game -- stock "$data/state" $game
