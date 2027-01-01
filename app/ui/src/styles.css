@@ -1134,3 +1134,13 @@ progress::-moz-progress-bar { background: var(--hz-accent); }
 .ws-first-steps .ws-starter { list-style: none; }
 /* the smallest window at 115%: a narrower details panel, so the table keeps every column (the panel sits outside .home) */
 @media (max-width: 900px) { .body:has(table.list) .panel-side { width: 168px; padding: 12px; } .main:has(table.list) { padding-left: 12px; padding-right: 12px; } }
+
+/* Windows contrast themes paint every background in one colour. What says on, off or chosen by its background alone says it here in the theme's own colours. */
+@media (forced-colors: active) {
+  .switch { border: 1px solid ButtonText; } .switch-knob { top: 2px; left: 2px; background: ButtonText; } .switch[aria-checked="true"] .switch-knob { left: 20px; background: HighlightText; }
+  .switch[aria-checked="true"], .dot-on, .seg-ok, .steps i.on, .tour-dots i.on { background: Highlight; }
+  .dot, .seg, .seg-legend i, .steps i, .tour-dots i { border: 1px solid CanvasText; } .seg-warn { background: Mark; } .seg-clash { background: LinkText; }
+  progress { border: 1px solid CanvasText; } progress::-webkit-progress-value { background: Highlight; }
+  .tab.active, .side-link.active, .segmented button.on, .facet[aria-pressed="true"], .palette-list li.on, .set-nav button[aria-current], .mv-tabs button[aria-selected="true"], .ws-tabs button.on, .profile-tabs button.on { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.tab.active, .side-link.active, .facet[aria-pressed="true"], .palette-list li.on, .mv-tabs button[aria-selected="true"]) * { color: inherit; }
+}
