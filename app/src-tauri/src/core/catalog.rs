@@ -157,6 +157,20 @@ impl Backend {
         }
     }
 
+    /// For one of many requests in a row, such as the download of every update there is: a server that has had enough requests
+    /// for the moment is asked again as soon as it allows. Waits a minute or so: never for the background loop, which also takes out revoked mods.
+    fn gateway_get_patiently(&self, path: &str) -> Res<String> {
+        for _ in 0..3 {
+            match self.gateway_get_text(path) {
+                Err(e) if let Some(seconds) = e.context.get(super::api::RETRY_AFTER).and_then(|s| s.parse().ok()).filter(|s| *s <= 90) => {
+                    std::thread::sleep(std::time::Duration::from_secs(seconds));
+                }
+                other => return other,
+            }
+        }
+        self.gateway_get_text(path)
+    }
+
     pub(crate) fn gateway_get_json(&self, path: &str) -> Res<Value> {
         let text = self.gateway_get_text(path)?;
         serde_json::from_str(&text).map_err(|_| invalid("The server sent something unexpected."))
@@ -241,6 +255,11 @@ impl Backend {
     /// Queues a download. The ticket must point back at our own gateway, and the file is verified
     /// against the size and hash the gateway promised before anything is unpacked.
     pub fn catalog_install(&self, ident: &str, rev: Option<&str>) -> Res<Transfer> {
+        self.install_from_server(ident, rev, true)
+    }
+
+    /// `patient`: wait for a busy server. Without it, its "too many requests" comes back at once.
+    pub(crate) fn install_from_server(&self, ident: &str, rev: Option<&str>, patient: bool) -> Res<Transfer> {
         require_ident(ident)?;
         let rev = match rev {
             Some(r) => r.to_owned(),
@@ -254,7 +273,8 @@ impl Backend {
         // With the signed index in use, only a reviewed release is installed, and the file must be the one reviewed.
         let reviewed = self.index_release(ident, &rev)?;
         let base = self.gateway_base()?;
-        let ticket: Ticket = serde_json::from_str(&self.gateway_get_text(&format!("mods/{ident}/versions/{rev}/download"))?)
+        let path = format!("mods/{ident}/versions/{rev}/download");
+        let ticket: Ticket = serde_json::from_str(&if patient { self.gateway_get_patiently(&path) } else { self.gateway_get_text(&path) }?)
             .map_err(|_| invalid("The server sent an unusable download ticket."))?;
         let url = Url::parse(&ticket.url).map_err(|_| invalid("The server sent an unusable download address."))?;
         if url.origin() != base.origin() {

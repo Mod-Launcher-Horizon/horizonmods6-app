@@ -175,7 +175,7 @@ impl Backend {
             if lock(&self.book).items.iter().any(|x| x.vault_id != row && x.ident == ident && x.rev == rev) {
                 continue;
             }
-            if let Err(e) = self.catalog_install(&ident, Some(&rev)) {
+            if let Err(e) = self.install_from_server(&ident, Some(&rev), false) {
                 // a full disk is worth saying instead of "interrupted": trying again will not help by itself
                 if e.message.starts_with(NO_SPACE) {
                     let mut book = lock(&self.book);
