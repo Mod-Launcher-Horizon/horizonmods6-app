@@ -17,7 +17,7 @@ const MAIN_STEPS: Step[] = [
   { route: "/garage", target: ".table-wrap", title: "Garage", text: "Everything you have installed. Switch mods on or off, pin a version, change options or uninstall. You can also drop a .hzpack file on the window." },
   { route: "/sequence", target: ".main", title: "Sequence", text: "When two mods change the same file, the one lower in the list wins. Sequence shows conflicts in plain words and lets you pick the winner." },
   { route: "/", target: ".btn-launch", title: "Launch", text: "Starts the game with your mods. Modded uses your loadout, Stock runs the untouched game, Safe finds the mod that crashes it." },
-  { route: "/", target: ".hero-actions .btn-ghost:last-child", title: "Always a way back", text: "Reset to stock puts every original file back. HorizonMods keeps a journal of what it changed, so this works even if something goes wrong." },
+  { route: "/", target: ".hero-actions > .btn:last-child", title: "Always a way back", text: "Reset to stock puts every original file back. HorizonMods keeps a journal of what it changed, so this works even if something goes wrong." },
   { title: "Find anything", text: "Press Ctrl+K from anywhere to jump to a mod, a page or an action. Settings has this tour again whenever you want it." },
 ];
 
@@ -33,7 +33,7 @@ export const WORKSHOP_STEPS: Step[] = [
   { target: ".ws-head .btn", title: "Come back any time", text: "This tutorial is always one click away from here." },
 ];
 
-export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void; steps?: Step[]; onStep?(step: Step): void }) {
+export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { /** `settings`: closed with the keys that open the settings. */ onClose(settings?: boolean): void; steps?: Step[]; onStep?(step: Step): void }) {
   const navigate = useNavigate();
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -68,7 +68,7 @@ export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
       // the search and the settings open at once, not unseen beneath the tour (its last step names Ctrl+K)
-      else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key === ",")) onClose();
+      else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key === ",")) onClose(e.key === ",");
       else if (e.key === "Tab") {
         // the page behind is dimmed and out of reach until the tour is closed
         const f = [...(card.current?.querySelectorAll<HTMLElement>("button") ?? [])];
@@ -106,7 +106,7 @@ export function Tour({ onClose, steps = MAIN_STEPS, onStep }: { onClose(): void;
         <p>{step.text}</p>
         <div className="tour-dots" aria-hidden="true">{steps.map((_, n) => <i key={n} className={n === i ? "on" : ""} />)}</div>
         <div className="tour-actions">
-          <button type="button" className="btn btn-ghost btn-s" onClick={onClose}>{last ? "Close" : "Skip"}</button>
+          <button type="button" className="btn btn-ghost btn-s" onClick={() => onClose()}>{last ? "Close" : "Skip"}</button>
           <span>
             {i > 0 && <button type="button" className="btn btn-s" onClick={() => setI(i - 1)}>Back</button>}{" "}
             <button ref={next} type="button" className="btn btn-primary btn-s" onClick={() => (last ? onClose() : setI(i + 1))}>{last ? "Done" : "Next"}</button>

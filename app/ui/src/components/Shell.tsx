@@ -293,12 +293,16 @@ export function Shell() {
     return () => window.removeEventListener("resize", place);
   }, [pathname, items.length]);
 
-  const closeTour = () => {
+  const closeTour = (settings?: boolean) => {
     disk.setItem(TOUR_KEY, "1");
     touring.current = false;
     setTour(false);
-    if (afterTour.current) navigate(afterTour.current);
+    const page = afterTour.current;
     afterTour.current = null;
+    if (!page) return;
+    if (!settings) return navigate(page);
+    // the same key press opens the settings (useShortcuts, before or after this): the page goes one step behind them, not in front
+    setTimeout(() => { navigate(page, { replace: true }); navigate("/settings"); });
   };
 
   return (

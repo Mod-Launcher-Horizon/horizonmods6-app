@@ -58,4 +58,33 @@ describe("the tour of a first start", () => {
     await closed();
     expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
   });
+
+  it("points at what each step is about", async () => {
+    start(new MockBackend({ simulate: false }));
+    await tour();
+    const unseen: string[] = [];
+    for (let n = 1; n < 9; n++) {
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      const title = document.querySelector(".tour-card h2")!.textContent!;
+      if (title === "Find anything") continue; // the one step that is about no place
+      await waitFor(() => expect(document.querySelector(".tour-hole")).not.toBeNull(), { timeout: 1500 }).catch(() => unseen.push(title));
+    }
+    expect(unseen).toEqual([]);
+  });
+
+  it("opens the settings with Ctrl+, also when a link is waiting, which is then one step back", async () => {
+    const backend = new MockBackend({ simulate: false });
+    vi.spyOn(backend.system, "pendingLink").mockResolvedValueOnce({ kind: "mod", ident: "kestrel/pulse-hook-kit" });
+    start(backend);
+    await tour();
+    await waitFor(() => expect(at).toBe("/"));
+    act(() => backend.setOnline(false)); // anything that draws the window again changes which of the two hears the keys first
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    await closed();
+    await waitFor(() => expect(at).toBe("/settings"));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(at).toBe("/settings");
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    await waitFor(() => expect(at).toBe("/discover?mod=kestrel/pulse-hook-kit"));
+  });
 });
