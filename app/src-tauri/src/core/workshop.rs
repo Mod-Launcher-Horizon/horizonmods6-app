@@ -291,7 +291,8 @@ fn is_image_name(rel: &str) -> bool {
 
 /// Accepts a GitHub, GitLab or Codeberg address (`https://github.com/owner/repo(.git)`, `gitlab.com/group/project`,
 /// `codeberg.org/owner/repo`, ...), a bare `owner/repo` (GitHub) or a Radicle id (`rad:z...` / `rad://z...`).
-/// Returns the git remote and a folder name; both are built from checked parts, so nothing can be read as a git option.
+/// Returns the git remote and the folder it is imported to, below the imports folder and one of its own for each repository: two
+/// repositories may have the same name. Both are built from checked parts, so nothing can be read as a git option.
 pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
     let s = raw.trim().trim_end_matches('/');
     if let Some(rid) = s.strip_prefix("rad://").or_else(|| s.strip_prefix("rad:")) {
@@ -310,8 +311,7 @@ pub(super) fn parse_repo(raw: &str) -> Res<(String, String)> {
     match found {
         Some((kind, path)) => {
             let host = FORGES.iter().find(|(k, _)| *k == kind).map(|(_, h)| *h).unwrap_or("github.com");
-            let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
-            Ok((format!("https://{host}/{path}.git"), name))
+            Ok((format!("https://{host}/{path}.git"), format!("{host}/{}", path.to_lowercase())))
         }
         None => Err(invalid("Use a repository address like github.com/you/your-mod, gitlab.com/you/your-mod or codeberg.org/you/your-mod, owner/repo for GitHub, or a Radicle id (rad:z...).")),
     }
@@ -833,17 +833,31 @@ impl Backend {
 
     pub(super) fn import_from(&self, remote: &str, name: &str) -> Res<FolderScan> {
         let dest = self.dirs.imports.join(name);
-        remove_tree(&dest)?;
-        if let Err(e) = git_clone(remote, &dest) {
-            let _ = remove_tree(&dest);
+        // Beside the one of an earlier import, which stays until the new one is complete: without a connection nothing is lost.
+        let beside = |mark: &str| dest.with_file_name(format!("{mark}{}", dest.file_name().unwrap_or_default().to_string_lossy()));
+        let (fresh, old) = (beside(".new-"), beside(".old-"));
+        remove_tree(&fresh)?;
+        std::fs::create_dir_all(dest.parent().unwrap_or(&dest))?;
+        let cloned = git_clone(remote, &fresh).and_then(|()| {
+            remove_tree(&fresh.join(".git"))?; // history is not part of a pack
+            // shortcut: the size is checked after the download, so a huge repository is fetched before it is refused; use a partial clone filter if that matters.
+            if tree_size(&fresh) > MAX_IMPORT {
+                return Err(invalid("The repository is larger than 500 MiB. Import a smaller one, or choose a folder with just the finished files."));
+            }
+            if dest.exists() {
+                remove_tree(&old)?;
+                std::fs::rename(&dest, &old).map_err(|_| invalid("The folder of the last import is in use, so nothing was changed. Close what has it open, then import again."))?;
+            }
+            std::fs::rename(&fresh, &dest).map_err(|e| {
+                let _ = std::fs::rename(&old, &dest);
+                invalid(format!("Could not put the import in its folder: {}.", hz_kernel::io_message(&e)))
+            })
+        });
+        if let Err(e) = cloned {
+            let _ = remove_tree(&fresh);
             return Err(e);
         }
-        remove_tree(&dest.join(".git"))?; // history is not part of a pack
-        // shortcut: the size is checked after the download, so a huge repository is fetched before it is refused; use a partial clone filter if that matters.
-        if tree_size(&dest) > MAX_IMPORT {
-            let _ = remove_tree(&dest);
-            return Err(invalid("The repository is larger than 500 MiB. Import a smaller one, or choose a folder with just the finished files."));
-        }
+        let _ = remove_tree(&old);
         let mut scan = self.workshop_scan_folder(&dest.display().to_string())?;
         // The clone has no history left, so the repository is the one that was asked for.
         scan.repo = remote_ref(remote).map(|(kind, name)| RepoRef { kind: kind.to_owned(), name, prefix: String::new() });
@@ -1131,7 +1145,9 @@ mod tests {
         for ok in ["github.com/ann/Tide-Lines", "https://github.com/ann/tide.lines.git", "ann/tide_lines", " https://github.com/ann/x/ "] {
             assert!(parse_repo(ok).unwrap().0.starts_with("https://github.com/ann/"), "{ok}");
         }
-        assert_eq!(parse_repo("ann/Tide-Lines").unwrap(), ("https://github.com/ann/Tide-Lines.git".to_owned(), "tide-lines".to_owned()));
+        assert_eq!(parse_repo("ann/Tide-Lines").unwrap(), ("https://github.com/ann/Tide-Lines.git".to_owned(), "github.com/ann/tide-lines".to_owned()));
+        let folder = |raw: &str| parse_repo(raw).unwrap().1;
+        assert!(folder("ann/mod") != folder("bob/mod") && folder("ann/mod") != folder("codeberg.org/ann/mod"), "two repositories never share a folder");
         let rid = "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5";
         assert_eq!(parse_repo(rid).unwrap().0, "rad://z3gqcJUoA1n9HaHKufZs5FCSGazv5");
         for bad in ["", "ann", "--upload-pack=x/y", "ann/--evil", "-ann/x", "ann/x/tree/main", "https://evil.com/ann/x", "file:///c/x", "ann/..", "ann/x y", "rad:abc", "rad:z0OIl0OIl0OIl0OIl0OIl0OIl", "a_b/x"] {
@@ -1141,9 +1157,9 @@ mod tests {
 
     #[test]
     fn gitlab_and_codeberg_addresses_are_parsed_strictly() {
-        assert_eq!(parse_repo("https://gitlab.com/lights/sub/Glow.git").unwrap(), ("https://gitlab.com/lights/sub/Glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("https://gitlab.com/lights/sub/Glow.git").unwrap(), ("https://gitlab.com/lights/sub/Glow.git".to_owned(), "gitlab.com/lights/sub/glow".to_owned()));
         assert_eq!(parse_repo("gitlab.com/ann/tide").unwrap().0, "https://gitlab.com/ann/tide.git");
-        assert_eq!(parse_repo("https://codeberg.org/cora/glow/").unwrap(), ("https://codeberg.org/cora/glow.git".to_owned(), "glow".to_owned()));
+        assert_eq!(parse_repo("https://codeberg.org/cora/glow/").unwrap(), ("https://codeberg.org/cora/glow.git".to_owned(), "codeberg.org/cora/glow".to_owned()));
         assert_eq!(parse_repo("codeberg.org/cora_b/glow").unwrap().0, "https://codeberg.org/cora_b/glow.git", "Codeberg owners may have _");
         for bad in [
             "https://gitlab.com/ann/x/-/tree/main", // a GitLab page, not a project

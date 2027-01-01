@@ -1647,6 +1647,9 @@ fn importing_a_repository_scans_its_files_without_git_history() {
     assert!(!e.b.dirs.imports.join("demo/.git").exists());
     // importing again replaces the folder instead of failing on the existing one
     assert!(e.b.import_from(url.as_str(), "demo").is_ok());
+    // an import that fails leaves the one that is there alone
+    assert!(e.b.import_from("file:///no/such/repo", "demo").is_err());
+    assert!(e.b.dirs.imports.join("demo/README.md").is_file());
     // a failed clone leaves nothing behind and explains itself
     let err = e.b.import_from("file:///no/such/repo", "gone").unwrap_err();
     assert!(err.message.contains("Could not import"), "{err}");
