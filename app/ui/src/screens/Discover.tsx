@@ -185,6 +185,8 @@ export function Discover() {
   const [loading, setLoading] = useState(false);
   const query = useRef("");
   const [error, setError] = useState<string | null>(null);
+  /** The answer takes a while: what is on screen belongs to the question before. */
+  const [waiting, setWaiting] = useState(false);
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState<string | null>(params.get("mod"));
   const linked = params.get("mod");
@@ -209,10 +211,12 @@ export function Discover() {
   useEffect(() => {
     let alive = true;
     query.current = key;
+    const late = setTimeout(() => setWaiting(true), 300); // a quick answer needs no word about it
     Promise.all([find(1), backend.catalog.discover()])
       .then(([result, d]) => { if (alive) { setData({ result, sections: d.sections }); setPage({ n: 1, end: false }); setError(null); } })
-      .catch((e: Error) => { if (alive) setError(e.message); });
-    return () => { alive = false; };
+      .catch((e: Error) => { if (alive) setError(e.message); })
+      .finally(() => { if (alive) { clearTimeout(late); setWaiting(false); } });
+    return () => { alive = false; clearTimeout(late); };
   }, [backend, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const more = async () => {
     setLoading(true);
@@ -260,7 +264,7 @@ export function Discover() {
           </label>
         </div>
         {error && (
-          <div role="alert" className="note note-warn">{error} <button type="button" className="btn btn-s" onClick={() => setRetry((n) => n + 1)}>Try again</button></div>
+          <div role="alert" className="note note-warn">{error} <button type="button" className="btn btn-s" onClick={() => setRetry((n) => n + 1)}>Try again</button>{waiting && <span role="status" className="muted small"> Asking again</span>}</div>
         )}
         {shared && <p className="note">Is <span className="mono">{shared}</span> a bundle code somebody gave you? <button type="button" className="btn btn-s" onClick={() => navigate(`/bundle/${shared}`)}>Open the bundle</button></p>}
         {!data && !error && <div className="grid" aria-busy="true" aria-label="Loading mods">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skeleton" />)}</div>}
@@ -273,12 +277,12 @@ export function Discover() {
         ))}
         {data && !error && (items.length ? (
           <section aria-label={browsing ? restTitle : "Matching mods"}>
-            <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" || hideInstalled ? " in all" : ""}</span></div>
+            <div className="sec-head"><h2>{restTitle}</h2><span className="muted small" role="status">{waiting ? "Searching" : <>{total} {total === 1 ? "mod" : "mods"}{restTitle === "More mods" || hideInstalled ? " in all" : ""}</>}</span></div>
             {hideInstalled && rest.length === 0 && <p className="muted small">All of these are installed already.</p>}
-            <div ref={grid} className="grid">{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
+            <div ref={grid} className={waiting ? "grid d-before" : "grid"} aria-busy={waiting}>{rest.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
             {!page.end && items.length < total && <p className="more-row"><button type="button" className="btn" disabled={loading} onClick={() => void more()}>{loading ? "Loading" : "Show more"}</button> <span className="muted small">{items.length} of {total} {hideInstalled ? "loaded, installed ones hidden" : "shown"}</span></p>}
           </section>
-        ) : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); setHideInstalled(false); }}>Clear filters</button></Empty>)}
+        ) : waiting ? <p className="muted small" role="status">Searching</p> : !browsing && !shared && <Empty title="Nothing matches">Try fewer filters or another spelling. <button type="button" className="btn btn-s" onClick={() => { setQ(""); setDebounced(""); setTopic(null); setFits(false); setCode(false); setHideInstalled(false); }}>Clear filters</button></Empty>)}
       </section>
       {open && <Detail key={open} ident={open} onClose={close} />}
     </div>
