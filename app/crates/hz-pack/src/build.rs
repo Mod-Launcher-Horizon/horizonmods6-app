@@ -23,6 +23,13 @@ fn collect(dir: &Path, prefix: &str, exclude: &[String], out: &mut Vec<(String, 
         if (ty.is_dir() && matches!(name.as_str(), ".git" | "node_modules")) || (ty.is_file() && name.to_ascii_lowercase().ends_with(".hzpack")) {
             continue;
         }
+        // a folder too deep to hold anything that fits is not gone into
+        if let Some(why) = hz_kernel::entry_path::path_too_long(&if ty.is_dir() { format!("{rel}/") } else { rel.clone() }) {
+            if is_excluded(&rel, exclude) {
+                continue;
+            }
+            return Err(AppError::new(ErrorCode::Invalid, why).with("path", rel));
+        }
         if ty.is_symlink() {
             if is_excluded(&rel, exclude) {
                 continue;
