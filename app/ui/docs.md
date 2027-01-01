@@ -83,7 +83,7 @@ Arguments in braces; all return the contract type of the matching `Backend` meth
 | loadouts | `hz_loadouts_rename` | `{ id, name }` |
 | loadouts | `hz_loadouts_remove` | `{ id }` |
 | loadouts | `hz_loadouts_activate` | `{ id }` |
-| loadouts | `hz_loadouts_export` | `{ id, path }` |
+| loadouts | `hz_loadouts_export` | `{ id, path }` → the name of the file written. A file that is there already is never replaced: the new one gets a number, `Name (2).hzloadout` |
 | loadouts | `hz_loadouts_import` | `{ path }` |
 | loadouts | `hz_loadouts_share` | `{ id }` → `{ code, link, shared, leftOut }` (the mods that are on, as an unlisted bundle of published mods; needs a sign-in) |
 | loadouts | `hz_loadouts_unshare` | `{ code }` (the code stops opening) |

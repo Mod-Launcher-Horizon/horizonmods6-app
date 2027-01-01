@@ -36,14 +36,14 @@ export function Loadouts() {
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   const [, once] = useOnce();
   /** `key` names the button, so that a double click does it once. */
-  const run = async (fn: () => Promise<unknown>, ok: string, key: string) => (await once(async () => {
+  const run = async (fn: () => Promise<unknown>, ok: string | undefined, key: string) => (await once(async () => {
     const done = (await act(async () => { await fn(); return true; }, ok)) === true;
     if (done) await refresh();
     return done;
   }, key)) === true;
   const exportOne = async (l: Loadout) => {
     const dir = await backend.system.pickFolder();
-    if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`), "Loadout exported", `export ${l.id}`);
+    if (dir) await run(() => backend.loadouts.exportTo(l.id, `${dir}/${fileName(l.name)}.hzloadout`).then((name) => toast("ok", `Loadout exported as ${name}`)), undefined, `export ${l.id}`);
   };
   const shareOne = async (l: Loadout) => {
     if (!member) return setAskSignIn(true);

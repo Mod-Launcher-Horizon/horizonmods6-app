@@ -269,3 +269,15 @@ fn a_copy_of_a_loadout_made_while_18_plus_mods_are_held_gets_them_back_too() {
     let on = e.b.vault().entries(copy.id.parse().unwrap()).unwrap();
     assert!(on.iter().all(|x| x.enabled), "{on:?}");
 }
+
+#[test]
+fn exporting_a_loadout_never_replaces_a_file_that_is_there() {
+    let e = shared_pc();
+    let l = e.b.loadouts_list().unwrap().into_iter().find(|l| l.active).unwrap();
+    let file = e.scratch.path().join("night.hzloadout");
+    std::fs::write(&file, "an older one").unwrap();
+    assert_eq!(e.b.loadouts_export(&l.id, file.to_str().unwrap()).unwrap(), "night (2).hzloadout");
+    assert_eq!(e.b.loadouts_export(&l.id, file.to_str().unwrap()).unwrap(), "night (3).hzloadout");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "an older one");
+    e.b.loadouts_import(e.scratch.path().join("night (2).hzloadout").to_str().unwrap()).unwrap();
+}

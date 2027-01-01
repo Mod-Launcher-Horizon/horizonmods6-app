@@ -379,7 +379,7 @@ export class MockBackend implements Backend {
       this.lo.forEach((x) => (x.active = x.id === id));
       this.mods.forEach((m) => (m.enabled = l.on.has(m.ident)));
     },
-    exportTo: async (id, path) => { this.exported.push({ id, path }); },
+    exportTo: async (id, path) => { this.exported.push({ id, path }); return path.split("/").pop()!; },
     importFrom: async (path) => {
       if (!path.endsWith(".hzloadout")) throw new Error("That is not a loadout file.");
       const l = this.mkLoadout("Imported loadout", false, []);
