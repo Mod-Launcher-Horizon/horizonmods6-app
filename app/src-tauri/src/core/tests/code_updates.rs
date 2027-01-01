@@ -19,6 +19,116 @@ fn code_is_known_by_name_on_linux_too() {
 }
 
 #[test]
+fn a_pack_from_a_newer_horizonmods_says_to_update_horizonmods() {
+    let e = Env::new();
+    let plain = PackFolder::new("ann/one", "1.0.0").file("f", b"1").place("f", Some("game:/horizon/f"));
+    let pack = |change: &dyn Fn(&mut Value)| {
+        let mut manifest = plain.manifest();
+        change(&mut manifest);
+        let path = e.scratch.path().join("new.hzpack");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, body) in [("pack.json", manifest.to_string()), ("f", "1".to_owned())] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    };
+    let from_file = |p: &PathBuf| crate::error::user_message(&e.b.library_install_from_file(p.to_str().unwrap()).unwrap_err());
+    let (field, format) = (pack(&|m| m["fromTheFuture"] = json!(true)), "schema must be 2");
+    let said = from_file(&field);
+    assert!(said.contains("Update HorizonMods") && said.contains("fromTheFuture") && said.contains("creator"), "{said}");
+    let said = from_file(&pack(&|m| m["schema"] = json!(3)));
+    assert!(said.contains("Update HorizonMods") && said.contains(format), "{said}");
+    // a mistake is a mistake, whatever the version
+    let said = from_file(&pack(&|m| m["title"] = json!("")));
+    assert!(said.contains("has problems") && !said.contains("Update HorizonMods"), "{said}");
+
+    // the server took this one, so it is the launcher that is behind
+    let field = pack(&|m| m["fromTheFuture"] = json!(true));
+    ticket_for(&e, "ann/one", "1.0.0", &field);
+    reviewed(&e, "ann/one", "1.0.0", &field);
+    e.b.catalog_install("ann/one", Some("1.0.0")).unwrap();
+    wait_until("the refusal", || e.b.transfers_list()[0].state == TransferState::Failed);
+    let said = e.b.transfers_list()[0].error.clone().unwrap();
+    assert!(said.starts_with("This mod needs a newer version of HorizonMods. Update HorizonMods") && !said.contains("creator"), "{said}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_version_that_differs_only_in_capitals_takes_the_place_of_the_other() {
+    let e = Env::new();
+    let pack = |rev: &str, content: &str| e.pack(PackFolder::new("ann/one", rev).file("f", content.as_bytes()).place("f", Some("game:/horizon/f")), &format!("{content}.hzpack"));
+    let (one, three) = (pack("1.0.0-RC.1", "one"), pack("1.0.0-rc.1", "three"));
+    serve_index(&e, 1, json!([{"ident": "ann/one", "releases": [release(&e, "1.0.0-RC.1", &one), release(&e, "1.0.0-rc.1", &three)]}]), LIVE);
+    e.b.index_refresh().unwrap();
+    for (rev, content, p) in [("1.0.0-RC.1", "one", &one), ("1.0.0-rc.1", "three", &three)] {
+        put(&e, "ann/one", rev, p);
+        let all = e.b.vault().installed().unwrap();
+        assert_eq!(all.iter().map(|m| m.rev.as_str()).collect::<Vec<_>>(), [rev], "its files are the only ones there");
+        assert_eq!(std::fs::read_to_string(e.b.staged_dir("ann/one", rev).join("f")).unwrap(), content);
+    }
+}
+
+/// A pack made for a newer launcher, say. Only Windows: elsewhere the game build is not known, and nothing is updated by itself.
+#[cfg(windows)]
+#[test]
+fn an_automatic_update_this_launcher_cannot_read_is_downloaded_once() {
+    let e = Env::new();
+    std::fs::copy(PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32/where.exe"), e.game.join("Game.exe")).unwrap();
+    e.b.rescan().unwrap();
+    let build = e.b.game_status().installs[0].build.clone().unwrap();
+    let plain = |rev: &str| PackFolder::new("ann/one", rev).file("f", rev.as_bytes()).place("f", Some("game:/horizon/f"));
+    let one = e.pack(plain("1.0.0"), "one1.hzpack");
+    let newer = |rev: &str| {
+        let mut manifest = plain(rev).manifest();
+        manifest["fromTheFuture"] = json!(true);
+        let path = e.scratch.path().join(format!("{rev}.hzpack"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, body) in [("pack.json", manifest.to_string()), ("f", rev.to_owned())] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    };
+    let (two, three) = (newer("2.0.0"), newer("3.0.0"));
+    let offer = |seq, packs: &[(&str, &PathBuf)]| {
+        let releases: Vec<Value> = packs.iter().map(|(rev, p)| { let mut r = release(&e, rev, p); r["builds"] = json!([build]); r }).collect();
+        serve_index(&e, seq, json!([{"ident": "ann/one", "releases": releases}]), LIVE);
+        e.b.index_refresh().unwrap();
+    };
+    offer(1, &[("1.0.0", &one), ("2.0.0", &two)]);
+    put(&e, "ann/one", "1.0.0", &one);
+    e.b.updates_set_policy("ann/one", UpdatePolicy::Auto).unwrap();
+    e.api.on("mods/ann/one", Ok(json!({"versions": []}).to_string()));
+    ticket_for(&e, "ann/one", "2.0.0", &two);
+    ticket_for(&e, "ann/one", "3.0.0", &three);
+    let settle = || wait_until("the download", || e.b.transfers_list().iter().all(|t| matches!(t.state, TransferState::Done | TransferState::Failed)));
+    let hours = |n: usize| {
+        lock(&e.api.seen).clear();
+        for _ in 0..n {
+            e.clock.advance(3601);
+            e.b.auto_update_if_due();
+            settle();
+        }
+        assert!(e.b.is_online(), "or nothing would be asked for");
+        lock(&e.api.seen).iter().filter(|s| s.ends_with("/download")).count()
+    };
+    assert_eq!(hours(5), 1, "not again every hour");
+    // by hand it is still tried, and a later version is a new try
+    lock(&e.api.seen).clear();
+    e.b.updates_apply_mod("ann/one").unwrap();
+    settle();
+    assert_eq!(lock(&e.api.seen).iter().filter(|s| s.ends_with("/download")).count(), 1);
+    offer(2, &[("1.0.0", &one), ("2.0.0", &two), ("3.0.0", &three)]);
+    assert_eq!(hours(3), 1);
+    // and so is the same version once HorizonMods itself is another one
+    e.b.set_kv_json(&super::super::updates::refused_key("ann/one"), &("3.0.0", "another")).unwrap();
+    assert_eq!(hours(3), 1);
+}
+
+#[test]
 fn an_update_with_the_first_code_and_a_pinned_mod_wait_for_a_yes() {
     let e = Env::new();
     if cfg!(windows) {

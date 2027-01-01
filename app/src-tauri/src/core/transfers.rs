@@ -340,7 +340,12 @@ impl Backend {
         let row = self.vault().transfer(vault_id)?;
         let path = std::path::PathBuf::from(&row.dest);
         let result = (|| {
-            let manifest = read_accepted_manifest(&path)?;
+            let manifest = read_accepted_manifest(&path).inspect_err(|e| {
+                // a file that could not be opened may open the next time
+                if e.code != hz_kernel::ErrorCode::Io {
+                    self.note_refused(&ident, &rev);
+                }
+            })?;
             if manifest.ident != ident || manifest.rev != rev {
                 return Err(invalid(format!("The downloaded file is {}@{}, not {ident}@{rev}.", manifest.ident, manifest.rev)));
             }
@@ -402,15 +407,30 @@ pub(crate) fn validate_accepted(mut pack: serde_json::Value) -> Result<hz_pack::
 fn read_accepted_manifest(path: &std::path::Path) -> Result<hz_pack::PackManifest, AppError> {
     match hz_pack::read_manifest_json(File::open(path)?).ok().and_then(|v| validate_accepted(v).ok()) {
         Some(m) => Ok(m),
-        None => read_pack_manifest(path), // says what is wrong
+        // The server took this pack, so what is unknown in it came after this version of the launcher.
+        None => read_pack_manifest(path).map_err(|e| match e.context.get(PACK_PROBLEM) {
+            Some(why) => invalid(format!("This mod needs a newer version of HorizonMods. Update HorizonMods, then install the mod again. ({why})")),
+            None => e,
+        }),
     }
+}
+
+/// In the context of an error: what the check of a readable pack.json found.
+const PACK_PROBLEM: &str = "packProblem";
+
+/// The check's words for something this version has never heard of: a field, one of a few fixed words, or the format itself.
+fn is_unknown_here(problem: &str) -> bool {
+    ["unknown field", "unknown variant", "schema must be 2"].iter().any(|w| problem.contains(w))
 }
 
 /// Full `pack.json` validation of a `.hzpack` on disk (the stage step only reads what it needs to deploy).
 pub(crate) fn read_pack_manifest(path: &std::path::Path) -> Result<hz_pack::PackManifest, AppError> {
     let file = File::open(path)?;
     hz_pack::read_manifest(file).map_err(|e| match e.context.get("issues") {
-        Some(codes) => invalid(format!("This pack's pack.json has problems ({codes}).")),
+        Some(why) if is_unknown_here(why) => {
+            invalid(format!("This pack uses something this version of HorizonMods does not know, so it was not installed ({why}). Update HorizonMods. If that does not help, ask the pack's creator for a fixed file.")).with(PACK_PROBLEM, why)
+        }
+        Some(codes) => invalid(format!("This pack's pack.json has problems ({codes}).")).with(PACK_PROBLEM, codes),
         // serde's own words ("key must be a string at line 1 column 3") mean nothing to a player
         None if looks_like_json_error(&e.message) => invalid(format!("This pack's pack.json is not valid JSON, so the pack can't be read ({}). Ask its creator for a fixed file.", e.message)),
         None => e,

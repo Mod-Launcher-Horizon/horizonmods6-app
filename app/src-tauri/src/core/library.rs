@@ -74,6 +74,14 @@ impl Backend {
 
     pub(crate) fn register_installed(&self, staged: &StagedPack, source: Source, size: u64) -> Res<()> {
         let m = &staged.manifest;
+        // Windows gives 1.0.0-RC.1 and 1.0.0-rc.1 one folder, so the one that was there is not installed any more
+        if cfg!(windows) {
+            let rev = m.rev.to_string();
+            let v = self.vault();
+            for other in v.installed()?.into_iter().filter(|o| o.ident == m.ident && o.rev != rev && o.rev.eq_ignore_ascii_case(&rev)) {
+                v.remove_installed(&other.ident, &other.rev)?;
+            }
+        }
         Ok(self.vault().upsert_installed(&InstalledMod { ident: m.ident.clone(), rev: m.rev.to_string(), source, size, installed_at: self.now() })?)
     }
 
