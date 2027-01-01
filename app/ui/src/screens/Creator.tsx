@@ -71,7 +71,7 @@ export function Creator() {
       </div>
         {p.bio && <p className="profile-bio">{p.bio}</p>}
         <ul className="profile-stats" aria-label="Statistics">
-          {can && <><li><b>{compact(p.followers)}</b> {p.followers === 1 ? "follower" : "followers"}</li><li><b>{p.modCount}</b> {p.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(p.installs)}</b> installs</li></>}
+          {can && <><li><b>{compact(p.followers)}</b> {p.followers === 1 ? "follower" : "followers"}</li><li><b>{p.modCount}</b> {p.modCount === 1 ? "mod" : "mods"}</li><li><b>{compact(p.installs)}</b> {p.installs === 1 ? "install" : "installs"}</li></>}
           <li>Joined {joinedOn(p.joined)}</li>
         </ul>
         <div className="profile-tabs" role="tablist" aria-label="Profile sections" onKeyDown={tabKeys}>

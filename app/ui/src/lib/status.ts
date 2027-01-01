@@ -29,8 +29,9 @@ export function cover(ident: string): { sky: string; sun: string } {
 }
 
 export function formatBytes(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
+  // a little under the full unit: "1.0 GB", never "1000.0 MB"
+  if (n >= 999.95e6) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 999.5e3) return `${(n / 1e6).toFixed(1)} MB`;
   return n <= 0 ? "0 kB" : `${Math.max(1, Math.round(n / 1e3))} kB`;
 }
 

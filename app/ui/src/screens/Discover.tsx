@@ -6,7 +6,7 @@ import { WhatItDoes } from "../components/WhatItDoes";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Cover, Empty, Modal } from "../components/ui";
-import { ModTile, ModView, compact, modLook as look } from "../components/ModView";
+import { ModTile, ModView, compact, counted, modLook as look } from "../components/ModView";
 import { Feedback } from "../components/Feedback";
 import { useInstallState, useModUpdate } from "../lib/installState";
 import { SITE, typedBundleCode } from "../lib/share";
@@ -62,7 +62,7 @@ function Spotlight({ mod, onOpen }: { mod: ModSummary; onOpen(): void }) {
         <span className="eyebrow">FEATURED THIS WEEK</span>
         <h2>{mod.title}</h2>
         <p>{mod.blurb}</p>
-        <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {compact(mod.installs)} installs{(mod as ModSummary & { recommends?: number }).recommends ? ` · ♥ ${compact((mod as ModSummary & { recommends: number }).recommends)}` : ""}{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
+        <span className="muted small">{mod.owner} · {mod.topics[0] ?? mod.class} · {counted(mod.installs, "install")}{(mod as ModSummary & { recommends?: number }).recommends ? ` · ♥ ${compact((mod as ModSummary & { recommends: number }).recommends)}` : ""}{mod.rating ? ` · ★ ${mod.rating.toFixed(1)}` : ""}</span>
         <div className="spot-actions">
           <button type="button" className={state === "available" ? "btn btn-primary" : "btn"} disabled={state !== "available" || other} title={other ? OTHER_BUILD : undefined} onClick={() => void install(mod.ident)}><InstallText ident={mod.ident} state={state}>{state === "installed" ? "Installed" : state === "queued" ? "Queued" : other ? "Other build" : "Get"}</InstallText></button>
           <button type="button" className="btn btn-ghost" onClick={onOpen}>Details</button>
@@ -267,7 +267,7 @@ export function Discover() {
         {!error && top?.spot && <Spotlight mod={top.spot} onOpen={() => setOpen(top.spot!.ident)} />}
         {!error && top?.shelves.map((s) => (
           <section key={s.id} aria-labelledby={`sec-${s.id}`}>
-            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2><span className="muted small">{s.items.length} mods</span></div>
+            <div className="sec-head"><h2 id={`sec-${s.id}`}>{s.title}</h2><span className="muted small">{counted(s.items.length, "mod")}</span></div>
             <div className="rail">{s.items.map((m) => <Card key={m.ident} mod={m} build={build} onOpen={() => setOpen(m.ident)} />)}</div>
           </section>
         ))}
