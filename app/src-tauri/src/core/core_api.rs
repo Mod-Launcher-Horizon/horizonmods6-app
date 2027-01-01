@@ -82,6 +82,28 @@ fn read_up_to(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The same, but of a longer file the first and the last half: how the plugins loaded is told early, why the game ended last.
+fn read_ends(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    if len <= max {
+        return read_up_to(path, max);
+    }
+    let mut out = Vec::new();
+    file.by_ref().take(max / 2).read_to_end(&mut out)?;
+    out.push(b'\n'); // the two lines cut here are no JSON and are passed over
+    file.seek(SeekFrom::Start(len - max / 2))?;
+    file.take(max / 2).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+/// What a core wrote, as text. Some programs put a byte order mark before UTF-8, or write a word in the letters of the Windows
+/// code page: that costs the letter, never the rest of what it says.
+fn text_of(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+}
+
 /// The core in this folder; None when the folder does not say it is one. Nothing is started.
 pub(crate) fn read(package: &Path) -> Res<Option<Core>> {
     let file = package.join(FILE);
@@ -89,7 +111,7 @@ pub(crate) fn read(package: &Path) -> Res<Option<Core>> {
         return Ok(None);
     }
     let bad = |e: serde_json::Error| invalid(format!("{} is not understood: {e}", file.display()));
-    let value: serde_json::Value = serde_json::from_slice(&read_up_to(&file, MAX_FILE)?).map_err(bad)?;
+    let value: serde_json::Value = serde_json::from_str(&text_of(&read_up_to(&file, MAX_FILE)?)).map_err(bad)?;
     if value["api"].as_u64() != Some(API.into()) {
         let what = if value["api"].as_u64() > Some(API.into()) { "Update HorizonMods to use it." } else { "Get a newer version of the core." };
         return Err(invalid(format!("This core was made for another version of HorizonMods (core API {}, this one speaks {API}). {what}", value["api"])));
@@ -207,7 +229,7 @@ fn short(v: &serde_json::Value) -> String {
 
 fn read_report(text: &[u8]) -> Report {
     let mut r = Report::default();
-    for e in text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok()) {
+    for e in text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_str::<serde_json::Value>(&text_of(l)).ok()) {
         if e["event"] == "plugin" {
             r.loading = None;
         }
@@ -228,7 +250,7 @@ fn read_report(text: &[u8]) -> Report {
 /// and what else it says.
 fn read_answer(name: &str, out: &[u8]) -> Res<(Vec<String>, Ready)> {
     let line = out.trim_ascii_end().rsplit(|b| *b == b'\n').next().unwrap_or_default();
-    let v: serde_json::Value = serde_json::from_slice(line).map_err(|_| invalid(format!("{name} did not answer HorizonMods, so the game was not started. Install the core again, or a newer version of it.")))?;
+    let v: serde_json::Value = serde_json::from_str(&text_of(line)).map_err(|_| invalid(format!("{name} did not answer HorizonMods, so the game was not started. Install the core again, or a newer version of it.")))?;
     let mut problems: Vec<String> = v["problems"].as_array().into_iter().flatten().take(10).map(short).collect();
     match v["ok"].as_bool() {
         Some(true) => problems.clear(),
@@ -279,7 +301,7 @@ impl Backend {
 
     /// What the core has reported so far.
     pub(crate) fn core_report(&self) -> Report {
-        read_report(&read_up_to(&self.core_dir().join("events.jsonl"), MAX_EVENTS).unwrap_or_default())
+        read_report(&read_ends(&self.core_dir().join("events.jsonl"), MAX_EVENTS).unwrap_or_default())
     }
 
     /// Tells the person what the core reported. Returns why the game never started, if the core said so.
@@ -290,7 +312,10 @@ impl Backend {
         if let (Some(ran), Ok(install)) = (&report.started, self.active_install())
             && !same_file(ran, &install.raw.exe)
         {
-            self.notice("loader", &format!("{} ran the game from {}, but your mods are in {}. Choose the same folder in both.", core.name, ran.display(), install.raw.root.display()));
+            // a path with a letter that could not be read says nothing about which folder it was
+            if !ran.to_string_lossy().contains(char::REPLACEMENT_CHARACTER) {
+                self.notice("loader", &format!("{} ran the game from {}, but your mods are in {}. Choose the same folder in both.", core.name, ran.display(), install.raw.root.display()));
+            }
         }
         report.error.as_ref().filter(|_| report.started.is_none()).map(|why| format!("{} could not start the game. {why}", core.name))
     }
@@ -377,5 +402,33 @@ mod tests {
         assert_eq!(read_answer("X", br#"{"api":1,"ok":false,"problems":["No card."]}"#).unwrap().0, ["No card."]);
         assert_eq!(read_answer("X", br#"{"api":1}"#).unwrap().0.len(), 1);
         assert!(read_answer("X", b"usage: engine").is_err());
+    }
+
+    #[test]
+    fn a_byte_order_mark_or_a_letter_of_another_character_set_costs_nothing_a_core_says() {
+        let t = package(&format!("\u{feff}{PLAIN}"));
+        assert_eq!(read(t.path()).unwrap().unwrap().id, "some-core");
+
+        assert_eq!(read_answer("X", b"\xef\xbb\xbf{\"api\":1,\"ok\":true}\r\n").unwrap().0, Vec::<String>::new());
+        // "Grafikkarte fehlt für ..." as a program writes it with the code page of Windows
+        assert_eq!(read_answer("X", b"{\"api\":1,\"ok\":false,\"problems\":[\"f\xfcr\"]}").unwrap().0, ["f\u{fffd}r"]);
+
+        let r = read_report(b"\xef\xbb\xbf{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":false,\"error\":\"f\xfcr\"}\n{\"event\":\"error\",\"message\":\"ung\xfcltig\"}\n");
+        assert_eq!((r.failed, r.error.as_deref()), (vec![("a/b".to_owned(), "f\u{fffd}r".to_owned())], Some("ung\u{fffd}ltig")));
+    }
+
+    #[test]
+    fn of_very_long_reports_the_beginning_and_the_end_are_read() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("events.jsonl");
+        let status = "{\"event\":\"status\",\"message\":\"Shader\"}\n";
+        let text = format!("{{\"event\":\"plugin\",\"mod\":\"a/b\",\"ok\":true}}\n{}{{\"event\":\"error\",\"message\":\"No memory left.\"}}\n", status.repeat(100));
+        std::fs::write(&file, &text).unwrap();
+        for max in [1000, text.len() as u64, 1 << 20] {
+            let read = read_ends(&file, max).unwrap();
+            assert!(read.len() as u64 <= max + 1);
+            let r = read_report(&read);
+            assert_eq!((r.loaded, r.error.as_deref()), (vec!["a/b".to_owned()], Some("No memory left.")), "{max}");
+        }
     }
 }

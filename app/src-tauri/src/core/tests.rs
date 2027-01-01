@@ -528,6 +528,25 @@ fn a_core_of_another_api_version_stops_the_launch_and_says_what_to_update() {
 }
 
 #[test]
+fn a_core_that_marks_its_text_as_utf_8_is_understood_like_any_other() {
+    let e = Env::new();
+    let dir = core_package(&e, "");
+    let file = dir.join("horizon-core.json");
+    let marked = |text: &str| format!("\u{feff}{text}");
+    std::fs::write(&file, marked(&std::fs::read_to_string(&file).unwrap())).unwrap();
+    e.b.ports_use_folder("", dir.to_str().unwrap()).unwrap();
+    e.mod_on("ann/one", "1.0.0", "a.cfg");
+    // the start names a folder with a letter that was lost: that is no other copy of the game
+    let events = "{\"event\":\"plugin\",\"mod\":\"ann/one\",\"ok\":false,\"error\":\"bad image\"}\n{\"event\":\"started\",\"game\":\"/J\u{fffd}rg/game.exe\"}\n";
+    *lock(&e.spawner.core) = (marked(r#"{"api":1,"ok":true}"#), marked(events));
+    *lock(&e.spawner.plays) = Some((e.procs.clone(), "other.exe".into()));
+    e.b.launch(LaunchMode::Modded).unwrap();
+    wait_idle(&e.b);
+    let told = e.b.notices_unread().unwrap().into_iter().map(|n| n.body).collect::<String>();
+    assert!(told.contains("bad image") && !told.contains("ran the game from"), "{told}");
+}
+
+#[test]
 fn a_plugin_that_ends_the_game_while_it_loads_is_named() {
     // started by the launcher itself, and through the core's own launcher; the game is seen running or gone too fast for that
     for (start, seen) in [("", true), ("", false), (r#","start":{"program":"Own.exe"}"#, true), (r#","start":{"program":"Own.exe"}"#, false)] {
