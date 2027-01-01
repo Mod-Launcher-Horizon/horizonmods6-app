@@ -64,7 +64,7 @@ design: no `unwrap` outside tests, poisoned locks are recovered.
 - `hz_saves_find` (`saves_find.rs`) reads names and times only, in the usual places, the game folder and the port's folder.
 - **Reset to stock** uses only `hz_apply::reset_to_stock(state_dir, ..)`: no vault, no account, no network. A damaged database is
   moved aside as `vault.corrupt-<time>.db` at start and a fresh one is created (or an in-memory one if that fails), with a notice.
-- Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone.
+- Startup runs `Deployer::recover()` first: an interrupted apply is rolled back to stock, a complete one is left alone, also without a word while the game runs with it.
 
 ## Known gaps / stubbed
 - **Window chrome**: frameless (`decorations: false`). The top bar in `app/ui` (Shell.tsx) is the title bar: `data-tauri-drag-region` plus its own minimize/maximize/close buttons, allowed in `capabilities/default.json`. The browser preview shows no window buttons.

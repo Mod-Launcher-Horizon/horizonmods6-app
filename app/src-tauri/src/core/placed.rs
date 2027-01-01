@@ -87,6 +87,8 @@ impl Backend {
                 Ok(Recovery::ResetCompleted) => self.notice("recovery", "An interrupted reset to stock was finished."),
                 // An unplugged drive: the Ledger waits for it.
                 Ok(Recovery::Clean | Recovery::StillApplied) | Err(ApplyError::GameMissing(_)) => {}
+                // The game goes on with the mods it was started with: nothing was interrupted.
+                Err(ApplyError::GameRunning) if matches!(d.state(), Ok(LedgerState::Stock | LedgerState::Applied { .. })) => {}
                 Err(e) => self.notice("recovery", &format!("Could not check the last launch: {e}. Use Reset to stock if the game misbehaves.")),
             }
         }
