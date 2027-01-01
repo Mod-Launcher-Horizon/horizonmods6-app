@@ -41,6 +41,26 @@ fn a_folder_added_by_mistake_can_be_removed_with_what_was_put_in_it() {
     assert!(e.b.remove_install(&wrong).is_err());
 }
 
+/// Windows does not tell letter case apart, and a junction leads to the same files: a second record of one folder would take the
+/// mods of the first for the game's own files.
+#[cfg(windows)]
+#[test]
+fn a_game_folder_picked_again_in_other_letters_or_through_a_junction_is_the_one_that_is_listed() {
+    let e = Env::new();
+    let dir = folder(&e, "My Game");
+    let added = e.b.add_game_folder(dir.join("Game.exe").to_str().unwrap()).unwrap();
+    let paths = |s: &super::dto::GameStatus| s.installs.iter().map(|i| i.path.clone()).collect::<Vec<_>>();
+    assert_eq!(added.installs.len(), 2);
+    assert!(paths(&added).contains(&dir.display().to_string()), "no prefix in the stored path");
+
+    let link = e.scratch.path().join("link");
+    hz_apply::make_junction(&link, &dir).unwrap();
+    for again in [e.scratch.path().join("MY GAME").join("game.EXE"), link.join("Game.exe"), link.clone()] {
+        let s = e.b.add_game_folder(again.to_str().unwrap()).unwrap();
+        assert_eq!((paths(&s), &s.active_id), (paths(&added), &added.active_id), "{}", again.display());
+    }
+}
+
 #[test]
 fn a_build_without_the_hook_is_said_for_mods_that_need_it() {
     use base64::Engine;
