@@ -112,6 +112,8 @@
   ; HorizonMods closed itself for this update. One that could not be installed must not leave the person without it: the version
   ; they had is still there, and starts again.
   Function .onInstFailed
+    ; A full disk ends the installer in the middle of the trial copy, before the line that takes it away.
+    Delete "$INSTDIR\${MAINBINARYNAME}.new"
     ${If} $UpdateMode = 1
     ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
       ClearErrors
