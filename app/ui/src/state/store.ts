@@ -114,6 +114,7 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
   let clock = 0;
   const setAt: Partial<Record<keyof AppState, number>> = {};
   const ask = () => ++clock;
+  let ordering: Promise<unknown> = Promise.resolve();
   /** Shows `part`. `asked` is when it was asked for; an event or the answer to a change is news of this moment. */
   const put = (part: Partial<AppState>, asked = ask()) => {
     const newer = (Object.entries(part) as [keyof AppState, unknown][]).filter(([k]) => (setAt[k] ?? 0) <= asked);
@@ -317,7 +318,16 @@ export function createAppStore(backend: Backend): StoreApi<AppState> {
         if (yes) markTold(ask.external);
         if (yes) void installAll(ask.items, ask.needs.map((n) => n.ident), ask.done);
       },
-      setSequence: async (order, locked) => { const sequence = await act(() => backend.sequence.set(order, locked)); if (sequence) put({ sequence }); },
+      // Shown at once, so that a second move starts from the first one, and saved one after the other in the order they were made.
+      setSequence: async (order, locked) => {
+        const asked = ask();
+        put({ sequence: { ...get().sequence, order, locked } }, asked);
+        const saved = ordering.then(() => act(() => backend.sequence.set(order, locked)));
+        ordering = saved;
+        const sequence = await saved;
+        if (sequence) put({ sequence }, asked);
+        else await readMods(); // not saved: show what is
+      },
       autoSort: async () => { const sequence = await act(() => backend.sequence.autoSort(), "Sequence sorted"); if (sequence) put({ sequence }); },
       launchGame: async (mode) => { await act(() => backend.apply.launch(mode)); await reload(); },
       resetToStock: async () => { const left = await act(() => backend.apply.resetToStock());

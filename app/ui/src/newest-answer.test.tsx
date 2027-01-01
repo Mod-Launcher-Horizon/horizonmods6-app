@@ -1,8 +1,10 @@
 import { MemoryRouter } from "react-router";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
 import { MockBackend } from "./ipc/mock";
+import { Sequence } from "./screens/Sequence";
 import { Updates } from "./screens/Updates";
 import { StoreContext, createAppStore } from "./state/store";
 
@@ -74,5 +76,62 @@ describe("the policy menu", () => {
     const n = store.getState().updatesReady!;
     await userEvent.selectOptions(menu, "never");
     await waitFor(() => expect(store.getState().updatesReady).toBe(n - 1));
+  });
+});
+
+describe("the load order", () => {
+  it("counts both of two quick moves, and is put back when it could not be saved", async () => {
+    const backend = new MockBackend({ simulate: false });
+    const store = createAppStore(backend);
+    await store.getState().refresh();
+    const [a, b, ...rest] = store.getState().sequence.order as [string, string, ...string[]];
+    const save = later(backend.sequence.set);
+    backend.sequence.set = save.fn;
+    render(<MemoryRouter><StoreContext.Provider value={{ store, backend }}><Sequence /></StoreContext.Provider></MemoryRouter>);
+    const title = store.getState().mods.find((m) => m.ident === a)!.title;
+    const down = () => screen.getByRole("button", { name: `Move ${title} down` });
+    await userEvent.click(down());
+    await userEvent.click(down());
+    save.waiting[0]!();
+    await waitFor(() => expect(save.waiting).toHaveLength(2));
+    save.waiting[1]!();
+    await settled();
+    const moved = [b, rest[0], a, ...rest.slice(1)];
+    expect(store.getState().sequence.order).toEqual(moved);
+    expect((await backend.sequence.get()).order).toEqual(moved);
+    backend.sequence.set = async () => { throw new Error("no"); };
+    await store.getState().setSequence([...moved].reverse() as string[], []);
+    expect(store.getState().sequence.order).toEqual(moved);
+  });
+});
+
+describe("a window that stays open", () => {
+  afterEach(() => vi.useRealTimers());
+  const open = (backend: MockBackend) => render(<MemoryRouter><App backend={backend} /></MemoryRouter>);
+
+  it("asks for updates again after a few hours, and offers a build put off once only", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const backend = new MockBackend({ simulate: false });
+    const first = await backend.updates.check();
+    const check = vi.spyOn(backend.updates, "check").mockResolvedValue({ ...first, app: { ...first.app, available: "9.9.9" } });
+    open(backend);
+    await act(() => vi.advanceTimersByTimeAsync(7000));
+    expect(check).toHaveBeenCalledTimes(1);
+    act(() => screen.getByRole("button", { name: "Later" }).click());
+    await act(() => vi.advanceTimersByTimeAsync(5 * 3600_000));
+    expect(check).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(2 * 3600_000));
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/9\.9\.9 is ready/)).toBeNull();
+  });
+
+  it("asks again when the server did not answer at start", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const backend = new MockBackend({ simulate: false });
+    const check = vi.spyOn(backend.updates, "check").mockRejectedValueOnce(new Error("offline"));
+    open(backend);
+    await act(() => vi.advanceTimersByTimeAsync(7000));
+    await act(() => vi.advanceTimersByTimeAsync(11 * 60_000));
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });
