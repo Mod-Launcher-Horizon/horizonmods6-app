@@ -1,7 +1,7 @@
 //! Copies of the person's save folder. The folder is chosen by the person (The game keeps no fixed place for it), a copy is
 //! taken before a launch with mods, and a copy can be put back. Nothing here may ever stop a launch: a failed copy is only
 //! reported. Symlinks are never followed, and a restore replaces the folder only after the copy has been written.
-use super::{Backend, Res};
+use super::{Backend, Res, lock};
 use crate::error::invalid;
 use hz_kernel::AppError;
 use serde::{Deserialize, Serialize};
@@ -276,6 +276,7 @@ impl Backend {
 
     /// Writes the files of `s`, found under `from`, as one more copy.
     fn store(&self, s: &Scan, from: &Path, label: &str, print: u64) -> Res<Snapshot> {
+        let _one = lock(&self.copies); // a launch can start while a copy made by hand is still being written
         let root = self.snapshots_root();
         fs::create_dir_all(&root).map_err(|e| io("Could not create the snapshot folder", e))?;
         let at = self.now();
@@ -301,6 +302,7 @@ impl Backend {
     /// Removes the oldest automatic copies beyond `keep`, never `spare` and never one the person made: backing up before
     /// trying a risky mod is exactly when that copy must still be there after a few launches.
     fn prune(&self, spare: Option<&str>) {
+        let _one = lock(&self.copies);
         let keep = self.saves_keep() as usize;
         let all = self.snapshot_list();
         // what was there before the last "put back" is the way out of putting back the wrong one

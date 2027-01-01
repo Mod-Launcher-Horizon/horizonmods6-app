@@ -192,6 +192,8 @@ pub struct Backend {
     pub(crate) book: Mutex<transfers::Book>,
     /// Downloads that were running when the app closed: row, mod and version. They go on once the index is read.
     pub(crate) unfinished: Mutex<Vec<(i64, String, String)>>,
+    /// Held while a copy of the saves is written or old ones are removed: two at once would take the same folder.
+    pub(crate) copies: Mutex<()>,
     /// Held while a port is installed, updated or taken off: these share folders.
     pub(crate) ports: Mutex<()>,
     /// The person asked to stop the port download that is running.
@@ -270,6 +272,7 @@ impl Backend {
             queue,
             book: Mutex::default(),
             unfinished: Mutex::default(),
+            copies: Mutex::default(),
             ports: Mutex::default(),
             port_cancel: AtomicBool::new(false),
             online: AtomicBool::new(true),
